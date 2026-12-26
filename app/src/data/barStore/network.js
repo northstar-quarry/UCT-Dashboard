@@ -889,6 +889,8 @@ export function createNetwork({
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
       const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
+        // (review of #6538, F3) a regular-hours chart shows this key too: the extended answer's band cut waits (reducer rule 1)
+        ...(!delta && (r.sessions.get('rth') || 0) > 0 ? { rthShown: true } : {}),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
       // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
       // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another

@@ -14,14 +14,16 @@
 //   EB7 60m, D: unchanged (no shared key)
 //   EB9 extBandEnd itself: a lake day with no pre/post-market trade is whole; the look stops at the main pack's depth;
 //       only 1/5/15/30 keys are shared
+//   R1-R5 (review of #6538): F1 a restored whole copy keeps its mark through a delta; F2 a band day is a day of device rows
+//       alone (a thin day is whole, painted rows never go); F3 `rthShown` defers the cut; F9 the cut's marks and seals
 //   EB8 a device copy superseding a saved copy of both sessions (`_deviceOverSaved`) keeps the saved pre/post-market rows
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { reduce, initialState } from './reducer'
 import { keyOf, ACTION } from './types'
 import { etUnix } from './__fixtures__/seededSeries'
 import { isRthBar } from '../../components/chart/barTime'
-import { decodeEntry, encodeMeta } from './persist'
-import { extBandEnd, bandDaysOf, sharedSessionKey } from './extBand'
+import { decodeEntry, encodeMeta, toCacheRows } from './persist'
+import { extBandEnd, bandDaysOf, sharedSessionKey, legacyBandRow } from './extBand'
 
 // Trading days 2026-10-12 .. 2026-11-20 (weekdays; no market holiday in the range).
 const DAYS = (() => {
@@ -44,6 +46,7 @@ function both(a, b, tf = 15) {
   return out
 }
 const rth = (rows) => rows.filter((r) => isRthBar(r.t))
+const noD = (r) => { const o = { ...r }; delete o.d; return o }        // (a saved row without the device mark)
 const K = keyOf({ sym: 'SIM', tf: '15' })
 const answer = (bars, session = 'eth', extra = {}) => ({ type: ACTION.REST_FULL, payload: {
   bars, contract: 1, grid: 'eth-clock', session, cache_key: 'b1:SIM:15:eth-clock', series_rev: 1000, history_rev: 5,
@@ -142,14 +145,16 @@ describe('the extended-hours band (1/5/15/30 shared keys)', () => {
   })
 
   it('EB4 a restored copy carrying the band: cut on decode for an extended view, whole for a regular one', () => {
-    // the copy saved before the fix: device rows below the answer, the answer, no mark
+    // a copy saved by a regular-hours chart: device rows below the answer, the answer, no whole mark
     let s = reduce(initialState(K, ctx), answer(ANS, 'rth'), ctx)
     s = reduce(s, device(DEV), ctx)
     const meta = encodeMeta(s)
     expect(meta.extWhole).toBeUndefined()
-    delete meta.extWhole
+    expect(meta.dv).toBe(1)
+    const rows = toCacheRows(s)
+    expect(rows.filter((r) => r.d === 1).length, 'NON-VACUITY: the device rows are saved marked').toBe(DEV.filter((r) => r.t < ANS[0].t).length)
     // (and the lake's both-session depth below the device's rows, as a saved copy holds it)
-    const deep = [...LAKE.filter((r) => r.t < DEV[0].t), ...s.bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))]
+    const deep = [...LAKE.filter((r) => r.t < DEV[0].t), ...rows]
     const rec = { bars: deep, meta }
     const ext = decodeEntry(K, rec, { extended: true })
     expect(ext.bars.every((b) => b.t >= ANS[0].t)).toBe(true)
@@ -158,22 +163,31 @@ describe('the extended-hours band (1/5/15/30 shared keys)', () => {
     expect(reg.bars).toBe(deep)
     const marked = decodeEntry(K, { bars: deep, meta: { ...meta, extWhole: true } }, { extended: true })
     expect(marked.bars).toBe(deep)
+    // a copy saved BEFORE the device mark (no `dv` meta, no `d` rows): judged by its minutes
+    const legacyMeta = { ...meta }; delete legacyMeta.dv
+    const legacy = decodeEntry(K, { bars: deep.map(noD), meta: legacyMeta }, { extended: true })
+    expect(legacy.bars.length).toBe(ANS.length)
+    // ...a copy written with the mark and NO device row is never cut by its minutes (a thin day is whole)
+    const noDev = decodeEntry(K, { bars: deep.map(noD), meta }, { extended: true })
+    expect(noDev.bars.length).toBe(deep.length)
     // restored, answered, and the lake: the band is whole
     let r = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: ext }, ctx)
     r = reduce(r, answer(ANS), ctx)
     r = reduce(r, lake(LAKE), ctx)
     expect(holdsAll(r, LAKE.filter((x) => x.t >= BAND[0] && x.t < BAND[1]))).toEqual([])
-    expect(ext.ext_whole).toBe(true)
-    expect(reg.ext_whole).toBeUndefined()
+    expect([ext.ext_whole, ext.decoded_ext]).toEqual([true, true])
+    expect([reg.ext_whole, reg.decoded_ext]).toEqual([undefined, false])
+    expect(marked.decoded_ext).toBeUndefined()                           // (F4: a marked copy's decode depends on no session)
   })
 
   it('EB4c a restored copy with the band that the decode did not cut (a regular view then): the extended answer cuts it', () => {
     let s = reduce(initialState(K, ctx), answer(ANS, 'rth'), ctx)
     s = reduce(s, device(DEV), ctx)
-    const deep = [...LAKE.filter((r) => r.t < DEV[0].t), ...s.bars.map((b) => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))]
+    const deep = [...LAKE.filter((r) => r.t < DEV[0].t), ...toCacheRows(s)]
     const payload = decodeEntry(K, { bars: deep, meta: encodeMeta(s) }, { extended: false })
     let r = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload }, ctx)
     expect(r.extWhole).toBe(false)
+    expect(r.bars.filter((b) => b.dv).length, 'the saved device mark comes back').toBeGreaterThan(0)
     expect(ethIn(r, BAND[0], BAND[1])).toEqual([])                       // (NON-VACUITY: the band is in the copy)
     r = reduce(r, answer(ANS), ctx)
     expect(r.bars[0].t).toBe(ANS[0].t)
@@ -185,9 +199,12 @@ describe('the extended-hours band (1/5/15/30 shared keys)', () => {
   it('EB4d a copy restored whole is not looked at again (its thin day with no pre/post-market trade stays)', () => {
     const thin = etUnix(DAYS[LAST - 6], 0)
     const saved = both(LAST - 25, LAST).filter((r) => r.t < thin || r.t >= thin + 86400 || isRthBar(r.t))
-    expect(extBandEnd(saved, ANS[0].t, '15'), 'NON-VACUITY: the look would cut it').not.toBeNull()
-    let r = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { bars: saved, ext_whole: true } }, ctx)
-    expect(r.extWhole).toBe(null)
+    expect(extBandEnd(saved, ANS[0].t, '15', { bandRow: legacyBandRow }), 'NON-VACUITY: the minutes would cut it').not.toBeNull()
+    // (its thin day even carries the device mark, as a copy saved under the mark may: the whole mark is the word that counts)
+    const marked = saved.map((r) => (r.t >= thin && r.t < thin + 86400 ? { ...r, d: 1 } : r))
+    let r = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: { bars: marked, ext_whole: true } }, ctx)
+    expect(r.extWhole).toBe(true)                                        // (F1)
+    expect(extBandEnd(r.bars, ANS[0].t, '15'), 'NON-VACUITY: the device mark alone would cut it').not.toBeNull()
     r = reduce(r, answer(ANS), ctx)
     expect(r.bars[0].t).toBe(saved[0].t)
     expect(r.extWhole).toBe(true)
@@ -252,18 +269,137 @@ describe('the extended-hours band (1/5/15/30 shared keys)', () => {
     expect(holdsAll(s, saved)).toEqual([])
   })
 
-  it('EB9 extBandEnd: lake days are whole, the look is bounded, only shared keys', () => {
-    const day = (i, lk) => rth(both(i, i)).map((r) => (lk ? { ...r, lk: true } : r))
+  it('EB9 extBandEnd: a band day is a day of device rows alone; the look is bounded; only shared keys', () => {
+    const day = (i, mark) => rth(both(i, i)).map((r) => (mark ? { ...r, ...mark } : r))
     const top = both(LAST, LAST)
-    expect(extBandEnd([...day(LAST - 1, false), ...top], top[0].t, '15')).toBe(day(LAST - 1, false).at(-1).t)
-    expect(extBandEnd([...day(LAST - 1, true), ...top], top[0].t, '15')).toBeNull()
+    expect(extBandEnd([...day(LAST - 1, { dv: true }), ...top], top[0].t, '15')).toBe(day(LAST - 1).at(-1).t)
+    // a thin day with no pre/post-market trade held from anywhere else is whole
+    expect(extBandEnd([...day(LAST - 1, null), ...top], top[0].t, '15')).toBeNull()
+    expect(extBandEnd([...day(LAST - 1, { lk: true }), ...top], top[0].t, '15')).toBeNull()
+    // ...one device row on a day another source also holds: not the device's alone
+    const mixed = day(LAST - 1, { dv: true }); mixed[3] = { ...mixed[3], dv: undefined }
+    expect(extBandEnd([...mixed, ...top], top[0].t, '15')).toBeNull()
+    // the minutes rule of a copy saved before the mark: no pre/post-market row and no lake row; `adjacent`: up to `below` only
+    expect(extBandEnd([...day(LAST - 1, null), ...top], top[0].t, '15', { bandRow: legacyBandRow })).toBe(day(LAST - 1).at(-1).t)
+    expect(extBandEnd([...day(LAST - 2, null), ...both(LAST - 1, LAST - 1), ...top], top[0].t, '15', { bandRow: legacyBandRow })).toBe(day(LAST - 2).at(-1).t)
+    expect(extBandEnd([...day(LAST - 2, null), ...both(LAST - 1, LAST - 1), ...top], top[0].t, '15', { bandRow: legacyBandRow, adjacent: true })).toBeNull()
+    expect(extBandEnd([...day(LAST - 1, { lk: true }), ...top], top[0].t, '15', { bandRow: legacyBandRow })).toBeNull()
     // a band day older than the look (the pack's depth in days) is not seen
     // (1m: five ET days; the rows' spacing does not matter to the look)
     expect(bandDaysOf('1')).toBe(5)
     const far = LAST - bandDaysOf('1') - 1
-    expect(extBandEnd([...day(far, false), ...both(far + 1, LAST - 1), ...top], top[0].t, '1')).toBeNull()
-    expect(extBandEnd([...day(far + 1, false), ...both(far + 2, LAST - 1), ...top], top[0].t, '1')).toBe(day(far + 1, false).at(-1).t)
+    expect(extBandEnd([...day(far, { dv: true }), ...both(far + 1, LAST - 1), ...top], top[0].t, '1')).toBeNull()
+    expect(extBandEnd([...day(far + 1, { dv: true }), ...both(far + 2, LAST - 1), ...top], top[0].t, '1')).toBe(day(far + 1).at(-1).t)
     expect(['1', '5', '15', '30', '60', '60e', 'D', 'W', 'M'].map((tf) => sharedSessionKey(keyOf({ sym: 'SIM', tf })))).toEqual([true, true, true, true, false, false, false, false, false])
     expect(sharedSessionKey(keyOf({ sym: 'SIM', tf: '60', session: 'eth' }))).toBe(false)
+  })
+
+  // ── Round 2 (review of #6538) ──
+  const thin = etUnix(DAYS[LAST - 6], 0)
+  // a WHOLE copy of both sessions with one thin day (no pre/post trade), as IndexedDB stores it (no `lk`)
+  const savedWhole = both(LAST - 25, LAST).filter((r) => r.t < thin || r.t >= thin + 86400 || isRthBar(r.t))
+  const wholeMeta = () => {
+    let s = reduce(initialState(K, ctx), answer(savedWhole.filter((r) => r.t >= ANS[0].t)), ctx)
+    s = reduce(s, lake(savedWhole), ctx)
+    return { s, meta: encodeMeta(s) }
+  }
+
+  it('R1 (F1) a restored copy marked whole stays marked through a since= delta: the next load does not look again', () => {
+    const { meta } = wholeMeta()
+    const un = { ...meta }; delete un.extWhole; delete un.dv                // (a copy saved before the deploy)
+    const dec = decodeEntry(K, { bars: savedWhole, meta: un }, { extended: true })
+    expect(dec.ext_whole).toBe(true)
+    let r = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: dec }, ctx)
+    expect(r.extWhole).toBe(true)
+    const last = r.bars.at(-1).t
+    r = reduce(r, { type: ACTION.REST_DELTA, payload: { ...answer([row(last)]).payload, since: last } }, ctx)
+    expect(r.restSeen).toBe(true)
+    expect(encodeMeta(r).extWhole).toBe(true)
+    // ...and a regular-hours device copy joining the restored copy still takes the mark away
+    const j = reduce(reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: dec }, ctx), device(DEV), ctx)
+    expect(j.extWhole).toBe(false)
+  })
+
+  it('R2 (F2, P1) a marked whole thin copy survives decode; a copy with the device mark and no device row is never cut', () => {
+    const { s, meta } = wholeMeta()
+    expect(s.bars.length).toBe(savedWhole.length)
+    expect(meta.extWhole).toBe(true)
+    expect(decodeEntry(K, { bars: savedWhole, meta }, { extended: true }).bars.length).toBe(savedWhole.length)
+    expect(meta.dv, 'no device row: the record is written as before').toBeUndefined()
+    const un = { ...meta }; delete un.extWhole
+    // unmarked, written beside device rows (`dv`): judged by the device mark, so the thin day is whole
+    expect(decodeEntry(K, { bars: toCacheRows(s), meta: { ...un, dv: 1 } }, { extended: true }).bars.length).toBe(savedWhole.length)
+    // unmarked with no device mark (every copy saved before the deploy): the one-time look by the minutes reads only the
+    // days reaching up to the server's rows, so a thin day with whole days above it is kept; the restore is marked whole
+    const legacy = decodeEntry(K, { bars: savedWhole, meta: un }, { extended: true })
+    expect(legacy.bars.length).toBe(savedWhole.length)
+    expect(legacy.ext_whole).toBe(true)
+    // ...the one case it cannot tell: the thin day IS the day below the server's rows. Cut, once (named in the PR)
+    const edge = etUnix(DAYS[LAST - 5], 0)
+    const edgeCopy = both(LAST - 25, LAST).filter((r) => r.t < edge || r.t >= edge + 86400 || isRthBar(r.t))
+    expect(decodeEntry(K, { bars: edgeCopy, meta: un }, { extended: true }).bars[0].t).toBeGreaterThan(edge)
+  })
+
+  it('R3 (F2, P3) a whole saved copy on an extended view, a regular device copy, a FULL extended answer: no painted row goes', () => {
+    const { meta } = wholeMeta()
+    const dec = decodeEntry(K, { bars: savedWhole, meta }, { extended: true })
+    let r = reduce(initialState(K, ctx), { type: ACTION.IDB_HIT, payload: dec }, ctx)
+    const painted = r.bars.map((b) => b.t)
+    r = reduce(r, device(DEV), ctx)
+    expect([r.extWhole, r.deviceRows]).toEqual([false, true])             // (NON-VACUITY: rule 1 looks)
+    expect(r.bars.filter((b) => b.dv && b.t >= thin && b.t < thin + 86400)).toEqual([])   // (the thin day is not the device's alone)
+    r = reduce(r, answer(ANS), ctx)
+    const held = new Set(r.bars.map((b) => b.t))
+    expect(painted.filter((t) => !held.has(t))).toEqual([])
+    expect(r.extCut).toBe(0)
+  })
+
+  it('R4 (F3, P4) a regular-hours chart shows the key too (`rthShown`): the extended answer cuts nothing, the entry stays not whole', () => {
+    let s = reduce(initialState(K, ctx), device(DEV), ctx)
+    const before = s.bars.filter((b) => isRthBar(b.t)).length
+    const a = answer(ANS)
+    const shown = reduce(s, { ...a, rthShown: true }, ctx)
+    expect(shown.bars.filter((b) => isRthBar(b.t)).length).toBeGreaterThanOrEqual(before)
+    expect(shown.extWhole).toBe(false)
+    expect(encodeMeta(shown).extWhole).toBeUndefined()
+    const alone = reduce(s, a, ctx)
+    expect(alone.bars[0].t, 'CONTROL: without it the cut runs').toBe(ANS[0].t)
+    expect(alone.extCut).toBe(DEV.filter((r) => r.t < ANS[0].t).length)
+  })
+
+  it('R6 (F2) a thin lake day the device copy joins is not the device\'s alone: the lake\'s depth is not cut', () => {
+    const thinLake = LAKE.filter((r) => r.t < thin || r.t >= thin + 86400 || isRthBar(r.t))
+    let s = reduce(initialState(K, ctx), lake(thinLake), ctx)
+    s = reduce(s, device(DEV.map((r) => ({ ...r, v: 2000 }))), ctx)               // (the device's complete rows: more volume)
+    expect(s.bars.filter((b) => b.t >= thin && b.t < thin + 86400).length, 'NON-VACUITY: the thin day is held').toBeGreaterThan(0)
+    expect(s.bars.filter((b) => b.t >= thin && b.t < thin + 86400 && b.v === 2000).length, 'NON-VACUITY: the device\'s rows won the merge').toBeGreaterThan(0)
+    s = reduce(s, answer(ANS), ctx)
+    expect(s.extCut).toBe(0)
+    expect(s.bars[0].t).toBe(thinLake[0].t)
+  })
+
+  it('R5 (F9) the cut takes the device\'s whole-series mark, the seals and the hole mark below it', () => {
+    // wholeFrom: the device's pack names its series' oldest row
+    let w = reduce(initialState(K, ctx), device(DEV, { whole_from: DEV[0].t }), ctx)
+    expect(w.wholeFrom, 'NON-VACUITY').toBe(DEV[0].t)
+    w = reduce(w, answer(ANS), ctx)
+    expect(w.wholeFrom).toBeNull()
+    // seals and a hole: a stamped saved copy (sealed through its rows, a hole named) the device copy joins above
+    const saved = both(LAST - 25, LAST - 18)
+    const sealTo = saved[100].t + 900
+    const idb = { type: ACTION.IDB_HIT, payload: { bars: saved, cache_key: 'b1:SIM:15:eth-clock', history_rev: 5, series_rev: 900,
+      sealed_spans: [[saved[0].t, sealTo]], complete_through: sealTo, repair_from: saved[300].t } }
+    let s = reduce(initialState(K, ctx), idb, ctx)
+    expect(s.sealedSpans.length, 'NON-VACUITY: sealed').toBe(1)
+    expect(s.localHoleFrom, 'NON-VACUITY: a hole').toBe(saved[300].t)
+    s = reduce(s, device(DEV), ctx)
+    expect(s.extWhole).toBe(false)
+    s = reduce(s, answer(ANS), ctx)
+    expect(s.extCut).toBeGreaterThan(0)
+    const first = s.bars[0].t
+    expect(first).toBeGreaterThan(sealTo)                                  // (the cut reached below the saved rows)
+    for (const sp of s.sealedSpans) expect(sp[0], `seal ${sp} starts below the rows held`).toBeGreaterThanOrEqual(first)
+    expect(s.localHoleFrom).toBeNull()
+    expect(s.restFrom).toBe(first)
   })
 })

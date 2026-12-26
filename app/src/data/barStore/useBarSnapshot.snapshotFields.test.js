@@ -52,6 +52,7 @@ const IGNORED = Object.freeze({
   seriesStart: 'where a reused ticker\'s series starts (reducer `reduce`): it changes a drawn bar only by changing the bars',
   extAnswered: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',
   extWhole: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',
+  extCut: 'a diagnostics count of the extended-hours band cut (the switch record\'s hold reason)',
 })
 
 const K = keyOf({ sym: 'AAA', tf: 'D' })
