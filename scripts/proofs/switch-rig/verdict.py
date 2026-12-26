@@ -3,6 +3,8 @@
     python scripts/proofs/switch-rig/verdict.py <dir> [--device slow|normal] [--noise FILE] [--md FILE] [--json FILE] [--min-pairs N]
     python scripts/proofs/switch-rig/verdict.py <dir> --aa [--device slow|normal] [--md FILE] [--json FILE]
         [--write-noise noise.json --run <run id>]   (keeps the measured noise as that device class's and mix's entry of the file)
+    python scripts/proofs/switch-rig/verdict.py <A/A dir> --pseudo-ab 200 [--device slow|normal] [--seed 1] [--json FILE]
+        (the false-MORE rate of each tripwire on the A/A's pairs read as same-build A/Bs: THE TRIPWIRES' ONE BUDGET)
     python scripts/proofs/switch-rig/verdict.py --self-check
 
 <dir> holds pair-<n>/base/results.jsonl, pair-<n>/cand/results.jsonl and pair-<n>/pair.json (pair.py's export): one
@@ -72,28 +74,37 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          range and tf veto-only). A folder whose pairs are of two designs is refused (exit 2).
          (design >= 2) DATE IS GRADED ON QUIET JUMPS ONLY, in the A/B and the A/A alike (mark_quiet): MIN_EXTRA counts them; the
          counts (staged, stub, wrong bars) still hold every jump. UNRESOLVED (never an ARM) when date is asked and: a side has more
-         than TURN_ALONE_MAX of its date jumps not quiet or unstamped; base's and the candidate's not-quiet shares differ by more
-         than TURN_SHARE_POINTS in a pair (design 3 counts as not quiet the jumps overlapped, taken alone, and up to one for each turn
-         the other side was stopped at); or THE DATE ORDER moved (below).
-         (design 3) THE SETTLE, VETO-ONLY (round 3): each turn's settles (`turn.settleMs`: arrive before the hand-over, done after
-         the jump) are this side's page going quiet, a tail the rig settles away untimed that lands on the OTHER side's next jump.
-         Per pair cand - base of settle-done p50 and p90 and of the share of settles at SETTLE_CAP_MS (the page never went quiet);
-         the mean over the pairs past its one-sided 95% tolerance (the A/A's `settle|p50|p90|capped`, else the pairs' own spread;
-         at least SETTLE_FLOOR) is UNRESOLVED, and so is a pair whose candidate capped share is more than SETTLE_CAP_POINTS above
-         base's, or a side with no settle recorded. Never a gain.
-         (design 3) THE TIMEOUTS (round 3): a turn whose wait ran the whole TURN_WAIT_MS ("did not answer in 45 s") waited out the
-         other side's turn; base giving up on a slow candidate jumps over its open turn, so BOTH rows leave the grade and the
-         candidate's slowest turns are censored while the shares stay equal. UNRESOLVED when one side waited out the other more
-         often than the reverse by more than TIMEOUT_EXCESS in a pair.
-         THE DATE ORDER, A TRIPWIRE, NOT A GUARANTEE (round 3): per pair cand - base of each side's Hodges-Lehmann shift of log(ms)
-         from its quiet jumps taken FIRST to those taken SECOND (the median of every pairwise log difference), the mean over the
-         pairs (the pair is the block), past its two-sided 95% tolerance (t of the A/A's pairs * the A/A's `dateorder|hl`, else t
-         of k-1 * the pairs' own spread; at least ORDER_FLOOR), is UNRESOLVED: the sign of one build's tail landing on the other's
-         jumps. On the round-1 A/A's quiet jumps (12 a position, 12 pairs) it saw a 40 ms shift on every second jump of one side
-         96% of the time on normal, 38% on slow (the p50 gap it replaces: 25% / 8%); a tail on a few jumps it sees far less. The
-         table prints its detectable effect. The settle and the timeouts are the checks that carry the weight.
+         than TURN_ALONE_MAX of its date jumps not quiet or unstamped (a gate), or a TRIPWIRE below fires.
+         THE TRIPWIRES' ONE BUDGET (round 4): each tripwire is UNRESOLVED (MORE), never a WORSE or a gain, and together they make a
+         same-build A/B MORE at most ALPHA_TOTAL = 10% of the time, split by Bonferroni (ALPHA): the settle 4% (one test of four
+         metrics, 1% each, one-sided), the date order 3% (two-sided), the share 1.5% and the timeouts 1.5% (one-sided, the
+         candidate's favour). The self-check holds the split to a false-MORE rate <= 10% over 300 seeded same-build A/Bs with
+         realistic event rates, and `--pseudo-ab N` measures it on a real A/A's pairs (below). Round 3's per-pair rules (a share
+         10 points apart, a capped share 10 points apart, one side's timeouts 2 more, in ANY pair) fired on 15-99% of same builds.
+         THE SHARE (design >= 2, pooled): per pair cand - base of the date jumps NOT quiet (design 3: overlapped by a peer jump or
+         taken alone); the sum >= SHARE_MIN_EXCESS and the swap test (the pairs' signs flipped every way, one-sided) p < 1.5%.
+         The other side's stopped turns are not counted (which side is stopped at a window's end is a coin flip).
+         (design 3) THE SETTLE, VETO-ONLY: each turn's settles (`turn.settleMs`: arrive before the hand-over, done after the
+         jump) are this side's page going quiet, a tail the rig settles away untimed that lands on the OTHER side's next jump.
+         Per pair cand - base of settle-done p50 and p90, settle-ARRIVE p90 and the share of settles at SETTLE_CAP_MS (the page
+         never went quiet); the mean over the pairs past t(0.99, df) * sd / sqrt(pairs) (sd the A/A's `settle|<metric>`, df its
+         pairs - 1; else the pairs' own spread; at least SETTLE_FLOOR) is UNRESOLVED, and so is a side with no settle recorded.
+         (design 3) THE TIMEOUTS (pooled): a turn whose wait ran the whole TURN_WAIT_MS ("did not answer in 45 s") waited out the
+         other side's turn (counted from the date rows' stamps or rig-meta turns.why, the larger: a turn with no row counts too).
+         Base giving up on a slow candidate jumps over its open turn, so BOTH rows leave the grade and the candidate's slowest
+         turns are censored. Per pair base - cand; the sum >= TIMEOUT_MIN_EXCESS and the swap test p < 1.5%.
+         THE DATE ORDER, A TRIPWIRE, NOT A GUARANTEE: per pair cand - base of each side's Hodges-Lehmann shift of log(ms) from its
+         quiet jumps taken FIRST to those taken SECOND (the median of every pairwise log difference), the mean over the pairs
+         (the pair is the block), past t(0.985, df) * sd / sqrt(pairs) (sd the A/A's `dateorder|hl`, df its pairs - 1; else the
+         pairs' own, df pairs - 1; at least ORDER_FLOOR), is UNRESOLVED: the sign of one build's tail landing on the other's
+         jumps. On the round-1 A/A's quiet jumps (12 a position, 12 pairs, at 5%) it saw a 40 ms shift on every second jump of one
+         side 96% of the time on normal, 38% on slow; a tail on a few jumps it sees far less. The table prints its detectable
+         effect. The settle and the timeouts are the checks that carry the weight.
          THE TURNS table (design 3) prints, per pair and side, the jumps, not quiet, alone, timeouts, the settle and the rig-meta
-         turn facts (settleSec, settleCapped, waitSec).
+         turn facts (settleSec, settleCapped, waitSec); THE TRIPWIRES' BUDGET line names the split and what tripped.
+         `--pseudo-ab N [--seed S]` (an A/A folder): N pseudo-A/Bs of the A/A's pairs, each pair's two sides swapped by a coin
+         flip, each read as an A/B (the noise of the folder's device, mix and design on file); prints the false-MORE rate overall
+         and per tripwire. On a real A/A every MORE is a false one.
   ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
@@ -111,6 +122,7 @@ Standard library only.
 """
 from __future__ import annotations
 
+import functools
 import glob
 import json
 import math
@@ -134,9 +146,14 @@ MIN_PAIRS_ALL = 8
 DESIGN = {"core": 1, "all": 3}
 #: (design >= 2) the share of a side's date jumps that may be ALONE (no turn with the other side) before its dates are not graded
 TURN_ALONE_MAX = 0.25
-#: (design >= 2) points by which base's and the candidate's shares of date jumps NOT quiet may differ in a pair: past it, UNRESOLVED
-#: (how often a side's jumps are contended is itself something a candidate can cause: a late or slow side makes the other wait)
-TURN_SHARE_POINTS = 10.0
+#: THE TRIPWIRES' ONE BUDGET (design >= 2, round 4): the chance a same-build A/B comes out MORE from any of them, at most ALPHA_TOTAL,
+#: split by Bonferroni: the settle (one test of SETTLE_METRICS, ALPHA["settle"] / 4 each, one-sided), the date order (two-sided),
+#: the pooled share and the pooled timeouts (one-sided, the candidate's favour). The 25% turns gate is a gate, not in the budget
+ALPHA_TOTAL = 0.10
+ALPHA = {"settle": 0.04, "order": 0.03, "share": 0.015, "timeouts": 0.015}
+#: (design >= 2) THE SHARE, pooled: the candidate's not-quiet jumps over base's, summed over the pairs, at least this many
+#: (and confirmed by the swap test at ALPHA["share"]) before it is UNRESOLVED
+SHARE_MIN_EXCESS = 3
 #: two-sided 95% t quantiles by degrees of freedom, every df to 30 (the date ORDER check: the gap may move either way)
 T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179, 13: 2.160,
         14: 2.145, 15: 2.131, 16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086, 21: 2.080, 22: 2.074, 23: 2.069, 24: 2.064, 25: 2.060,
@@ -152,13 +169,13 @@ ORDER_FLOOR = 0.03
 #: a turn whose wait ran the whole TURN_WAIT_MS gave up on the other side
 SETTLE_CAP_MS = 8000
 TURN_WAIT_MS = 45000
-#: (design >= 3) THE SETTLE: points by which the candidate's share of capped settles may exceed base's in a pair (past it: UNRESOLVED)
-SETTLE_CAP_POINTS = 10.0
-#: the settle's smallest tolerance (ms of settle-done p50 / p90, points of the capped share): settlePage polls every 100 ms
-SETTLE_FLOOR = {"p50": 100.0, "p90": 100.0, "capped": 2.0}
-SETTLE_METRICS = ("p50", "p90", "capped")
-#: (design >= 3) THE TIMEOUTS: turns by which one side waited out the other's more often than the reverse in a pair (past it: UNRESOLVED)
-TIMEOUT_EXCESS = 1
+#: the settle's smallest tolerance (ms of settle-done p50 / p90 and settle-arrive p90, points of the capped share): settlePage polls
+#: every 100 ms
+SETTLE_FLOOR = {"p50": 100.0, "p90": 100.0, "arrive90": 100.0, "capped": 2.0}
+SETTLE_METRICS = ("p50", "p90", "arrive90", "capped")
+#: (design >= 3) THE TIMEOUTS, pooled: base's turns that waited out the candidate's over the reverse, summed over the pairs, at
+#: least this many (and confirmed by the swap test at ALPHA["timeouts"]) before it is UNRESOLVED
+TIMEOUT_MIN_EXCESS = 3
 METRICS = ("p50", "p90", "le60")
 MIN_ROWS = 60
 MIN_PER_TRIGGER = 15
@@ -355,6 +372,48 @@ def t975(df):
     return float("inf") if df <= 0 else T975.get(df, T975[30])
 
 
+def _betacf(a, b, x):
+    """the continued fraction of the regularized incomplete beta (Numerical Recipes betacf)"""
+    qab, qap, qam, c, d = a + b, a + 1.0, a - 1.0, 1.0, 1.0 - (a + b) * x / (a + 1.0)
+    d = 1.0 / (d if abs(d) > 1e-300 else 1e-300)
+    h = d
+    for m in range(1, 300):
+        m2 = 2 * m
+        for aa in (m * (b - m) * x / ((qam + m2) * (a + m2)), -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))):
+            d = 1.0 + aa * d
+            d = 1.0 / (d if abs(d) > 1e-300 else 1e-300)
+            c = 1.0 + aa / c
+            c = c if abs(c) > 1e-300 else 1e-300
+            h *= d * c
+            last = d * c
+        if abs(last - 1.0) < 1e-12:
+            break
+    return h
+
+
+def t_cdf(x, df):
+    """P(T <= x) of Student's t with df degrees of freedom"""
+    if x == 0:
+        return 0.5
+    z = df / (df + x * x)
+    lb = math.lgamma(df / 2 + 0.5) - math.lgamma(df / 2) - math.lgamma(0.5)
+    front = math.exp(lb + (df / 2) * math.log(z) + 0.5 * math.log(1 - z))
+    ib = front * _betacf(df / 2, 0.5, z) / (df / 2) if z < (df / 2 + 1) / (df / 2 + 0.5 + 2) else 1 - front * _betacf(0.5, df / 2, 1 - z) / 0.5
+    return 1 - 0.5 * ib if x > 0 else 0.5 * ib
+
+
+@functools.lru_cache(maxsize=None)
+def t_q(p, df):
+    """the p quantile (p > 0.5) of Student's t with df degrees of freedom (inf without one), by bisection on t_cdf"""
+    if df <= 0:
+        return float("inf")
+    lo, hi = 0.0, 1e4
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if t_cdf(mid, df) < p else (lo, mid)
+    return (lo + hi) / 2
+
+
 def side_turns(p, s):
     """(design >= 3) the side's rig-meta turn facts (pair.json sides.<side>.meta.turns), {} without them"""
     return ((((p["meta"].get("sides") or {}).get(s) or {}).get("meta") or {}).get("turns")) or {}
@@ -367,30 +426,38 @@ def stamps_of(rows):
 
 def not_quiet_share(p, s):
     """(design >= 2) (not quiet, of) a side's date jumps, or None without one. Design 3 counts as not quiet, beside the jumps a
-    peer jump overlapped: a jump taken ALONE (`turn.alone`: the peer gone, left, timed out), and up to one jump for each turn the
-    PEER was stopped at (rig-meta turns.stopped): the stage's end, the jump this side began while the peer gave up (an upper bound:
-    the stamp does not mark that jump)"""
+    peer jump overlapped, a jump taken ALONE (`turn.alone`: the peer gone, left, timed out). (Round 4: the turns the PEER was
+    stopped at are no longer added: which side is stopped at a window's end is a coin flip, not the build)"""
     d = design_of_pair(p)
     dates = [r for r in p[s] if scored_any(r) and r.get("trigger") == "date"]
     if not dates:
         return None
-    off = sum(1 for r in dates if not is_quiet(r, d) or (d >= 3 and (r.get("turn") or {}).get("alone")))
-    if d >= 3:
-        off = min(len(dates), off + int(side_turns(p, "cand" if s == "base" else "base").get("stopped") or 0))
-    return (off, len(dates))
+    return (sum(1 for r in dates if not is_quiet(r, d) or (d >= 3 and (r.get("turn") or {}).get("alone"))), len(dates))
+
+
+def pooled_excess(d, alpha, min_excess):
+    """THE POOLED RULE of a per-pair count difference d (cand - base, the direction that favours the candidate): UNRESOLVED when
+    the sum is >= min_excess AND the swap test (the pairs' signs flipped every way) confirms it at alpha, one-sided. One pair's
+    run of events cannot reach it (its flip alone is half the orientations). (fired, sum, swap)"""
+    sw = swap_sum(d) if d else None
+    return (bool(sw) and sum(d) >= min_excess and sw["p"] < alpha), sum(d), sw
 
 
 def share_why(pairs):
-    """(design >= 2) why the two sides' shares of contended date jumps differ too much in a pair, or None"""
-    bad = []
+    """(design >= 2) THE SHARE, pooled (round 4): why the candidate's date jumps were NOT quiet more often than base's across the
+    pairs, or None (its contended jumps leave the grade: a late or slow side makes the other's turns overlap). Per pair cand - base
+    of the not-quiet count; pooled_excess at ALPHA["share"], at least SHARE_MIN_EXCESS"""
+    d, cells = [], []
     for p in pairs:
         if design_of_pair(p) < 2:
             continue
         b, c = not_quiet_share(p, "base"), not_quiet_share(p, "cand")
-        if b and c and abs(100.0 * b[0] / b[1] - 100.0 * c[0] / c[1]) > TURN_SHARE_POINTS:
-            bad.append(f"{p['n']} base {b[0]} of {b[1]}, cand {c[0]} of {c[1]}")
-    return (f"the two sides' shares of date jumps NOT quiet (overlapped, alone, or at a turn the other side was stopped at) differ by more than {TURN_SHARE_POINTS:.0f} points (pair: {'; '.join(bad)}): "
-            "how often a side is contended is itself something the candidate can cause") if bad else None
+        if b and c:
+            d.append(c[0] - b[0])
+            cells.append(f"{p['n']} {c[0]}/{c[1]} vs {b[0]}/{b[1]}")
+    fired, tot, sw = pooled_excess(d, ALPHA["share"], SHARE_MIN_EXCESS)
+    return (f"the candidate's date jumps were NOT quiet (overlapped or alone) {tot:+d} more often than base's over the pairs (swap p {sw['p']:.3f} < "
+            f"{ALPHA['share']}; pair cand vs base: {'; '.join(cells)}): how often a side is contended is itself something the candidate can cause") if fired else None
 
 
 def hl_log(one, two):
@@ -422,17 +489,22 @@ def order_gaps(pairs):
 
 def settle_of(rows):
     """(design >= 3) a side's settles, from its date rows' stamps: settle-done (the jump's own tail, settled away untimed) p50 and
-    p90 in ms, the share (%) of its settles, arrival and done, at SETTLE_CAP_MS (the page never went quiet), and n; None without"""
+    p90 and settle-ARRIVE p90 (the range presses' tail before the hand-over) in ms, the share (%) of its settles, arrival and done,
+    at SETTLE_CAP_MS (the page never went quiet), and n; None without"""
     S = [t["settleMs"] for t in stamps_of(rows) if isinstance(t.get("settleMs"), dict)]
     if not S:
         return None
     done = [float(x.get("done") or 0) for x in S]
-    both = [float(x.get(k) or 0) for x in S for k in ("arrive", "done")]
-    return {"n": len(S), "p50": pct(done, 50), "p90": pct(done, 90), "capped": 100.0 * sum(v >= SETTLE_CAP_MS for v in both) / len(both)}
+    arrive = [float(x.get("arrive") or 0) for x in S]
+    # (round 4) the times are read on the settles UNDER the cap: a capped settle is counted by `capped` alone, and a p90 taken over
+    # them saturates at the cap once 10% are capped (both sides 8000 in an A/A, sd 0, then any A/B pair a little under it fires)
+    under = lambda v: [x for x in v if x < SETTLE_CAP_MS]  # noqa: E731
+    return {"n": len(S), "p50": pct(under(done), 50), "p90": pct(under(done), 90), "arrive90": pct(under(arrive), 90),
+            "capped": 100.0 * sum(v >= SETTLE_CAP_MS for v in done + arrive) / (2 * len(S))}
 
 
 def settle_diffs(pairs):
-    """(design >= 3) per pair with both sides' settles: cand - base of settle p50, p90 and capped share. {metric: [d, ...]}"""
+    """(design >= 3) per pair with both sides' settles: cand - base of each SETTLE_METRICS. {metric: [d, ...]}"""
     out = {m: [] for m in SETTLE_METRICS}
     for p in pairs:
         if design_of_pair(p) < 3:
@@ -440,7 +512,8 @@ def settle_diffs(pairs):
         b, c = settle_of(p["base"]), settle_of(p["cand"])
         if b and c:
             for m in SETTLE_METRICS:
-                out[m].append(c[m] - b[m])
+                if b[m] is not None and c[m] is not None:   # (every settle of a side capped: its times are not read)
+                    out[m].append(c[m] - b[m])
     return out
 
 
@@ -455,26 +528,37 @@ def timeouts_of(rows):
     return sum(1 for t in stamps_of(rows) if timed_out(t))
 
 
+def timeouts_side(p, s):
+    """(design >= 3) a side's turns that waited out the other's: the larger of its date rows' count and rig-meta turns.why's (a turn
+    whose jump wrote no row, no date box, is counted only there)"""
+    meta = sum(int(n or 0) for w, n in (side_turns(p, s).get("why") or {}).items() if timed_out({"why": w}))
+    return max(timeouts_of(p[s]), meta)
+
+
 def timeouts_why(pairs):
-    """(design >= 3) why one side waited out the other's turns more often than the reverse in a pair, or None. Base giving up on a
-    slow candidate jumps over the candidate's open turn: both rows leave the grade, so the candidate's SLOWEST turns are censored
-    and the share rule sees equal shares"""
-    bad = []
+    """(design >= 3) THE TIMEOUTS, pooled (round 4): why base waited out the candidate's turns more often than the reverse across the
+    pairs, or None. Base giving up on a slow candidate jumps over the candidate's open turn: both rows leave the grade, so the
+    candidate's SLOWEST turns are censored. Per pair base - cand (the candidate's favour); pooled_excess at ALPHA["timeouts"],
+    at least TIMEOUT_MIN_EXCESS. (The reverse, the candidate waiting out base, censors base's slowest: never an ARM it did not earn)"""
+    d, cells = [], []
     for p in pairs:
         if design_of_pair(p) < 3:
             continue
-        b, c = timeouts_of(p["base"]), timeouts_of(p["cand"])
-        if abs(b - c) > TIMEOUT_EXCESS:
-            bad.append(f"{p['n']} base waited out cand {b}, cand waited out base {c}")
-    return (f"one side waited the whole {TURN_WAIT_MS // 1000} s for the other's turn more often than the reverse, by more than {TIMEOUT_EXCESS} "
-            f"(pair: {'; '.join(bad)}): the slower side's slowest turns leave the grade") if bad else None
+        b, c = timeouts_side(p, "base"), timeouts_side(p, "cand")
+        d.append(b - c)
+        cells.append(f"{p['n']} {b} vs {c}")
+    fired, tot, sw = pooled_excess(d, ALPHA["timeouts"], TIMEOUT_MIN_EXCESS)
+    return (f"base waited the whole {TURN_WAIT_MS // 1000} s for the candidate's turn {tot:+d} more often than the reverse over the pairs "
+            f"(swap p {sw['p']:.3f} < {ALPHA['timeouts']}; pair base vs cand: {'; '.join(cells)}): the candidate's slowest turns leave the grade") if fired else None
 
 
-def settle_reading(pairs, noise, k):
-    """(design >= 3) THE SETTLE, veto-only: per metric the mean over the pairs of cand - base, against its one-sided 95% tolerance
-    (the A/A's `settle|<metric>`, else the pairs' own spread; at least SETTLE_FLOOR), plus the per-pair capped-share rule.
+def settle_reading(pairs, noise, k, aa_pairs=None):
+    """(design >= 3) THE SETTLE, veto-only, ONE test of SETTLE_METRICS at ALPHA["settle"] (Bonferroni: each metric one-sided at
+    ALPHA["settle"] / 4): per metric the mean over the pairs of cand - base against t(1 - a, df) * sd / sqrt(pairs), sd the A/A's
+    `settle|<metric>` (df its pairs - 1) else the pairs' own (df pairs - 1), at least SETTLE_FLOOR; plus a side with no settle.
     Returns (readings {metric: {...}}, [why unresolved])"""
     D = settle_diffs(pairs)
+    a = ALPHA["settle"] / len(SETTLE_METRICS)
     out, why = {}, []
     for m in SETTLE_METRICS:
         d = D[m]
@@ -483,46 +567,101 @@ def settle_reading(pairs, noise, k):
         mean = sum(d) / len(d)
         sdn = ((noise or {}).get("sd") or {}).get(("settle", m))
         own_sd = sd(d)   # (0 is a spread: a constant move in every pair is read against the floor, never an infinite tolerance)
-        tol = Z95 * sdn / math.sqrt(len(d)) if sdn is not None else t95(len(d) - 1) * (float("inf") if own_sd is None else own_sd) / math.sqrt(len(d))
+        if sdn is not None:
+            tol = t_q(1 - a, (aa_pairs or (noise or {}).get("pairs") or 2) - 1) * sdn / math.sqrt(len(d))
+        else:
+            tol = t_q(1 - a, len(d) - 1) * (float("inf") if own_sd is None else own_sd) / math.sqrt(len(d))
         tol = max(SETTLE_FLOOR[m], tol)
         worse = mean > tol
         out[m] = {"d": round(mean, 1), "tol": None if math.isinf(tol) else round(tol, 1), "pairs": len(d), "from": "aa" if sdn is not None else "pairs", "reading": "worse" if worse else "within noise"}
         if worse:
             unit = "points" if m == "capped" else "ms"
-            why.append(f"settle {'capped share' if m == 'capped' else 'done ' + m}: the candidate's {mean:+.0f} {unit} over base's (tolerance {tol:.0f}): its page "
+            name = {"capped": "capped share", "arrive90": "arrive p90"}.get(m, "done " + m)
+            why.append(f"settle {name}: the candidate's {mean:+.0f} {unit} over base's (tolerance {tol:.0f}, one-sided {a:.3f}): its page "
                        "took longer to go quiet, a tail the rig settles away untimed and that lands on the other side's jumps")
-    cap = []
-    for p in pairs:
-        if design_of_pair(p) < 3:
-            continue
-        b, c = settle_of(p["base"]), settle_of(p["cand"])
-        if b is None or c is None:
-            cap.append(f"{p['n']} no settle recorded on {'base' if b is None else 'cand'}")
-        elif c["capped"] - b["capped"] > SETTLE_CAP_POINTS:
-            cap.append(f"{p['n']} cand {c['capped']:.0f}% vs base {b['capped']:.0f}%")
-    if cap:
-        why.append(f"settle: the candidate's share of settles at the {SETTLE_CAP_MS // 1000} s cap is more than {SETTLE_CAP_POINTS:.0f} points above base's, "
-                   f"or a side recorded none (pair: {'; '.join(cap)})")
+    none = [f"{p['n']} {s}" for p in pairs if design_of_pair(p) >= 3 for s in SIDES if settle_of(p[s]) is None]
+    if none:
+        why.append(f"settle: no settle recorded (pair side: {', '.join(none)})")
     return out, why
+
+
+def order_reading(pairs, noise):
+    """(design >= 2) THE DATE ORDER, a TRIPWIRE: (reading or None, why or None). Two-sided at ALPHA["order"]: t(1 - a/2, df) * sd /
+    sqrt(pairs), sd the A/A's `dateorder|hl` (df its pairs - 1) else the pairs' own (df pairs - 1), at least ORDER_FLOOR"""
+    og = order_gaps(pairs)
+    if len(og) < 2:
+        return None, None
+    m = sum(og) / len(og)
+    sdn = (noise or {}).get("sd", {}).get(("dateorder", "hl")) if noise else None
+    q = t_q(1 - ALPHA["order"] / 2, ((noise.get("pairs") or 2) - 1) if sdn is not None else len(og) - 1)
+    spread = sdn if sdn is not None else (float("inf") if sd(og) is None else sd(og))
+    tol = max(ORDER_FLOOR, q * spread / math.sqrt(len(og)))
+    mde = (q + Z80) * spread / math.sqrt(len(og))
+    pc = lambda x: None if math.isinf(x) else round(100.0 * (math.exp(x) - 1), 1)  # noqa: E731
+    order = {"d": round(m, 4), "dPct": pc(m), "tol": None if math.isinf(tol) else round(tol, 4), "tolPct": pc(tol), "detectablePct": pc(max(tol, mde)),
+             "pairs": len(og), "from": "aa" if sdn is not None else "pairs", "alpha": ALPHA["order"], "estimator": "hodges-lehmann log(ms), pair-blocked"}
+    why = (f"date order: the candidate's second-vs-first shift differs from base's by {f1(order['dPct'])}% (tolerance {f0(order['tolPct'])}%, two-sided "
+           f"{ALPHA['order']}): one build's tail is billed to the other's jumps") if abs(m) > tol else None
+    return order, why
+
+
+def tripwires(good, noise, design, ext, asked):
+    """THE TRIPWIRES of the date turns, under ONE budget (ALPHA_TOTAL, split in ALPHA): the date order (design >= 2, date graded),
+    the pooled share (design >= 2, date asked), the settle and the pooled timeouts (design >= 3, date asked). Returns
+    {"unresolved": [why], "tripped": [rule], "order", "settle", "lines"}; every one is UNRESOLVED (MORE), never a WORSE or a gain"""
+    un, tripped, lines, order, settle = [], [], [], None, {}
+    if design >= 2 and "date" in ext:
+        order, why = order_reading(good, noise)
+        if order:
+            lines += ["", f"date ORDER (a TRIPWIRE, not a guarantee; cand - base of the second-vs-first shift of log(ms), Hodges-Lehmann per side, the mean over "
+                      f"{order['pairs']} pairs): {order['d']:+.3f} ({f1(order['dPct'])}%), tolerance {order['tol'] if order['tol'] is not None else float('inf'):.3f} "
+                      f"(+-{f0(order['tolPct'])}%, {order['from']}, two-sided {ALPHA['order']}); detectable at 80% power: about {f0(order['detectablePct'])}% on one side's second jumps"]
+        else:
+            lines += ["", f"date ORDER: not read (fewer than 2 pairs with {ORDER_MIN} quiet jumps of each order a side)"]
+        if why:
+            un.append(why)
+            tripped.append("order")
+    if design >= 3 and "date" in asked:
+        settle, s_why = settle_reading(good, noise, len(good))
+        if s_why:
+            un.extend(s_why)
+            tripped.append("settle")
+        to_why = timeouts_why(good)
+        if to_why:
+            un.append(f"date: {to_why}")
+            tripped.append("timeouts")
+        if settle:
+            lines += ["", f"THE SETTLE (veto-only, one test at {ALPHA['settle']}: each metric one-sided at {ALPHA['settle'] / len(SETTLE_METRICS):.3f}; per pair cand - base, the mean): " + "; ".join(
+                f"{m_} {x['d']:+.0f}{' points' if m_ == 'capped' else ' ms'} (tol {f0(x['tol'])}, {x['from']}) {x['reading']}" for m_, x in settle.items())]
+        lines += turn_lines(good)
+    sw_why = share_why(good) if design >= 2 and "date" in asked else None
+    if sw_why:
+        un.append(f"date: {sw_why}")
+        tripped.append("share")
+    if design >= 2 and "date" in asked:
+        lines += ["", f"THE TRIPWIRES' BUDGET: a same-build A/B is MORE from them at most {ALPHA_TOTAL:.0%} of the time (Bonferroni: settle {ALPHA['settle']}, "
+                  f"order {ALPHA['order']}, share {ALPHA['share']}, timeouts {ALPHA['timeouts']}); tripped: {', '.join(tripped) or 'none'}"]
+    return {"unresolved": un, "tripped": tripped, "order": order, "settle": settle, "lines": lines}
 
 
 def turn_lines(pairs):
     """(design >= 3) THE TURNS per pair and side, for the table: jumps, not quiet (share rule's count), alone, timeouts, settle
-    done p50 / p90, capped share; and the rig-meta turn facts (taken, stopped, skipped, settleSec, settleCapped, waitSec)"""
+    done p50 / p90, arrive p90, capped share; and the rig-meta turn facts (taken, stopped, skipped, settleSec, settleCapped, waitSec)"""
     L = ["", "THE TURNS (design 3; per side: date jumps stamped; not quiet of the share rule; alone; turns it waited out the other side's "
-         f"({TURN_WAIT_MS // 1000} s); settle done p50 / p90 ms; settles at the {SETTLE_CAP_MS // 1000} s cap; rig-meta taken / stopped / skipped, settleSec, settleCapped, waitSec):", "",
-         "| pair | side | jumps | not quiet | alone | waited out | settle done p50 / p90 | capped | taken / stopped / skipped | settleSec | settleCapped | waitSec |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         f"({TURN_WAIT_MS // 1000} s, rows or rig-meta); settle done p50 / p90 and arrive p90 ms; settles at the {SETTLE_CAP_MS // 1000} s cap; rig-meta taken / stopped / skipped, settleSec, settleCapped, waitSec):", "",
+         "| pair | side | jumps | not quiet | alone | waited out | settle done p50 / p90 | arrive p90 | capped | taken / stopped / skipped | settleSec | settleCapped | waitSec |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for p in pairs:
         if design_of_pair(p) < 3:
             continue
         for s in SIDES:
             st, sq, m = settle_of(p[s]), not_quiet_share(p, s), side_turns(p, s)
             nq = "-" if not sq else "%d of %d" % sq
-            sp = "-" if not st else "%.0f / %.0f" % (st["p50"], st["p90"])
+            sp = "-" if not st else f"{f0(st['p50'])} / {f0(st['p90'])}"
+            sa = "-" if not st else f0(st["arrive90"])
             sc = "-" if not st else "%.0f%%" % st["capped"]
             L.append(f"| {p['n']} | {s} | {len(stamps_of(p[s]))} | {nq} | {sum(1 for t in stamps_of(p[s]) if t.get('alone'))} | "
-                     f"{timeouts_of(p[s])} | {sp} | {sc} | "
+                     f"{timeouts_side(p, s)} | {sp} | {sa} | {sc} | "
                      f"{m.get('taken', '-')} / {m.get('stopped', '-')} / {m.get('skipped', '-')} | {m.get('settleSec', '-')} | {m.get('settleCapped', '-')} | {m.get('waitSec', '-')} |")
     return L
 
@@ -1001,45 +1140,10 @@ def run_ab(pairs, device, noise, min_pairs):
     no_meta = [p["n"] for p in pairs if p.get("noMeta")]
     if no_meta:  # (a pair with no pair.json: its mix and the triggers it asked are not known, so the run is never read as core)
         unresolved.append(f"pair.json missing on pair {', '.join(no_meta)}: the mix and the triggers asked are not known")
-    order = None
-    if design >= 2 and "date" in ext:
-        # THE DATE ORDER, A TRIPWIRE (design >= 2): base's and the candidate's shift of log(ms) jumping second vs first (hl_log),
-        # per pair. A build whose own tail lands on the other side's next jump moves it; past its two-sided 95% tolerance,
-        # UNRESOLVED (never an ARM). It catches a large cross-billing, not a small one: the settle and the timeouts carry the weight
-        og = order_gaps(good)
-        if len(og) >= 2:
-            m = sum(og) / len(og)
-            sdn = (noise or {}).get("sd", {}).get(("dateorder", "hl")) if noise else None
-            q = t975((noise.get("pairs") or 2) - 1) if sdn is not None else t975(len(og) - 1)
-            spread = sdn if sdn is not None else (float("inf") if sd(og) is None else sd(og))
-            tol = max(ORDER_FLOOR, q * spread / math.sqrt(len(og)))
-            mde = (q + Z80) * spread / math.sqrt(len(og))
-            pc = lambda x: None if math.isinf(x) else round(100.0 * (math.exp(x) - 1), 1)  # noqa: E731
-            order = {"d": round(m, 4), "dPct": pc(m), "tol": None if math.isinf(tol) else round(tol, 4), "tolPct": pc(tol), "detectablePct": pc(max(tol, mde)),
-                     "pairs": len(og), "from": "aa" if sdn is not None else "pairs", "estimator": "hodges-lehmann log(ms), pair-blocked"}
-            lines += ["", f"date ORDER (a TRIPWIRE, not a guarantee; cand - base of the second-vs-first shift of log(ms), Hodges-Lehmann per side, the mean over "
-                      f"{len(og)} pairs): {m:+.3f} ({f1(order['dPct'])}%), tolerance {tol:.3f} (+-{f0(order['tolPct'])}%, {order['from']}); "
-                      f"detectable at 80% power: about {f0(order['detectablePct'])}% on one side's second jumps"]
-            if abs(m) > tol:
-                unresolved.append(f"date order: the candidate's second-vs-first shift differs from base's by {f1(order['dPct'])}% (tolerance {f0(order['tolPct'])}%): one build's tail is billed to the other's jumps")
-        else:
-            lines += ["", f"date ORDER: not read (fewer than 2 pairs with {ORDER_MIN} quiet jumps of each order a side)"]
-    settle = {}
-    if design >= 3 and "date" in asked:
-        # THE SETTLE (veto-only) and THE TIMEOUTS (design 3): a candidate whose page takes longer to go quiet, or whose turns the
-        # other side waits out, is never an ARM
-        settle, s_why = settle_reading(good, noise, k)
-        unresolved.extend(s_why)
-        to_why = timeouts_why(good)
-        if to_why:
-            unresolved.append(f"date: {to_why}")
-        if settle:
-            lines += ["", "THE SETTLE (veto-only; per pair cand - base, the mean; one-sided 95% tolerance): " + "; ".join(
-                f"{m_} {x['d']:+.0f}{' points' if m_ == 'capped' else ' ms'} (tol {f0(x['tol'])}, {x['from']}) {x['reading']}" for m_, x in settle.items())]
-        lines += turn_lines(good)
-    sw_why = share_why(good) if design >= 2 and "date" in asked else None
-    if sw_why:
-        unresolved.append(f"date: {sw_why}")
+    tw = tripwires(good, noise, design, ext, asked)   # (the date turns' tripwires, one budget)
+    unresolved.extend(tw["unresolved"])
+    lines += tw["lines"]
+    order, settle = tw["order"], tw["settle"]
     not_graded = {t: why_not[t] for t in asked if why_not.get(t)}
     for t, why in not_graded.items():  # asked and not graded: never an ARM
         unresolved.append(f"{t} not graded: {why}")
@@ -1141,7 +1245,7 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
-           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "dateOrder": order, "settle": settle, "vetoOnly": list(own_ext),
+           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "dateOrder": order, "settle": settle, "tripped": tw["tripped"], "vetoOnly": list(own_ext),
            "otherCounts": {key: {kk: x[kk] for kk in ("cand", "base", "d", "perPair", "reading", "decidedBy")} for key, x in xcounts.items()}, "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
@@ -1185,6 +1289,135 @@ def load_lines(facts):
         w = facts["packsWaitSec"]
         out.append(f"device packs on a new profile: held after {w['min']:.0f}-{w['max']:.0f} s (median {w['median']:.0f} s), before anything was timed")
     return out
+
+
+def swap_pair(p):
+    """the pair with its two sides exchanged (rows, rig-meta sides, slots, unreliable): a same-build pair read the other way round"""
+    q, meta = dict(p), dict(p["meta"])
+    q["base"], q["cand"] = p["cand"], p["base"]
+    for key in ("sides", "slots"):
+        if isinstance(meta.get(key), dict):
+            meta[key] = {**meta[key], "base": meta[key].get("cand"), "cand": meta[key].get("base")}
+    q["meta"] = meta
+    if isinstance(p.get("unreliable"), dict):
+        q["unreliable"] = {"base": p["unreliable"].get("cand"), "cand": p["unreliable"].get("base")}
+    return q
+
+
+def tripwire_run(pairs, noise):
+    """the date turns' tripwires (and the 25% turns gate) of one run read as an A/B: [rule tripped, ...]"""
+    good = [p for p in pairs if p["ok"]]
+    mark_quiet(good)
+    gr = gradable(good)
+    ext = tuple(t for t in EXTRA if gr.get(t) is None)
+    asked = asked_of(good)
+    tw = tripwires(good, noise, design_of(good) or 1, ext, asked)
+    return tw["tripped"] + (["gate"] if "date" in asked and gr.get("date") and gr["date"] != "no scored switch" and "turns" in gr["date"] else [])
+
+
+def pseudo_ab(pairs, noise, n=200, seed=1):
+    """`--pseudo-ab N`: N pseudo-A/Bs of an A/A's pairs (each pair's sides swapped by a coin flip), their tripwires read; every MORE
+    from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget"}"""
+    rnd = random.Random(seed)
+    hit, per = 0, {}
+    for _ in range(n):
+        got = tripwire_run([swap_pair(p) if rnd.random() < 0.5 else p for p in pairs], noise)
+        hit += bool(got)
+        for r in set(got):
+            per[r] = per.get(r, 0) + 1
+    return {"runs": n, "falseMore": hit / n if n else None, "perRule": {r: c / n for r, c in sorted(per.items())}, "budget": ALPHA_TOTAL, "split": dict(ALPHA)}
+
+
+def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0, cand_done=0.0, cand_slow_turns=0, ms_sd=0.35):
+    """(self-check) k synthetic design-3 pairs of one build with realistic event rates: per side a browser factor, heavy-tailed
+    date jumps, settles capped at c_rate, overlaps (both sides at one step) and alone jumps (one side) at q_rate, timeouts at t_rate
+    (one side waits out the other: both rows overlapped), a coin-flip stopped side at each of 2 window ends (rig-meta). Effects:
+    base_second multiplies base's second-position jumps (cross-billing), cand_done adds to the candidate's settle-done,
+    cand_slow_turns adds turns per pair that base waited out"""
+    out = []
+    for i in range(k):
+        rows = {s: [] for s in SIDES}
+        bf = {s: math.exp(rnd.gauss(0, 0.15)) for s in SIDES}
+        sf = {s: math.exp(rnd.gauss(0, 0.2)) for s in SIDES}
+        slow = set(rnd.sample(range(n), min(n, cand_slow_turns)))
+        for j in range(n):
+            ev = rnd.random()
+            overlap = ev < q_rate / 2
+            alone_side = rnd.choice(SIDES) if q_rate / 2 <= ev < q_rate else None
+            waiter = rnd.choice(SIDES) if rnd.random() < t_rate else ("base" if j in slow else None)
+            for s in SIDES:
+                first = (j % 2 == 0) == (s == "base")
+                ms = 150 * bf[s] * math.exp(rnd.gauss(0, ms_sd)) * (5 if rnd.random() < 0.03 else 1)
+                if s == "base" and not first:
+                    ms *= base_second
+                st = {"arrive": round(min(SETTLE_CAP_MS, 1000 * sf[s] * math.exp(rnd.gauss(0, 0.4)))), "done": round(min(SETTLE_CAP_MS, 1500 * sf[s] * math.exp(rnd.gauss(0, 0.4)) + (cand_done if s == "cand" else 0)))}
+                for key in ("arrive", "done"):
+                    if rnd.random() < c_rate:
+                        st[key] = SETTLE_CAP_MS
+                quiet = not (overlap or waiter)
+                t = {"design": 3, "first": first, "quiet": quiet, "alone": alone_side == s, "overlapMs": 0 if quiet else 300, "settleMs": st, "waitedMs": 45000 if waiter == s else 900}
+                if waiter == s:
+                    t["why"] = "the other side did not answer in 45 s"
+                rows[s].append({"surface": "charts", "trigger": "date", "board": "range", "ms": round(ms), "status": "shown", "charts": [], "turn": t})
+        stopped = {s: 0 for s in SIDES}
+        for _end in range(2):
+            u = rnd.random()
+            if u < 0.8:
+                stopped[rnd.choice(SIDES)] += 1
+            elif u < 0.9:
+                stopped["base"] += 1
+                stopped["cand"] += 1
+        out.append({"n": str(i + 1), "base": rows["base"], "cand": rows["cand"], "ok": True, "why": [], "unreliable": {},
+                    "meta": {"mix": "all", "triggers": ["date"], "design": 3, "sides": {s: {"meta": {"turns": {"stopped": stopped[s]}}} for s in SIDES}}})
+    return out
+
+
+def sim_noise(pairs):
+    """(self-check) the tripwires' A/A noise of synthetic same-build pairs, as run_aa keeps it"""
+    mark_quiet(pairs)
+    sdd = {("settle", m): rms(v) for m, v in settle_diffs(pairs).items() if len(v) >= 2}
+    og = order_gaps(pairs)
+    if len(og) >= 2:
+        sdd[("dateorder", "hl")] = rms(og)
+    return {"pairs": len(pairs), "mix": "all", "design": 3, "sd": sdd}
+
+
+def budget_self_check(seeds=300) -> int:
+    """THE TRIPWIRES' ONE BUDGET held: over `seeds` seeded same-build A/Bs (k 8-12 pairs, 16-24 date jumps a side, alone/overlap
+    2-5%, timeouts 1-3%, capped settles 2-30%, a coin-flip stopped side at each window end) the share that comes out MORE from any
+    tripwire is <= ALPHA_TOTAL, read on the pairs' own spread and with an A/A of the same model; and a real regression is caught"""
+    fails, rates = [], {}
+    aa = sim_noise(sim_pairs(random.Random(99), 8, 20))   # (the power cases' A/A: their own rates)
+    for mode in ("own spread", "an 8-pair A/A of the same rates"):
+        hit, per = 0, {}
+        for sd_ in range(seeds):
+            r = random.Random(sd_ * 7919 + (1 if mode != "own spread" else 0))
+            ev = {"q_rate": r.uniform(0.02, 0.05), "t_rate": r.uniform(0.01, 0.03), "c_rate": r.uniform(0.02, 0.30)}
+            k, n = r.choice((8, 10, 12)), r.choice((16, 20, 24))   # (the A/A as long as the A/B: as many jumps a side)
+            noise = None if mode == "own spread" else sim_noise(sim_pairs(random.Random(r.random()), 8, n, **ev))
+            got = tripwire_run(sim_pairs(r, k, n, **ev), noise)
+            hit += bool(got)
+            for x in set(got):
+                per[x] = per.get(x, 0) + 1
+        rates[mode] = (hit / seeds, {x: round(c / seeds, 3) for x, c in sorted(per.items())})
+        if hit / seeds > ALPHA_TOTAL:
+            fails.append(f"same-build A/Bs ({mode}): {hit / seeds:.1%} MORE from the tripwires, over the budget {ALPHA_TOTAL:.0%} (per rule {rates[mode][1]})")
+    power = {}
+    for name, kw, rule, want in (("cross-billing, base's second jumps 40% slower", {"base_second": 1.4}, "order", 0.8),
+                                 ("the candidate's settle-done 1500 ms longer", {"cand_done": 1500.0}, "settle", 0.9),
+                                 ("base waited out 2 more of the candidate's turns a pair", {"cand_slow_turns": 2}, "timeouts", 0.8)):
+        got = 0
+        for sd_ in range(60):
+            r = random.Random(50000 + sd_)
+            got += rule in tripwire_run(sim_pairs(r, 10, 20, q_rate=0.035, t_rate=0.02, c_rate=0.1, **kw), aa)
+        power[name] = got / 60
+        if got / 60 < want:
+            fails.append(f"power: {name}: {rule} tripped in {got / 60:.0%} of 60 runs, wanted >= {want:.0%}")
+    for f in fails:
+        print("self-check FAILED:", f)
+    print(f"verdict self-check (the tripwires' budget {ALPHA_TOTAL:.0%}): same-build false MORE "
+          + "; ".join(f"{m} {v[0]:.1%} {v[1]}" for m, v in rates.items()) + "; power " + "; ".join(f"{n_} {v:.0%}" for n_, v in power.items()))
+    return 1 if fails else 0
 
 
 def self_check() -> int:
@@ -1475,7 +1708,7 @@ def extra_self_check() -> int:
         ("design 3, a fifth of each side NOT quiet and those 900 ms slower on the candidate (never graded)", mk(edit=turns3(notq_every=5, notq_slow=900.0)), n_all3, ("ARM",),
          lambda o, L: not any(w.startswith("date ") for w in o["worse"]) and "date" not in o["notGraded"]),
         ("design 3, the candidate's not-quiet share 20 points above base's (under the 25% gate)", mk(edit=turns3(notq_every=5, sides=("cand",))), n_all3, ("MORE",),
-         lambda o, L: any("shares of date jumps NOT quiet" in x for x in o["unresolved"])),
+         lambda o, L: any("NOT quiet (overlapped or alone)" in x for x in o["unresolved"])),
         ("design 3, 8 quiet date jumps a side of 10 (MIN_EXTRA met)", mk(n_date=10, edit=turns3(notq_every=5)), n_all3, ("ARM", "NO-ARM", "MORE"), lambda o, L: "date" not in o["notGraded"]),
         ("design 3, 7 quiet date jumps a side of 9 (MIN_EXTRA counts quiet ones)", mk(n_date=9, edit=turns3(notq_every=5, notq_first=True)), n_all3, ("MORE",), lambda o, L: "fewer than" in o["notGraded"].get("date", "")),
         ("design 3, base's jumps in second position 40 ms slower (cross-billing)", mk(edit=turns3(base_second=40.0)), n_all3, ("MORE",), lambda o, L: any(x.startswith("date order") for x in o["unresolved"])),
@@ -1486,17 +1719,21 @@ def extra_self_check() -> int:
         ("design 3, the candidate's settle-done 1500 ms longer, no A/A (the pairs' own spread)", mk(edit=turns3(cand_done=1500.0)), None, ("MORE",),
          lambda o, L: any(x.startswith("settle done p50") for x in o["unresolved"]) and o["settle"]["p50"]["from"] == "pairs"),
         ("design 3, the candidate's settle-done 50 ms longer (under the floor)", mk(edit=turns3(cand_done=50.0)), n_all3, ("ARM",), lambda o, L: not any(x.startswith("settle") for x in o["unresolved"])),
-        ("design 3, every 4th arrival settle of the candidate at the cap", mk(edit=turns3(cand_cap_every=4)), n_all3, ("MORE",), lambda o, L: any("at the 8 s cap" in x for x in o["unresolved"])),
+        ("design 3, every 4th arrival settle of the candidate at the cap", mk(edit=turns3(cand_cap_every=4)), n_all3, ("MORE",), lambda o, L: any(x.startswith("settle capped share") for x in o["unresolved"])),
         ("design 3, one arrival settle of the candidate a pair at the cap (2 points: at the floor)", mk(edit=turns3(cand_cap_every=30)), n_all3, ("ARM",),
          lambda o, L: not any(x.startswith("settle") for x in o["unresolved"])),
         ("design 3, no settle recorded on the candidate", mk(edit=lambda p: (turns3()(p), [r["turn"].pop("settleMs") for r in p["cand"] if r["trigger"] == "date"])), n_all3, ("MORE",),
-         lambda o, L: any("no settle recorded on cand" in x for x in o["unresolved"])),
+         lambda o, L: any("no settle recorded" in x and "1 cand" in x for x in o["unresolved"])),
         ("design 3, base waited out the candidate's turn on every 8th jump", mk(edit=turns3(why_every=8)), n_all3, ("MORE",), lambda o, L: any("waited the whole 45 s" in x for x in o["unresolved"])),
-        ("design 3, the candidate waited out base's turn on every 8th jump", mk(edit=turns3(why_every=8, why_side="cand")), n_all3, ("MORE",), lambda o, L: any("waited the whole 45 s" in x for x in o["unresolved"])),
+        ("design 3, the candidate waited out base's turn on every 8th jump (base's slowest censored: one-sided, never MORE)", mk(edit=turns3(why_every=8, why_side="cand")), n_all3, ("ARM",),
+         lambda o, L: not any("waited the whole" in x for x in o["unresolved"])),
         ("design 3, base's one look of a lost side (in 0 s) on every 8th jump: no timeout", mk(edit=turns3(why_every=8, why="the other side did not answer in 0 s")), n_all3, ("ARM",),
          lambda o, L: not any("waited the whole" in x for x in o["unresolved"])),
-        ("design 3, the candidate's every 5th jump taken alone (stamped quiet)", mk(edit=turns3(alone_every=5)), n_all3, ("MORE",), lambda o, L: any("shares of date jumps NOT quiet" in x for x in o["unresolved"])),
-        ("design 3, base stopped at 4 turns (the candidate's stage-end jumps)", mk(edit=turns3(peer_stopped={"base": 4})), n_all3, ("MORE",), lambda o, L: any("shares of date jumps NOT quiet" in x for x in o["unresolved"])),
+        ("design 3, the candidate's every 5th jump taken alone (stamped quiet)", mk(edit=turns3(alone_every=5)), n_all3, ("MORE",), lambda o, L: any("NOT quiet (overlapped or alone)" in x for x in o["unresolved"])),
+        ("design 3, base stopped at 4 turns (a coin flip at a window's end: not counted)", mk(edit=turns3(peer_stopped={"base": 4})), n_all3, ("ARM",), lambda o, L: not any("NOT quiet" in x for x in o["unresolved"])),
+        ("design 3, base's 3 timeouts a pair only in rig-meta turns.why (their jumps wrote no row)",
+         mk(edit=lambda p: (turns3()(p), p["meta"].setdefault("sides", {}).update({"base": {"meta": {"turns": {"why": {"the other side did not answer in 45 s": 3, "the other side has gone": 2}}}}}))),
+         n_all3, ("MORE",), lambda o, L: any("waited the whole 45 s" in x for x in o["unresolved"])),
         ("design 3, both sides stopped at 4 turns (equal)", mk(edit=turns3(peer_stopped={"base": 4, "cand": 4})), n_all3, ("ARM",), lambda o, L: not any("shares" in x for x in o["unresolved"])),
         ("design 3, base's jumps in second position 15 ms slower (the order tripwire's power)", mk(edit=turns3(base_second=15.0)), n_all3, ("MORE",), lambda o, L: any(x.startswith("date order") for x in o["unresolved"])),
         ("design 3, an A/B of the same build (the order tripwire quiet)", mk(0.0, u=U1, edit=turns3(aa_settle=True)), n_all3, ("ARM", "NO-ARM", "MORE"), lambda o, L: not any(x.startswith(("date order", "settle", "date: one side")) for x in o["unresolved"]))):
@@ -1527,7 +1764,7 @@ def extra_self_check() -> int:
 def main() -> int:
     a = sys.argv[1:]
     if a == ["--self-check"]:
-        return max(self_check(), extra_self_check())
+        return max(self_check(), extra_self_check(), budget_self_check())
     if not a or a[0].startswith("--"):
         print(__doc__)
         return 2
@@ -1542,6 +1779,17 @@ def main() -> int:
     if design is None:
         print(f"the pairs of {root} are of two rig designs (pair.json design: {sorted({int(p['meta'].get('design') or 1) for p in pairs if not p.get('noMeta')})}): never read together")
         return 2
+    if "--pseudo-ab" in a:
+        nf = opt("--noise")
+        noise = load_noise(nf, device, mix_of(pairs), design) if nf else None
+        res = pseudo_ab(pairs, noise, int(opt("--pseudo-ab", "200")), int(opt("--seed", "1")))
+        print(f"pseudo-A/Bs of {root} ({device}, rig design {design}, noise {'from ' + nf if noise else 'the pairs own spread'}): {res['runs']} runs, "
+              f"false MORE from the tripwires {res['falseMore']:.1%} (budget {ALPHA_TOTAL:.0%}); per rule: "
+              + (", ".join(f"{r} {v:.1%}" for r, v in res["perRule"].items()) or "none") + f"; split {res['split']}")
+        if opt("--json"):
+            with open(opt("--json"), "w", encoding="utf-8", newline="\n") as f:
+                json.dump(res, f, indent=1)
+        return 0 if res["falseMore"] is not None and res["falseMore"] <= ALPHA_TOTAL else 4
     if "--aa" in a:
         code, lines, out = run_aa(pairs, device, minutes)
     else:

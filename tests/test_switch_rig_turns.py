@@ -184,11 +184,16 @@ def test_min_extra_is_counted_on_quiet_jumps():
     assert V.gradable(good).get("date") is None
 
 
-def test_the_share_rule_flags_past_ten_points():
-    assert V.share_why([_p3(1, notq=(0, 5), cand_notq=(0, 5, 10))]) is None          # 10% vs 15%: 5 points
-    assert V.share_why([_p3(1, notq=(), cand_notq=(0, 5, 10))]) is not None          # 0% vs 15%
-    assert V.share_why([_p3(1, notq=(), cand_notq=(0, 5))]) is None                  # 0% vs 10%: not past 10
-    assert V.TURN_SHARE_POINTS == 10.0
+def test_the_share_rule_is_pooled_over_the_pairs_never_one_pair():
+    # round 4: one pair 3 jumps apart (15 points: round 3 fired) is no rule; the swap test needs the pairs to agree
+    assert V.share_why([_p3(1, cand_notq=(0, 5, 10))] + [_p3(i + 2) for i in range(7)]) is None
+    # every pair's candidate 1 jump more: 8 of 8 agree (swap p 1/256), the sum 8 >= SHARE_MIN_EXCESS
+    assert V.share_why([_p3(i + 1, cand_notq=(0,)) for i in range(8)]) is not None
+    # one-sided: base the more contended favours base, never MORE
+    assert V.share_why([_p3(i + 1, notq=(0,), cand_notq=()) for i in range(8)]) is None
+    # the sum must reach SHARE_MIN_EXCESS: 2 pairs of 1 each (swap p 1/4 too) is not enough
+    assert V.share_why([_p3(i + 1, cand_notq=(0,)) for i in range(2)]) is None
+    assert V.SHARE_MIN_EXCESS == 3 and V.ALPHA["share"] == 0.015
 
 
 def test_the_date_order_gap_is_cand_minus_base_of_the_second_vs_first_log_shift():
@@ -219,17 +224,21 @@ def test_the_rigs_cap_and_wait_are_the_verdicts():
     assert "the other side did not answer in ${Math.round(waitMs / 1000)} s" in lib, "timed_out() reads this sentence"
 
 
-def test_the_settle_of_a_side_and_its_cap_share():
-    p = _p3(1, settle=lambda s, j: (8000 if j % 4 == 0 else 900, 1500 + 10 * j))
+def test_the_settle_of_a_side_its_cap_share_and_times_under_the_cap():
+    p = _p3(1, settle=lambda s, j: (8000 if j % 4 == 0 else 900 + j, 1500 + 10 * j))
     st = V.settle_of(p["base"])
     assert st["n"] == 20 and st["capped"] == 12.5 and st["p50"] == pytest.approx(1595.0)
+    assert st["arrive90"] < 8000, "the times are read under the cap: a capped settle is counted by `capped` alone"
     assert V.settle_of(_p3(1, settle=lambda s, j: None)["base"]) is None
+    every = V.settle_of(_p3(1, settle=lambda s, j: (8000, 8000))["base"])
+    assert every["capped"] == 100.0 and every["p90"] is None and every["arrive90"] is None
 
 
 @pytest.mark.parametrize("cand_settle, why", [
     (lambda j: (1000, 2700), "settle done p50"),                         # the candidate's tail 1500 ms longer
-    (lambda j: (8000 if j % 4 == 0 else 1000, 1200), "at the 8 s cap"),  # 12.5 points of capped settles over base's 0
-    (lambda j: None, "no settle recorded on cand"),
+    (lambda j: (2600, 1200), "settle arrive p90"),                       # (round 4, R3-4) its range presses' tail before the hand-over
+    (lambda j: (8000 if j % 4 == 0 else 1000, 1200), "settle capped share"),  # 12.5 points of capped settles over base's 0, every pair
+    (lambda j: None, "no settle recorded"),
 ])
 def test_the_settle_is_unresolved_when_the_candidate_is_worse(cand_settle, why):
     pairs = [_p3(i + 1, settle=lambda s, j, i=i: (1000 + 7 * i, 1200 + 5 * i) if s == "base" else cand_settle(j)) for i in range(8)]
@@ -240,44 +249,84 @@ def test_the_settle_is_unresolved_when_the_candidate_is_worse(cand_settle, why):
 
 def test_the_settle_reads_the_aa_noise_and_never_a_gain():
     pairs = [_p3(i + 1, settle=lambda s, j: (1000, 1200 + (300 if s == "cand" else 0))) for i in range(8)]
-    r, w = V.settle_reading(pairs, {"sd": {("settle", "p50"): 2000.0}}, 8)   # an A/A this noisy: 300 ms is within it
+    r, w = V.settle_reading(pairs, {"pairs": 8, "sd": {("settle", "p50"): 2000.0}}, 8)   # an A/A this noisy: 300 ms is within it
     assert r["p50"]["from"] == "aa" and r["p50"]["reading"] == "within noise" and not any("done p50" in x for x in w)
-    r, w = V.settle_reading(pairs, {"sd": {("settle", "p50"): 100.0}}, 8)
+    r, w = V.settle_reading(pairs, {"pairs": 8, "sd": {("settle", "p50"): 100.0}}, 8)
     assert r["p50"]["reading"] == "worse"
     better = [_p3(i + 1, settle=lambda s, j: (1000, 1200 - (300 if s == "cand" else 0))) for i in range(8)]
     assert V.settle_reading(better, None, 8)[1] == []
 
 
-def test_the_timeouts_one_side_waiting_out_the_other_more_often():
-    to = lambda side, every: (lambda s, j: "the other side did not answer in 45 s" if s == side and j % every == 0 else None)  # noqa: E731
-    assert V.timeouts_why([_p3(1, why=to("base", 10))]) is not None                # 2 vs 0: past 1
-    assert V.timeouts_why([_p3(1, why=to("base", 20))]) is None                    # 1 vs 0: not past 1
-    assert V.timeouts_why([_p3(1, why=to("base", 7))]) is not None                 # 3 vs 0
-    assert V.timeouts_why([_p3(1, why=to("cand", 7))]) is not None                 # the reverse too
-    lost = lambda s, j: "the other side did not answer in 0 s" if s == "base" else None  # noqa: E731
-    assert V.timeouts_why([_p3(1, why=lost)]) is None, "a lost side's one look is not a timeout"
-    assert V.TIMEOUT_EXCESS == 1
-
-
-def test_the_share_rule_counts_alone_and_the_peers_stopped_turns():
-    assert V.share_why([_p3(1, alone=lambda s, j: s == "cand" and j % 5 == 0)]) is not None   # 4 of 20 alone = 20 points
-    assert V.share_why([_p3(1, stopped={"base": 3})]) is not None                             # 3 of 20 at a turn base was stopped at
-    assert V.share_why([_p3(1, stopped={"base": 3, "cand": 3})]) is None
-    assert V.not_quiet_share(_p3(1, stopped={"base": 30}), "cand") == (20, 20), "capped at the jumps"
-    assert V.not_quiet_share(_p3(1, stopped={"base": 3}), "cand") == (3, 20), "the PEER's stopped turns are this side's stage-end jumps"
-    assert V.not_quiet_share(_p3(1, stopped={"base": 3}), "base") == (0, 20)
-
-
-def test_the_per_pair_cap_rule_alone():
-    # one pair's candidate at the cap on a quarter of its settles, the A/A this noisy that the mean rule cannot see it
+def test_one_pairs_caps_are_no_rule_the_mean_reads_them():
+    # round 4: round 3's per-pair +10-point capped rule is gone (it fired on 14-89% of same builds); one pair at 25%, an A/A this
+    # noisy, is within noise
     pairs = [_p3(i + 1, settle=lambda s, j, i=i: (8000 if (i == 0 and s == "cand" and j % 2 == 0) else 1000, 1200)) for i in range(8)]
-    r, w = V.settle_reading(pairs, {"sd": {("settle", m): 1e6 for m in V.SETTLE_METRICS}}, 8)
-    assert r["capped"]["reading"] == "within noise" and any("at the 8 s cap" in x and "1 cand 25% vs base 0%" in x for x in w), w
+    r, w = V.settle_reading(pairs, {"pairs": 8, "sd": {("settle", m): 1e6 for m in V.SETTLE_METRICS}}, 8)
+    assert r["capped"]["reading"] == "within noise" and w == [], w
+
+
+def test_the_settle_test_spends_its_budget_split_over_its_metrics():
+    assert V.SETTLE_METRICS == ("p50", "p90", "arrive90", "capped")
+    assert sum(V.ALPHA.values()) == pytest.approx(V.ALPHA_TOTAL) and V.ALPHA_TOTAL == 0.10
+    # a mean move just past t(0.99, 7) * sd / sqrt(8) fires, just under does not (one-sided ALPHA["settle"] / 4)
+    q = V.t_q(1 - V.ALPHA["settle"] / 4, 7)
+    for shift, fired in ((q * 400 / 8 ** 0.5 * 1.02, True), (q * 400 / 8 ** 0.5 * 0.98, False)):
+        pairs = [_p3(i + 1, settle=lambda s, j: (1000, 1200 + (shift if s == "cand" else 0))) for i in range(8)]
+        r, _w = V.settle_reading(pairs, {"pairs": 8, "sd": {("settle", "p50"): 400.0}}, 8)
+        assert (r["p50"]["reading"] == "worse") is fired, (shift, r["p50"])
+
+
+def test_t_quantiles():
+    for p, df, want in ((0.975, 7, 2.365), (0.99, 11, 2.718), (0.995, 30, 2.750), (0.975, 1, 12.706), (0.99, 7, 2.998), (0.995, 7, 3.499)):
+        assert V.t_q(p, df) == pytest.approx(want, abs=2e-3), (p, df)
+
+
+def test_the_timeouts_pooled_one_sided_and_counted_from_rig_meta():
+    to = lambda side, js: (lambda s, j: "the other side did not answer in 45 s" if s == side and j in js else None)  # noqa: E731
+    assert V.timeouts_why([_p3(1, why=to("base", (0, 5, 10)))] + [_p3(i + 2) for i in range(7)]) is None, "one pair's run is no rule"
+    assert V.timeouts_why([_p3(i + 1, why=to("base", (0,))) for i in range(8)]) is not None        # 8 of 8 pairs, sum 8
+    assert V.timeouts_why([_p3(i + 1, why=to("cand", (0,))) for i in range(8)]) is None, "the reverse censors base's slowest: one-sided"
+    lost = lambda s, j: "the other side did not answer in 0 s" if s == "base" else None  # noqa: E731
+    assert V.timeouts_why([_p3(i + 1, why=lost) for i in range(8)]) is None, "a lost side's one look is not a timeout"
+    # (R3-3) a turn whose jump wrote no row: counted from rig-meta turns.why, the larger of the two
+    meta = [_p3(i + 1) for i in range(8)]
+    for p in meta:
+        p["meta"]["sides"] = {"base": {"meta": {"turns": {"why": {"the other side did not answer in 45 s": 2, "the other side has gone": 4}}}}}
+    assert V.timeouts_side(meta[0], "base") == 2 and V.timeouts_side(meta[0], "cand") == 0
+    assert V.timeouts_why(meta) is not None
+    assert V.TIMEOUT_MIN_EXCESS == 3 and V.ALPHA["timeouts"] == 0.015
+
+
+def test_the_share_counts_alone_never_the_peers_stopped_turns():
+    assert V.not_quiet_share(_p3(1, alone=lambda s, j: s == "cand" and j % 5 == 0), "cand") == (4, 20)
+    assert V.share_why([_p3(i + 1, alone=lambda s, j: s == "cand" and j % 5 == 0) for i in range(8)]) is not None
+    assert V.not_quiet_share(_p3(1, stopped={"base": 3}), "cand") == (0, 20), "which side is stopped at a window's end is a coin flip"
+    assert V.share_why([_p3(i + 1, stopped={"base": 3}) for i in range(8)]) is None
+
+
+def test_the_budget_holds_on_seeded_same_build_abs_and_a_regression_is_caught():
+    assert V.budget_self_check(120) == 0
+
+
+def test_pseudo_ab_reads_an_aa_as_same_build_abs(tmp_path):
+    import random
+    pairs = V.sim_pairs(random.Random(3), 8, 20)
+    got = V.pseudo_ab(pairs, None, n=40, seed=2)
+    assert got["runs"] == 40 and 0 <= got["falseMore"] <= 1 and got["budget"] == V.ALPHA_TOTAL
+    sw = V.swap_pair(pairs[0])
+    assert sw["base"] is pairs[0]["cand"] and sw["meta"]["sides"]["base"] == pairs[0]["meta"]["sides"]["cand"]
+    # the run each pseudo-A/B reads is the tripwires' own: a candidate's settle 1500 ms longer trips it, the same pairs turned round do not
+    bad = V.sim_pairs(random.Random(4), 8, 20, cand_done=1500.0)
+    assert "settle" in V.tripwire_run(bad, None)
+    assert "settle" not in V.tripwire_run([V.swap_pair(p) for p in bad], None), "one-sided: a faster candidate settle is never MORE"
+    # and the pseudo-A/Bs turn pairs round by coin flips: the effect cancels, where unswapped it would trip every run
+    assert V.pseudo_ab(bad, None, n=40, seed=2)["perRule"].get("settle", 0) < 0.5
 
 
 def test_the_order_check_is_described_as_a_tripwire():
     doc = V.__doc__
     assert "A TRIPWIRE, NOT A GUARANTEE" in doc and "THE SETTLE, VETO-ONLY" in doc and "THE TIMEOUTS" in doc
+    assert "THE TRIPWIRES' ONE BUDGET" in doc and "--pseudo-ab" in doc
     src = (RIG / "verdict.py").read_text(encoding="utf-8")
     assert "date ORDER (a TRIPWIRE, not a guarantee" in src, "the table says so too"
 
