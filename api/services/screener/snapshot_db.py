@@ -714,6 +714,27 @@ def prune_live_rows(session_ymd: int, *, busy_timeout_ms: int = 5000) -> int:
         return cur.rowcount or 0
 
 
+def drop_live_rows_of(days) -> int:
+    """Remove the overlay rows stamped with one of these ``YYYYMMDD`` days. Reads first: the write
+    lock is taken only when there is something to remove."""
+    from api.services.screener import live_tier
+    with connect() as conn:
+        try:
+            found = [r[0] for r in conn.execute(
+                f"SELECT DISTINCT live_session_ymd FROM {live_tier.LIVE_TABLE}") if r[0] in days]
+        except sqlite3.OperationalError as e:
+            if not _schema_refusal(e):
+                raise
+            return 0                                    # no live table yet: nothing was ever stamped
+    if not found:
+        return 0
+    with _WRITE_LOCK, connect() as conn:
+        cur = conn.execute(
+            f"DELETE FROM {live_tier.LIVE_TABLE} WHERE live_session_ymd IN ({','.join('?' * len(found))})", found)
+        conn.commit()
+        return cur.rowcount or 0
+
+
 def get_db_path() -> str:
     p = os.environ.get("SCREENER_DB_PATH")
     if p:
