@@ -647,6 +647,16 @@ def _one_row_per_company(days: dict) -> int:
     return gone
 
 
+def _guess(sym: str, ds: str, said: dict | None, today_str: str) -> dict | None:
+    """Yahoo's answer for `sym`, its own GUESS at a day replaced by the one picked for the whole site (`report_date`), so
+    this page and the stock's header name one day. What the company has confirmed, and "no date", stay as they are."""
+    if not said or said.get("confirmed") or not said.get("date"):
+        return said
+    from api.services import report_date
+    at = report_date.picked(sym, today_str)
+    return {**said, "date": at} if at and report_date.near(at, ds) else said
+
+
 def _resolve(days: dict, today_str: str | None, budget_s: float) -> Counter:
     stats = Counter()
     try:
@@ -692,7 +702,7 @@ def _resolve(days: dict, today_str: str | None, budget_s: float) -> Counter:
             sym = e["sym"]
             co = company.get(sym) or {}
             pr = press.get(sym) or {}
-            act = decide(ds, week, ds >= today_str, nasdaq.get(sym), yahoo.get(sym),
+            act = decide(ds, week, ds >= today_str, nasdaq.get(sym), _guess(sym, ds, yahoo.get(sym), today_str),
                          co.get("filings"), b == "tbd", pr.get("announced"),
                          bool(co.get("no_10q")), today_str, pr.get("history"))
             if act is None:
