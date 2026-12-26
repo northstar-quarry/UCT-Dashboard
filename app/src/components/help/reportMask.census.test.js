@@ -276,7 +276,7 @@ describe('the Terminal panels that print the member\'s book', () => {
 
   it('every code in PRIVATE_PANEL_CODES is a code in pages/terminal/functions.js', () => {
     expect(FUNCTIONS.length).toBeGreaterThan(50)
-    expect(PRIVATE_PANEL_CODES).toEqual(['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH'])
+    expect(PRIVATE_PANEL_CODES).toEqual(['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH', 'ASK'])
     for (const code of PRIVATE_PANEL_CODES) expect(byCode.has(code), `${code} is no longer a Terminal function: renamed or retired? Fix PRIVATE_PANEL_CODES in shot/shotMask.js`).toBe(true)
     expect(new Set(PRIVATE_PANEL_CODES).size).toBe(PRIVATE_PANEL_CODES.length)
   })
