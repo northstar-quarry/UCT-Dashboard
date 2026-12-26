@@ -1,7 +1,7 @@
 // "Report this" beside an error line (ReportThis.jsx, 2026-12-26): one press opens the report panel over the page with
 // the sentence the member was shown already in the box. On a page with no Help host it is a plain link to the
 // Support page's form.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ReportThis from './ReportThis'
 import { REPORT_THIS_HREF, REPORT_THIS_LABEL, reportWords } from './reportThisWords'
@@ -50,6 +50,16 @@ describe('with the Help host on the page', () => {
     expect(detail.context).toBeNull()                 // the panel collects the page and the failed requests itself
   })
 
+  it('tells its caller once the panel was asked for (the toast closes itself on it)', async () => {
+    release = markFeedbackMenuMounted()
+    const onOpen = vi.fn()
+    render(<ReportThis said="Failed to load news" onOpen={onOpen} />)
+    const opened = nextOpen()
+    fireEvent.click(link())
+    await opened
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
   it('with nothing said the panel opens with an empty box', async () => {
     release = markFeedbackMenuMounted()
     render(<ReportThis />)
@@ -73,6 +83,14 @@ describe('with no Help host (a page outside the shell)', () => {
     await new Promise((r) => setTimeout(r, 40))
     window.removeEventListener(OPEN_REPORT_EVENT, note)
     expect(fired).toBe(false)
+  })
+
+  it('and its caller is not told the panel opened, because it did not', () => {
+    const onOpen = vi.fn()
+    render(<ReportThis said="Failed to load news" onOpen={onOpen} />)
+    link().addEventListener('click', (e) => e.preventDefault(), { once: true })
+    fireEvent.click(link())
+    expect(onOpen).not.toHaveBeenCalled()
   })
 })
 

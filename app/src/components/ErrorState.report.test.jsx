@@ -45,4 +45,14 @@ describe('ErrorState', () => {
     expect(screen.queryByRole('link', { name: 'Report this' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
+
+  it('with neither Retry nor the link there is no empty row under the sentence', () => {
+    render(<ErrorState report={false} message="Nothing to do here." />)
+    const block = screen.getByRole('alert')
+    expect(within(block).queryByRole('button')).toBeNull()
+    expect(within(block).queryByRole('link')).toBeNull()
+    // the icon and the sentence, nothing after them
+    expect(block.children).toHaveLength(2)
+    expect(block.lastElementChild).toHaveTextContent('Nothing to do here.')
+  })
 })

@@ -9,12 +9,14 @@ import { feedbackMenuMounted, openReport } from './feedbackDoor'
 import { REPORT_THIS_HREF, REPORT_THIS_LABEL, reportWords } from './reportThisWords'
 import styles from './ReportThis.module.css'
 
-export default function ReportThis({ said = '', className = '' }) {
+// `onOpen`: told once the panel was asked for (the toast closes itself so it does not sit over the box).
+export default function ReportThis({ said = '', className = '', onOpen }) {
   const report = (e) => {
     // no host (a page outside the shell): the link goes to the Support page's form by itself
     if (!feedbackMenuMounted()) return
     e.preventDefault()
     openReport({ kind: 'problem', prefill: reportWords(said), returnTo: e.currentTarget })
+    onOpen?.()
   }
   return (
     <a className={className ? `${styles.link} ${className}` : styles.link} href={REPORT_THIS_HREF} data-report-this=""

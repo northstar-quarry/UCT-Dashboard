@@ -13,14 +13,16 @@ export default function ErrorState({ message = 'Something went wrong', onRetry, 
     <div className={compact ? styles.wrapper : styles.wrapperFull} role="alert" data-testid={testId}>
       <span className={styles.icon} aria-hidden="true"><UIcon name="warning" size={24} /></span>
       <p className={styles.message}>{message}</p>
-      <div className={styles.actions}>
-        {onRetry && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRetry()}>
-            Retry
-          </button>
-        )}
-        {report && <ReportThis said={message} />}
-      </div>
+      {(onRetry || report) && (
+        <div className={styles.actions}>
+          {onRetry && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onRetry()}>
+              Retry
+            </button>
+          )}
+          {report && <ReportThis said={message} />}
+        </div>
+      )}
     </div>
   )
 }

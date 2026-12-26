@@ -42,13 +42,15 @@ describe('AppToast: Report this', () => {
     const opened = new Promise((resolve) => {
       window.addEventListener(OPEN_REPORT_EVENT, (e) => resolve(e.detail), { once: true })
     })
+    // Dismiss is still the toast's one button
+    expect(screen.getAllByRole('button')).toHaveLength(1)
     fireEvent.click(screen.getByRole('link', { name: 'Report this' }))
     const detail = await opened
     release()
     expect(detail.kind).toBe('problem')
     expect(detail.prefill).toBe('I got this message: "The export didn\'t download. Try again." ')
-    // Dismiss is still the toast's one button
-    expect(screen.getAllByRole('button')).toHaveLength(1)
+    // its sentence is in the box now, so the toast is gone and cannot sit over the box
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('the caller decides it, never the tone: good news and a refusal sent with the default tone have no link', () => {

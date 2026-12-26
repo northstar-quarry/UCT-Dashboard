@@ -20,8 +20,11 @@ export default function AppToast() {
       data-testid="app-toast">
       <span className={styles.msg}>{toast.message}</span>
       {/* the caller said this sentence is a failure (lib/appToast.js FAILED_TOAST): a quiet way to tell the team,
-          with the sentence in the box (ReportThis.jsx). The tone does not decide it. */}
-      {toast.report && <ReportThis said={toast.message} className={styles.report} />}
+          with the sentence in the box (ReportThis.jsx). The tone does not decide it. Pressing it closes the toast:
+          its sentence is in the box now, and the toast would sit over the box on a phone. */}
+      {toast.report && (
+        <ReportThis said={toast.message} className={styles.report} onOpen={() => dismissAppToast(toast.id)} />
+      )}
       <button type="button" className={styles.dismiss} onClick={() => dismissAppToast(toast.id)} aria-label="Dismiss">
         ×
       </button>
