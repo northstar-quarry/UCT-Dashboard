@@ -543,14 +543,18 @@ describe('⛔ the receipt', () => {
     expect(await screen.findByRole('heading', { name: 'Sent. Idea.' })).toBeTruthy()
   })
 
-  it('"See your reports" goes to the Support page through the app and closes the panel', async () => {
+  it('"See your reports" opens the list here, in the panel: the page under it stays, and the panel stays open', async () => {
     const onNavigate = vi.fn()
     const { onClose } = await sendOne({ onNavigate })
+    globalThis.fetch = vi.fn(async () => json([]))
     const link = screen.getByRole('link', { name: 'See your reports' })
     const notPrevented = fireEvent.click(link)
     expect(notPrevented).toBe(false)
-    expect(onNavigate).toHaveBeenCalledWith('/support')
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onNavigate).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await screen.findByRole('dialog', { name: 'Your reports' })).toBeTruthy()
+    expect(await screen.findByText('Nothing here yet. What you report, suggest or ask shows up here, with our reply.')).toBeTruthy()
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/auth/tickets')
   })
 
   it('a Ctrl or middle click on it is the member\'s own new tab: the app does not take it', async () => {

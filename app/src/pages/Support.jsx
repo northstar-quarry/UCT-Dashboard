@@ -42,6 +42,16 @@ import { SUPPORT_MESSAGE_MAX, SUPPORT_SUBJECT_MAX, refusalLine } from '../lib/su
 import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
 import { REPORT_KINDS, SEND_FAILED, reportLabel } from '../components/help/reportCopy'
 import { collectReportContext } from '../components/help/reportContext'
+import {
+  ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, RATING_OPTIONS,
+  STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics, hasFinePointer,
+  hasNewReply, isClosed, markSeen, releaseAll, reportNote, splitUrgent, uploadAll,
+} from '../lib/supportThread'
+import { knownIssueLine } from '../components/help/knownIssue'
+import useSupportStatus from '../hooks/useSupportStatus'
+
+// Kept as this module's exports: the tests and the Help chunks read them from the page.
+export { closedLine, hasNewReply, reportNote }
 
 const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
 const RESPONSE_TIME = 'We reply within one business day'
@@ -79,50 +89,11 @@ function StatusWord({ word }) {
   return <span className={`${styles.badge} ${tone}`} data-status-word="">{word}</span>
 }
 
-/** Closed is the one thing the page reads from `status` itself (the filter, the reopen bar, the rating). */
-const isClosed = (t) => t?.status === 'resolved'
 
-const URGENT_PREFIX = /^\[URGENT\]\s*/i
-function splitUrgent(subject) {
-  const raw = subject || ''
-  return URGENT_PREFIX.test(raw) ? { urgent: true, subject: raw.replace(URGENT_PREFIX, '') } : { urgent: false, subject: raw }
-}
 
-// ── "We replied": a per-ticket seen marker ────────────────────────────────
-//
-// A ticket whose last word is ours, newer than the last time this browser opened it, reads "New reply" in the list.
-// The marker is the ticket's `updated_at` when it was last opened, kept per ticket in localStorage.
-const SEEN_KEY = (id) => `uct.support.seen.${id}`
-function readSeen(id) { try { return localStorage.getItem(SEEN_KEY(id)) || '' } catch { return '' } }
-function markSeen(id, stamp) { try { if (stamp) localStorage.setItem(SEEN_KEY(id), String(stamp)) } catch { /* private mode */ } }
-export function hasNewReply(t) {
-  // The server keeps it now (2026-12-10), so a reply read on the phone is not "new" on the desktop. The browser marker
-  // is the fallback for an answer from an older server.
-  if (t && t.unread != null) return Boolean(t.unread)
-  return t?.last_sender === 'admin' && !!t.updated_at && String(t.updated_at) > readSeen(t.id)
-}
 
-// Split a message into its human body and any trailing ```diagnostics``` fence captured on ticket creation. Members
-// read the words; the diagnostic block folds into "Diagnostic info" so it doesn't clutter the conversation.
-function extractDiagnostics(text) {
-  if (!text) return { body: '', diag: null }
-  const m = text.match(/^([\s\S]*?)\n*```diagnostics\n([\s\S]*?)\n```\s*$/)
-  if (!m) return { body: text, diag: null }
-  return { body: m[1].trim(), diag: m[2].trim() }
-}
 
-// Enter sends a reply only where there is a real keyboard; on a phone or tablet Enter is a new line.
-function hasFinePointer() {
-  try { return window.matchMedia?.('(pointer: fine)')?.matches !== false } catch { return true }
-}
 
-// ── Screenshots for a new ticket or a reply ───────────────────────────────
-//
-// Files live in local state until the message they belong to exists, then upload one by one. The server re-checks
-// type, size and count (api/services/support_attachments.py).
-const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
-const MAX_ATTACHMENTS = 5
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
 function AttachmentPicker({ files, setFiles, label }) {
   const inputRef = useRef(null)
@@ -212,23 +183,6 @@ function AttachmentPicker({ files, setFiles, label }) {
   )
 }
 
-/** Upload picked files against one message, one by one. Resolves to how many failed. */
-async function uploadAll(ticketId, messageId, files) {
-  let failed = 0
-  for (const p of files) {
-    const fd = new FormData()
-    fd.append('file', p.file)
-    try {
-      const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
-      if (!r.ok) failed += 1
-    } catch { failed += 1 }
-  }
-  return failed
-}
-
-function releaseAll(files) {
-  files.forEach(p => { try { URL.revokeObjectURL(p.previewUrl) } catch { /* already released */ } })
-}
 
 // ── A screenshot, full size ───────────────────────────────────────────────
 function Lightbox({ item, onClose }) {
@@ -491,12 +445,11 @@ export const FAQS = [
     id: 'chart-blank',
     topic: 'charts',
     group: 'trouble',
-    q: 'A chart is blank, stuck, or showing wrong prices — what should I do?',
+    q: 'A chart is blank, stuck, or showing wrong prices. What should I do?',
     keywords: 'chart blank stuck frozen wrong price bar candle stale broken empty',
     a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R; in the phone app, close it and open it again). That fixes
       most chart problems.
-      Still broken? Write to support with the ticker and a screenshot; leave
-      "Include diagnostic info" ticked so we can reproduce it.</>,
+      Still broken? Report it with the ticker. A picture of the screen helps us reproduce it.</>,
   },
   {
     id: 'not-loading',
@@ -506,7 +459,7 @@ export const FAQS = [
     keywords: 'page load loading blank white screen broken crash error 404 500',
     a: <>First try a hard refresh (Ctrl+Shift+R; in the phone app, close it and open it again). If a single
       page is broken but others work, its state is stuck: reload it. If
-      everything is down, check the service status at the top of this page: if
+      everything is down, check the service status at the top of the Support page: if
       we're investigating, you'll see it there.</>,
   },
   {
@@ -565,8 +518,8 @@ export const FAQS = [
     group: 'account',
     q: 'How will I know when you reply to my report?',
     keywords: 'reply response answer ticket hear back email notification support wait',
-    a: <>We email you when we reply, with a link straight to the conversation. Your open reports are also
-      listed on this page, and one with a reply you haven&apos;t read says New reply.</>,
+    a: <>We email you when we reply, with a link straight to the conversation. Your reports are also listed
+      under Help, in Your reports, and on the Support page. One with a reply you haven&apos;t read says New reply.</>,
   },
   {
     id: 'delete-account',
@@ -576,7 +529,7 @@ export const FAQS = [
     keywords: 'delete close remove account cancel erase data leave goodbye',
     a: <>Go to <Link to="/settings?section=account">Settings → Account &amp; security</Link> and open
       Delete account. It asks for your password, then sends us the request as a message to support, so you can follow
-      it on this page. Deleting also cancels any subscription.</>,
+      it in Your reports. Deleting also cancels any subscription.</>,
   },
   {
     id: 'data-export',
@@ -838,7 +791,7 @@ export const FAQS = [
   {
     id: 'joystick-onoff',
     topic: 'joystick',
-    q: 'How do I turn the joystick off — or get it back?',
+    q: 'How do I turn the joystick off, or get it back?',
     keywords: 'joystick hide turn off disable remove get rid gone missing restore show back tab edge sliver settings enable handedness left-handed haptics',
     a: <>Three doors, and they do different things.
       <ul>
@@ -1234,15 +1187,6 @@ function ContactCard({ onNew, promise = RESPONSE_TIME, noPlan = false }) {
   )
 }
 
-/** What a row adds under its subject: a Fixed report asks the member to check; a Planned or Not planned one carries
- *  the line we sent with it (`status_note`). Every other word adds nothing. */
-export function reportNote(t) {
-  const word = t?.status_word
-  if (word === 'Fixed') return 'Tell us if it is still wrong.'
-  if (word === 'Planned' || word === 'Not planned') return String(t?.status_note || '').trim()
-  return ''
-}
-
 /** One report: its number first, where it stands as a quiet chip, then what it was about and when it last moved. */
 function ReportRow({ t, onOpen }) {
   const { urgent, subject } = splitUrgent(t.subject)
@@ -1334,22 +1278,8 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
 }
 
 // ── Closing the loop ───────────────────────────────────────────────────────
+// (closedLine, the fixed question and the rating's choices: lib/supportThread.js, read by the panel too)
 
-/** The line over a closed conversation: who closed it, in the server's word when it was us, and how to say more. */
-export function closedLine(ticket) {
-  const word = ticket?.status_word
-  if (ticket?.resolved_by === 'member') return 'You marked this solved. Still stuck? Reopen it, or just reply.'
-  if (word === 'Fixed') return 'Fixed. Still wrong? Reply here.'
-  if (word === 'Planned') return 'Planned. More to add? Reply here.'
-  if (word === 'Not planned') return 'Not planned. More to add? Reply here.'
-  return 'We closed this. Still stuck? Reopen it, or just reply.'
-}
-
-const RATING_OPTIONS = [
-  { value: 3, label: 'Great' },
-  { value: 2, label: 'Okay' },
-  { value: 1, label: 'Not good' },
-]
 
 /** "How did we do?" on a closed conversation. A rating can be changed; a "Not good" reaches the team at once. */
 export function RatingCard({ ticketId, rating, onRated }) {
@@ -1418,17 +1348,23 @@ export function RatingCard({ ticketId, rating, onRated }) {
 
 function PageHeader({ children }) {
   const { isPaid } = useAuth()
+  // Said up front when something is known to be wrong (the owner's notice, or a part of the service that is not
+  // working): a member about to write in reads that we know. The same line the Help menu and the report panel show.
+  const known = knownIssueLine(useSupportStatus(true))
   return (
-    <div className={styles.header}>
-      <div className={styles.headText}>
-        <h1 className={styles.heading}>Support</h1>
-        <p className={styles.headLede}>{isPaid === false ? 'A direct line to the team.' : 'Answers, walkthroughs and a direct line to the team.'}</p>
+    <>
+      <div className={styles.header}>
+        <div className={styles.headText}>
+          <h1 className={styles.heading}>Support</h1>
+          <p className={styles.headLede}>{isPaid === false ? 'A direct line to the team.' : 'Answers, walkthroughs and a direct line to the team.'}</p>
+        </div>
+        <div className={styles.headerRight}>
+          <StatusPill />
+          {children}
+        </div>
       </div>
-      <div className={styles.headerRight}>
-        <StatusPill />
-        {children}
-      </div>
-    </div>
+      {known ? <p role="status" className={styles.known} data-support-known="">{known}</p> : null}
+    </>
   )
 }
 
@@ -1604,6 +1540,7 @@ export default function Support() {
           const prev = threadRef.current
           const changed = !prev || d.messages?.length !== prev.messages?.length || d.ticket?.status !== prev.ticket?.status
             || d.ticket?.status_word !== prev.ticket?.status_word || d.ticket?.admin_seen_at !== prev.ticket?.admin_seen_at
+            || d.ticket?.fix_confirmed !== prev.ticket?.fix_confirmed
           if (changed) fetchThread(activeTicketId, { quiet: true })
         })
         .catch(() => { /* the next tick tries again */ })
@@ -1750,6 +1687,38 @@ export default function Support() {
       await fetchThread(activeTicketId, { quiet: true })
     } catch {
       setReplyError('We couldn’t mark it solved. Try again.')
+    } finally {
+      setReplying(false)
+    }
+  }
+
+  // "Is it fixed for you?" on a report we closed as fixed. Yes is kept by the server, so it is asked once; "Still
+  // wrong" is a reply, and a reply reopens it (lib/supportThread.js).
+  async function handleFixed() {
+    if (!activeTicketId || replying) return
+    setReplying(true)
+    setReplyError('')
+    try {
+      if (!(await confirmFixed(activeTicketId))) throw new Error('fix')
+      await fetchThread(activeTicketId, { quiet: true })
+    } catch {
+      setReplyError(FIX_YES_FAILED)
+    } finally {
+      setReplying(false)
+    }
+  }
+
+  async function handleStillWrong() {
+    if (!activeTicketId || replying) return
+    setReplying(true)
+    setReplyError('')
+    try {
+      await sendMessage(STILL_WRONG_MESSAGE, [])
+      await fetchThread(activeTicketId, { quiet: true })
+      setNotice({ tone: 'good', text: STILL_WRONG_NEXT })
+      document.getElementById('support-reply')?.focus()
+    } catch {
+      setReplyError('We couldn’t reopen it. Try again.')
     } finally {
       setReplying(false)
     }
@@ -1924,7 +1893,15 @@ export default function Support() {
                 <span>Opened {timeAgo(thread.ticket.created_at)}</span>
               </div>
             </div>
-            {isClosed(thread.ticket) && (
+            {asksIfFixed(thread.ticket) ? (
+              <div className={styles.resolved} data-fix-ask="">
+                <span>{FIX_ASK}</span>
+                <span className={styles.solvedActions}>
+                  <button type="button" className={styles.btnPrimary} onClick={handleFixed} disabled={replying}>{FIX_YES}</button>
+                  <button type="button" className={styles.btn} onClick={handleStillWrong} disabled={replying}>{FIX_NO}</button>
+                </span>
+              </div>
+            ) : isClosed(thread.ticket) && (
               <div className={styles.resolved}>
                 <span>{closedLine(thread.ticket)}</span>
                 <button type="button" className={styles.btn} onClick={handleReopen} disabled={replying}>Reopen</button>
@@ -1947,7 +1924,8 @@ export default function Support() {
                 </span>
               </div>
             )}
-            {isClosed(thread.ticket) && (
+            {/* one question at a time: "How did we do?" waits until "Is it fixed for you?" has its answer */}
+            {isClosed(thread.ticket) && !asksIfFixed(thread.ticket) && (
               <RatingCard ticketId={thread.ticket.id} rating={thread.ticket.rating}
                 onRated={() => fetchThread(activeTicketId, { quiet: true })} />
             )}

@@ -59,6 +59,14 @@
 }
 
 /* ── Service status: a quiet pill; opened, each part on its own line ── */
+/* Said up front when something is known to be wrong: one quiet line under the header, the warning's own dot. */
+.known {
+  position: relative; margin: 0; padding: 10px 12px 10px 30px; border-radius: 9px; background: var(--set-soft);
+  font-size: 13px; line-height: 1.5; color: var(--set-text); overflow-wrap: anywhere;
+}
+.known::before {
+  content: ""; position: absolute; left: 13px; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--set-warn);
+}
 .statusWrap { position: relative; }
 .statusPill {
   display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 12px;

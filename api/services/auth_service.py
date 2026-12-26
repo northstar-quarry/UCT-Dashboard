@@ -1637,10 +1637,11 @@ def member_status_word(status, outcome, seen_at, last_sender, has_admin_reply) -
 # (admin_seen_at and resolved_by ARE read: "Seen by support" under the member's last message, and "You marked
 # this solved". status_note is on the thread as well as the list because the four member fields are one contract
 # for both shapes (spec-r2, section D): the thread page does not print it today.)
+# fix_confirmed (2026-12-26): the member has pressed "Yes, it's fixed" on this closing, so neither page asks again.
 MEMBER_LIST_FIELDS = ("id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at",
-                      "unread", "last_sender", "last_message")
+                      "unread", "last_sender", "last_message", "fix_confirmed")
 MEMBER_TICKET_FIELDS = ("id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note",
-                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at")
+                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed")
 MEMBER_MESSAGE_FIELDS = ("id", "message", "sender_role", "display_name", "created_at")
 
 
@@ -1654,6 +1655,9 @@ def _member_words(ticket: dict, last_sender, has_admin_reply) -> dict:
         ticket.get("status"), ticket.get("outcome"), ticket.get("seen_at"), last_sender, bool(has_admin_reply))
     closed_with_a_reason = ticket.get("status") == "resolved" and ticket.get("outcome") in IDEA_OUTCOMES
     ticket["status_note"] = (ticket.get("outcome_reason") or None) if closed_with_a_reason else None
+    # Only while it stands closed as fixed: a reopen clears the stamp, and a closing of another kind never reads it.
+    ticket["fix_confirmed"] = bool(ticket.get("status") == "resolved" and ticket.get("outcome") == "fixed"
+                                   and ticket.get("fix_confirmed_at"))
     return ticket
 
 
@@ -1861,6 +1865,25 @@ def rate_ticket(ticket_id: str, rating: int, comment: str = "") -> dict:
         )
         conn.commit()
         return {"ok": True, "rating": rating}
+    finally:
+        conn.close()
+
+
+def confirm_fix(ticket_id: str) -> dict:
+    """The member pressed "Yes, it's fixed" on a report we closed as fixed. Written once per closing: a reopen
+    clears it (update_ticket_status), so the next fix asks again. `updated_at` is left alone: the list's order
+    and "New reply" must not move for a press that tells the member nothing new."""
+    from api.services.auth_db import ensure_support_ready
+    ensure_support_ready()            # fix_confirmed_at is a later column: see create_ticket
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE support_tickets SET fix_confirmed_at = CURRENT_TIMESTAMP "
+            "WHERE id = ? AND status = 'resolved' AND outcome = 'fixed' AND fix_confirmed_at IS NULL",
+            (ticket_id,),
+        )
+        conn.commit()
+        return {"ok": True, "fix_confirmed": True}
     finally:
         conn.close()
 
@@ -2078,6 +2101,10 @@ def update_ticket_status(ticket_id: str, status: str, priority: str = None, reso
                 "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (status, who, outcome, reason, ticket_id),
             )
+        if status != "resolved":
+            # open again: "Yes, it's fixed" was said of the closing that has just been undone
+            conn.execute("UPDATE support_tickets SET fix_confirmed_at = NULL WHERE id = ? AND fix_confirmed_at IS NOT NULL",
+                         (ticket_id,))
         conn.commit()
         return {"ok": True}
     finally:

@@ -10,15 +10,26 @@
 // is a bottom sheet at z 8500, in the same place as this panel's own, and covered it).
 // A picture of the page (Release 3) leaves the panel out: the card, and what it puts inside a Sheet, carry
 // data-report-skip (shot/pageShot.js).
+// A page inside the panel that has somewhere to go back to (one conversation, back to the list) gets a back button
+// before the title, in the card and in the sheet alike. `tall`: the conversations get a card of a set height, so
+// the list and a thread scroll inside it and the card does not change size as they load.
+// ONE CONTENT, WHICHEVER FRAME IS AROUND IT (2026-12-26). The card and the Sheet are different trees, so a window
+// crossing 1024 (a rotated tablet) swaps one for the other. What the panel holds must not be mounted again when
+// that happens: a picture taken, the words of an alert and an open conversation would all be lost. So the content is
+// rendered ONCE, into a node this file owns (a portal), and whichever frame is up takes that node in (Slot). The
+// frame can change, and the pages inside can change, and neither remounts the other. Two things follow:
+//   - a key pressed in the content does not pass through the card in React's tree, so the card's Escape is also
+//     heard on the content's own wrapper (the Sheet listens on the document and needs nothing);
+//   - focus that was in the content when the frame changed is put back once the new frame has it.
 // Focus: the panel focuses its own text box; closing hands focus back to the opener when it is still on the page.
 // The card can hold focus itself (tabIndex -1): a press on its own padding leaves focus in the card, never on the
 // page's body, where Escape would be dead.
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Sheet from '../mobile/Sheet'
 import { MODAL_Z, openerLayer } from '../mobile/backgroundInert'
 import UIcon from '../ui/UIcon'
-import { CLOSE_LABEL } from './reportCopy'
+import { BACK_LABEL, CLOSE_LABEL } from './reportCopy'
 import useReportLayout from './useReportLayout'
 import css from './ReportPanel.module.css'
 
@@ -62,7 +73,35 @@ function liftAbove(opener, own) {
 /** An input method is composing: the key (Escape cancels the composition) is its own. Safari reports only keyCode 229. */
 const composing = (e) => !!e.nativeEvent?.isComposing || e.keyCode === 229
 
-function Card({ title, subtitle, returnTo, lift, onClose, children }) {
+function BackButton({ label, onBack }) {
+  return (
+    <button type="button" className={css.back} aria-label={label} data-report-back="" onClick={() => onBack?.()}>
+      <UIcon name="chevronLeft" size={18} gold={false} />
+    </button>
+  )
+}
+
+/** Escape closes the card, unless something inside already answered the key or an input method is composing. */
+function escapeCloses(e, onClose) {
+  if (e.key !== 'Escape' || e.defaultPrevented || composing(e)) return
+  e.stopPropagation()
+  onClose?.()
+}
+
+/** Where the content sits in the frame that is up: an empty box of the frame's own, which takes the content's node
+ *  in when it mounts and lets go of it when it leaves. */
+function Slot({ node, className, skip = false }) {
+  const hostRef = useRef(null)
+  useLayoutEffect(() => {
+    const host = hostRef.current
+    if (!host || !node) return undefined
+    host.appendChild(node)
+    return () => { if (node.parentNode === host) host.removeChild(node) }
+  }, [node])
+  return <div ref={hostRef} className={className} data-report-skip={skip ? '' : undefined} />
+}
+
+function Card({ title, subtitle, returnTo, lift, tall, onBack, backLabel, onClose, node }) {
   const titleId = useId()
   const cardRef = useRef(null)
   // where focus was before the card took it: the fallback when no opener was named (the command bar)
@@ -84,17 +123,15 @@ function Card({ title, subtitle, returnTo, lift, onClose, children }) {
     }
   }, [before])
 
-  const onKeyDown = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || composing(e)) return
-    e.stopPropagation()
-    onClose?.()
-  }
+  // keys pressed in the head; the content's own reach the same function through its wrapper (ReportFrame, below)
+  const onKeyDown = (e) => escapeCloses(e, onClose)
 
   return createPortal(
     <div ref={cardRef} className={`uct-sig ${css.card}`} role="dialog" aria-modal="false" aria-labelledby={titleId}
-      tabIndex={-1} data-report-card="" data-report-skip="" style={lift != null ? { zIndex: lift } : undefined}
-      onKeyDown={onKeyDown}>
-      <div className={css.cardHead}>
+      tabIndex={-1} data-report-card="" data-report-skip="" data-tall={tall ? '' : undefined}
+      style={lift != null ? { zIndex: lift } : undefined} onKeyDown={onKeyDown}>
+      <div className={css.cardHead} data-back={onBack ? '' : undefined}>
+        {onBack ? <BackButton label={backLabel} onBack={onBack} /> : null}
         <div className={css.headText}>
           <h2 id={titleId} className={css.title}>{title}</h2>
           {subtitle ? <p className={css.context}>{subtitle}</p> : null}
@@ -103,7 +140,7 @@ function Card({ title, subtitle, returnTo, lift, onClose, children }) {
           <UIcon name="x" size={18} gold={false} />
         </button>
       </div>
-      <div className={css.cardBody}>{children}</div>
+      <Slot node={node} className={css.cardBody} />
     </div>,
     document.body,
   )
@@ -114,7 +151,9 @@ function Card({ title, subtitle, returnTo, lift, onClose, children }) {
  * works it out. `subtitle` is the context line under the title, drawn by the card only: in a sheet the panel places
  * it itself.
  */
-export default function ReportFrame({ title, subtitle, layout, overModal = false, returnTo = null, onClose, children }) {
+export default function ReportFrame({
+  title, subtitle, layout, overModal = false, returnTo = null, tall = false, onBack, backLabel = BACK_LABEL, onClose, children,
+}) {
   const own = useReportLayout(overModal)
   const where = layout || own
   // Read once, as the panel opens, from the opener: the element the door named, else whatever holds focus (nothing in
@@ -123,21 +162,60 @@ export default function ReportFrame({ title, subtitle, layout, overModal = false
     const opener = returnTo || activeEl()
     return { card: liftAbove(opener, CARD_Z), sheet: liftAbove(opener, MODAL_Z) }
   })
+  // The content's own node, made once: it has no box (display: contents), so the content is laid out by whichever
+  // frame holds it, exactly as if it were written there.
+  const [node] = useState(() => {
+    const el = document.createElement('div')
+    el.className = css.slot
+    el.setAttribute('data-report-content', '')
+    return el
+  })
+  // The frame is about to change (the window crossed 1024): what holds focus in the content now is read here, while
+  // the old frame is still in the page, and takes focus again once the new one has the content. A passive effect:
+  // it runs after the frame that left has handed focus to its opener.
+  const [frame, setFrame] = useState({ where, held: null })
+  if (frame.where !== where) {
+    const at = activeEl()
+    setFrame({ where, held: at && node.contains(at) ? at : null })
+  }
+  useEffect(() => {
+    const el = frame.held
+    if (el && node.contains(el) && activeEl() !== el && typeof el.focus === 'function') el.focus({ preventScroll: true })
+  }, [frame, node])
+
+  const content = createPortal(
+    <div className={css.slot} onKeyDown={where === 'card' ? (e) => escapeCloses(e, onClose) : undefined}>{children}</div>,
+    node,
+  )
   if (where === 'card') {
     return (
-      <Card title={title} subtitle={subtitle} returnTo={returnTo} lift={lift.card} onClose={onClose}>{children}</Card>
+      <>
+        <Card title={title} subtitle={subtitle} returnTo={returnTo} lift={lift.card} tall={tall} onBack={onBack}
+          backLabel={backLabel} onClose={onClose} node={node} />
+        {content}
+      </>
     )
   }
   return (
+    <>
     <Sheet open onClose={onClose} variant={where} maxWidth={420} labelledByTitle returnFocusTo={returnTo}
       zIndex={lift.sheet ?? undefined}
-      title={<h2 className={css.sheetTitle}>{title}</h2>}
-      className={`uct-sig ${css.sheet} ${where === 'bottom-sheet' ? css.sheetBottom : ''}`}
+      // with a back button in the head, the dialog is named by the title's words alone (never "Back ... Your reports")
+      ariaLabel={onBack && typeof title === 'string' ? title : undefined}
+      title={onBack ? (
+        <span className={css.sheetHead}>
+          <BackButton label={backLabel} onBack={onBack} />
+          <h2 className={css.sheetTitle}>{title}</h2>
+        </span>
+      ) : <h2 className={css.sheetTitle}>{title}</h2>}
+      className={`uct-sig ${css.sheet} ${where === 'bottom-sheet' ? css.sheetBottom : ''} ${tall ? css.sheetTall : ''}`}
       bodyClassName={css.sheetBody}>
       {/* The mark a picture of the page looks for (shot/pageShot.js skipSet): the Sheet's own nodes are not the
           panel's to mark, so what the panel puts inside carries it, and the capture leaves out the whole layer that
           holds it. The wrapper has no box (display: contents): the Sheet lays the panel out as before. */}
-      <div className={css.skip} data-report-skip="">{children}</div>
+      <Slot node={node} className={css.skip} skip />
     </Sheet>
+    {content}
+    </>
   )
 }

@@ -1,0 +1,117 @@
+// What the Support page and the report panel's conversations both need to read a member's own conversations
+// (2026-12-26): one authority for each rule and each word, so the page and the panel can never say two things.
+// Moved here from pages/Support.jsx, unchanged, when the panel learned to show a conversation; the page imports them.
+// Pure but for the two functions that talk to the server, and no React: either chunk can hold it.
+
+/** Closed is the one thing read from `status` itself (the filter, the reopen bar, the rating). */
+export const isClosed = (t) => t?.status === 'resolved'
+
+const URGENT_PREFIX = /^\[URGENT\]\s*/i
+export function splitUrgent(subject) {
+  const raw = subject || ''
+  return URGENT_PREFIX.test(raw) ? { urgent: true, subject: raw.replace(URGENT_PREFIX, '') } : { urgent: false, subject: raw }
+}
+
+// ── "We replied": a per-ticket seen marker ────────────────────────────────
+//
+// A ticket whose last word is ours, newer than the last time this browser opened it, reads "New reply" in the list.
+// The marker is the ticket's `updated_at` when it was last opened, kept per ticket in localStorage.
+const SEEN_KEY = (id) => `uct.support.seen.${id}`
+function readSeen(id) { try { return localStorage.getItem(SEEN_KEY(id)) || '' } catch { return '' } }
+export function markSeen(id, stamp) { try { if (stamp) localStorage.setItem(SEEN_KEY(id), String(stamp)) } catch { /* private mode */ } }
+export function hasNewReply(t) {
+  // The server keeps it now (2026-12-10), so a reply read on the phone is not "new" on the desktop. The browser marker
+  // is the fallback for an answer from an older server.
+  if (t && t.unread != null) return Boolean(t.unread)
+  return t?.last_sender === 'admin' && !!t.updated_at && String(t.updated_at) > readSeen(t.id)
+}
+
+// Split a message into its human body and any trailing ```diagnostics``` fence captured on ticket creation. Members
+// read the words; the diagnostic block folds into "Diagnostic info" so it doesn't clutter the conversation.
+export function extractDiagnostics(text) {
+  if (!text) return { body: '', diag: null }
+  const m = text.match(/^([\s\S]*?)\n*```diagnostics\n([\s\S]*?)\n```\s*$/)
+  if (!m) return { body: text, diag: null }
+  return { body: m[1].trim(), diag: m[2].trim() }
+}
+
+// Enter sends a reply only where there is a real keyboard; on a phone or tablet Enter is a new line.
+export function hasFinePointer() {
+  try { return window.matchMedia?.('(pointer: fine)')?.matches !== false } catch { return true }
+}
+
+// ── Screenshots for a new ticket or a reply ───────────────────────────────
+//
+// Files live in local state until the message they belong to exists, then upload one by one. The server re-checks
+// type, size and count (api/services/support_attachments.py).
+export const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
+export const MAX_ATTACHMENTS = 5
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
+/** Upload picked files ([{ file }]) against one message, one by one. Resolves to how many failed. */
+export async function uploadAll(ticketId, messageId, files) {
+  let failed = 0
+  for (const p of files) {
+    const fd = new FormData()
+    fd.append('file', p.file)
+    try {
+      const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
+      if (!r.ok) failed += 1
+    } catch { failed += 1 }
+  }
+  return failed
+}
+
+export function releaseAll(files) {
+  files.forEach(p => { try { URL.revokeObjectURL(p.previewUrl) } catch { /* already released */ } })
+}
+
+// ── "Is it fixed for you?" (2026-12-26) ─────────────────────────────────────
+//
+// A report we closed as fixed asks its member one question, with two buttons. "Yes" is kept by the server
+// (`fix_confirmed`), so neither the page nor the panel asks again; "Still wrong" is a reply, and a reply reopens it.
+export const FIX_ASK = 'Is it fixed for you?'
+export const FIX_YES = 'Yes, it’s fixed'
+export const FIX_NO = 'Still wrong'
+/** What "Still wrong" sends as the member's message: it reopens the report, and the team reads why it came back. */
+export const STILL_WRONG_MESSAGE = 'It is still wrong.'
+/** Said once "Still wrong" has reopened it, over the reply box. */
+export const STILL_WRONG_NEXT = 'Reopened. Tell us what you still see.'
+export const FIX_YES_FAILED = 'We couldn’t save that. Try again.'
+
+/** Is the question still open: closed as fixed, and the member has not said yes. */
+export const asksIfFixed = (t) => isClosed(t) && t?.status_word === 'Fixed' && t?.fix_confirmed !== true
+
+/** "Yes, it's fixed". Resolves true when the server kept it. */
+export async function confirmFixed(ticketId) {
+  try {
+    const r = await fetch(`/api/auth/tickets/${ticketId}/fix-confirmed`, { method: 'POST' })
+    return r.ok
+  } catch { return false }
+}
+
+/** The quiet line under a report's row in the list. */
+export function reportNote(t) {
+  const word = t?.status_word
+  if (word === 'Fixed') return t?.fix_confirmed === true ? '' : 'Tell us if it is still wrong.'
+  if (word === 'Planned' || word === 'Not planned') return String(t?.status_note || '').trim()
+  return ''
+}
+
+// ── Closing the loop ───────────────────────────────────────────────────────
+
+/** The line over a closed conversation: who closed it, in the server's word when it was us, and how to say more. */
+export function closedLine(ticket) {
+  const word = ticket?.status_word
+  if (ticket?.resolved_by === 'member') return 'You marked this solved. Still stuck? Reopen it, or just reply.'
+  if (word === 'Fixed') return ticket?.fix_confirmed === true ? 'Fixed, and you confirmed it. Wrong again? Reply here.' : 'Fixed. Still wrong? Reply here.'
+  if (word === 'Planned') return 'Planned. More to add? Reply here.'
+  if (word === 'Not planned') return 'Not planned. More to add? Reply here.'
+  return 'We closed this. Still stuck? Reopen it, or just reply.'
+}
+
+export const RATING_OPTIONS = [
+  { value: 3, label: 'Great' },
+  { value: 2, label: 'Okay' },
+  { value: 1, label: 'Not good' },
+]

@@ -12,11 +12,13 @@ export const REPORT_KINDS = Object.freeze(['problem', 'idea', 'question'])
  *  title), the placeholder (that question first) and the noun a sent one is called by.
  *  `message` is what the Support page's form sends, and what every conversation older than the panel is. */
 export const KIND_COPY = Object.freeze({
-  problem: Object.freeze({ title: 'Report a problem', ask: 'What went wrong?', placeholder: 'What went wrong? A few words is enough.', noun: 'Report' }),
-  idea: Object.freeze({ title: 'Share an idea', ask: 'What would make this better?', placeholder: 'What would make this better?', noun: 'Idea' }),
-  question: Object.freeze({ title: 'Ask a question', ask: 'What do you want to know?', placeholder: 'What do you want to know?', noun: 'Question' }),
-  message: Object.freeze({ title: '', ask: '', placeholder: '', noun: 'Message' }),
+  problem: Object.freeze({ title: 'Report a problem', ask: 'What went wrong?', placeholder: 'What went wrong? A few words is enough.', noun: 'Report', short: 'Problem' }),
+  idea: Object.freeze({ title: 'Share an idea', ask: 'What would make this better?', placeholder: 'What would make this better?', noun: 'Idea', short: 'Idea' }),
+  question: Object.freeze({ title: 'Ask a question', ask: 'What do you want to know?', placeholder: 'What do you want to know?', noun: 'Question', short: 'Question' }),
+  message: Object.freeze({ title: '', ask: '', placeholder: '', noun: 'Message', short: '' }),
 })
+/** The switch at the top of the form (`short` above is each choice): what a screen reader calls the group. */
+export const KIND_SWITCH_NAME = 'What you are sending'
 
 /** The copy for `kind`; an unknown or missing kind reads as a message (an old row). */
 export const kindCopy = (kind) => KIND_COPY[kind] || KIND_COPY.message
@@ -43,6 +45,7 @@ export const SENDING_LABEL = 'Sending…'
 export const SEE_REPORTS_LABEL = 'See your reports'
 export const DONE_LABEL = 'Done'
 export const CLOSE_LABEL = 'Close'
+export const BACK_LABEL = 'Back'
 /** The quiet card on the receipt: the word beside the member's own first words. */
 export const SENT_WORD = 'Sent'
 /** How much of the member's words the receipt shows back. */
@@ -183,5 +186,51 @@ export const REPORT_THIS_LABEL = 'Report this'
 /** When the panel's own code cannot load: a plain link to the Support page's form. */
 export const REPORT_FALLBACK_LABEL = 'Report this on the Support page'
 export const REPORT_FALLBACK_HREF = '/support?view=new'
-/** Where "See your reports" goes. */
+/** Where "See your reports" goes when there is no panel to show them in (the error screen). */
 export const REPORTS_HREF = '/support'
+
+// ── the member's conversations, in the panel (2026-12-26) ───────────────────────────────────────────────────────
+export const REPORTS_TITLE = 'Your reports'
+export const BACK_TO_REPORTS = 'Back to your reports'
+
+export const CONV_EMPTY = 'Nothing here yet. What you report, suggest or ask shows up here, with our reply.'
+export const CONV_LOADING = 'Loading your reports'
+export const CONV_LOAD_FAILED = 'We couldn’t load your reports.'
+export const CONV_RETRY = 'Try again'
+export const CONV_NEW = 'Report a problem'
+export const CONV_OPEN_PAGE = 'Open the Support page'
+export const CONV_NEW_REPLY = 'New reply'
+export const THREAD_LOADING = 'Loading the conversation'
+export const THREAD_MISSING = 'We couldn’t find that. It may belong to another account.'
+export const THREAD_FAILED = 'We couldn’t load this conversation.'
+export const THREAD_MESSAGES = 'Messages'
+export const REPLY_LABEL = 'Your reply'
+export const REPLY_PLACEHOLDER = 'Write a reply'
+export const REPLY_SEND = 'Send reply'
+export const REPLY_SENDING = 'Sending…'
+export const REPLY_FAILED = 'Your reply didn’t send. Try again; it is still in the box.'
+export const REPLY_KEPT = 'Your reply is still in the box.'
+export const REPLY_ADD_PICTURES = 'Add screenshots'
+export const REPLY_KEYS = 'Enter sends'
+export const SEEN_BY_SUPPORT = 'Seen by support'
+export const SOLVED_ASK = 'Did this answer it?'
+export const SOLVED_YES = 'Yes, it’s solved'
+export const SOLVED_NO = 'I still need help'
+export const SOLVED_FAILED = 'We couldn’t mark it solved. Try again.'
+export const REOPEN_LABEL = 'Reopen'
+export const REOPEN_MESSAGE = 'Reopening this.'
+export const REOPEN_FAILED = 'We couldn’t reopen it. Try again.'
+export const RATE_ASK = 'How did we do?'
+export const RATE_GROUP = 'Rate this conversation'
+export const RATE_CHANGE = 'Change'
+export const RATE_FAILED = 'Your rating didn’t send. Try again.'
+export const ratedLine = (label) => `You rated this ${String(label || '').toLowerCase()}. Thank you.`
+/** "One screenshot didn't upload. Try adding it again." */
+export const uploadFailedLine = (n) => `${n === 1 ? 'One screenshot' : `${n} screenshots`} didn’t upload. Try adding ${n === 1 ? 'it' : 'them'} again.`
+
+// ── answers that might already help, under the words as they are typed ──────────────────────────────────────────
+export const ANSWERS_TITLE = 'This might answer it'
+export const ANSWERS_HIDE = 'Hide these answers'
+export const ANSWERED_LABEL = 'That answered it'
+/** Said politely to a screen reader when answers appear: "1 answer that might help", "2 answers that might help". */
+export const answersCount = (n) => (n > 0 ? `${n} ${n === 1 ? 'answer' : 'answers'} that might help` : '')
