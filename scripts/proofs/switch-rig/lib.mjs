@@ -665,14 +665,18 @@ export function packReopen(info, quietMs) {
 /** (the pack wait) did a download in progress grow since the last look? `was` / `now`: page-probe packProgress ({slot: {have, of}}).
  *  A wait whose bytes still arrive is not quiet (a slow D is never reopened: that would only resume it) */
 export function packGrew(was, now) {
-  for (const [slot, x] of Object.entries(now || {})) if (Number.isFinite(x?.have) && !(x.have <= (was?.[slot]?.have ?? -1))) return true
+  for (const [slot, x] of Object.entries(now || {})) {
+    if (Number.isFinite(x?.have) && !(x.have <= (was?.[slot]?.have ?? -1))) return true
+    // (round 11, review G2) a pack held open by the worker reads no size: the store's usage growing while it is open is its growth
+    if (x?.open && Number.isFinite(x.usage) && Number.isFinite(was?.[slot]?.usage) && x.usage > was[slot].usage) return true
+  }
   return false
 }
 /** what the device's own records say of a pack wait (`__uctDeviceInfo()`): the jitter, the last ingest's statuses that are not
  *  'ingested' or 'current' (set when an ingest ENDS: a jitter wait still shows the one before), and the M5 / M7 records (no room, a pack backed off). Device facts only: slots, statuses, builds, counts, times. */
 export function packStallFacts(info, prog = null) {
   const mb = (n) => (Number.isFinite(n) ? `${Math.round(n / 1e6)} MB` : '?')
-  const parts = Object.entries(prog || {}).map(([slot, x]) => `partial ${slot} ${mb(x?.have)} of ${mb(x?.of)}`)
+  const parts = Object.entries(prog || {}).map(([slot, x]) => `partial ${slot} ${x?.open ? `held open (store ${mb(x?.usage)})` : mb(x?.have)} of ${mb(x?.of)}`)
   if (!info || typeof info !== 'object') return ['device info not read', ...parts].join('; ')
   if (info.none || info.err) return [`device info: ${String(info.none || info.err).slice(0, 80)}`, ...parts].join('; ')
   const out = [...parts]
@@ -967,6 +971,11 @@ export function packWaitSelfCheck() {
   if (!packStallFacts(null, { D: { have: 52e6, of: 147e6 } }).includes('partial D 52 MB of 147 MB')) fails.push('packStallFacts: a partial download not named')
   if (!packGrew({ D: { have: 1 } }, { D: { have: 2 } }) || !packGrew({}, { D: { have: 0 } })) fails.push('packGrew: a growing (or new) partial must read as moving')
   if (packGrew({ D: { have: 2 } }, { D: { have: 2 } }) || packGrew({ D: { have: 2 } }, { D: { have: null } }) || packGrew(null, {})) fails.push('packGrew: a still or unreadable partial read as moving')
+  // (round 11, G2) a pack held open grows by the store's usage; a still store, a first look or no usage is not growth
+  if (!packGrew({ D: { have: null, open: true, usage: 5e7 } }, { D: { have: null, open: true, usage: 6e7 } })) fails.push('packGrew: a pack held open whose store grew must read as moving')
+  if (packGrew({ D: { have: null, open: true, usage: 6e7 } }, { D: { have: null, open: true, usage: 6e7 } }) || packGrew({}, { D: { have: null, open: true, usage: 6e7 } })
+      || packGrew({ D: { have: null, open: true, usage: null } }, { D: { have: null, open: true, usage: null } })) fails.push('packGrew: a held-open pack with a still (or unread) store read as moving')
+  if (!packStallFacts(null, { D: { have: null, of: 147e6, open: true, usage: 9e7 } }).includes('partial D held open (store 90 MB) of 147 MB')) fails.push('packStallFacts: a held-open pack must say so')
   return fails
 }
 export function bootRowsSelfCheck() {
