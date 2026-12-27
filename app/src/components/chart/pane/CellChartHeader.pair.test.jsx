@@ -39,7 +39,7 @@ test('a coin that stopped trading: when it last did, in place of the change', as
   more = { state: 'stale', old: true, as_of: Math.floor(Date.now() / 1000) - 38 * 86400 - 60, change_pct: null, prev_close: null }
   draw('PEPEUSD')
   await waitFor(() => expect(last().sourceNote).toBeTruthy())
-  expect(last().sourceNote.text).toBe('Last traded 38 days ago')
+  expect(last().sourceNote.text).toBe('38-day-old price')
   expect([last().dayGain, last().showChange]).toEqual([null, false])
 })
 
