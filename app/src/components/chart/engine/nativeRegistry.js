@@ -145,6 +145,7 @@ export { bindConstsFor }
 import { timeframeFlags } from '../indicators'
 import { smaOfSeries, emaOfSeries, smaColumn, emaColumn, maSeries, MA_TYPES, numbersToPoints } from '../movingAverages'
 import { TECH_CATEGORY as CAT } from '../technicalCategories'
+import { isPairShaped } from '../../../lib/pairShape'
 import * as S from '../technicalStudies'
 import { checkBudget, documentBudget } from './ast/budget'
 import { lintRepaint, declaredInputs } from './ast/lint'
@@ -2035,14 +2036,16 @@ const NATIVE_COMPUTE = {
   // parameter. A bar with either field missing produces NO point rather than a
   // zero: `toColumn` leaves it NaN, the binder draws no bar there, and a gap in
   // the data reads as a gap instead of as a day nothing traded.
-  dollarVolume: (bars) => {
+  // ⭐ (2026-12-26) A coin's volume is in dollars already (`lib/pairShape.js`), so its bar is the volume itself.
+  dollarVolume: (bars, _p, ctx) => {
+    const coin = isPairShaped(ctx?.sym)
     const n = Array.isArray(bars) ? bars.length : 0
     const out = new Array(n)
     for (let i = 0; i < n; i++) {
       const b = bars[i]
       const v = b ? Number(b.v) : NaN
       const c = b ? Number(b.c) : NaN
-      if (Number.isFinite(v) && Number.isFinite(c)) out[i] = { value: v * c }
+      if (Number.isFinite(v) && Number.isFinite(c)) out[i] = { value: coin ? v : v * c }
     }
     return { dv: out }
   },

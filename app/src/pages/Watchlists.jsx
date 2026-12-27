@@ -191,6 +191,7 @@ import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
 import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { quoteDollarVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
@@ -435,8 +436,7 @@ const colDerived = {
   },
   // Dollar volume: today's live price × today's cumulative volume (a $ turnover figure).
   dolvol: (q) => {
-    const p = q?.price, v = q?.volume
-    return (Number.isFinite(p) && Number.isFinite(v)) ? p * v : null
+    return quoteDollarVolume(q)
   },
 }
 
@@ -3376,7 +3376,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: quotePrice(q.price, { decimals: pxDigits(sym, q.price) }) }
     if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: quotePercent(q.change_pct), sign: Math.sign(q.change_pct) }
     if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
-    if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
+    if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(pxDigits(sym, q.price))}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
     return null
   }
   const shown = (key) => orderedKeys.includes(key)

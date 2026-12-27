@@ -275,6 +275,17 @@ def pair_info(symbol) -> Optional[dict]:
             "history_start": None}
 
 
+def listed_name(symbol) -> str:
+    """The coin's name from the list held here or on disk, '' when it is not known. Never a vendor call: the jobs process
+    asks it too (`services/news/subject.py`)."""
+    s = normalize(symbol)
+    if s in PAIRS:
+        return PAIRS[s]["name"]
+    if not _listed:
+        _load_list_disk()
+    return (_listed.get(s) or {}).get("name") or ""
+
+
 def stock_facts(kind: str, symbol) -> Optional[dict]:
     """A pair's answer to a question only a stock has (its profile, listing day, earnings / split / dividend markers,
     ratings), or None for anything that is not a pair (the caller's own path, unchanged).
@@ -293,9 +304,9 @@ def stock_facts(kind: str, symbol) -> Optional[dict]:
         return {"symbol": pair, "list_date": None, "first_trade_date": None, "first_trade_final": True}
     if kind == "markers":
         return {"earnings": [], "splits": [], "dividends": []}
-    if kind == "snapshot":                        # the route's own empty shape
-        return {"sym": pair, "name": _info(pair)["name"], "sector": None, "industry": None, "composite": None,
-                "components": {}, "checkup": [], "method": None, "metrics": {}}
+    if kind == "snapshot":                        # the route's own empty shape, with the coin's market cap (2026-12-26)
+        from api.services import crypto_facts
+        return crypto_facts.snapshot(pair, _info(pair)["name"])
     raise ValueError(f"stock_facts: unknown kind {kind!r}")
 
 
