@@ -5,7 +5,7 @@ import Input from '../../../components/ui/Input'
 import useCustomMetrics, { compileMetric, previewMetric, useCustomSources, sourceParts, sourceOf } from './useCustomMetrics'
 import { UNIVERSE_CHOICES } from './intradayPanels'
 import styles from './CustomMetricBuilder.module.css'
-import { isPick, shownOf } from '../customColumns'
+import { isPick, shortTotal, shownOf } from '../customColumns'
 
 /**
  * Custom breadth metrics (owner 2026-12-04): describe it → we read it back → it's a card.
@@ -69,6 +69,7 @@ const fmtNow = (now, measure, show) => {
   if (words) return words
   if (measure === 'pct') return `${Number(now.value).toFixed(1)}%`
   if (measure === 'ratio') return Number(now.value).toFixed(2)
+  if (measure === 'sum') return shortTotal(Number(now.value))
   if (measure === 'median' || measure === 'mean') return `${now.value > 0 ? '+' : now.value < 0 ? '−' : ''}${Math.abs(Number(now.value)).toFixed(2)}`
   if (measure === 'net') return `${now.value > 0 ? '+' : ''}${Number(now.value).toLocaleString()}`
   return Number(now.value).toLocaleString()
@@ -312,7 +313,7 @@ export default function CustomMetricBuilder({ onClose, onCreated, editing = null
                   <b className={styles.nowValue}>{nowText}</b>
                   <span className={styles.note}>
                     {measure === 'pct' ? `of ${Number(draft.now.of).toLocaleString()} stocks`
-                      : measure === 'median' || measure === 'mean' ? `across ${Number(draft.now.count ?? 0).toLocaleString()} stocks`
+                      : measure === 'median' || measure === 'mean' || measure === 'sum' ? `across ${Number(draft.now.count ?? 0).toLocaleString()} stocks`
                         : measure === 'ratio' || isPick(measure) || draft.rule?.show ? 'right now'
                           : 'stocks, from the latest minute'}
                   </span>

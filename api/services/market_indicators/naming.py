@@ -50,6 +50,10 @@ UNIVERSE_DISPLAY = {
     "us": "US",
     "nasdaq": "Nasdaq",
     "nyse": "NYSE",
+    # (2026-12-26) the index universes of the breadth creation engine (`breadth_custom.UNIVERSES`)
+    "sp500": "S&P 500",
+    "ndx": "Nasdaq-100",
+    "dow": "Dow",
 }
 
 #: The separator between a universe and its metric. One constant so a future change is
