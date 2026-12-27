@@ -172,7 +172,7 @@ export function leftOutText(view) {
     parts.push(`${plural(c.notInLatest, 'symbol', 'symbols')} logged before had no ATM IV on ${day} and ${c.notInLatest === 1 ? 'is' : 'are'} left out.`)
   }
   if (c.latestNoIv) {
-    parts.push(`${n0(c.latestNoIv)} of the ${n0(c.latestRows)} underlyings logged on ${day} had no ATM IV (no expiry 7 to 90 days out).`)
+    parts.push(`${n0(c.latestNoIv)} of the ${n0(c.latestRows)} underlyings logged on ${day} had no reading: no call and put near the price, 7 to 90 days out, with quotes tight enough to use.`)
   }
   return parts.join(' ')
 }
@@ -204,7 +204,7 @@ export function logText(view) {
   if (view.loggingBegan) {
     parts.push(`The log began ${dayText(view.loggingBegan)}; ${plural(view.rankableSessions, 'session is', 'sessions are')} read under the current ATM rule, and a rank uses each symbol's last ${n0(view.window)} at most.`)
   }
-  if (view.legacy.length) parts.push(`${view.legacy.map(dayText).join(', ')} ${view.legacy.length === 1 ? 'was' : 'were'} read under the first run's 20 to 45 day rule and ${view.legacy.length === 1 ? 'is' : 'are'} not counted.`)
+  if (view.legacy.length) parts.push(`${view.legacy.map(dayText).join(', ')} ${view.legacy.length === 1 ? 'was' : 'were'} read under an older rule and ${view.legacy.length === 1 ? 'is' : 'are'} not counted.`)
   if (view.unread.length) parts.push(`${view.unread.map(dayText).join(', ')} could not be read and ${view.unread.length === 1 ? 'is' : 'are'} not counted.`)
   if (view.missing.length) {
     const last = view.missing.slice(-5).map(dayText).join(', ')
