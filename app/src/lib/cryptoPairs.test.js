@@ -17,7 +17,7 @@ vi.mock('../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../utils/jsonFetcher'
 import {
   PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, isPairShaped, lastTradedText, pairAsOfText, pairCandidate, pairDayGain, pairDirection,
-  pairNoteText, pairPct, pairPrice, pairPriceDigits, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairSourceTitle, pairsKey, useCryptoPair, useCryptoQuote,
+  pairNote, pairNoteText, pairPct, pairPrice, pairPriceDigits, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairSourceTitle, pairsKey, useCryptoPair, useCryptoQuote,
 } from './cryptoPairs'
 
 const PAIRS = { source: 'FMP', pairs: [{ symbol: 'BTCUSD', name: 'Bitcoin', base: 'BTC', quote: 'USD' }] }
@@ -254,6 +254,21 @@ describe('what a surface says about a quote', () => {
     const cg = pairSourceTitle(pairQuoteView({ ...QUOTE, source: 'CoinGecko' }))
     expect(cg.startsWith('Data provided by CoinGecko, price as of Nov 14, 7:00 AM ET.')).toBe(true)
     for (const text of [fmp, cg]) expect(text).not.toMatch(/\blive\b|real.?time|streaming/i)
+  })
+
+  // (2026-12-27) A coin FMP does not carry: price and candles are both CoinGecko's.
+  it('a coin only CoinGecko prices says how often it is read and what its candles lack', () => {
+    const own = pairQuoteView({ ...QUOTE, source: 'CoinGecko' })
+    expect(pairSourceTitle(own)).toMatch(/about every ten seconds.*under 30 minutes.*no volume per candle/)
+    const backup = pairQuoteView({ ...QUOTE, source: 'CoinGecko', bars_source: 'FMP' })
+    expect(pairSourceTitle(backup)).toMatch(/every second or two/)
+  })
+
+  it('the credit links to CoinGecko, and no other source gets a link', () => {
+    const cg = pairQuoteView({ ...QUOTE, source: 'CoinGecko' })
+    expect(pairNote(cg, pairNoteText(cg, true))).toMatchObject({ text: 'Data provided by CoinGecko', href: 'https://www.coingecko.com' })
+    expect(pairNote(pairQuoteView(QUOTE), 'FMP bars').href).toBe(null)
+    expect(pairNote(cg, null)).toBe(null)
   })
 
   it('a quote with no time says so instead of inventing one', () => {

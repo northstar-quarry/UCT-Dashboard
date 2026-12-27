@@ -20,7 +20,7 @@ import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
 import { headerScaleFor, uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { menuVarsForCanvas } from '../../../utils/dividerColor'
 import { tfLabel, tfSortKey } from '../timeframes'
-import { pairDayGain, pairNoteText, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairDayGain, pairNote as pairNoteOf, pairNoteText, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { TF_ORDER } from '../keyboardShortcuts'
 import wsStyles from '../../../pages/charts/ChartsWorkspace.module.css'
 
@@ -168,7 +168,7 @@ export default function CellChartHeader({
         showChange={!!sym && !rowHideChange && hdr.showChange !== false && !(pair && !pairGain)}
         dayGain={pairGain ? { ...pairGain, title: pairSourceTitle(pairView) } : null}
         // (their plan requires the credit wherever their price shows; and an old price says when the coin last traded)
-        sourceNote={pairNote && !rowHideChange ? { text: pairNote, title: pairSourceTitle(pairView) } : null}
+        sourceNote={rowHideChange ? null : pairNoteOf(pairView, pairNote)}
         dayGainColors={{ up: ink.dayChangeUp, down: ink.dayChangeDown }}
         session={rowHideSession ? null : session}
         showClock={rowFull && !pair}

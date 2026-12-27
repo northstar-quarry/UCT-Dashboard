@@ -67,7 +67,7 @@ const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols, { canonicalBreadthSymbol } from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { pairDayGain, pairNoteText, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairDayGain, pairNote, pairNoteText, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -1966,11 +1966,9 @@ function ChartPane({
           // its source. The source is the FIRST thing a narrow row sheds (the change's hover text still names it): held on
           // to, it cut BTCUSD to "BTCU" and clipped the buttons. CoinGecko's price keeps its credit, which their plan requires.
           // (2026-12-27) Nor does it shed the age of a price nobody has traded at for an hour or more.
-          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && !pairNoteText(pairView, true) ? null : {
-            text: pairNoteText(pairView, rowLevel >= 1 && oneRowMode) || `${pair.source || 'FMP'} bars`,
+          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && !pairNoteText(pairView, true) ? null
             // whose price it is, and that the newest candle follows it (`cryptoPairs.pairSourceTitle`)
-            title: pairSourceTitle(pairView),
-          }) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
+            : pairNote(pairView, pairNoteText(pairView, rowLevel >= 1 && oneRowMode) || `${pair.source || 'FMP'} bars`)) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,
