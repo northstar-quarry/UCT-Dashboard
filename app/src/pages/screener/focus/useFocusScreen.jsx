@@ -732,7 +732,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const sortKey = s.sort?.key
   // Structures the rows on screen were screened for: read from the ANSWERED filters, so a
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
-  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters) }),
+  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), near: !!shown.filters?.base_pivot_dist_pct }),
     [shown.filters, meta])
   const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || COLUMN_DEFS[k]?.label || k
   const sortArrow = s.sort?.dir === 'asc' ? '↑' : '↓'

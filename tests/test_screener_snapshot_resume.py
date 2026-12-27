@@ -329,7 +329,7 @@ def test_rows_behind_are_counted_from_the_rows(tmp_path, monkeypatch):
 
 # -- the watchdog reads the rows -------------------------------------------------------
 
-def _watchdog(monkeypatch, behind):
+def _watchdog(monkeypatch, behind, emptied=()):
     import api.main as main
     from api.services import chart_health_alerts
     from api.services.screener import snapshot_builder, snapshot_db
@@ -341,6 +341,7 @@ def _watchdog(monkeypatch, behind):
                         lambda: {"id": 9, "started_at": today_3.timestamp()})
     monkeypatch.setattr(snapshot_db, "count_rows_built_before", lambda cutoff: behind)
     monkeypatch.setattr(snapshot_builder, "build_in_flight", lambda: False)
+    monkeypatch.setattr(snapshot_db, "newly_empty_columns", lambda: list(emptied))
     main._check_nightly_finished()
     return seen
 
@@ -352,3 +353,37 @@ def test_the_watchdog_alerts_when_a_receipt_is_todays_but_the_rows_are_not(monke
 
 def test_CONTROL_the_watchdog_is_quiet_when_only_a_handful_are_behind(monkeypatch):
     assert _watchdog(monkeypatch, 1) == []
+
+
+# -- a column that comes out empty after being filled -----------------------------------
+
+def _runs(db, *runs):
+    for built, empty in runs:
+        db.record_build_run({"started_at": 1, "finished_at": 2, "targets": built, "built": built, "skipped": 0,
+                             "errors": 0, "empty_columns": empty})
+
+
+def test_a_column_filled_three_builds_running_and_now_empty_is_named(tmp_path, monkeypatch):
+    from api.services.screener import snapshot_db as db
+    monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "screener.db"))
+    _runs(db, (11000, ["always"]), (11000, ["always"]), (11000, ["always"]))
+    assert db.newly_empty_columns() == []                       # nothing to compare with yet
+    _runs(db, (11000, ["always", "insider_buys_30d"]))
+    assert db.newly_empty_columns() == ["insider_buys_30d"]     # never the one that is always empty
+    _runs(db, (11000, ["always", "insider_buys_30d"]))
+    assert db.newly_empty_columns() == []                       # said once, not every night it stays empty
+
+
+def test_a_capped_run_neither_speaks_nor_hides_the_night(tmp_path, monkeypatch):
+    from api.services.screener import snapshot_db as db
+    monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "screener.db"))
+    _runs(db, (11000, []), (11000, []), (300, ["pe_fwd"]), (11000, []), (11000, ["pe_fwd"]))
+    assert db.newly_empty_columns() == ["pe_fwd"]               # the 300-stock run in between is not a night
+    _runs(db, (300, ["roe", "beta"]))
+    assert db.newly_empty_columns() == []                       # and as the newest run it says nothing
+
+
+def test_the_watchdog_warns_about_emptied_columns_without_paging(monkeypatch):
+    seen = _watchdog(monkeypatch, 0, emptied=["eps_rev_up_30d", "insider_buys_30d"])
+    assert len(seen) == 1 and seen[0][1] == "warning"
+    assert "eps_rev_up_30d, insider_buys_30d" in seen[0][2]

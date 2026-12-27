@@ -177,6 +177,9 @@ LIVE_COLUMNS = (
     # The provider's figure is dated last night's price; shares do not move intraday,
     # so cap scales with price. An ESTIMATE in the way every live screener's is.
     "market_cap",               # 34 market_cap * P1/P0
+    # The pivot is a level from completed sessions and is restated from nothing: only the price moves (2026-12-27, so
+    # "Near a buy point" and "Through a buy point today" answer about now, not about last night).
+    "base_pivot_dist_pct",      # 35 base_pivot_px is a stored column, not an anchor
 )
 
 #: ⭐ COLUMNS THAT NEED THE SESSION CLOCK AND THE NIGHTLY VOLUME CURVE, on top of
@@ -229,7 +232,7 @@ FEED_FIELD_DEPENDENCIES = {
 #
 # ⭐ `avg_volume_30d` is the denominator level of `rvol_live`: the mean of the 30
 # sessions through `bars_asof` (`snapshot_builder`), i.e. completed sessions only.
-ANCHOR_COLUMNS = ("bars_asof", "atr_pct", "pt_target",
+ANCHOR_COLUMNS = ("bars_asof", "atr_pct", "pt_target", "base_pivot_px",
                   "candle_trend", "avg_body", "avg_range", "avg_volume_30d",
                   "live_base_close_1w", "live_base_close_1m", "live_base_close_1y",
                   "live_base_min_volume_3d")
@@ -808,6 +811,11 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
     pt_target = _num(anchor_row.get("pt_target"))
     if pt_target is not None and pt_target > 0:
         put("pt_upside_pct", round((pt_target / p1 - 1) * 100, 2))
+
+    # The base's pivot is a STORED COLUMN too, a level from completed sessions: only the price moves.
+    pivot = _num(anchor_row.get("base_pivot_px"))
+    if pivot is not None and pivot > 0:
+        put("base_pivot_dist_pct", round((p1 / pivot - 1) * 100, 2))
 
     # 29 — volume vs usual BY NOW. The level (`avg_volume_30d`) is from completed
     # sessions; the share is the nightly curve read at this minute; only the

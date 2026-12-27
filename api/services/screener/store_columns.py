@@ -77,10 +77,16 @@ EPS_REV_METRIC = "eps"
 
 
 def _session_lag(asof: str, session: date, said: dict, failures, label: str) -> Optional[str]:
-    """'ahead' when the store's session is after the build's (look-ahead), 'stale' when it is more than
-    `fund_trends.MAX_LAG_SESSIONS` sessions behind (the shared rule the last unit's insider reader uses), else None."""
+    """'ahead' when a trading session after the build's lies on or before the store's day (look-ahead), 'stale' when it
+    is more than `fund_trends.MAX_LAG_SESSIONS` sessions behind (the shared rule the last unit's insider reader uses),
+    else None. A store dated on a day with no session after the build's is NOT ahead: the estimate snapshots run every
+    weekday, holidays included, so on 2026-12-26 a snapshot dated Christmas Day blanked the revision columns of all
+    1,400 tracked stocks for a build on the December 24 session, until the next session's build."""
     from api.services.screener import fund_trends as FT            # noqa: PLC0415 -- the shared session-lag rule
     if asof > session.isoformat():
+        if FT.lag_sessions(session.isoformat(), date.fromisoformat(asof[:10])) == 0:
+            said["lag_sessions"] = 0
+            return None
         _note(failures, label, "ahead")
         return "ahead"
     lag = FT.lag_sessions(asof, session)

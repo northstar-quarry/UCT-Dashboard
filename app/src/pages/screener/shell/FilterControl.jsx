@@ -16,6 +16,17 @@ const currentLabel = (filter, value, customOpen) => {
   return match ? match.label : 'Custom…'
 }
 
+// A filter whose column no stock has a value for (the server measured it: `distribution.refused`) says so BEFORE it is
+// set, because any threshold on it finds nothing. One line of words, no numbers: the owner took the measured range off
+// this control. A live-only or extended-hours column is blank by design outside its hours, so it says when it fills.
+const EMPTY = new Set(['no_data', 'column_absent'])
+const emptyNote = filter => {
+  if (!EMPTY.has(filter.distribution?.refused)) return null
+  if (filter.premarket_only) return 'Fills before the open and after the close.'
+  if (filter.live_only) return 'Fills during the session, from 9:45 ET.'
+  return 'No stock has a value for this today.'
+}
+
 export default function FilterControl({ filter, value, onChange, presentation = 'select' }) {
   const [customOpen, setCustomOpen] = useState(false)
   const [minV, setMinV] = useState(value?.min ?? '')
@@ -56,6 +67,9 @@ export default function FilterControl({ filter, value, onChange, presentation = 
   const unmatched = presentation === 'buttons' && !!value
     && !(filter.presets || []).some(p => p.label !== 'Any' && presetMatches(p, value))
   const customShown = customOpen || unmatched
+  const note = emptyNote(filter)
+  const noteId = note ? `fc_${filter.key}_note` : undefined
+  const noteLine = note && <span id={noteId} className={styles.filterNote}>{note}</span>
   const customInputs = customShown && (
     <div className={styles.customRange}>
       <Input type="number" placeholder="min" aria-label={`${filter.label} min`}
@@ -78,7 +92,8 @@ export default function FilterControl({ filter, value, onChange, presentation = 
           <span className={styles.filterLabel}>{filter.label}</span>
           <ColumnDesc colKey={filter.key} name={filter.label} desc={filter.description} tapTarget />
         </span>
-        <div className={styles.presetRow} role="group" aria-label={filter.label}>
+        {noteLine}
+        <div className={styles.presetRow} role="group" aria-label={filter.label} aria-describedby={noteId}>
           {(filter.presets || []).map((p, i) => (
             <button key={p.label} type="button" className={styles.presetBtn}
               id={i === 0 ? `fc_${filter.key}` : undefined}
@@ -118,7 +133,8 @@ export default function FilterControl({ filter, value, onChange, presentation = 
         <label className={styles.filterLabel} htmlFor={`fc_${filter.key}`}>{filter.label}</label>
         <ColumnDesc colKey={filter.key} name={filter.label} desc={filter.description} tapTarget />
       </span>
-      <Select id={`fc_${filter.key}`} aria-label={filter.label}
+      {noteLine}
+      <Select id={`fc_${filter.key}`} aria-label={filter.label} aria-describedby={noteId}
         className={`${styles.filterSelect} ${value ? styles.filterSelectActive : ''}`}
         value={currentLabel(filter, value, customOpen)}
         onChange={e => onSelect(e.target.value)}>

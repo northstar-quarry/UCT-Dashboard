@@ -1132,6 +1132,11 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
     if (pt_target is not None and price is not None
             and pt_target > 0 and price > 0 and not _stale_price):
         row["pt_upside_pct"] = round((pt_target / price - 1) * 100, 2)
+    # Pure derivation, single writer: how far the price is from the head base structure's pivot. Both come from the
+    # same stored daily bars, so they share a clock; a pivot that is not a positive number has no distance.
+    _pivot = row.get("base_pivot_px")
+    if _pivot is not None and price is not None and _pivot > 0 and price > 0:
+        row["base_pivot_dist_pct"] = round((price / _pivot - 1) * 100, 2)
     # Pure derivations, single writers: distance to the best active pattern
     # detection's entry/stop (pattern_join supplies the raw levels as CARRIER
     # keys that are deliberately not columns; K5 — either may be absent).
@@ -2416,7 +2421,8 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
     ins_map = _read_market_source(
         "insider_buys",
         lambda t, failures=None: beats_insiders_funds.read_insider_fields(
-            t, failures=failures, session=bif_session, receipt=bif_receipt["insider"]),
+            t, failures=failures, session=bif_session, today=datetime.date.today(),
+            receipt=bif_receipt["insider"]),
         targets, sources)
     bif_receipt["insider"]["seconds"] = round(time.perf_counter() - _bif_t0, 2)
     _bif_t0 = time.perf_counter()
