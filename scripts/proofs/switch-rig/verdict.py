@@ -2,7 +2,7 @@
 
     python scripts/proofs/switch-rig/verdict.py <dir> [--device slow|normal] [--noise FILE] [--md FILE] [--json FILE] [--min-pairs N]
     python scripts/proofs/switch-rig/verdict.py <dir> --aa [--device slow|normal] [--md FILE] [--json FILE]
-        [--write-noise noise.json --run <run id>]   (keeps the measured noise as that device class's and mix's entry of the file)
+        [--write-noise noise.json --run <run id>]   (needs --device; keeps the measured noise as that device class's and mix's entry of the file)
     python scripts/proofs/switch-rig/verdict.py <A/A dir> --pseudo-ab 200 [--device slow|normal] [--seed 1] [--json FILE]
         (the false-MORE rate of each tripwire on the A/A's pairs read as same-build A/Bs: THE TRIPWIRES' ONE BUDGET)
         [--noise noise.json] [--k K] [--effect date*0.9|click-le60:3] [--pairs a-b] [--swap-draws N]
@@ -140,12 +140,17 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          A/A spread alone made ~30% of same builds NO-ARM), and a run in a noisier stretch must be judged on its own noise. c(k) is
          one multiplier for the family, the 90% quantile of the run's worst reading in units of that spread (a max-statistic:
          VETO_FW = 10% family-wise whatever the readings' correlation), at least 1.645.
+         The run's own spread can only turn a veto into "not shown", never into "within noise" (review #6616): a regression in some
+         pairs only (or one that scales with each pair's level) widens the run's own spread by itself (x / own <= sqrt(k - 1) *
+         sqrt(p / (1 - p)), 1.53 at 8 pairs and a quarter of them, under every c(k)). So a reading past cAA(k) * sqrt(a + b/k)
+         (cAA: the same 90% max-statistic quantile against the A/A's spread alone, so ~10% of same builds cross it) but not WORSE
+         reads UNRESOLVED ("this run is noisier than its A/A"; MORE, never an ARM): every ARM rests on the A/A's tolerance alone.
          p90 and the counts keep the swap test on top (past the calibrated tolerance AND swap p < 0.05 = WORSE; past it, not
          confirmed = UNRESOLVED); the legacy floors still hold under it (FLOOR, the share floor, PHL_FLOOR); the coarseness rules
          ("too coarse", "wide") read the veto's tolerance. Gains keep the A/A tolerance and THE GAIN BUDGET. Why: with a 95% tolerance
          per reading (~20 readings) same builds read some WORSE in 31% (normal) / 42% (slow) of 8-pair runs of the design-6 A/As and
          ~50% / 34% at 16, so good PRs were blocked a third of the time. The calibration lives in the noise entry's `veto` (c, the
-         models, calibratedOn: run, pairs, ks, draws, seed; heldOut: the 2-fold result of --calibrate-veto --cv); an entry without
+         models, cAA, calibratedOn: run, pairs, mix, design, ks, draws, seed, refused when they are not the entry's own; heldOut: the 2-fold result of --calibrate-veto --cv); an entry without
          one (before 2026-12-27) still loads, reads the legacy tolerance and prints VETO NOT CALIBRATED (it can only over-veto).
   THE TYPED GAP (design 6, 2026-12-26; printed at design 5): a matched typed ticker (typed and scored on both sides of a pair)
          whose two switches were under TYPED_CLOSE_S apart was timed with the other build's request warming the server for the
@@ -280,7 +285,7 @@ GAIN_ALPHA = 0.05
 #: calibration measures, its resampled pseudo-runs per pair count and its seed. VETO_VERSION is the noise entry's `veto` format
 VETO_FW = 0.10
 VETO_KS = (4, 8, 16, 24)
-VETO_DRAWS = 400
+VETO_DRAWS = 2000   # (review #6616: at 400, c(k) moved by sd ~0.05-0.08 between seeds; it runs once per A/A)
 VETO_SEED = 23
 VETO_VERSION = 1
 #: the pooled counts read as a SUM over k runs (their tolerance grows with sqrt(k)), and each one's smallest tolerance
@@ -370,9 +375,12 @@ def wrong_kinds(sw):
 
 def metrics(rows):
     """One run's (or one pooled side's) numbers; None when a trigger has too few scored switches."""
-    out = {}
+    out, by = {}, {t: [] for t in TRIGGERS}
+    for r in rows:   # (one pass, each row's scored() once: the self-check and the farms spend most of their time here)
+        if r.get("trigger") in by and scored(r):
+            by[r["trigger"]].append(r["ms"])
     for t in TRIGGERS:
-        ms = [r["ms"] for r in rows if scored(r) and r.get("trigger") == t]
+        ms = by[t]
         if not ms:
             return None
         out[t] = {"n": len(ms), "p50": pct(ms, 50), "p90": pct(ms, 90), "le60": 100.0 * sum(m <= 60 for m in ms) / len(ms)}
@@ -401,8 +409,12 @@ def metrics_ext(rows, extra=(), other=False):
     out = metrics([r for r in rows if r.get("board", "charts") == "charts"])
     if out is None:
         return None
+    by = {t: [] for t in extra}
+    for r in rows:
+        if r.get("trigger") in by and scored(r):
+            by[r["trigger"]].append(r["ms"])
     for t in extra:
-        ms = [r["ms"] for r in rows if scored(r) and r.get("trigger") == t]
+        ms = by[t]
         if ms:
             out[t] = {"n": len(ms), "p50": pct(ms, 50), "p90": pct(ms, 90), "le60": 100.0 * sum(m <= 60 for m in ms) / len(ms)}
     if other:
@@ -1470,16 +1482,24 @@ def bootstrap(pairs, n=1000, seed=7, extra=()):
     """90% interval of each pooled cand - base difference, the pairs resampled with replacement."""
     rnd = random.Random(seed)
     acc = {}
+    ts = (*TRIGGERS, *extra)
+    # (each pair's graded switches per trigger once, metrics_ext's own selection: the resamples only pool them; the same draws and
+    # numbers as pooled_diff of the picked pairs, which re-read every row of every pick)
+    G = [tuple({t: graded_ms(p[side], t) for t in ts} for side in ("base", "cand")) for p in pairs]
+
+    def num(ms, k):
+        return 100.0 * sum(m <= 60 for m in ms) / len(ms) if k == "le60" else pct(ms, 50 if k == "p50" else 90)
     for _ in range(n):
-        pick = [pairs[rnd.randrange(len(pairs))] for _ in pairs]
-        B, C = pooled_diff(pick, extra)
-        if not B or not C:
+        pick = [G[rnd.randrange(len(pairs))] for _ in pairs]
+        B = {t: [v for b, _c in pick for v in b[t]] for t in ts}
+        C = {t: [v for _b, c in pick for v in c[t]] for t in ts}
+        if any(not B[t] or not C[t] for t in TRIGGERS):
             continue
-        for t in (*TRIGGERS, *extra):
-            if t not in B or t not in C:
+        for t in ts:
+            if not B[t] or not C[t]:
                 continue
             for k in METRICS:
-                acc.setdefault((t, k), []).append(C[t][k] - B[t][k])
+                acc.setdefault((t, k), []).append(num(C[t], k) - num(B[t], k))
     return {key: (pct(v, 5), pct(v, 95)) for key, v in acc.items()}
 
 
@@ -1578,14 +1598,19 @@ def swap_gain_p(pairs, t, m, seed=19):
     if not S or any(not b or not c for b, c in S):
         return None
 
+    F = [(sum(v <= 60 for v in x), len(x), sum(v <= 60 for v in y), len(y)) for x, y in S]   # (the share's counts per pair, once)
+
     def g_of(flips):
+        if m != "p50":
+            fb = nb = fc = nc = 0
+            for (bx, lx, cy, ly), f in zip(F, flips):
+                fb, nb, fc, nc = (fb + cy, nb + ly, fc + bx, nc + lx) if f else (fb + bx, nb + lx, fc + cy, nc + ly)
+            return 100.0 * (fc / nc - fb / nb)
         b, c = [], []
         for (x, y), f in zip(S, flips):
             b += y if f else x
             c += x if f else y
-        if m == "p50":
-            return pct(b, 50) - pct(c, 50)
-        return 100.0 * (sum(v <= 60 for v in c) / len(c) - sum(v <= 60 for v in b) / len(b))
+        return pct(b, 50) - pct(c, 50)
 
     k = len(S)
     obs = g_of((0,) * k)
@@ -1668,13 +1693,19 @@ def veto_of_entry(e):
         return None, f"the entry's `veto` is of format {(v or {}).get('version') if isinstance(v, dict) else type(v).__name__!r}, this verdict reads {VETO_VERSION}"
     try:
         c = {int(k): float(x) for k, x in v["c"].items()}
+        c_aa = {int(k): float(x) for k, x in (v.get("cAA") or {}).items()}
         model = {str(k): {"a": float(m["a"]), "b": float(m["b"])} for k, m in v["model"].items()}
         on = dict(v["calibratedOn"])
     except (KeyError, TypeError, ValueError, AttributeError) as ex:
         return None, f"the entry's `veto` is malformed ({type(ex).__name__}: {ex})"
-    if not c or not model or any(x <= 0 or math.isnan(x) for x in c.values()) or any(m["a"] < 0 or m["b"] < 0 for m in model.values()) or not on.get("pairs"):
+    if not c or not model or any(x <= 0 or math.isnan(x) for x in (*c.values(), *c_aa.values())) or any(m["a"] < 0 or m["b"] < 0 for m in model.values()) or not on.get("pairs"):
         return None, "the entry's `veto` is malformed (an empty or negative c / model, or calibratedOn without its pairs)"
-    return {"c": c, "model": model, "fw": v.get("fw"), "calibratedOn": on, "heldOut": v.get("heldOut")}, None
+    # (review #6616 nit) the veto must be the same A/A's as the entry's sd: a block copied from another entry is refused
+    for field, mine in (("run", e.get("run")), ("mix", e.get("mix")), ("design", e.get("design")), ("pairCount", e.get("pairs") if isinstance(e.get("pairs"), int) else None)):
+        if mine is not None and on.get(field) is not None and str(on[field]) != str(mine):
+            return None, f"the entry's `veto` was calibrated on {field} {on[field]}, its noise on {mine}: not the same A/A, so not read"
+    # (cAA missing, a block from before review #6616: the band reads c, which is tighter, so more runs read UNRESOLVED, never fewer)
+    return {"c": c, "cAA": c_aa or c, "model": model, "fw": v.get("fw"), "calibratedOn": on, "heldOut": v.get("heldOut")}, None
 
 
 def veto_x(B, C, E, ext, other, design, k):
@@ -1727,16 +1758,18 @@ def veto_scale(m, k):
     return math.sqrt(m["a"] + m["b"] / k)
 
 
-def veto_c(cal, k):
-    """the family's multiplier at k pairs: linear between the calibrated pair counts, the nearest one outside them"""
-    ks = sorted(cal["c"])
+def veto_c(cal, k, which="c"):
+    """the family's multiplier at k pairs: linear between the calibrated pair counts, the nearest one outside them (which "cAA":
+    the A/A-only multiplier of the UNRESOLVED band, c where the block has none)"""
+    cs = cal.get(which) or cal["c"]
+    ks = sorted(cs)
     if k <= ks[0]:
-        return cal["c"][ks[0]]
+        return cs[ks[0]]
     if k >= ks[-1]:
-        return cal["c"][ks[-1]]
+        return cs[ks[-1]]
     lo = max(x for x in ks if x <= k)
     hi = min(x for x in ks if x >= k)
-    return cal["c"][lo] if hi == lo else cal["c"][lo] + (cal["c"][hi] - cal["c"][lo]) * (k - lo) / (hi - lo)
+    return cs[lo] if hi == lo else cs[lo] + (cs[hi] - cs[lo]) * (k - lo) / (hi - lo)
 
 
 def veto_own(D, es, k):
@@ -1789,7 +1822,7 @@ def veto_draws(pairs, ks=VETO_KS, draws=VETO_DRAWS, seed=VETO_SEED):
     return X, (ext, other, design)
 
 
-def veto_family_c(X, model, fw=VETO_FW):
+def veto_family_c(X, model, fw=VETO_FW, use_own=True):
     """{k: c}: the (1 - fw) quantile over the pseudo-runs at k pairs of max over the readings of x / max(s(k), own) (the run's WORST
     reading in units of its spread: the A/A's model, or the run's own when larger; one multiplier for the whole family, a
     max-statistic, so the family-wise rate is fw whatever the readings' correlation), never under the one-sided 95% of one reading"""
@@ -1797,6 +1830,7 @@ def veto_family_c(X, model, fw=VETO_FW):
     for k, rows in X.items():
         z = []
         for x, own in rows:
+            own = own if use_own else {}   # (use_own False: `cAA`, the same quantile against the A/A's model alone)
             zz = [v / max(veto_scale(model[key], k), own.get(key, 0.0)) for key, v in x.items()
                   if key in model and max(veto_scale(model[key], k), own.get(key, 0.0)) > 0]
             z.append(max(zz) if zz else 0.0)
@@ -1818,12 +1852,15 @@ def calibrate_veto(pairs, ks=VETO_KS, draws=VETO_DRAWS, seed=VETO_SEED, fw=VETO_
         pts = [(k, sum(x[key] ** 2 for x, _o in rows if key in x) / max(1, sum(1 for x, _o in rows if key in x))) for k, rows in X.items()]
         model[key] = fit_var(pts)
     c = veto_family_c(X, model, fw)
+    c_aa = veto_family_c(X, model, fw, use_own=False)
     return {"version": VETO_VERSION, "fw": fw, "c": {str(k): round(v, 4) for k, v in sorted(c.items())},
+            "cAA": {str(k): round(v, 4) for k, v in sorted(c_aa.items())},
             "model": {f"{a}|{b}": {"a": float(f"{m['a']:.6g}"), "b": float(f"{m['b']:.6g}")} for (a, b), m in sorted(model.items())},
             "calibratedOn": {"run": run, "pairs": [p["n"] for p in good], "pairCount": len(good), "mix": "all" if other else "core", "design": design,
                              "graded": [*TRIGGERS, *ext], "ks": list(ks), "draws": draws, "seed": seed,
                              "method": "pairs resampled with replacement, sides coin-flipped; per reading v(k) = a + b/k (least squares, a, b >= 0); "
-                                       "c(k) = the (1 - fw) quantile of the run's max over readings of x / max(sqrt(a + b/k), the run's own rms/sqrt(k)), at least 1.645"}}
+                                       "c(k) = the (1 - fw) quantile of the run's max over readings of x / max(sqrt(a + b/k), the run's own centred sd/sqrt(k)), at least 1.645; "
+                                       "cAA(k) = the same quantile against sqrt(a + b/k) alone; past cAA(k) * sqrt(a + b/k) but not WORSE reads UNRESOLVED"}}
 
 
 def phl_veto(phl, TV):
@@ -1835,20 +1872,20 @@ def phl_veto(phl, TV):
     return {**phl, "tolVeto": round(tv, 4), "reading": "worse" if phl["E"] > tv else "better" if phl["tol"] is not None and phl["E"] < -phl["tol"] else "within noise"}
 
 
-def veto_table(noise, k, ext, own_ext, floored, B0, C0, own=None):
+def veto_table(noise, k, ext, own_ext, floored, B0, C0, own=None, aa=False):
     """THE CALIBRATED VETO's tolerances at k pairs, {(t, m): tol} (the counts as a pooled SUM, like the legacy table), or None without
     a calibration on file. The legacy floors still hold under them: FLOOR for the floored triggers, the share floor on <=60,
     PHL_FLOOR on the paired date. A trigger the A/A did not time (own_ext) is not in it"""
     cal = (noise or {}).get("veto")
     if not cal:
         return None
-    c = veto_c(cal, k)
+    c = veto_c(cal, k, "cAA" if aa else "c")   # (aa: the A/A's tolerance alone, cAA(k) * sqrt(a + b/k): the UNRESOLVED band's lower edge)
     TV = {}
     for ks_, m in cal["model"].items():
         key = tuple(ks_.split("|"))
         if len(key) != 2 or key[0] in own_ext:
             continue
-        TV[key] = c * max(veto_scale(m, k), (own or {}).get(key, 0.0)) * (k if key[0] in ("all", "other") else 1)
+        TV[key] = c * max(veto_scale(m, k), 0.0 if aa else (own or {}).get(key, 0.0)) * (k if key[0] in ("all", "other") else 1)
     for t in floored:
         for m in METRICS:
             if (t, m) in TV:
@@ -2272,6 +2309,21 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
     own_v = veto_own(D, phl["perPair"] if phl else [], k)
     TV = veto_table(noise, k, ext, own_ext, floored, B, C, own_v)
     TW = {**T, **(TV or {})}
+    # (review #6616, finding 1) the A/A's tolerance alone (cAA(k) * sqrt(a + b/k), floors kept; cAA the family's 90% against the A/A's
+    # spread alone, so a same build crosses it in ~10% of runs): a reading past it but within this run's own
+    # spread is UNRESOLVED (MORE, never an ARM). The own spread may only turn a veto into "not shown", never into "within noise": a
+    # regression in some pairs only (or one that scales with each pair's level) widens the run's own spread by itself
+    TM = veto_table(noise, k, ext, own_ext, floored, B, C, aa=True) if TV is not None else None
+    noisier = []
+
+    def past_aa(key, x, tw, unit, floor=0.0):
+        tm = (TM or {}).get(key)
+        if tm is None or not (max(floor, tm) < x <= tw):
+            return False
+        tm = max(floor, tm)
+        noisier.append(f"{key[0]} {'paired' if key[1] == 'phl' else '<=60' if key[1] == 'le60' else key[1]} {x:+.1f}{unit} past its A/A's tolerance {tm:.1f}{unit} but within this run's own spread "
+                       f"({tw:.1f}{unit}): this run is noisier than its A/A on it")
+        return True
     cal = (noise or {}).get("veto") if TV is not None else None
     if cal:
         on = cal["calibratedOn"]
@@ -2279,6 +2331,7 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
                      f"resampled at {', '.join(str(x) for x in on.get('ks') or [])} pairs; no sqrt(k) assumed), c({k}) = {veto_c(cal, k):.2f} for a family-wise "
                      f"{cal['fw']:.0%} false WORSE; calibrated on run {on.get('run') or '?'} pairs {', '.join(map(str, on['pairs']))}"
                      + (f"; held out: {cal['heldOut'].get('summary')}" if isinstance(cal.get("heldOut"), dict) and cal["heldOut"].get("summary") else "")
+                     + f"; past cAA({k}) * sqrt(a + b/k) = {veto_c(cal, k, 'cAA'):.2f} * its A/A spread but not WORSE: UNRESOLVED (this run is noisier than its A/A; MORE, never an ARM)"
                      + "; gains read the A/A tolerance and THE GAIN BUDGET")
     else:
         veto_line = (f"VETO NOT CALIBRATED: {(noise or {}).get('vetoWhy') or 'no A/A noise on file'}; the WORSE side reads the legacy tolerance "
@@ -2304,6 +2357,10 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
                 wp50 = (math.exp(wv) - 1) * b["p50"] if wv is not None and b.get("n") else float("inf")
         elif compare_metric("p50", b, c, wp50) == "worse":
             r.append("p50 worse")
+        elif b.get("n") and c.get("n") and past_aa((t, "p50"), c["p50"] - b["p50"], wp50, " ms"):
+            u.append("p50 noisier than its A/A")
+        if paired and phl_v is not None and "tolVeto" in phl_v and phl_v["reading"] != "worse" and past_aa(("date", "phl"), phl_v["E"], phl_v["tolVeto"], ""):
+            u.append("paired noisier than its A/A")
         sw = swap_test(good, t) if k >= 2 else None
         tail = {"d": c["p90"] - b["p90"], "tol": None if math.isinf(wp90) else wp90, "swap": sw, "reading": "within noise", "decidedBy": "tolerance"}
         if c["p90"] - b["p90"] > wp90:
@@ -2317,9 +2374,14 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
                 u.append("p90 unresolved")
                 unresolved.append(f"{t} p90 {c['p90'] - b['p90']:+.0f} ms past its tolerance {wp90:.0f} but not across pairs (swap p {sw['p']:.2f}; chance reaches {sw['null95']:+.0f} ms in this run)")
                 tail.update(reading="unresolved", decidedBy="swap test")
+        if tail["reading"] == "within noise" and b.get("n") and c.get("n") and past_aa((t, "p90"), c["p90"] - b["p90"], wp90, " ms"):
+            u.append("p90 noisier than its A/A")
+            tail.update(reading="unresolved", decidedBy="past the A/A's tolerance, within the run's own spread")
         tails[t] = tail
         if compare_metric("le60", b, c, wle) == "worse":
             r.append("<=60 worse")
+        elif b.get("n") and c.get("n") and past_aa((t, "le60"), b["le60"] - c["le60"], wle, " pt"):
+            u.append("<=60 noisier than its A/A")
         if paired:
             g += pd["gain"]
         elif compare_metric("p50", b, c, tp50) == "better":
@@ -2417,6 +2479,8 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
         d = D.get(("all", key)) or []
         sw = swap_sum(d) if k >= 2 else None
         reading, by = count_reading(key, C[key] - B[key], tol, sw, k, calibrated=TV is not None and ("all", key) in TV)
+        if reading == "within noise" and key != "stub" and past_aa(("all", key), C[key] - B[key], tol, "", COUNT_FLOOR[key]):
+            reading, by = "unresolved", "own spread"   # (its line is in `noisier`)
         counts[key] = {"cand": C[key], "base": B[key], "d": C[key] - B[key], "perPair": d, "tol": None if math.isinf(tol) else tol, "swap": sw,
                        "reading": reading, "decidedBy": by}
     cs, cw, cu = counts["staged"], counts["wrongBar"], counts["stub"]
@@ -2427,11 +2491,11 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
         cs.update(reading="worse", decidedBy=f"tolerance (fewer than {SWAP_MIN_PAIRS} pairs: the swap test cannot reach p < {SWAP_ALPHA})")
     if cs["reading"] == "worse":
         worse.append("staged" + (f" {cs['cand']} vs {cs['base']} (swap p {cs['swap']['p']:.3f})" if cs["decidedBy"] == "swap test" else ""))
-    elif cs["reading"] == "unresolved":
+    elif cs["reading"] == "unresolved" and cs["decidedBy"] != "own spread":
         unresolved.append(f"staged {cs['cand']} vs {cs['base']}: {cs['d']:+d} past its tolerance {cs['tol']:.0f} but not across pairs (swap p {cs['swap']['p']:.2f})")
     if cw["reading"] == "worse":
         worse.append(f"wrong bars {cw['cand']} vs {cw['base']} (swap p {cw['swap']['p']:.3f})")
-    elif cw["reading"] == "unresolved":
+    elif cw["reading"] == "unresolved" and cw["decidedBy"] != "own spread":
         unresolved.append(f"wrong bars {cw['cand']} vs {cw['base']}: {cw['d']:+d} past its tolerance {cw['tol']:.1f} but not confirmed across pairs "
                           + (f"(swap p {cw['swap']['p']:.2f})" if cw["decidedBy"] == "swap test" else f"({cw['decidedBy']})"))
     cu.update(reading="worse" if C["stub"] > 0 else "within noise", decidedBy="any stub on the candidate")
@@ -2449,13 +2513,15 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
             reading, by = ("worse" if C["xstub"] > 0 else "within noise"), "any stub on the candidate"
         else:
             reading, by = count_reading(key, ex, tol, sw, k, calibrated=TV is not None and ("other", key) in TV)
+            if reading == "within noise" and past_aa(("other", key), ex, tol, "", COUNT_FLOOR[key]):
+                reading, by = "unresolved", "own spread"   # (its line is in `noisier`)
             if reading == "within noise" and ex > 0 and math.isinf(tol):
                 reading, by = "unresolved", "no tolerance to read the excess against"
         xcounts[key] = {"cand": C["x" + key], "base": B["x" + key], "d": ex, "perPair": d, "tol": None if math.isinf(tol) else tol, "swap": sw, "reading": reading, "decidedBy": by}
         if reading == "worse":
             worse.append(f"{key} on the other switches {C['x' + key]} vs {B['x' + key]}")
             worse_tol.append(f"{key} (other switches)")
-        elif reading == "unresolved":
+        elif reading == "unresolved" and by != "own spread":
             unresolved.append(f"{key} on the other switches {C['x' + key]} vs {B['x' + key]}: {ex:+d} ({by})")
 
     def swap_cell(x):
@@ -2481,15 +2547,17 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
         m = mt[t]
         if m["n"]:
             lines.append(f"| {t} | {m['n']} | {m['median']:+.0f} | [{f1(m['lo'])}, {f1(m['hi'])}] | {m['better']} | {m['worse']} |")
+    pm = [(p, metrics_ext(p["cand"]), metrics_ext(p["base"])) for p in good]   # (each side's numbers once)
     lines += ["", "per pair (cand - base, p50 ms / <=60 points): " + "; ".join(
         f"{p['n']}[{'cand' if (p['meta'].get('slots') or {}).get('cand') == 1 else 'base'} first] " + " ".join(
-            f"{t[0]} {metrics_ext(p['cand'])[t]['p50'] - metrics_ext(p['base'])[t]['p50']:+.0f}/{metrics_ext(p['cand'])[t]['le60'] - metrics_ext(p['base'])[t]['le60']:+.0f}" for t in TRIGGERS) for p in good)]
+            f"{t[0]} {mc[t]['p50'] - mb[t]['p50']:+.0f}/{mc[t]['le60'] - mb[t]['le60']:+.0f}" for t in TRIGGERS) for p, mc, mb in pm)]
     if xcounts:  # (mix all) the same counts on the OTHER switches
         lines += ["", "THE COUNTS on the other switches (tf, date, range, the range board's clicks; the same rule):", "",
                   "| count (pooled) | cand | base | per pair cand - base | tol | swap p | reading |", "|---|---|---|---|---|---|---|"]
         for key, x in xcounts.items():
             lines.append(f"| {key} | {x['cand']} | {x['base']} | {' '.join('%+d' % y for y in x['perPair'])} | "
                          f"{'0 on cand' if key == 'stub' else f0(x['tol'])} | {swap_cell(x)} | {x['reading']} |")
+    unresolved.extend(noisier)   # (review #6616: past the A/A's tolerance, within the run's own spread: never an ARM)
     v, code, why = decide(worse, unresolved, gain, wide, k, min_pairs, gain_unconfirmed)
     v_tol, _c, why_tol = decide(worse_tol, [], gain_tol, wide, k, min_pairs)
     lines += ["", f"VERDICT: {v} ({why})"]
@@ -2506,6 +2574,7 @@ def run_ab(pairs, device, noise, min_pairs, ci_on=True):
                         "swapNull95": None if not x["swap"] else round(x["swap"]["null95"], 2), "reading": x["reading"], "decidedBy": x["decidedBy"]} for t, x in tails.items()},
            "pooled": {"cand": C, "base": B}, "tol": {f"{a}|{b}": (None if math.isinf(x) else round(x, 2)) for (a, b), x in T.items()},
            "tolVeto": {f"{a}|{b}": (None if math.isinf(x) else round(x, 2)) for (a, b), x in TW.items()}, "vetoCalibrated": TV is not None,
+           "tolVetoAA": None if TM is None else {f"{a}|{b}": round(x, 2) for (a, b), x in TM.items()}, "noisierThanAA": noisier,
            "veto": None if not cal else {"c": round(veto_c(cal, k), 4), "fw": cal["fw"], "calibratedOn": cal["calibratedOn"]},
            "vetoWhy": None if cal else ((noise or {}).get("vetoWhy") or "no A/A noise on file"),
            "noiseFrom": "aa" if noise else "pairs", "matched": mt, "load": load_facts(pairs)}
@@ -2928,6 +2997,17 @@ def veto_self_check() -> int:
     _c, L, o = run_ab(mk(8, typed_shift=60.0), "slow", legacy, 4, ci_on=False)
     if o["vetoCalibrated"] or o["verdict"] != "NO-ARM" or not any(x.startswith("VETO NOT CALIBRATED") for x in L):
         fails.append(f"an entry without a veto: {o['verdict']}, calibrated {o['vetoCalibrated']}, wanted the legacy veto and its VETO NOT CALIBRATED line")
+    # (review #6616, finding 1) a regression in a quarter of the pairs widens the run's own spread by itself: past the A/A's
+    # tolerance it is UNRESOLVED (or WORSE), never an ARM beside a real gain; the control (the gain alone) ARMs
+    def quarter(spec):
+        ps = mk(8)
+        for i, p in enumerate(ps):
+            p["cand"] = [dict(r, ms=max(20, r["ms"] - 30)) if r["trigger"] == "click" else
+                         dict(r, ms=r["ms"] * 3) if r["trigger"] == "typed" and spec and i % 4 == 0 else r for r in p["cand"]]
+        return run_ab(ps, "slow", noise, 4, ci_on=False)[2]
+    q0, q = quarter(False), quarter(True)   # (seeded: the control is one same-build draw, which crosses cAA in ~10% of draws)
+    if q["verdict"] == "ARM" or q0["verdict"] != "ARM" or (q["verdict"] == "MORE" and not q["unresolved"]):
+        fails.append(f"a regression in 2 of 8 pairs (typed x3) beside a click gain read {q['verdict']} ({q['why'][:160]}); the gain alone {q0['verdict']} ({q0['why'][:200]}): wanted never ARM / ARM")
     tv8 = veto_table(noise, 8, (), (), (), None, None)
     tvo = veto_table(noise, 8, (), (), (), None, None, {("typed", "p50"): 1000.0})
     if not tvo or abs(tvo[("typed", "p50")] - veto_c(noise["veto"], 8) * 1000.0) > 1e-6:
@@ -2943,7 +3023,7 @@ def veto_self_check() -> int:
     for f in fails:
         print("self-check FAILED:", f)
     print(f"verdict self-check (THE CALIBRATED VETO): the variance model (a + b/k), c(k) by the max-statistic, the entry's format (old entries "
-          f"legacy and say so), same builds NO-ARM {same['cal']}/40 calibrated vs {same['legacy']}/40 legacy, typed 60 ms slower vetoed, counts need their tolerance"
+          f"legacy and say so), same builds NO-ARM {same['cal']}/40 calibrated vs {same['legacy']}/40 legacy, typed 60 ms slower vetoed, typed x3 in 2 of 8 pairs never ARMs ({q['verdict']}), counts need their tolerance"
           if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
@@ -3663,10 +3743,13 @@ def calibrate_veto_cli(pairs, root, device, design, opt):
     if any(not p["meta"].get("aa") for p in pairs if not p.get("noMeta")):
         print(f"{root}: not an A/A (a pair.json without aa: true); THE CALIBRATED VETO is measured on same-build pairs only")
         return 2
+    if "--write" in sys.argv[1:] and opt("--pairs"):   # (review #6616 nit: never a veto of a subset beside the noise of every pair)
+        print(f"NOT WRITTEN: --pairs {opt('--pairs')} with --write: the veto is kept only beside the noise of the same pairs (all of the A/A's)")
+        return 2
     mix = mix_of(pairs)
     cal = calibrate_veto(pairs, run=opt("--run"))
     print(f"THE CALIBRATED VETO of {root} ({device}, {mix} mix, rig design {design}; pairs {', '.join(cal['calibratedOn']['pairs'])}): c(k) {cal['c']} "
-          f"for a family-wise {VETO_FW:.0%}; per reading sqrt(a + b/k) at 8 / 16 / 24 pairs (and its share a / (a + b/8) that does NOT shrink with k):")
+          f"for a family-wise {VETO_FW:.0%} (cAA(k), against the A/A's spread alone: {cal['cAA']}); per reading sqrt(a + b/k) at 8 / 16 / 24 pairs (and its share a / (a + b/8) that does NOT shrink with k):")
     for key, m in cal["model"].items():
         print(f"  {key}: " + " / ".join(f"{veto_scale(m, k):.4g}" for k in (8, 16, 24)) + f"  ({(m['a'] / (m['a'] + m['b'] / 8) if m['a'] + m['b'] else 0):.0%})")
     if opt("--cv"):
@@ -3682,6 +3765,10 @@ def calibrate_veto_cli(pairs, root, device, design, opt):
             book = json.load(f)
         key = noise_key(device, mix, design)
         e = (book.get("device") or {}).get(key)
+        if isinstance(e, dict) and isinstance(e.get("pairs"), int) and e["pairs"] != cal["calibratedOn"]["pairCount"]:
+            print(f"NOT WRITTEN: {path} entry {key}: the veto is calibrated on {cal['calibratedOn']['pairCount']} valid pairs, the entry's noise on "
+                  f"{e['pairs']}: it is kept only beside the noise of the same pairs")
+            return 2
         if not e or not opt("--run") or str(e.get("run")) != str(opt("--run")):
             print(f"NOT WRITTEN: {path} entry {key} " + ("is missing" if not e else f"was measured on run {e.get('run')}, not --run {opt('--run')}")
                   + ": the veto is kept only beside the noise of the same A/A")
@@ -3763,9 +3850,12 @@ def main() -> int:
         code, lines, out = run_ab(pairs, device, noise, int(opt("--min-pairs", "4")))
     out["device"] = device
     out["minutes"] = minutes
+    if "--aa" in a and opt("--write-noise") and out.get("noise") and "--device" not in a:   # (review #6616 nit: never the default device's key)
+        lines.append(f"(asked for --write-noise {opt('--write-noise')}: REFUSED, name the A/A's device with --device slow|normal; nothing written)")
+        code = 2
     if "--aa" in a and opt("--write-noise") and out.get("noise") and out.get("noiseRefused"):
         lines.append(f"(asked for --write-noise {opt('--write-noise')}: REFUSED, the A/A's typed gap did not hold; nothing written)")
-    if "--aa" in a and opt("--write-noise") and out.get("noise") and not out.get("noiseRefused"):
+    if "--aa" in a and opt("--write-noise") and out.get("noise") and not out.get("noiseRefused") and "--device" in a:
         path = opt("--write-noise")
         try:
             with open(path, encoding="utf-8") as f:

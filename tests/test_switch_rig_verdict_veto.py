@@ -10,7 +10,10 @@ quantile, so a same build reads some WORSE in about 10% of runs (it was 31% norm
   * an entry from before the veto (or of another format) still loads, reads the legacy tolerance and says so: it can only
     over-veto, never miss a regression;
   * a real regression still reads NO-ARM under the calibrated veto, and a count the swap test confirms inside its calibrated
-    tolerance no longer vetoes on its own.
+    tolerance no longer vetoes on its own;
+  * (review #6616) the run's own spread never turns a reading into "within noise": past the A/A's tolerance alone
+    (cAA(k) * sqrt(a + b/k)) and not WORSE it is UNRESOLVED, so a regression in a quarter of the pairs never ARMs beside a gain;
+    a veto block copied from another A/A (run, mix, design, pair count) is refused.
 
 Standard library + pytest.
 """
@@ -62,7 +65,7 @@ def test_the_family_multiplier_is_the_max_statistics_quantile_and_never_under_z9
     assert V.veto_family_c(own, model)[8] == pytest.approx(max(V.Z95, V.pct([float(i) for i in range(100)], 90) / 4))
 
 
-def test_veto_own_is_the_runs_rms_per_pair_at_the_readings_scale():
+def test_veto_own_is_the_runs_centred_sd_per_pair_at_the_readings_scale():
     D = {("typed", "p50"): [3.0, -4.0], ("all", "staged"): [1.0, -1.0, 1.0, 1.0], ("click", "p50"): [60.0] * 8}
     o = V.veto_own(D, [0.1, -0.1], 4)
     assert o[("typed", "p50")] == pytest.approx(V.sd([3.0, -4.0]) / math.sqrt(2))
@@ -101,8 +104,9 @@ def test_the_design_6_entries_carry_a_veto_calibrated_on_their_own_aa(book, devi
     assert on["draws"] == V.VETO_DRAWS and on["seed"] == V.VETO_SEED and on["ks"] == list(V.VETO_KS) and n["veto"]["fw"] == V.VETO_FW
     held = n["veto"]["heldOut"]
     assert held and len(held["folds"]) == 2 and {tuple(f["calibratedOn"]) for f in held["folds"]} == {("1", "2", "3", "4"), ("5", "6", "7", "8")}
-    # the multiplier is a family's: above a single reading's one-sided 95%
-    assert all(c > V.Z95 for c in n["veto"]["c"].values())
+    # the multipliers are a family's: above a single reading's one-sided 95%; cAA (the UNRESOLVED band's) is on file, not c's copy
+    assert all(c > V.Z95 for c in n["veto"]["c"].values()) and set(n["veto"]["cAA"]) == set(n["veto"]["c"])
+    assert all(x >= V.Z95 for x in n["veto"]["cAA"].values()) and e["veto"].get("cAA") and "centred sd" in on["method"]
 
 
 @pytest.mark.parametrize("device, mix, design", [("slow", "core", 1), ("normal", "all", 1), ("slow", "all", 5)])
@@ -121,11 +125,11 @@ def _rows(rnd, shift=0.0, typed_shift=0.0, le60_loss=0.0):
     return rows
 
 
-def _pairs(rnd, k=8, **kw):
+def _pairs(rnd, k=8, level=6.0, **kw):
     out = []
     for i in range(k):
-        lvl = rnd.gauss(0, 6)
-        out.append({"n": str(i + 1), "base": _rows(rnd, lvl), "cand": _rows(rnd, lvl + rnd.gauss(0, 6), **kw), "meta": {"aa": True}, "ok": True, "why": []})
+        lvl = rnd.gauss(0, level)
+        out.append({"n": str(i + 1), "base": _rows(rnd, lvl), "cand": _rows(rnd, lvl + rnd.gauss(0, level), **kw), "meta": {"aa": True}, "ok": True, "why": []})
     return out
 
 
@@ -237,3 +241,184 @@ def test_run_ab_reads_a_noisy_run_against_its_own_spread(model_noise):
     m = noise["veto"]["model"]["typed|p50"]
     assert own > V.veto_scale(m, 8)
     assert o["tolVeto"]["typed|p50"] == pytest.approx(V.veto_c(noise["veto"], 8) * own, abs=0.01)
+
+
+def _gain_run(rnd, k, gain_trigger, hit, spec, gain=-30.0, level=6.0):
+    """k same-build pairs of the model with a real gain on `gain_trigger` in EVERY pair and a regression `spec` (apply_effect, or
+    "<trigger>x<f>": that trigger's ms times f) on the candidate of the pairs in `hit` only (a quarter of them)"""
+    ps = []
+    for i in range(k):
+        lvl = rnd.gauss(0, level)
+        cand = _rows(rnd, lvl + rnd.gauss(0, level))
+        for r in cand:
+            if r["trigger"] == gain_trigger:
+                r["ms"] = max(20, r["ms"] + gain)
+        p = {"n": str(i + 1), "base": _rows(rnd, lvl), "cand": cand, "meta": {"aa": True}, "ok": True, "why": []}
+        if i in hit and spec:
+            if "x" in spec:
+                t, f = spec.split("x")
+                p["cand"] = [dict(r, ms=r["ms"] * float(f)) if r["trigger"] == t else r for r in p["cand"]]
+            else:
+                p = V.apply_effect([p], spec)[0]
+        ps.append(p)
+    return ps
+
+
+@pytest.fixture(scope="module")
+def quiet_noise():
+    # a model A/A with little between-run spread (a per-pair level of sd 1 ms): the A/A's tolerance is tight, so a regression in
+    # a quarter of the pairs is plainly past it, while the run's OWN spread (which that regression widens) is not
+    rnd = random.Random(43)
+    aa = _pairs(rnd, 10, level=1.0)
+    e = V.run_aa(aa, "slow", 12)[2]["noise"]
+    return V.noise_of_entry({**e, "veto": V.calibrate_veto(aa, ks=(4, 8, 16), draws=150, run="quiet")}, e["mix"], e["design"]), rnd
+
+
+@pytest.mark.parametrize("k, gain_trigger, spec", [
+    (8, "click", "typedx3"),          # typed 3x slower in 2 of 8 pairs (review #6616: tolerance 319 ms against a legacy 33)
+    (8, "click", "arrowx2"),          # arrow 2x slower in 2 of 8 pairs
+    (8, "typed", "click-le60:30"),    # click <=60 down 30 points in 2 of 8 pairs
+    (24, "typed", "click-le60:30"),   # ... and in a quarter of 24 pairs (review #6616: ARM 6/12 at 24 pairs on the design-6 A/A)
+])
+def test_a_regression_in_a_quarter_of_the_pairs_never_arms(quiet_noise, k, gain_trigger, spec):
+    # (review #6616, finding 1) a regression in some pairs only widens the run's OWN spread by itself (x / own <= sqrt(k - 1) *
+    # sqrt(p / (1 - p)), 1.53 at 8 pairs and p = 1/4, under every c(k)): past the A/A's tolerance it must read UNRESOLVED or
+    # WORSE, never ARM, however large the gain beside it
+    noise, rnd = quiet_noise
+    t = spec.split("x")[0] if "x" in spec else spec.split("-")[0]
+    for rep in range(4):
+        o = V.run_ab(_gain_run(rnd, k, gain_trigger, set(range(0, k, 4)), spec, level=1.0), "slow", noise, 4, ci_on=False)[2]
+        assert o["verdict"] != "ARM", (spec, rep, o["why"])
+        assert o["verdict"] == "NO-ARM" or o["unresolved"], (spec, o["why"])
+    # the control: the same gain with no regression ARMs (2 of 3 at least: a same build crosses cAA in ~10% of runs)
+    assert sum(V.run_ab(_gain_run(rnd, k, gain_trigger, set(), "", level=1.0), "slow", noise, 4, ci_on=False)[2]["verdict"] == "ARM" for _ in range(3)) >= 2
+
+
+def test_past_the_aas_tolerance_within_the_own_spread_is_unresolved_never_within_noise(quiet_noise):
+    noise, rnd = quiet_noise
+    ps = _gain_run(rnd, 8, "typed", {0, 4}, "click-le60:30", level=1.0)
+    o = V.run_ab(ps, "slow", noise, 4, ci_on=False)[2]
+    tm, tw = o["tolVetoAA"]["click|le60"], o["tolVeto"]["click|le60"]
+    d = o["pooled"]["base"]["click"]["le60"] - o["pooled"]["cand"]["click"]["le60"]
+    assert tm < d and tm < tw and o["verdict"] in ("NO-ARM", "MORE")
+    assert d > tw or any(x.startswith("click <=60") for x in o["noisierThanAA"])
+    assert all("noisier than its A/A" in x for x in o["noisierThanAA"]) and set(o["noisierThanAA"]) <= set(o["unresolved"])
+
+
+def test_a_veto_copied_from_another_aa_is_refused():
+    good = {"version": V.VETO_VERSION, "fw": 0.1, "c": {"8": 2.6}, "model": {"typed|p50": {"a": 0.0, "b": 800.0}},
+            "calibratedOn": {"run": "1", "pairs": ["1", "2"], "pairCount": 2, "mix": "all", "design": 6}}
+    assert V.veto_of_entry({"run": "1", "mix": "all", "design": 6, "pairs": 2, "veto": good})[0] is not None
+    for field, val in (("run", "2"), ("mix", "core"), ("design", 7), ("pairs", 8)):
+        v, why = V.veto_of_entry({"run": "1", "mix": "all", "design": 6, "pairs": 2, field: val, "veto": good})
+        assert v is None and "not the same A/A" in why
+
+
+def _write_folder(d, pairs):
+    for p in pairs:
+        pd_ = d / f"pair-{p['n']}"
+        for side in ("base", "cand"):
+            (pd_ / side).mkdir(parents=True)
+            (pd_ / side / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in p[side]), encoding="utf-8")
+        (pd_ / "pair.json").write_text(json.dumps(p["meta"]), encoding="utf-8")
+
+
+def test_the_cli_never_writes_a_veto_or_noise_it_cannot_place(tmp_path, monkeypatch, capsys):
+    # (review #6616 nits) --calibrate-veto --write with a --pairs subset, and --aa --write-noise without --device, write nothing
+    aa = tmp_path / "aa"
+    _write_folder(aa, _pairs(random.Random(3), 4))
+    book = tmp_path / "noise.json"
+    book.write_text(json.dumps({"device": {}}), encoding="utf-8")
+    before = book.read_bytes()
+    for argv in (["--calibrate-veto", "--device", "slow", "--run", "1", "--pairs", "1-2", "--noise", str(book), "--write"],
+                 ["--aa", "--write-noise", str(book), "--run", "1"]):
+        monkeypatch.setattr(sys, "argv", ["verdict.py", str(aa), *argv])
+        assert V.main() == 2
+        assert book.read_bytes() == before
+    out = capsys.readouterr().out
+    assert "NOT WRITTEN: --pairs 1-2" in out and "name the A/A's device with --device" in out
+
+
+def test_the_aa_only_tolerance_reads_caa_without_the_own_spread(model_noise):
+    noise, _legacy, _rnd = model_noise
+    cal = {**noise["veto"], "cAA": {k: c + 1.0 for k, c in noise["veto"]["c"].items()}}
+    n2 = {**noise, "veto": cal}
+    m = cal["model"]["typed|p50"]
+    big = {("typed", "p50"): 1000.0}
+    assert V.veto_table(n2, 8, (), (), (), None, None, big, aa=True)[("typed", "p50")] == pytest.approx(V.veto_c(cal, 8, "cAA") * V.veto_scale(m, 8))
+    assert V.veto_table(n2, 8, (), (), (), None, None, big)[("typed", "p50")] == pytest.approx(V.veto_c(cal, 8) * 1000.0)
+    assert V.veto_c(cal, 8, "cAA") == pytest.approx(V.veto_c(cal, 8) + 1.0)
+    # a block from before cAA: the band reads c
+    assert V.veto_c({"c": {8: 2.5}}, 8, "cAA") == 2.5 and V.veto_of_entry({"veto": {"version": V.VETO_VERSION, "c": {"8": 2.5}, "model": {"typed|p50": {"a": 0, "b": 1}}, "calibratedOn": {"pairs": ["1"]}}})[0]["cAA"] == {8: 2.5}
+
+
+def test_the_fast_bootstrap_and_gain_swap_test_equal_their_slow_definitions():
+    # (review #6616, the self-check's speed) bootstrap pools each pair's graded switches read once, swap_gain_p's share counts
+    # once per pair: the same numbers as pooling the rows of every draw
+    rnd = random.Random(11)
+    ps = _pairs(rnd, 6)
+    for p in ps:   # (an extra trigger, a range-board click and an ungraded row: the selections must agree)
+        for side in ("base", "cand"):
+            p[side] += [{"surface": "charts", "trigger": "tf", "sym": f"T{i}", "status": "shown", "ms": 40 + rnd.randrange(60), "charts": [], "checks": {"c": True}} for i in range(20)]
+            p[side] += [{"surface": "charts", "trigger": "click", "board": "range", "sym": "RB", "status": "shown", "ms": 500, "charts": [], "checks": {"c": True}}]
+    r = random.Random(7)
+    ref = {}
+    for _ in range(40):
+        pick = [ps[r.randrange(len(ps))] for _ in ps]
+        B, C = V.pooled_diff(pick, ("tf",))
+        for t in (*V.TRIGGERS, "tf"):
+            for k in V.METRICS:
+                ref.setdefault((t, k), []).append(C[t][k] - B[t][k])
+    assert V.bootstrap(ps, n=40, seed=7, extra=("tf",)) == {key: (V.pct(v, 5), V.pct(v, 95)) for key, v in ref.items()}
+    for t in ("typed", "tf"):
+        S = [(V.graded_ms(p["base"], t), V.graded_ms(p["cand"], t)) for p in ps]
+        null, obs = [], None
+        for i in range(2 ** len(S)):
+            b = [v for j, (x, y) in enumerate(S) for v in (y if (i >> j) & 1 else x)]
+            c = [v for j, (x, y) in enumerate(S) for v in (x if (i >> j) & 1 else y)]
+            g = 100.0 * (sum(v <= 60 for v in c) / len(c) - sum(v <= 60 for v in b) / len(b))
+            obs = g if i == 0 else obs
+            null.append(g)
+        assert V.swap_gain_p(ps, t, "le60") == pytest.approx(sum(1 for v in null if v >= obs - 1e-9) / len(null))
+
+
+def _tail_and_staged(rnd, add, n_staged):
+    """8 quiet pairs, a typed gain in every pair; the clicks ranked 7th-24th slowest (they cross the p90; the p50 and the <=60
+    share do not move) `add` ms slower on the candidate of the even pairs and `add` - 20 ms on the BASE of the odd ones (a tail
+    that swings by pair, the candidate's a little worse on the whole), and in 2 of 8 pairs `n_staged` of the candidate's charts
+    staged"""
+    ps = _gain_run(rnd, 8, "typed", set(), "", level=1.0)
+    for i in range(8 if add else 0):
+        for r in sorted((r for r in ps[i]["cand" if i % 2 == 0 else "base"] if r["trigger"] == "click"), key=lambda r: -r["ms"])[6:24]:
+            r["ms"] += add if i % 2 == 0 else add - 20
+    for i in (0, 4):
+        for r in ps[i]["cand"][:n_staged]:
+            r["charts"] = [{"id": "a", "staged": ["x"], "painted": "device"}]
+    return ps
+
+
+def test_the_tail_and_the_counts_read_the_band_too(quiet_noise):
+    noise, rnd = quiet_noise
+    fired = 0
+    for _ in range(4):   # the tail: past the A/A's p90 tolerance, inside the run's own spread => UNRESOLVED, never ARM
+        o = V.run_ab(_tail_and_staged(rnd, 60, 0), "slow", noise, 4, ci_on=False)[2]
+        tl = o["tail"]["click"]
+        if tl["d"] > o["tolVetoAA"]["click|p90"]:
+            fired += 1
+            assert o["verdict"] != "ARM" and tl["reading"] != "within noise", (tl, o["why"])
+    assert fired >= 2
+    o = V.run_ab(_tail_and_staged(rnd, 0, 2), "slow", noise, 4, ci_on=False)[2]   # staged 4 vs 0, all in 2 of 8 pairs
+    cs = o["counts"]["staged"]
+    assert cs["d"] > max(V.COUNT_FLOOR["staged"], o["tolVetoAA"]["all|staged"]) and cs["reading"] == "unresolved" and o["verdict"] != "ARM", (cs, o["why"])
+    assert any(x.startswith("all staged") and "noisier than its A/A" in x for x in o["unresolved"])
+
+
+def test_metrics_one_pass_reads_only_scored_switches():
+    # (the self-check's speed: metrics reads each row once) a profiled, traced, ungraded or off-board row is never timed
+    rows = _rows(random.Random(2))
+    junk = [{"surface": "charts", "trigger": "typed", "sym": "J", "status": "shown", "ms": 5000, "charts": [], "checks": {"c": True}, flag: True}
+            for flag in ("prof", "trace", "_ungraded")] + [{"surface": "list", "trigger": "click", "sym": "J", "status": "shown", "ms": 5000, "charts": []}]
+    a, b = V.metrics(rows), V.metrics(rows + junk)
+    assert all(a[t] == b[t] for t in V.TRIGGERS)
+    ms = sorted(r["ms"] for r in rows if r["trigger"] == "arrow")
+    assert a["arrow"] == {"n": len(ms), "p50": V.pct(ms, 50), "p90": V.pct(ms, 90), "le60": 100.0 * sum(m <= 60 for m in ms) / len(ms)}
