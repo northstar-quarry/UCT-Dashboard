@@ -24,6 +24,7 @@ import { HeadIcon, AgentAvatar, MemberAvatar, SenderLine, Hl } from './agentUi'
 import AgentResult, { Rows } from './AgentResult'
 import GuideOverlay from './guide/GuideOverlay'
 import { onGuideDoIt, guideState, endGuide } from './guide/guideStore'
+import { onSaid, takeSaid } from './sayQueue'
 import { receiptView } from './receiptView'
 import styles from './AgentPanel.module.css'
 // structured answers take the column's width (a single figure and prose stay as small as they are)
@@ -389,6 +390,13 @@ export default function AgentPanel({ host, gridMode, onClose, request = null, su
   // the walkthrough card's "Do it for me": the same words, down the same path, as typing them here
   // (false: the Agent is busy, and the card says so rather than dropping the click)
   useEffect(() => onGuideDoIt(() => { if (agent.busy) return false; agent.send('do it for me'); return true }), [agent])
+
+  // a line typed in the page's own box (sayQueue.js): sent as if typed here, once the Agent is free
+  useEffect(() => {
+    const take = () => { if (agent.busy || agent.restoring) return; const t = takeSaid(); if (t) agent.send(t) }
+    take()
+    return onSaid(take)
+  }, [agent])
 
   const submit = () => {
     const t = text.trim()

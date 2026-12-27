@@ -65,3 +65,20 @@ describe('the box in plain words', () => {
     expect(onSubmit).toHaveBeenCalledWith('insider buying')
   })
 })
+
+describe('a request for UCT Agent', () => {
+  it('is handed over once and never enters the history or the board', () => {
+    const onDo = vi.fn()
+    const onHistory = vi.fn()
+    const { onSubmit, type, enter } = setup({ plain: (t) => readPlain(t, { groups, agent: true }), onDo, onHistory })
+    type('build me a board for earnings week')
+    expect(screen.getByTestId('terminal-echo').textContent).toContain('UCT Agent')
+    enter()
+    expect(onDo).toHaveBeenCalledWith('build me a board for earnings week')
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(onHistory).not.toHaveBeenCalled()
+    type('build me a board for earnings week')
+    fireEvent.mouseDown(screen.getAllByRole('option').at(-1).querySelector('button'))
+    expect(onSubmit).toHaveBeenCalledWith('ASK build me a board for earnings week')
+  })
+})

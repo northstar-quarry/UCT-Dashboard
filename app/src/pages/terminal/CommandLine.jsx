@@ -148,7 +148,7 @@ export function withRecentTickers(token, searchRows, recent) {
  *  ticker (it is what tells the parser "ticker, not code" — `$CF` must stay `$CF`). */
 export function acceptSuggestion(text, s) {
   // An earlier command is a whole line: it replaces the line, it is not a token.
-  if (s?.kind === 'history' || s?.kind === 'tool' || s?.kind === 'ask') return String(s.value)
+  if (s?.kind === 'history' || s?.kind === 'tool' || s?.kind === 'ask' || s?.kind === 'do') return String(s.value)
   const parts = String(text || '').trimStart().split(/\s+/)
   const last = parts[parts.length - 1] || ''
   const keepDollar = last.startsWith('$') && s.kind === 'ticker'
@@ -276,12 +276,14 @@ export function plainRows(reading) {
   const ask = { kind: 'ask', value: `ASK ${reading.question}`, label: `Ask the assistant: “${reading.question}”` }
   if (reading.kind === 'need') return []
   const others = (reading.others || []).map(tool)
+  if (reading.kind === 'do') return [{ kind: 'do', value: reading.question, label: `UCT Agent does it: “${reading.question}”` }, ...others, ask]
   return reading.kind === 'ask' ? [ask, ...others] : [tool(reading), ...others, ...(reading.question.includes(' ') ? [ask] : [])]
 }
 
 /** Pure: the line under the box for a plain-words reading: what Enter does. */
 export function plainEcho(reading) {
   if (!reading) return null
+  if (reading.kind === 'do') return { text: 'Enter gives this to UCT Agent. Changes to your board can be undone.', tone: 'ask', shape: null }
   if (reading.kind === 'ask') return { text: `Enter asks the assistant: “${reading.question}”`, tone: 'ask', shape: null }
   if (reading.kind === 'need') return { text: `${reading.name}: for which stock? Add its ticker, or type ${reading.example}.`, tone: 'warn', shape: null }
   return { text: `Enter opens: ${reading.name}`, tone: 'ok', shape: reading.command }
@@ -289,7 +291,7 @@ export function plainEcho(reading) {
 
 export default function CommandLine({
   onSubmit, inputRef: externalRef, placeholder, prompt = null, aliases = {}, stats = {}, boards = null, recentTickers = [],
-  history = null, onHistory = null, plain = null,
+  history = null, onHistory = null, plain = null, onDo = null,
 }) {
   // The member's history when the shell passes it (useCommandHistory); this browser's otherwise.
   const historyRef = useRef(history)
@@ -445,7 +447,7 @@ export default function CommandLine({
   const optionId = (i) => `${listId}-opt-${i}`
 
   // A row in plain words says what it opens, so picking it opens it: there is no code left to finish typing.
-  const runs = (s) => s?.kind === 'tool' || s?.kind === 'ask'
+  const runs = (s) => s?.kind === 'tool' || s?.kind === 'ask' || s?.kind === 'do'
   const accept = (s) => {
     setText(acceptSuggestion(text, s))
     setActive(-1)
@@ -457,7 +459,10 @@ export default function CommandLine({
     if (value == null && reading?.kind === 'need') return      // the line under the box says what is missing
     const v = String(value ?? (reading ? plainRows(reading)[0].value : text)).trim()
     if (!v) return
-    if (typeof onHistory === 'function') onHistory(v)
+    // A request for UCT Agent is not a command: it is handed over once and never enters the history (a recalled one would act again).
+    const toAgent = reading?.kind === 'do' && v === reading.question
+    if (toAgent) onDo?.(v)
+    else if (typeof onHistory === 'function') onHistory(v)
     else pushHistory(v)
     historyIdx.current = -1
     draftRef.current = ''
@@ -465,6 +470,7 @@ export default function CommandLine({
     setOpen(false)
     setRecall(false)
     setActive(-1)
+    if (toAgent) return
     if (opts) onSubmit?.(v, opts)
     else onSubmit?.(v)
   }
