@@ -3604,6 +3604,17 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                    else env.get("reply")}
         if not answer_only and not research_read:
             env = promote_talk_reads(env, msg, cap_names)
+            if not coach_turn:                    # the coach's replies pass their own figures guard (coach.guard)
+                from api.services.uct_agent import unread_figures
+                given = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+                data_ref = next((str(r.get("ref")) for r in ((context or {}).get("stockData") or [])
+                                 if isinstance(r, dict) and str(r.get("ref") or "") in valid_refs), None)
+                env, unread = unread_figures.read_instead(env, msg, given, cap_names, data_ref, compact)
+                if unread:
+                    log.warning("uct_agent figures nobody read (%s): the model's words were not served", unread)
+                    usage["unread_figures"] = unread
+                    if streaming and rs is not None and rs.streamed:
+                        on_event({"t": "retract"})
         if answer_only and isinstance(env, dict) and (env.get("ops") or env.get("disposition") in MUTATING):
             # ⛔ answer-only: the News Ask box never changes anything, whatever the model wrote. Before the op check: an op
             # it should never have written costs the op, not the member's answer.

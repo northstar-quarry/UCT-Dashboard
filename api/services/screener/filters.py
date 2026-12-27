@@ -1721,6 +1721,10 @@ def preset_options() -> dict:
                 if p.get("op") in ("eq", "contains") and isinstance(p.get("value"), str)}
         if wire:
             out[key] = {"values": list(wire), "wire": wire, **({"token": True} if is_token_list(key) else {})}
+        elif f.get("options"):
+            # The Type filter: its buckets are its own `options`, and its one preset is "Any". Left out here, a caller that
+            # says "not ETFs" was told the Type values could not be read (live, 2026-12-27).
+            out[key] = {"values": list(f["options"])}
     return out
 
 

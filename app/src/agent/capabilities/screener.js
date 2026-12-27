@@ -929,6 +929,22 @@ const NO_ETFS = { key: 'security_type', op: 'not_in', values: ['ETF'] }
 /** true when `text` asks for stocks and says nothing about funds. Pure. */
 export const stocksOnly = (text) => SAYS_STOCKS.test(String(text || '')) && !SAYS_FUNDS.test(String(text || ''))
 
+/** The numbers a request says, with their k / m / b: "over 50M" → 50000000. */
+const saidNumbers = (text) => [...String(text || '').toLowerCase().matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|m|mm|million|b|bn|billion)?\b/g)]
+  .map(([, n, u]) => Number(n.replace(/,/g, '')) * (!u ? 1 : u[0] === 'k' || u[0] === 't' ? 1e3 : u[0] === 'm' ? 1e6 : 1e9))
+/** The last screen's conditions written again into a NEW screen, that this request never says: neither the field's name nor
+ * its number. Live, 2026-12-27: "find stocks with growing sales near their highs" came back still under $50 with heavy
+ * volume. One such condition may be a reading of the member's own words ("cheap"); two or more are a copy. */
+export function copiedFrom(last, wire, text) {
+  const said = tok(text)
+  const nums = saidNumbers(text)
+  const named = (f) => [f.value, f.min, f.max].some(v => typeof v === 'number' && nums.includes(Math.abs(v)))
+    || tok(fieldOf(f.key)?.label || f.key).trim().split(' ').some(w => w.length >= 4 && said.includes(` ${w.slice(0, 5)}`))
+  const same = (f, g) => JSON.stringify(wireOf(f)) === JSON.stringify(wireOf(g))
+  const copies = wire.filter(f => f.key !== 'list' && (last || []).some(g => same(f, g)) && !named(f))
+  return copies.length >= 2 && copies.length < wire.length ? copies : []
+}
+
 /** The model's screen args → the Screener's wire spec (with "refine" building on the last screen). */
 function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, within = null, logic: logicArg = null, rank: rankArg = null, base = null }, { lenient = false, host = null } = {}) {
   if ((filters || []).length > MAX_FILTERS) return { error: `that's more than ${MAX_FILTERS} conditions at once` }
@@ -991,6 +1007,13 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
   const shape = standing && mode === 'refine' ? followUpShape(said, (filters || []).length + (read.tree ? leavesOfArgs({ logic: logicArg }).length : 0) + (rk.rank ? 1 : 0)) : null
   const fresh = shape === 'new'
   if (fresh) notes.push("That's a new screen, so nothing from your last one carried over")
+  if (standing && mode !== 'refine' && !POINTS_BACK.test(said.toLowerCase())) {
+    const copies = copiedFrom(cache.last?.spec?.filters, wire, said)
+    if (copies.length) {
+      wire = wire.filter(f => !copies.includes(f))
+      notes.push(`Your last screen's conditions were left out (${copies.map(describeFilter).join(' · ')})`)
+    }
+  }
   // the same mistake the other way round: mode new, with the last screen's list filter written back in
   if (standing && mode !== 'refine' && !POINTS_BACK.test(said.toLowerCase()) && carried(wire, said)) return { error: askWhich().replace(/\?$/, ''), ask: askWhich() }
   let postF = w.post
