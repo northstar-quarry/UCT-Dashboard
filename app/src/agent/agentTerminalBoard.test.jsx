@@ -129,19 +129,43 @@ describe('writes: through the host\'s one door, receipted, and undone byte for b
   })
 })
 
-describe('AUDIT #3108 (a): a write that names no panel is asked back on a board of several, never put in the focused one', () => {
-  it('two panels + "show AMD dark pool" (runCommand, panel null) → asks which, listing the panels; 0 changes', async () => {
-    const { st, host } = world(2)
+describe('AUDIT #3108 (a): a write that names no panel is never put in the focused one: a new panel when there is room, else asked back', () => {
+  it('a full board (four panels) + "show AMD dark pool" (runCommand, panel null) → asks which, listing the panels; 0 changes', async () => {
+    const { st, host } = world(4)
     const before = serializeLayout(st.layout)
     const groups = { ...st.groups }
     const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'AMD DP', panel: null } }])
     expect(plan.ok).toBe(false)
     expect(res).toBeUndefined()
-    expect(plan.refusals[0].reason).toMatch(/^Which panel should AMD DP go in\? This board shows 2 panels \(1 \S.*, 2 \S.*\)/)
+    expect(plan.refusals[0].reason).toMatch(/^Which panel should AMD DP go in\? This board shows 4 panels \(1 \S.*, 2 \S.*\)/)
     expect(plan.refusals[0].reason).toMatch(/nothing was changed/)
     expect(st.saves).toEqual([])
     expect(serializeLayout(st.layout)).toBe(before)
     expect(st.groups).toEqual(groups)
+  })
+  // Owner's plan, 2026-12-27 ("stops asking when it is obvious"): with room, a new panel covers nothing, so there is nothing to ask.
+  it('with room it opens in a new panel: every other panel and every group as it was, and Undo puts the board back', async () => {
+    const { st, host } = world(2)
+    const before = serializeLayout(st.layout)
+    const groups = { ...st.groups }
+    const was = st.layout.panels.slice(0, 2)
+    const { plan, res } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'AMD DP', panel: null } }])
+    expect(plan.ok).toBe(true)
+    expect(JSON.stringify(res)).toMatch(/Opened AMD DP in a new panel \d; every other panel stayed as it was/)
+    expect(st.layout.count).toBe(3)
+    const added = st.layout.panels.slice(0, 3).filter(p => !was.some(w => w.id === p.id))
+    expect(added).toHaveLength(1)
+    expect(added[0]).toMatchObject({ code: 'DP', sym: 'AMD', channel: null })
+    for (const w of was) expect(st.layout.panels.find(p => p.id === w.id)).toEqual(w)
+    expect(st.groups).toEqual(groups)
+    expect(serializeLayout(st.layout)).not.toBe(before)
+  })
+  it('with room, a code that cannot open is refused with its own reason, never a question about panels', async () => {
+    const { st, host } = world(2)
+    const { plan } = await run(host, [{ action: 'terminal.runCommand', target: 'terminalBoard', args: { command: 'NVDA ZZQX', panel: null } }])
+    expect(plan.ok).toBe(false)
+    expect(plan.refusals[0].reason).not.toMatch(/Which panel/)
+    expect(st.saves).toEqual([])
   })
   it('setPanelView with no panel on a board of several asks too; 0 changes', async () => {
     const { st, host } = world(2)
