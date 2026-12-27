@@ -75,3 +75,18 @@ it('symsIn reads names, tickers, recents and $', () => {
   expect(symsIn('is it a good day for zzqa', ['ZZQA'])).toEqual(['ZZQA'])
   expect(symsIn('IS IT GOOD NOW')).toEqual([])
 })
+
+describe('a request to DO something, for an account with UCT Agent', () => {
+  const kind = (t, o) => read(t, { agent: true, ...o })
+  it.each(['put NVDA gamma next to my watchlist', 'build me a board for earnings week', 'open NVDA chart and options flow side by side', 'make a table of semis with sales growth', 'remove panel 2',
+    'find stocks with growing sales', 'add short interest and insider buying for AMD'])('%s goes to the Agent', (line) => expect(kind(line)).toMatchObject({ kind: 'do', question: line }))
+  it.each([['show me the strongest groups', 'GRPS'], ['open the NVDA chart', 'NVDA GP'], ['find breakouts right now', 'BRKO'], ['set an alert on NVDA at 150', 'NVDA ALRT 150'], ['why is NVDA moving', 'NVDA MOVE']])(
+    '%s is one tool, opened at once', (line, command) => expect(kind(line)?.command).toBe(command))
+  it('a question stays a question, and an account without the Agent never sees one offered', () => {
+    expect(kind('should I add to NVDA here?')?.kind).toBe('ask')
+    expect(read('put NVDA gamma next to my watchlist')?.kind).not.toBe('do')
+  })
+  it('a command is still a command', () => {
+    for (const f of FUNCTIONS) for (const line of [f.code, f.code.toLowerCase(), `NVDA ${f.code}`]) expect(kind(line), line).toBeNull()
+  })
+})

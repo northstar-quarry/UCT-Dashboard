@@ -84,6 +84,8 @@ import { buildStockBoard, stockBoardNotice, stockBoardRefusal, stockBoardTicker 
 import { brandedTitle } from '../../surfaces/brand'
 import styles from './TerminalShell.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
+import { useAgentApp } from '../../agent/agentApp'
+import { sayToAgent } from '../../agent/sayQueue'
 import { useTerminalAgentHost } from './terminalAgentHost'
 import { sendQuestion } from './askQueue'
 
@@ -1894,8 +1896,12 @@ export default function TerminalShell() {
   // The one box also reads plain words ("why is NVDA moving"): plainWords.js. Every real command is untouched by it.
   const plainTools = useMemo(() => toolGroups({ auth }), [auth])
   const linkedStock = stockBoardTicker(layout, syms)
-  const plain = useCallback((text) => readPlain(text, { groups: plainTools, aliases, recent: recentTickers, linked: linkedStock }),
-    [plainTools, aliases, recentTickers, linkedStock])
+  const agentApp = useAgentApp()
+  const hasAgent = !!(agentApp?.allowed && agentApp.page && !agentApp.page.owned)
+  const openAgent = agentApp?.setOpen
+  const doIt = useCallback((text) => { sayToAgent(text); openAgent?.(true) }, [openAgent])
+  const plain = useCallback((text) => readPlain(text, { groups: plainTools, aliases, recent: recentTickers, linked: linkedStock, agent: hasAgent }),
+    [plainTools, aliases, recentTickers, linkedStock, hasAgent])
   const runPlain = useCallback((text) => {
     const r = plain(text)
     return runTyped(r?.kind === 'tool' ? r.command : r?.kind === 'ask' ? `ASK ${r.question}` : text)
@@ -1994,7 +2000,7 @@ export default function TerminalShell() {
           box={(
             <CommandLine onSubmit={runTyped} inputRef={inputRef} aliases={aliases} stats={stats} boards={library.boards}
               recentTickers={recentTickers} history={commandHistory.history} onHistory={commandHistory.push}
-              placeholder={BOX_PLACEHOLDER} plain={plain}
+              placeholder={BOX_PLACEHOLDER} plain={plain} onDo={doIt}
               prompt={<span className={tabStyles.boxIcon}><UIcon name="search" size={14} gold={false} /></span>} />
           )}
           onAddBlock={() => setSheet('functions')}

@@ -6,6 +6,7 @@
 //
 //   { kind: 'tool', command, name, about, others, question }   Enter opens that tool (free, at once)
 //   { kind: 'ask', question, others }                          Enter asks the assistant
+//   { kind: 'do', question, others }                           Enter hands it to UCT Agent, which does it (`agent`: this account has it)
 //   { kind: 'need', name, example }                            the tool is about one stock and no stock is known: say so
 //   null                                                       a command, or nothing better to offer: the parser's own answer stands
 //
@@ -62,6 +63,11 @@ const NOT_NAMES = new Set(['spdr', 'invesco', 'ishares', 'vanguard', 'direxion',
 const NAMES = new Map(POPULAR_RESULTS.map((r) => [String(r.name).toLowerCase().split(/[\s.,]+/)[0], r.ticker]).filter(([n]) => n.length >= 4 && !NOT_NAMES.has(n)))
 const POPULAR = new Set(POPULAR_RESULTS.map((r) => r.ticker))
 
+// A line that opens like this asks for something to be DONE to the board, or for a list to be found. "Show me NVDA" is not one of
+// them: a single tool answers it, at once and free.
+const DO_WORDS = new Set('put add place move swap replace remove close clear arrange make build create set change turn hide sort find scan screen delete cancel undo open show'.split(' '))
+const ONE_TOOL = new Set(['open', 'show', 'find', 'set'])
+
 /** The stocks a line names, in order: `$SYM`, a widely traded or recently viewed ticker, a well-known company's name, or a word in
  *  capitals inside a line that is not all capitals. */
 export function symsIn(text, recent = []) {
@@ -107,7 +113,7 @@ function isCommand(raw, cmd, phrases) {
  * Read `text` in plain words. `groups` = toolsModel.toolGroups() (what this account can open), `recent` = tickers viewed lately,
  * `linked` = the stock the board is on.
  */
-export default function readPlain(text, { groups = [], aliases = {}, recent = [], linked = null } = {}) {
+export default function readPlain(text, { groups = [], aliases = {}, recent = [], linked = null, agent = false } = {}) {
   const raw = normalizeInput(text)
   if (!raw) return null
   const cmd = parseCommand(raw, { aliases })
@@ -139,6 +145,7 @@ export default function readPlain(text, { groups = [], aliases = {}, recent = []
     return tool({ code: 'REL', command: `${syms[0]} REL ${syms[1]}`, name: `Compare ${syms[0]} with ${syms[1]}`, about: '' }, [by.has('CMP') && { ...row('CMP'), command: `${syms[0]} CMP ${syms[1]}` }])
   }
 
+  const doing = agent && words.length >= 3 && DO_WORDS.has(words[0])
   const rows = []
   const add = (r) => { if (r && !rows.some((x) => x.command === r.command)) rows.push(r) }
   // With a stock named, the tools that can be about it come first.
@@ -146,15 +153,17 @@ export default function readPlain(text, { groups = [], aliases = {}, recent = []
   phrases.forEach((p) => ranked(p.codes).forEach((c) => add(row(c))))
   const asks = looksLikeQuestion(question) && (question.endsWith('?') || QUESTION_WORDS.has(words[0]))
   const first = phrases[0]?.codes.map((c) => by.get(c)).find(Boolean)
-  if (first && !asks && !phrases[0].codes.some(row)) return { kind: 'need', name: first.name, example: `NVDA ${first.code}`, others: [], question }
+  if (first && !asks && !doing && !phrases[0].codes.some(row)) return { kind: 'need', name: first.name, example: `NVDA ${first.code}`, others: [], question }
   if (phrases.length && rows.length) {
     const said = new Set(phrases.flatMap((p) => p.words.split(' ')))
     const extra = words.filter((w) => !said.has(w) && !EMPTY.has(w) && !syms.includes(w.replace(/^\$/, '').toUpperCase()) && !NAMES.has(w))
-    if (!asks || !extra.length) return tool(rows[0], rows.slice(1))
+    const several = /\b(and|with|beside|next to|panels?|side by side|board)\b/i.test(raw)
+    if (doing ? ONE_TOOL.has(words[0]) && !several && extra.length <= 1 : !asks || !extra.length) return tool(rows[0], rows.slice(1))
   }
   const key = words.filter((w) => !EMPTY.has(w) && !syms.includes(w.toUpperCase()) && !NAMES.has(w))
   if (key.length) matchTools(groups, key.join(' ')).flatMap((g) => g.tools).slice(0, 4).forEach((t) => add(row(t.code)))
-  if (!asks && rows.length && words.length < 4) return tool(rows[0], rows.slice(1))
+  if (!doing && !asks && rows.length && words.length < 4) return tool(rows[0], rows.slice(1))
+  if (doing) return { kind: 'do', question, others: rows.slice(0, 4) }
   // A short line that starts with a stock is a mistyped code (`NVDA GPX`): the parser's own answer names it.
   if (words.length === 1 || (words.length === 2 && sym && words[0].toUpperCase() === sym)) return null
   return by.has('ASK') ? { kind: 'ask', question, others: rows.slice(0, 4) } : null
