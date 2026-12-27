@@ -46,7 +46,7 @@
   "156": "73cea035e32812e1",
   "157": "7fc026eac48af381",
   "158": "7fc026eac48af381",
-  "159": "92094e645adbc7f8"
+  "159": "9a3e5c2188440249"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -54,7 +54,7 @@
    "refused:pine:function"
   ],
   "committed/4c-nyse-market-breadth-ratio__722410befd.pine": [
-   "9b8da6de5948c2d5",
+   "2d31be13acf30fb0",
    "refused:runtime:call-text-state"
   ],
   "committed/72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt.pine": [
@@ -574,7 +574,7 @@
    "refused:runtime:presentation"
   ],
   "committed/mcclellan-indicators__29fdf0235d.pine": [
-   "acff2bdf81026d63",
+   "fb214268881bafce",
    "5ec9792cda37f43a"
   ],
   "committed/mgi-levels-suite__285168ddfb.pine": [
