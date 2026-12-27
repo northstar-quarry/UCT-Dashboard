@@ -379,6 +379,69 @@
       "to": "      for (const p of []) {",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "a parameter named like a setting"
+    },
+    {
+      "id": "RV44",
+      "mutant": "a list of values nothing reads is kept",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "const v = valuesOnly(st); if (v) { changed",
+      "to": "const v = null; if (v) { changed",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a list of values that nothing reads"
+    },
+    {
+      "id": "RV45",
+      "mutant": "a loop hands back nothing by name",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "    else if (of === 'for' || of === 'while') {",
+      "to": "    else if (of === 'while') {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a function that ends in a loop"
+    },
+    {
+      "id": "RV46",
+      "mutant": "a loop under an if is not looked for",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "    if (of === 'if') sub = given(end.sub)",
+      "to": "    if (of === 'none') sub = given(end.sub)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "under an `if` with no `else`"
+    },
+    {
+      "id": "RV47",
+      "mutant": "a pass that ends in an if not taken keeps the one before",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "[...end.sub.slice(0, -1), ...none(), {",
+      "to": "[...end.sub.slice(0, -1), {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a pass that ends in an `if` not taken"
+    },
+    {
+      "id": "RV48",
+      "mutant": "a record out of a loop is an empty name",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "(p.length === 1 ? madeAs(st.sub, word(p[0])) : null)",
+      "to": "null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "and one of the two a record"
+    },
+    {
+      "id": "RV49",
+      "mutant": "a default that is a choice of the script is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const member = enums && rest.length === 1",
+      "to": "const member = false && rest.length === 1",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a parameter whose default"
+    },
+    {
+      "id": "RV50",
+      "mutant": "a default that is a session is refused",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "timeframe|session|chart|barstate|barmerge|math",
+      "to": "timeframe|chart|barstate|barmerge|math",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a parameter whose default"
     }
   ]
 }

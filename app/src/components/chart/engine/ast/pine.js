@@ -22802,7 +22802,7 @@ export function functionParams(toks, arrow) {
  *  shape and the header keeps the refusal it had. */
 export const BAR_SERIES_DEFAULTS = new Set(['open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'time', 'time_close', 'bar_index',
   'last_bar_time', 'last_bar_index'])
-const DEFAULT_CONSTANT_FAMILY = /^(color|display|shape|location|size|position|text|xloc|yloc|extend|line|label|plot|hline|font|order|currency|scale|format|alert|syminfo|timeframe|chart|barstate|barmerge|math)\.[a-z_]+$/
+const DEFAULT_CONSTANT_FAMILY = /^(color|display|shape|location|size|position|text|xloc|yloc|extend|line|label|plot|hline|font|order|currency|scale|format|alert|syminfo|timeframe|session|chart|barstate|barmerge|math)\.[a-z_]+$/
 export function paramDefaultShapeOk(rest) {
   const one = rest.length === 1 ? rest[0] : null
   return !!((one && (one.kind === 'number' || one.kind === 'string' || one.kind === 'colour'

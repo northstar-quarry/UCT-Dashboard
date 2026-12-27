@@ -8,6 +8,8 @@
 //   `c.d := switch …`  →  `given = switch …`, then `c.d := given` (⭐ ENGINE 159; an `if` chain alike, its `else` lines with it)
 //   `T[] x = na`  →  `array<T> x = na`
 //   `r = switch i` / `0 => m.a := 1`, where nothing below reads `r`  →  `switch i` / `0 => m.a := 1`: the arms are run for what they write
+//   a list of values that ends a block nothing reads (`if na(x)` / `[na, na]`, with lines below it) is left out; and a function that ends in a
+//   loop handing back several (`for …` / `[sum, i]`) keeps them in names of its own, as the loop's last finished pass leaves them
 // ⛔ `[a, b] = [x, y]` is no Pine: TradingView answers "Syntax error at input '['" (read on 2026-12-25), so nothing is written for it.
 
 const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
@@ -86,7 +88,82 @@ function listNotMadeYet(st) {
   return { ...st, header: [{ ...h[0], value: 'array', typeArgs: [String(h[0].value)] }, ...h.slice(3)] }
 }
 
-export function withSplitLines(stmts) {
+const isDefinition = (st) => (st.header || []).some((t) => isP(t, '=>'))
+const BLOCKS = new Set(['if', 'else', 'for', 'while', 'switch'])
+/** `[a, b, c]` and nothing else, which calls nothing: its parts, or null. */
+function valuesOnly(st) {
+  const h = (st && st.header) || []
+  if (h.length < 3 || (st.sub || []).length || !isP(h[0], '[') || !isP(h[h.length - 1], ']') || h.some((t) => isP(t, '('))) return null
+  return pieces(h, 1, h.length - 1)
+}
+/** `list` with every list of values that nothing reads left out. `read`: is what the list ends in the value of something? */
+function withoutUnreadValues(list, read) {
+  let last = (list || []).length - 1
+  while (last > 0 && CHAIN.has(word((list[last].header || [])[0]))) last -= 1
+  let changed = false
+  const out = (list || []).map((st, i) => {
+    const h = st.header || []
+    if (!(st.sub || []).length) {
+      if (i < last || (!read && i === list.length - 1)) { const v = valuesOnly(st); if (v) { changed = true; return { ...st, header: [{ ...h[0], kind: 'number', value: 0 }] } } }
+      return st
+    }
+    const sub = withoutUnreadValues(st.sub, isDefinition(st) || !BLOCKS.has(word(h[0])) || (read && i >= last))
+    if (sub !== st.sub) changed = true
+    return sub === st.sub ? st : { ...st, sub }
+  })
+  return changed ? out : list
+}
+const leavesPass = (list) => (list || []).some((st) => ['break', 'continue'].includes(word((st.header || [])[0])) || leavesPass(st.sub))
+/** The type of a name one of these lines makes as a record or a drawing (`r = R.new(…)`), or null. */
+const madeAs = (list, name) => {
+  for (const st of list || []) {
+    const h = st.header || []
+    const m = word(h[0]) === name && isP(h[1], '=') && /^(\w+)\.new$/.exec(word(h[2]) || '')
+    if (m && !['array', 'matrix', 'map'].includes(m[1])) return m[1]
+  }
+  return null
+}
+/** A function that ends in a loop handing back several values, alone or under an `if` with no `else`: the loop gives them to names, and the
+ *  names are what the function hands back (missing where the `if` was not taken, or the loop finished no pass). */
+function valuesOfALoop(st, seq) {
+  if (!isDefinition(st)) return null
+  let own = null
+  let types = null
+  let at = null
+  const punct = (value) => ({ ...at, kind: 'punct', value })
+  const given = (list) => {
+    const end = list[list.length - 1]
+    const of = end && word((end.header || [])[0])
+    if (!end || !(end.sub || []).length) return null
+    let sub = null
+    if (of === 'if') sub = given(end.sub)
+    else if (of === 'for' || of === 'while') {
+      const over = end.sub[end.sub.length - 1]
+      // (a pass that ends in an `if` not taken hands back nothing: the names are emptied above it. Not where the pass may be left inside it)
+      const inIf = word((over.header || [])[0]) === 'if' && (over.sub || []).length > 0 && !leavesPass(over.sub)
+      const line = inIf ? over.sub[over.sub.length - 1] : over
+      const parts = valuesOnly(line)
+      if (!parts || parts.length < 2) return null
+      at = end.header[0]
+      own = parts.map((_, k) => ({ ...at, kind: 'ident', value: `__pass_${seq}_${k}` }))
+      types = parts.map((p) => (p.length === 1 ? madeAs(st.sub, word(p[0])) : null))
+      const given1 = own.map((n, k) => ({ ...line, header: [n, punct(':='), ...parts[k]] }))
+      const none = () => own.map((n) => ({ ...line, header: [n, punct(':='), { ...at, kind: 'ident', value: 'na' }] }))
+      sub = inIf ? [...end.sub.slice(0, -1), ...none(), { ...over, sub: [...over.sub.slice(0, -1), ...given1] }] : [...end.sub.slice(0, -1), ...given1]
+    }
+    return sub && [...list.slice(0, -1), { ...end, sub }]
+  }
+  const sub = given(st.sub || [])
+  if (!sub) return null
+  const line = (header) => ({ header, sub: [], body: [] })
+  return { ...st, sub: [...own.map((n, k) => line([...(types[k] ? [{ ...at, kind: 'ident', value: types[k] }] : []), n, punct('='), { ...at, kind: 'ident', value: 'na' }])), ...sub,
+    line([punct('['), ...own.flatMap((n, k) => (k ? [punct(','), n] : [n])), punct(']')])] }
+}
+
+export function withSplitLines(given0) {
+  let passes = 0
+  const looped = (given0 || []).map((st) => { const v = valuesOfALoop(st, passes); if (v) passes += 1; return v || st })
+  const stmts = withoutUnreadValues(passes ? looped : given0, false)
   let seq = 0
   const walk = (list) => {
     let changed = false

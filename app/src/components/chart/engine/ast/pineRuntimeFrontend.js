@@ -1879,7 +1879,8 @@ export function paramTypeHeads(toks, arrow) {
  *  writes every argument never reads a default at all. */
 // ⭐ H5 — the shape rule and the bar-series set live in `pine.js` (`paramDefaultShapeOk`,
 // `BAR_SERIES_DEFAULTS`): ONE rule for both lanes.
-export function paramDefaultsOf(toks, arrow) {
+/** `enums`: the script's own, a member of one being a constant like any built-in's (engine 159: `f(float a, Side s = Side.long) =>`). */
+export function paramDefaultsOf(toks, arrow, enums = null) {
   if (toks.length < 3 || toks[0].kind !== 'ident' || !isPunct(toks[1], '(')) return null
   const close = toks.findIndex((t) => isPunct(t, ')'))
   if (close < 0 || close > arrow) return null
@@ -1905,7 +1906,8 @@ export function paramDefaultsOf(toks, arrow) {
     let node = null
     if (eq >= 0) {
       const rest = seg.slice(eq + 1)
-      if (!paramDefaultShapeOk(rest)) return null
+      const member = enums && rest.length === 1 && rest[0].kind === 'ident' && /^[^.]+\.[^.]+$/.test(rest[0].value) && enums.has(rest[0].value.split('.')[0])
+      if (!member && !paramDefaultShapeOk(rest)) return null
       try { node = parsePineExpression(rest) } catch { return null }
       if (!node) return null
       any = true
@@ -23921,7 +23923,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // script DECLARED is removed from the list, nothing else is.
     // ⭐ L2 — a header declaring defaults (`paramDefaultsOf`), read only when the
     // plain reader refuses it, so every header that compiled before reads the same.
-    const withDefaults = functionParams(toks, arrow) === null ? paramDefaultsOf(toks, arrow) : null
+    const withDefaults = functionParams(toks, arrow) === null ? paramDefaultsOf(toks, arrow, enumDecls) : null
     const rawParams = withDefaults ? withDefaults.names : functionParams(toks, arrow)
     const params = rawParams === null ? null : withDefaults ? rawParams : (() => {
       const typed = paramTypeHeads(toks, arrow)
@@ -24541,7 +24543,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!def || typeof culprit !== 'string') return null
     // ⭐ L2 — a header declaring defaults is read by its own reader, as in
     // `defineFunction` (whose call site has already written the defaults in).
-    const withDefaults = functionParams(def.toks, def.arrow) === null ? paramDefaultsOf(def.toks, def.arrow) : null
+    const withDefaults = functionParams(def.toks, def.arrow) === null ? paramDefaultsOf(def.toks, def.arrow, enumDecls) : null
     const rawParams = withDefaults ? withDefaults.names : functionParams(def.toks, def.arrow)
     if (!rawParams) return null
     const typed = paramTypeHeads(def.toks, def.arrow)

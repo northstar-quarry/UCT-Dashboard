@@ -224,6 +224,24 @@ describe('helpers and names a request goes through', () => {
   it('a line inside an open bracket goes on at the margin, in a block too', () => {
     sameAs('f() =>\n    x = math.max(close,\nopen)\n    x + 1\nplot(f())', 'plot(math.max(close, open) + 1)')
   })
+  it('a list of values that nothing reads is left out: a guard at the top of a function', () => {
+    const at = (g) => `f(a, b) =>\n${g}    d = b - a\n    [d, d * 2]\n[p, q] = f(close[1], close)\nif close > open\n    [close, open]\nplot(p + q)`
+    expect(plotsOf(`array<int> n = array.new<int>()\nn.push(1)\n${at('    if na(a)\n        [na, na]\n')}\nplot(n.size())`, 5)[0]).toEqual(plotsOf('d = close - close[1]\nplot(d + d * 2)', 5)[0])
+  })
+  it.each([
+    ['its last finished pass', 'for i = 0 to 5\n        if i == 3\n            break\n        s += close[i]\n        [s, i]', 's := close + close[1] + close[2]', '2'],
+    ['under an `if` with no `else`', 'if close > open\n        for i = 0 to 1\n            s += close[i]\n            [s, i]', 's := close > open ? close + close[1] : na', 'close > open ? 1 : na'],
+    ['a pass that ends in an `if` not taken', 'for i = 0 to 1\n        s += close[i]\n        if i == 0 or close > open\n            [s, i]', 's := close > open ? close + close[1] : na', 'close > open ? 1 : na'],
+  ])('a function that ends in a loop handing back two values: %s', (_, loop, s1, i1) => {
+    sameAs(`f() =>\n    s = 0.0\n    ${loop}\n[p, q] = f()\nplot(p)\nplot(q)`, `f() =>\n    s = 0.0\n    ${s1}\n    s\nplot(f())\nplot(${i1})`)
+  })
+  it('and one of the two a record', () => {
+    sameAs('type R\n    float a\nf() =>\n    s = 0.0\n    r = R.new(high)\n    for i = 0 to 1\n        s += close[i]\n        [s, r]\n[p, q] = f()\nplot(p)\nplot(q.a)', 'plot(close + close[1])\nplot(high)')
+  })
+  it('a parameter whose default is one of the script\'s own choices, or a session', () => {
+    sameAs('enum E\n    one\n    two\nf(float a, E k = E.two) =>\n    k == E.two ? a : a * 2\nplot(f(close))\nplot(f(close, E.one))', 'plot(close)\nplot(close * 2)')
+    sameAs('f(float a, string s = session.regular) =>\n    na(time(timeframe.period, s)) ? 0 : a\nplot(f(close))', 'plot(na(time(timeframe.period, session.regular)) ? 0 : close)')
+  })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
     expect(r.ok && r.plots[1].some((x) => x === 1)).not.toBe(null)
