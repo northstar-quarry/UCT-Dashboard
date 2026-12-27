@@ -66,6 +66,8 @@ import { pushFunctionRecent, readFunctionRecents } from './recents'
 import { TERMINAL_CALENDAR_PATH, TERMINAL_PATH } from './terminalGate'
 import L0Strip from './L0Strip'
 import FirstRunCard from './FirstRunCard'
+import readPlain from './plainWords'
+import { toolGroups } from './panels/toolsModel'
 import BoardTabsChrome, { BOX_PLACEHOLDER, ToolsList } from './BoardTabsChrome'
 import BoardDividers from './BoardDividers'
 import { arrangementOf, arrangementsFor, gridVars, setArrangement, setTrackSizes, trackSizes } from './boardLayout'
@@ -1889,6 +1891,15 @@ export default function TerminalShell() {
   })), [])
   const focusedCode = layout.panels[focus]?.code
   const recentTickers = useMemo(() => recentSecurities(layout, 8), [layout])
+  // The one box also reads plain words ("why is NVDA moving"): plainWords.js. Every real command is untouched by it.
+  const plainTools = useMemo(() => toolGroups({ auth }), [auth])
+  const linkedStock = stockBoardTicker(layout, syms)
+  const plain = useCallback((text) => readPlain(text, { groups: plainTools, aliases, recent: recentTickers, linked: linkedStock }),
+    [plainTools, aliases, recentTickers, linkedStock])
+  const runPlain = useCallback((text) => {
+    const r = plain(text)
+    return runTyped(r?.kind === 'tool' ? r.command : r?.kind === 'ask' ? `ASK ${r.question}` : text)
+  }, [plain, runTyped])
   const helpProps = { onResetRanking: resetRanking, hasStats: Object.keys(stats).length > 0 }
   const guarded = layoutStatus === 'unreadable' || layoutStatus === 'newer'
 
@@ -1983,7 +1994,7 @@ export default function TerminalShell() {
           box={(
             <CommandLine onSubmit={runTyped} inputRef={inputRef} aliases={aliases} stats={stats} boards={library.boards}
               recentTickers={recentTickers} history={commandHistory.history} onHistory={commandHistory.push}
-              placeholder={BOX_PLACEHOLDER}
+              placeholder={BOX_PLACEHOLDER} plain={plain}
               prompt={<span className={tabStyles.boxIcon}><UIcon name="search" size={14} gold={false} /></span>} />
           )}
           onAddBlock={() => setSheet('functions')}
@@ -2129,7 +2140,7 @@ export default function TerminalShell() {
           )}
         </div>
       )}
-      {!sheet && <FirstRunCard onTry={runTyped} />}
+      {!sheet && <FirstRunCard onTry={runTyped} onStarter={openStarter} plain={tabsOn ? runPlain : null} />}
       {!sheet && noticeEl}
       <div className={styles.body}>
         {!isPhone && !tabsOn && (

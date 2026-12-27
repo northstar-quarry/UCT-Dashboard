@@ -148,7 +148,7 @@ export function withRecentTickers(token, searchRows, recent) {
  *  ticker (it is what tells the parser "ticker, not code" — `$CF` must stay `$CF`). */
 export function acceptSuggestion(text, s) {
   // An earlier command is a whole line: it replaces the line, it is not a token.
-  if (s?.kind === 'history') return String(s.value)
+  if (s?.kind === 'history' || s?.kind === 'tool' || s?.kind === 'ask') return String(s.value)
   const parts = String(text || '').trimStart().split(/\s+/)
   const last = parts[parts.length - 1] || ''
   const keepDollar = last.startsWith('$') && s.kind === 'ticker'
@@ -269,9 +269,27 @@ function searchTickers(q) {
   return promise
 }
 
+/** Pure: the rows for a line read in plain words (plainWords.js): the tool Enter opens, others like it, then the assistant. */
+export function plainRows(reading) {
+  if (!reading) return null
+  const tool = (t) => ({ kind: 'tool', value: t.command, code: t.command, label: t.name, about: t.about || '' })
+  const ask = { kind: 'ask', value: `ASK ${reading.question}`, label: `Ask the assistant: “${reading.question}”` }
+  if (reading.kind === 'need') return []
+  const others = (reading.others || []).map(tool)
+  return reading.kind === 'ask' ? [ask, ...others] : [tool(reading), ...others, ...(reading.question.includes(' ') ? [ask] : [])]
+}
+
+/** Pure: the line under the box for a plain-words reading: what Enter does. */
+export function plainEcho(reading) {
+  if (!reading) return null
+  if (reading.kind === 'ask') return { text: `Enter asks the assistant: “${reading.question}”`, tone: 'ask', shape: null }
+  if (reading.kind === 'need') return { text: `${reading.name}: for which stock? Add its ticker, or type ${reading.example}.`, tone: 'warn', shape: null }
+  return { text: `Enter opens: ${reading.name}`, tone: 'ok', shape: reading.command }
+}
+
 export default function CommandLine({
   onSubmit, inputRef: externalRef, placeholder, prompt = null, aliases = {}, stats = {}, boards = null, recentTickers = [],
-  history = null, onHistory = null,
+  history = null, onHistory = null, plain = null,
 }) {
   // The member's history when the shell passes it (useCommandHistory); this browser's otherwise.
   const historyRef = useRef(history)
@@ -339,7 +357,9 @@ export default function CommandLine({
   const parsed = useMemo(() => (text.trim() ? parseCommand(text, { aliases }) : null), [text, aliases])
   // Only a security the command will USE is checked (`NVDA DASH` ignores NVDA anyway).
   // A stock board (`NVDA STOCK`) opens four panels on its ticker, so that ticker is checked too.
-  const parsedSym = parsed?.ok && ((parsed.type === 'function' && BY_CODE[parsed.code]?.ticker) || parsed.type === 'stock-board')
+  // The line in plain words (`plain` = the shell's reader), or null: a command, read as always.
+  const reading = useMemo(() => (plain && text.trim() ? plain(text) : null), [plain, text])
+  const parsedSym = !reading && parsed?.ok && ((parsed.type === 'function' && BY_CODE[parsed.code]?.ticker) || parsed.type === 'stock-board')
     ? parsed.sym : null
 
   // The board's price charts read this security from the device now (no network), so Enter finds it in (chart/soloPrime).
@@ -382,16 +402,18 @@ export default function CommandLine({
       // ↓ on an empty line: the recent commands, newest first.
       return recall ? getHistory().slice(0, 8).map((h) => ({ kind: 'history', value: h, label: 'earlier command' })) : []
     }
+    if (reading) return plainRows(reading)
     const boardRows = boardSuggestions(text, boards)
     if (boardRows.length) return boardRows
     const candidates = tickerSlot ? withRecentTickers(last, tickers, recentTickers) : tickers
     const ranked = registrySuggestions(text, { aliases, tickers: candidates, stats, limit: 8, recent: recentTickers })
     return [...ranked, ...historyMatches(text, getHistory()), ...addresses].slice(0, 10)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `history` re-reads getHistory
-  }, [text, aliases, tickers, stats, addresses, recall, boards, recentTickers, tickerSlot, last, history])
+  }, [text, aliases, tickers, stats, addresses, recall, boards, recentTickers, tickerSlot, last, history, reading])
 
   // The interpreted-parse echo: what Enter will do, BEFORE Enter (one parser, same answer).
   const echo = useMemo(() => {
+    if (reading) return plainEcho(reading)
     const e = echoFor(text, aliases, boards)
     if (!e || !parsedSym || symCheck?.sym !== parsedSym) return e
     const rename = needsRename && renameCheck?.sym === parsedSym ? renameCheck.line : null
@@ -409,7 +431,7 @@ export default function CommandLine({
     const tail = cand ? `did you mean ${cand}?` : 'check the spelling, or press Enter to open it anyway.'
     return { ...e, tone: e.tone === 'error' ? 'error' : 'warn',
       text: `${e.text} ${parsedSym} is not a ticker we know — ${tail}`, didYouMean: cand || undefined }
-  }, [text, aliases, boards, parsedSym, symCheck, needsRename, renameCheck])
+  }, [text, aliases, boards, parsedSym, symCheck, needsRename, renameCheck, reading])
 
   // Announce the echo once typing pauses (a screen reader must not read every keystroke).
   const echoText = echo?.text || ''
@@ -422,6 +444,8 @@ export default function CommandLine({
   const showing = open && suggestions.length > 0
   const optionId = (i) => `${listId}-opt-${i}`
 
+  // A row in plain words says what it opens, so picking it opens it: there is no code left to finish typing.
+  const runs = (s) => s?.kind === 'tool' || s?.kind === 'ask'
   const accept = (s) => {
     setText(acceptSuggestion(text, s))
     setActive(-1)
@@ -430,7 +454,8 @@ export default function CommandLine({
   }
 
   const submit = (value, opts) => {
-    const v = String(value ?? text).trim()
+    if (value == null && reading?.kind === 'need') return      // the line under the box says what is missing
+    const v = String(value ?? (reading ? plainRows(reading)[0].value : text)).trim()
     if (!v) return
     if (typeof onHistory === 'function') onHistory(v)
     else pushHistory(v)
@@ -449,7 +474,7 @@ export default function CommandLine({
       e.preventDefault()
       // Shift+Enter runs the line AS TYPED, telling the shell to keep the panels' functions.
       if (e.shiftKey) { submit(undefined, { keepFunction: true }); return }
-      if (showing && active >= 0) { accept(suggestions[active]); return }
+      if (showing && active >= 0) { if (runs(suggestions[active])) submit(suggestions[active].value); else accept(suggestions[active]); return }
       submit()
     } else if (e.key === 'Tab' && showing) {
       e.preventDefault()
@@ -520,7 +545,7 @@ export default function CommandLine({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={showing && active >= 0 ? optionId(active) : undefined}
-          autoCapitalize="characters"
+          autoCapitalize={plain ? 'none' : 'characters'}
           autoCorrect="off"
           spellCheck={false}
           data-testid="terminal-command"
@@ -534,11 +559,21 @@ export default function CommandLine({
                   type="button"
                   tabIndex={-1}
                   className={`${styles.suggestRow} ${i === active ? styles.suggestOn : ''}`}
-                  onMouseDown={(e) => { e.preventDefault(); accept(s) }}
+                  onMouseDown={(e) => { e.preventDefault(); if (runs(s)) submit(s.value); else accept(s) }}
                 >
-                  <span className={styles.code}>{s.value}</span>
-                  <span className={styles.suggestLabel}>{s.label}</span>
-                  <span className={styles.suggestKind}>{s.kind}</span>
+                  {runs(s) ? (
+                    <>
+                      <span className={styles.suggestName}>{s.label}</span>
+                      <span className={styles.suggestLabel}>{s.about}</span>
+                      {s.code && <span className={styles.suggestKind}>{s.code}</span>}
+                    </>
+                  ) : (
+                    <>
+                      <span className={styles.code}>{s.value}</span>
+                      <span className={styles.suggestLabel}>{s.label}</span>
+                      <span className={styles.suggestKind}>{s.kind}</span>
+                    </>
+                  )}
                 </button>
               </li>
             ))}
