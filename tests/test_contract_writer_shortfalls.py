@@ -102,3 +102,18 @@ def test_a_default_shows_the_asked_output_in_every_lane():
         assert said in rules.text(lane), lane
     assert said in rules.js_core_text()
     assert not re.search(r"\b(?:entry|shares|position)\b", rules.DEFAULT_FIRST_RULE.split("A DEFAULT SHOWS", 1)[1])
+
+
+def test_a_timeframe_row_reads_from_the_charts_own_up():
+    """(2026-12-27) A multi-timeframe table built on a daily chart declared only 'W' and 'M': the writer read "it must be
+    above the chart's own timeframe", so 'D' was never listed and the daily row stayed empty on an intraday chart, which
+    reads the last finished day. The chart's own code is legal (`script_server_lane.own_timeframe_read`), and the text
+    now says so, beside the door that agrees; a code below the chart is still sent back."""
+    from api.services import script_js_conversation as sjs
+    text = sjs.contract()
+    assert "at or above the chart's own timeframe (its own reads its own bars)" in text
+    assert "a row per timeframe lists each from the chart's own up" in text
+    assert "it must be above the chart's own timeframe" not in text
+    daily = {"sym": "AAPL", "tf": "D"}
+    assert sjs.timeframe_problem("indicator({ timeframes: ['D', 'W', 'M'], outputs: {}, compute(bar) {} })", daily) is None
+    assert sjs.timeframe_problem("indicator({ timeframes: ['60', 'D', 'W'], outputs: {}, compute(bar) {} })", daily)

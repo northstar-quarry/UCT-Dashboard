@@ -206,7 +206,7 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   A composite across symbols averages those with a value on that bar: one `null` never blanks it.
 - `bar.tf(code, src = 'close', k = 0)`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
-  until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.
+  until the first period has closed. Every code must be in `timeframes`, at or above the chart's own timeframe (its own reads its own bars): a row per timeframe lists each from the chart's own up, so it also fills on a lower chart.
   `'M'` is the calendar month on every chart: on a weekly one it is measured on the days inside each week.
   {{SCRIPT_DAILY_CODES}} is read on a chart below a day: on every bar of a session it is the LAST FINISHED day (yesterday's
   close on today's bars), never today's forming day. {{SCRIPT_INTRADAY_CODES}} are read on a chart below a day whose
