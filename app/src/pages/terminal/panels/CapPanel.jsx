@@ -106,6 +106,12 @@ function Cap({ sym, span, code, inPanel, onPick }) {
       {view.listingEnd ? <p className={styles.note} data-testid="terminal-cap-listing-end">{`${sym} stopped trading under this symbol on ${dayWords(view.listingEnd)}.`}</p> : null}
     </>
   )
+  const now = view.now ? (
+    <p className={own.headline} data-testid="terminal-cap-now">
+      <span className={own.big}>{usdText(view.now.value)}</span>
+      <span className={own.when}>{`${dayWords(view.now.date)}, the Screener's figure. The history below ${view.head ? `stops on ${dayWords(view.head.date)}` : 'has no value yet'}.`}</span>
+    </p>
+  ) : null
   const gaps = view.gaps.length ? (
     <section className={own.section} data-testid="terminal-cap-gaps" aria-label="Days with no value">
       <h3 className={own.title}>Days with no value</h3>
@@ -148,6 +154,7 @@ function Cap({ sym, span, code, inPanel, onPick }) {
     return wrap('no_value', (
       <>
         {notes}
+        {now}
         <PanelState kind="empty" role="status" testId="terminal-cap-no-value" title={`${sym} has no proven market cap in the last ${view.spanLabel.toLowerCase()}.`}>
           {view.headReason ? `The newest day: ${view.headReason}.` : 'Every day in this span is held back; the reasons are below.'}
         </PanelState>
@@ -160,7 +167,8 @@ function Cap({ sym, span, code, inPanel, onPick }) {
   return wrap('ok', (
     <>
       {notes}
-      {view.head ? (
+      {now}
+      {view.head && !now ? (
         <p className={own.headline} data-testid="terminal-cap-headline">
           <span className={own.big}>{usdText(view.head.value)}</span>
           <span className={own.when}>{dayWords(view.head.date)}</span>
