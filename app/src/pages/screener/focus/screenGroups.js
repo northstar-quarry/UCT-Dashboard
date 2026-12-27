@@ -34,6 +34,8 @@ export const FALLBACK_GROUP = {
   starter_near_buy_point: 'breakouts',
   starter_through_buy_point: 'breakouts',
   starter_growth_near_buy_point: 'breakouts',
+  starter_10_week_line: 'breakouts',
+  starter_big_up_week: 'momentum',
   starter_setup_cup_with_handle: 'bases',
   starter_setup_flat_base: 'bases',
   starter_setup_double_bottom: 'bases',

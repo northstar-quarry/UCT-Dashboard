@@ -2142,6 +2142,70 @@
    "agent_omit": true
   },
   {
+   "key": "pct_vs_10wk",
+   "label": "10-Week Line Distance",
+   "type": "range",
+   "unit": "%",
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
+   "key": "pct_vs_30wk",
+   "label": "30-Week Line Distance",
+   "type": "range",
+   "unit": "%",
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
+   "key": "pct_vs_40wk",
+   "label": "40-Week Line Distance",
+   "type": "range",
+   "unit": "%",
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
+   "key": "rsi14_weekly",
+   "label": "Weekly RSI (14)",
+   "type": "range",
+   "unit": null,
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
+   "key": "weeks_up",
+   "label": "Up Weeks in a Row",
+   "type": "range",
+   "unit": null,
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
+   "key": "weekly_tight_pct",
+   "label": "Last 3 Weekly Closes, Spread",
+   "type": "range",
+   "unit": "%",
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
+   "key": "weekly_vol_ratio",
+   "label": "Weekly Volume vs 10 Weeks",
+   "type": "range",
+   "unit": "x",
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
+   "key": "weekly_close_pos",
+   "label": "Weekly Close in Its Range",
+   "type": "range",
+   "unit": "%",
+   "category": "weekly_chart",
+   "agent_omit": true
+  },
+  {
    "key": "insider_buys_30d",
    "label": "Insider Buy Filings, Last 30 Days",
    "type": "range",

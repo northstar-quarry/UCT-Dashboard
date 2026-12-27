@@ -519,6 +519,20 @@ def _growth_screen(sid, name, group, description, rules, rs_min):
     return s
 
 
+def weekly_starters():
+    # The weekly chart (2026-12-27): a pullback to the 10-week line in a weekly uptrend, and a week of heavy buying.
+    line = _setup("starter_10_week_line", "At the 10-week line", "Breakouts & entries",
+                  f"Stocks 0 to 2% above the 10-week line, above the 40-week line, RS 80+, {_SETUP_COPY}",
+                  [{"key": "pct_vs_10wk", "op": "between", "min": 0, "max": 2}, {"key": "pct_vs_40wk", "op": "gt", "min": 0}], 80)
+    week = _setup("starter_big_up_week", "Big up week", "Momentum leaders",
+                  f"Stocks up last week on 1.5x+ weekly volume, closing near its high, RS 80+, {_SETUP_COPY}",
+                  [{"key": "weeks_up", "op": "gte", "min": 1}, {"key": "weekly_vol_ratio", "op": "gte", "min": 1.5},
+                   {"key": "weekly_close_pos", "op": "gte", "min": 70}], 80)
+    for s in (line, week):
+        s["spec"]["view"] = "weekly_chart"
+    return [line, week]
+
+
 def earnings_starters():
     # Reported growth (2026-12-27), as analysts count it: the four ways a trader asks for it.
     return [
@@ -1117,4 +1131,4 @@ def _starter_defs(rs_screens_on=None):
     # The two buy point screens lead their group: they are the ones to open first.
     first, setups = setup_starters()[:2], setup_starters()[2:]
     growth, *earnings = earnings_starters()
-    return first + [growth] + earnings + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()
+    return first + [growth] + earnings + weekly_starters() + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()

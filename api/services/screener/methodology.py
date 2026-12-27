@@ -1829,6 +1829,53 @@ def _bif_params() -> dict:
     return {"bif": _bif, "ei": _ei, "ec": _ec, "se": _se, "ics": _ics, "fhn": _fhn, "ft": _ft}
 
 
+def _weekly_chart_methods() -> list:
+    from api.services.screener import weekly_chart as wc
+    bars = ("Weeks are resampled from the row's own stored daily bars by the site's one weekly resampler, the one the "
+            "weekly chart uses. ")
+    todate = "The current week counts, at the newest close, as a weekly chart draws it. "
+    done = ("FINISHED weeks only: a week counts once its last trading day has closed (Friday, or Thursday before a "
+            "Friday holiday), so the value changes once a week. ")
+    live = "During the session the distance is restated against the live price; the line holds the sessions through the last close. "
+
+    def line(col, n, extra=""):
+        return {"column": col, "label": f"{n}-Week Line Distance",
+                "one_line": f"How far the price is above or below its {n}-week line, in percent." + extra,
+                "scale": "percent (positive = above the line)",
+                "how": f"The simple average of the last {n} weekly closes; (price - line) / line, to two decimals. "
+                       + bars + todate + live,
+                "caveat": f"Blank with fewer than {n} weeks of history. " + _BLANK}
+    return [
+        line("pct_vs_10wk", 10), line("pct_vs_30wk", 30, " The line Stan Weinstein's stages are read from."),
+        line("pct_vs_40wk", 40),
+        {"column": "rsi14_weekly", "label": "Weekly RSI (14)", "one_line": "The 14-period RSI of the weekly closes.",
+         "scale": "0 to 100",
+         "how": "Wilder's RSI, the same calculation as the daily RSI column, over up to two years of weekly closes. "
+                + bars + todate,
+         "caveat": "Blank with too little history. Nightly: it does not move during the session. " + _BLANK},
+        {"column": "weeks_up", "label": "Up Weeks in a Row",
+         "one_line": "How many weeks in a row closed above the week before.", "scale": "a count of weeks",
+         "how": "Counted back from the newest finished week; 0 when that week did not close higher. " + bars + done,
+         "caveat": "Blank with fewer than two finished weeks. " + _BLANK},
+        {"column": "weekly_tight_pct", "label": f"Last {wc.TIGHT_WEEKS} Weekly Closes, Spread",
+         "one_line": f"How far apart the last {wc.TIGHT_WEEKS} weekly closes are, in percent: small means tight.",
+         "scale": "percent (1.5 = all three within 1.5%)",
+         "how": f"(highest - lowest) / lowest of the last {wc.TIGHT_WEEKS} weekly closes, to two decimals. " + bars + done,
+         "caveat": "Says nothing about where in a base the weeks sit; the Three Weeks Tight structure does. " + _BLANK},
+        {"column": "weekly_vol_ratio", "label": f"Weekly Volume vs {wc.VOLUME_WEEKS} Weeks",
+         "one_line": f"The last finished week's volume against the {wc.VOLUME_WEEKS} weeks before it.",
+         "scale": "a ratio (1.5 = 50% more than usual)",
+         "how": (f"The week's average day over the average day of the {wc.VOLUME_WEEKS} weeks before it, so a week with a "
+                 "holiday is not read as a quiet one. " + bars + done),
+         "caveat": f"Blank with fewer than {wc.VOLUME_WEEKS + 1} finished weeks, or a week with no volume held. " + _BLANK},
+        {"column": "weekly_close_pos", "label": "Weekly Close in Its Range",
+         "one_line": "Where the last finished week closed between its low (0%) and its high (100%).",
+         "scale": "percent of the week's range",
+         "how": "(close - low) / (high - low) of that week. " + bars + done,
+         "caveat": "Blank for a week that traded at one price. " + _BLANK},
+    ]
+
+
 def _beats_methods() -> list:
     """The five beats, insiders and funds columns (`beats_insiders_funds.COLUMNS`), every number read from the
     module that owns it."""
@@ -2357,6 +2404,7 @@ def all_methods(user=None) -> dict:
     out.extend(_rs_column_methods())
     out.extend(_fund_trend_methods())
     out.extend(_volume_volatility_methods())
+    out.extend(_weekly_chart_methods())
     out.extend(_beats_methods())
     out.extend(_store_methods())
     out.extend(_row_methods())

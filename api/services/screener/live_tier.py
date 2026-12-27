@@ -180,6 +180,10 @@ LIVE_COLUMNS = (
     # The pivot is a level from completed sessions and is restated from nothing: only the price moves (2026-12-27, so
     # "Near a buy point" and "Through a buy point today" answer about now, not about last night).
     "base_pivot_dist_pct",      # 35 base_pivot_px is a stored column, not an anchor
+    # The weekly lines (2026-12-27), levels from the weekly closes through `bars_asof`, like the daily averages above.
+    "pct_vs_10wk",              # 36
+    "pct_vs_30wk",              # 37
+    "pct_vs_40wk",              # 38
 )
 
 #: ⭐ COLUMNS THAT NEED THE SESSION CLOCK AND THE NIGHTLY VOLUME CURVE, on top of
@@ -813,6 +817,8 @@ def derive_row(anchor_row: dict, quote, ymd: int, live_asof: float,
         put("pt_upside_pct", round((pt_target / p1 - 1) * 100, 2))
 
     # The base's pivot is a STORED COLUMN too, a level from completed sessions: only the price moves.
+    for col in ("pct_vs_10wk", "pct_vs_30wk", "pct_vs_40wk"):
+        put(col, pct(p1, _recover_level(p0, anchor_row.get(col))))   # 36-38
     pivot = _num(anchor_row.get("base_pivot_px"))
     if pivot is not None and pivot > 0:
         put("base_pivot_dist_pct", round((p1 / pivot - 1) * 100, 2))

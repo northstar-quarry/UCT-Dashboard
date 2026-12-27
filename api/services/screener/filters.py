@@ -1206,6 +1206,18 @@ FILTERS = dict([
                             "earnings_growth", "sales_accel_reports")),
     _agent_omit(_bool("turned_profit_last", "Turned Profitable, Last Report",
                       "earnings_growth", "turned_profit_last")),
+    # ── the weekly chart (2026-12-27, `weekly_chart`): the lines and RSI read the week to date, the rest finished weeks ──
+    _agent_omit(_open_range("pct_vs_10wk", "10-Week Line Distance", "weekly_chart", "pct_vs_10wk", unit="%")),
+    _agent_omit(_open_range("pct_vs_30wk", "30-Week Line Distance", "weekly_chart", "pct_vs_30wk", unit="%")),
+    _agent_omit(_open_range("pct_vs_40wk", "40-Week Line Distance", "weekly_chart", "pct_vs_40wk", unit="%")),
+    _agent_omit(_open_range("rsi14_weekly", "Weekly RSI (14)", "weekly_chart", "rsi14_weekly")),
+    _agent_omit(_open_range("weeks_up", "Up Weeks in a Row", "weekly_chart", "weeks_up")),
+    _agent_omit(_open_range("weekly_tight_pct", "Last 3 Weekly Closes, Spread", "weekly_chart",
+                            "weekly_tight_pct", unit="%")),
+    _agent_omit(_open_range("weekly_vol_ratio", "Weekly Volume vs 10 Weeks", "weekly_chart",
+                            "weekly_vol_ratio", unit="x")),
+    _agent_omit(_open_range("weekly_close_pos", "Weekly Close in Its Range", "weekly_chart",
+                            "weekly_close_pos", unit="%")),
     _agent_omit(_open_range("insider_buys_30d", "Insider Buy Filings, Last 30 Days",
                             "beats_insiders_funds", "insider_buys_30d")),
     _agent_omit(_open_range("insider_buy_value_30d", "Insider Buy Value, Last 30 Days",
@@ -1567,6 +1579,10 @@ VIEWS = {
         # OSCR's IV rank and percentile (2026-11-23), beside the realized volatility
         "iv_rank", "iv_percentile",
         "vol_ratio", "ad_net_25", "pocket_pivots_20", "days_since_pocket_pivot", "corr_rel_last"]},
+    # WEEKLY CHART (2026-12-27): the weekly read beside the week's own change and the RS rank.
+    "weekly_chart": {"label": "Weekly Chart", "columns": [
+        "ticker", "company", "price", "chg_pct_1w", "rs_rank", "pct_vs_10wk", "pct_vs_30wk", "pct_vs_40wk",
+        "rsi14_weekly", "weeks_up", "weekly_tight_pct", "weekly_vol_ratio", "weekly_close_pos"]},
     # EARNINGS GROWTH (2026-12-27): the reported quarters' growth, beside the RS rank and what is expected next.
     "earnings_growth": {"label": "Earnings Growth", "columns": [
         "ticker", "company", "price", "chg_pct_1d", "rs_rank", "eps_yoy_last", "eps_yoy_prior", "eps_yoy_low_3",
@@ -1630,6 +1646,7 @@ CATEGORIES = [
     # store-derived columns of that unit (`volume_volatility`, `beats_insiders_funds`).
     # Appended for the same reason `flow` was; neither label is a word another category uses.
     {"key": "volume_volatility", "label": "Volume & Volatility"},
+    {"key": "weekly_chart", "label": "Weekly Chart"},
     {"key": "earnings_growth", "label": "Earnings Growth"},
     {"key": "beats_insiders_funds", "label": "Beats, Insiders & Funds"},
     # Factors & capture (2026-11-24): FCTX's loadings and STAT's capture (`row_columns`), how a stock

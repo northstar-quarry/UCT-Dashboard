@@ -105,6 +105,7 @@ const heatSign = v => v == null ? '' : v > 0 ? 'g' : v < 0 ? 'r' : ''
 // Fundamental trends: a count of quarters, and a change in percentage points (a margin moving
 // from 10% to 12% is +2.0 pts, never "+20%"). A change that rounds to zero carries no sign.
 const quarters = v => v == null ? '—' : `${v} qtr${v === 1 ? '' : 's'}`
+const weeks = v => v == null ? '—' : `${v} wk${v === 1 ? '' : 's'}`
 const points = v => {
   if (v == null) return '—'
   const body = formatNumber(Math.abs(v), { decimals: 1 })
@@ -800,6 +801,23 @@ export const COLUMN_DEFS = {
     desc: 'The lowest revenue growth among the last three reports, in percent. Blank unless all three have a growth figure and follow one another.' },
   sales_accel_reports: { label: 'Sales Rising', fmt: quarters,
     desc: 'How many reports in a row revenue growth was higher than the report before; 0 when the newest was not. Blank when the newest two reports cannot be compared.' },
+  // ── The weekly chart (2026-12-27), from the row's own daily bars resampled to weeks (`weekly_chart`) ──
+  pct_vs_10wk: { label: 'vs 10-wk', fmt: pct, heat: heatPos,
+    desc: 'How far the price is above or below its 10-week line, the average of the last 10 weekly closes with the current week at the newest price. Follows the live price during the session. Blank under 10 weeks of history.' },
+  pct_vs_30wk: { label: 'vs 30-wk', fmt: pct, heat: heatPos,
+    desc: 'How far the price is above or below its 30-week line, the one Stan Weinstein reads his stages from. Follows the live price during the session. Blank under 30 weeks of history.' },
+  pct_vs_40wk: { label: 'vs 40-wk', fmt: pct, heat: heatPos,
+    desc: 'How far the price is above or below its 40-week line. Follows the live price during the session. Blank under 40 weeks of history.' },
+  rsi14_weekly: { label: 'RSI Wk', fmt: num(0),
+    desc: 'The 14-period RSI of the weekly closes, with the current week at the last close. 0 to 100. Set overnight.' },
+  weeks_up: { label: 'Up Weeks', fmt: weeks,
+    desc: 'How many finished weeks in a row closed above the week before; 0 when the newest one did not. A week counts once its last trading day has closed.' },
+  weekly_tight_pct: { label: 'Tight 3W', fmt: v => v == null ? '—' : `${v.toFixed(1)}%`,
+    desc: 'How far apart the last three finished weeks closed: the highest close over the lowest, in percent. Small means tight, 1.5% or less is what traders call three weeks tight.' },
+  weekly_vol_ratio: { label: 'Wk Vol×', fmt: v => v == null ? '—' : `${v.toFixed(1)}×`,
+    desc: 'The last finished week\'s volume against the ten weeks before it, by the average day, so a week with a holiday is not read as a quiet one. 1.5× is 50% more than usual.' },
+  weekly_close_pos: { label: 'Wk Close', fmt: v => v == null ? '—' : `${v.toFixed(0)}%`,
+    desc: 'Where the last finished week closed between its low (0%) and its high (100%). A close near the high means buyers held the week.' },
   turned_profit_last: { label: 'Turned Profit', fmt: bool,
     desc: 'Whether the newest report is a profit where the same quarter a year before was a loss. Blank when there is no year-ago quarter to compare.' },
   insider_buys_30d: { label: 'Ins Buys 30D', fmt: num(0),

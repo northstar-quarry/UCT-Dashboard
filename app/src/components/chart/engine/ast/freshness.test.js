@@ -213,7 +213,9 @@ describe('the closed table declares scalars, and both lanes read the same one', 
     //                                until the first build after it lands (R8). Python pin: (149, 195) -> (149, 196).
     //   excluded 196 + 8 = 204      the eight reported growth columns (2026-12-27, `growth_fields`), NULL until the first
     //                                build after they land (R8). Python pin: (149, 196) -> (149, 204).
-    expect(Object.keys(excluded).length).toBe(204)
+    //   excluded 204 + 8 = 212      the eight weekly chart columns (2026-12-27, `weekly_chart.weekly_fields`), NULL until
+    //                                the first build after they land (R8). Python pin: (149, 204) -> (149, 212).
+    expect(Object.keys(excluded).length).toBe(212)
     for (const [column, why] of Object.entries(excluded)) {
       expect(names, `${column} is in BOTH halves of the partition`).not.toContain(column)
       expect(String(why).length).toBeGreaterThan(20)

@@ -62,7 +62,7 @@ def test_CONTROL_a_dropped_section_is_counted(sections):
 
 
 def test_the_agent_lists_the_two_rs_exit_fields_and_not_the_three_member_only_ages(sections):
-    from api.services.screener import filters, fund_trends, volume_volatility, beats_insiders_funds
+    from api.services.screener import filters, fund_trends, volume_volatility, beats_insiders_funds, weekly_chart
     from api.services.screener import store_columns, short_columns, row_columns
     omitted = {f["key"] for f in filters.field_catalog() if f.get("agent_omit")}
     # Pin moved 2026-11-14 (RS screens U1): every key the RS screens programme adds is kept out
@@ -89,6 +89,8 @@ def test_the_agent_lists_the_two_rs_exit_fields_and_not_the_three_member_only_ag
     held["base_pivot_dist_pct"] = "pattern"
     # 2026-12-27: the eight reported growth columns, in their own family, kept out the same way.
     held.update(dict.fromkeys(beats_insiders_funds.GROWTH_COLUMNS, "earnings_growth"))
+    # 2026-12-27: the eight weekly chart columns, in their own family, kept out the same way.
+    held.update(dict.fromkeys(weekly_chart.COLUMNS, "weekly_chart"))
     assert omitted == ({"rs_quick_break_bars_ago", "rs_quicksand_bars_ago", "rs_dead_break_bars_ago"}
                        | set(filters.RS_SCREENS_KEYS) | trends | vv | bif | set(held))
     full = [s["fields"] for s in sections if isinstance(s.get("fields"), str) and ":" in s["fields"]]
