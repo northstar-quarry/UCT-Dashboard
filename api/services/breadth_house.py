@@ -17,7 +17,7 @@ from typing import Optional
 _UP = {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}
 _DOWN = {"cmp": [{"field": "price"}, "<", {"field": "prev_close"}]}
 _VOLUME = {"UVOL": _UP, "DVOL": _DOWN, "TVOL": None}
-_AVERAGES = {"A20": 20, "A50": 50, "A200": 200}
+_AVERAGES = {"A20": 20, "A50": 50, "A100": 100, "A150": 150, "A200": 200}
 _EXCHANGES = {"NYSE": "nyse", "NASDAQ": "nasdaq"}
 _INDEXES = {"SP500": "sp500", "NDX": "ndx", "DOW": "dow"}
 

@@ -454,6 +454,7 @@ _HOUSE_VOLUME = {
     "TVOL": ("Total Volume", "Total Vol", ("TOTAL VOLUME", "EXCHANGE VOLUME"),
              "The shares traded today in every %s stock of the census."),
 }
+HOUSE_AVERAGES = (20, 50, 100, 150, 200)
 _HOUSE_INDEX = {"sp500": ("SP500", "S&P 500"), "ndx": ("NDX", "Nasdaq-100"), "dow": ("DOW", "Dow")}
 
 
@@ -637,7 +638,7 @@ _ROWS: list[Series] = [
     *[_ratio_row(u, k) for u in ("us", "nyse", "nasdaq") for k in RATIO_UNIVERSES[u]],
 
     *[_house_volume_row(u, k) for u in ("nyse", "nasdaq") for k in _HOUSE_VOLUME],
-    *[_house_average_row(u, n) for u in _HOUSE_INDEX for n in (20, 50, 200)],
+    *[_house_average_row(u, n) for u in _HOUSE_INDEX for n in HOUSE_AVERAGES],
 
     # ── Sentiment & Positioning ─────────────────────────────────────────────
     Series(
@@ -1087,7 +1088,7 @@ EXCHANGE_SERIES_IDS = frozenset(
 #: The breadth creation engine's rows: published exactly while their history is held (`breadth_house.ready`).
 HOUSE_SERIES_IDS = frozenset(
     [f"{x}:{k}" for x in ("NYSE", "NASDAQ") for k in _HOUSE_VOLUME]
-    + [f"{x}:A{n}" for x, _ in _HOUSE_INDEX.values() for n in (20, 50, 200)])
+    + [f"{x}:A{n}" for x, _ in _HOUSE_INDEX.values() for n in HOUSE_AVERAGES])
 _LIVE_ROW: dict = {}
 
 

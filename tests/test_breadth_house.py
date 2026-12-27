@@ -23,7 +23,7 @@ def store(tmp_path, monkeypatch):
 
 
 def test_every_column_is_a_rule_the_engine_accepts_with_a_history_and_a_library_row():
-    assert len(bh.rules()) == len(bh.SERIES) == 15
+    assert len(bh.rules()) == len(bh.SERIES) == 21
     for sid, raw in bh.SERIES.items():
         assert bcd.history_support(bc.validate(raw)) == (True, None), sid
         row = registry.get(sid)
@@ -50,8 +50,21 @@ def test_a_series_is_offered_only_once_its_history_is_held():
     assert bh.held() == [{"key": k, "rule": bh.rules()[k], "last": "2026-12-23"}]
 
 
+def test_a_formula_may_read_a_column_only_once_it_is_held():
+    from api.services import formula_data_reads_uct as fr
+    assert "history is not built yet" in fr.unserved_now("SP500:A50")
+    k = bh.key_of("SP500:A50")
+    bcd.set_status(k, bh.rules()[k], "done", None, "2026-12-22", "2026-12-23")
+    bh.reset_for_tests()
+    assert fr.unserved_now("SP500:A50") is None
+
+
 def test_the_sites_own_columns_wait_for_every_members():
-    bh.ensure()
+    first = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 2}]}})
+    bcd.request_history(first)
+    bh.ensure()                                                # queued later, and the newest goes first among equals
+    assert bcd.queued()[0][0] == bc.rule_key(first)
+    bcd.set_status(bc.rule_key(first), first, "done")
     mine = bh.key_of("NYSE:UVOL")
     assert bcd.yield_to_kept(mine) is False                    # nobody else is waiting
     bcd.set_status(mine, bh.rules()[mine], "running")
