@@ -1128,12 +1128,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
 
   // ⭐ (2026-11-29, zero shifts) a LAYOUT effect: the row height is the measured one at the board's first paint (as an
   // effect, the board painted at 34 px rows and every widget then moved and grew vertically: rig 46308953737)
+  // ⭐ (owner 2026-12-27) The board's layer (`.boardSlotPinned`) covers the body edge to edge with NO padding, so the
+  // rows fill the body's whole height. Subtracting the body's 6px padding here left 12px of dead space under the bottom
+  // row (above the taskbar) while the top sat tight: the bottom margin must equal the top one (just the gutter).
   useLayoutEffect(() => {
     const el = bodyRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    // ⭐ (owner 2026-12-27) The board's layer (`.boardSlotPinned`) covers the body edge to edge with NO padding, so the
-    // rows fill the body's whole height. Subtracting the body's 6px padding here left 12px of dead space under the bottom
-    // row (above the taskbar) while the top sat tight: the bottom margin must equal the top one (just the gutter).
     const measure = () => {
       setRowHeight(rowHeightFor(el.clientHeight, merged, gridGap, 0))
       setGridWidth(el.clientWidth)
