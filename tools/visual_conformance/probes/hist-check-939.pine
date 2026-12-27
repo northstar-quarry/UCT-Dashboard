@@ -1,0 +1,78 @@
+//@version=6
+indicator("Hist Check 939")
+kind = input.string("DEMA")
+sess = input.session("1130-1400")
+avg(string t, float s, int n) =>
+    switch t
+        "EMA" => ta.ema(s, n)
+        "DEMA" => e = ta.ema(s, n), 2 * e - ta.ema(e, n)
+        => s
+bounds(string s) =>
+    sh = int(str.tonumber(str.substring(s, 0, 2)))
+    sm = int(str.tonumber(str.substring(s, 2, 4)))
+    eh = int(str.tonumber(str.substring(s, 5, 7)))
+    [sh * 60 + sm, eh * 60]
+[lo, hi] = bounds(sess)
+inside(int a, int b) =>
+    m = hour * 60 + minute
+    m >= a and m < b ? high : 0
+top(int a, int b) =>
+    x = request.security_lower_tf(syminfo.tickerid, "60", inside(a, b))
+    x.max()
+above(float a) =>
+    x = request.security_lower_tf(syminfo.tickerid, "60", close > a ? high : low)
+    x.max()
+made(string v) =>
+    int c = nz(str.pos(v, ":"), -1)
+    string r = c < 0 ? v : str.substring(v, 0, c)
+    r + ":23456"
+string w0 = made(sess)
+string w1 = timeframe.isdaily ? "1130-1400" : "0930-1030"
+pick(string v) =>
+    string r = timeframe.isdaily ? v : "0930-1030"
+    r
+string w2 = pick("1130-1400")
+day = timeframe.isdaily
+string w3 = day ? "1130-1400" : "0930-1030"
+var string w4 = timeframe.isdaily ? "1130-1400" : "0930-1030"
+len = timeframe.isweekly ? 5 : 20
+lenOf() => timeframe.isweekly ? 5 : 20
+len2 = lenOf()
+var int len3 = timeframe.isweekly ? 5 : 20
+word = timeframe.isweekly ? "a" : "b"
+mult = timeframe.isdaily ? 1 : 2
+isSpy = syminfo.ticker == "SPY" ? 1 : 0
+root = syminfo.root == "RDDT" ? "1130-1400" : "0930-1030"
+held(ss) =>
+    var float c = 0.0
+    if not na(time(timeframe.period, ss, "America/New_York"))
+        c := high
+    c
+most(string w) => 0
+a1 = request.security_lower_tf(syminfo.tickerid, "60", not na(time(timeframe.period, w0, "America/New_York")) ? high : 0)
+a2 = request.security_lower_tf(syminfo.tickerid, "60", not na(time(timeframe.period, w1, "America/New_York")) ? high : 0)
+a3 = request.security_lower_tf(syminfo.tickerid, "60", not na(time(timeframe.period, w2, "America/New_York")) ? high : 0)
+a4 = request.security_lower_tf(syminfo.tickerid, "60", not na(time(timeframe.period, w3, "America/New_York")) ? high : 0)
+a5 = request.security_lower_tf(syminfo.tickerid, "60", not na(time(timeframe.period, w4, "America/New_York")) ? high : 0)
+a6 = request.security_lower_tf(syminfo.tickerid, "60", held(w0))
+a7 = request.security_lower_tf(syminfo.tickerid, "60", not na(time(timeframe.period, root, "America/New_York")) ? high : 0)
+a8 = request.security_lower_tf(syminfo.tickerid, "60", close * mult)
+plot(avg(kind, close, 9), "b1")
+plot(top(lo, hi), "b2")
+plot(above(150), "b3")
+plot(a1.max(), "b4")
+plot(a2.max(), "b5")
+plot(a3.max(), "b6")
+plot(a4.max(), "b7")
+plot(a5.max(), "b8")
+plot(a6.max(), "b9")
+plot(a7.max(), "b10")
+plot(a8.max(), "b11")
+plot(request.security(syminfo.tickerid, "W", ta.sma(close, len)), "b12")
+plot(request.security(syminfo.tickerid, "W", ta.sma(close, len2)), "b13")
+plot(request.security(syminfo.tickerid, "W", ta.sma(close, len3)), "b14")
+plot(request.security(syminfo.tickerid, "W", word == "a" ? 1 : 0), "b15")
+plot(request.security(syminfo.tickerid, "W", len), "b16")
+plot(request.security("AMEX:SPY", "D", isSpy), "b17")
+plot(nz(str.pos("abc", "z"), -1), "b18")
+plot(request.security(syminfo.tickerid, "W", ta.ema(close, lenOf())), "b19")

@@ -6,8 +6,8 @@
       "id": "BH1",
       "mutant": "the site offers a column whose history is not held yet",
       "file": "api/services/breadth_house.py",
-      "from": "        if st.get(\"state\") == \"done\" and st.get(\"last\") and store.basis(c, k) >= store.BASIS:",
-      "to": "        if True:",
+      "from": "    return st.get(\"last\") if st.get(\"state\") == \"done\" and store.basis(c, k) >= store.BASIS else None",
+      "to": "    return st.get(\"last\") or \"2026-12-23\"",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k offered_only_once",
       "expectRed": "offered_only_once"
     },
@@ -132,8 +132,8 @@
       "id": "BH15",
       "mutant": "an older runner's numbers are offered",
       "file": "api/services/breadth_house.py",
-      "from": " and store.basis(c, k) >= store.BASIS:",
-      "to": ":",
+      "from": " and store.basis(c, k) >= store.BASIS else None",
+      "to": " else None",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k an_older_runner_still_up",
       "expectRed": "an_older_runner_still_up"
     },
@@ -154,6 +154,51 @@
       "to": "body",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k says_how_it_builds",
       "expectRed": "says_how_it_builds"
+    },
+    {
+      "id": "BH18",
+      "mutant": "a history an older runner stored is read as the column",
+      "file": "api/services/breadth_house.py",
+      "from": "if c and k and _held_to(c, k) else []",
+      "to": "if c and k else []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k older_runner",
+      "expectRed": "older_runner"
+    },
+    {
+      "id": "BH19",
+      "mutant": "a name quoted in millions reads plain shares",
+      "file": "api/services/pine_breadth.py",
+      "from": "round(r[\"c\"] / 1e6, 2)",
+      "to": "r[\"c\"]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k volume_or_average",
+      "expectRed": "volume_or_average"
+    },
+    {
+      "id": "BH20",
+      "mutant": "every volume figure is said to be the NYSE floor's quarter",
+      "file": "app/src/components/chart/engine/pineBreadth.js",
+      "from": "spec.exchange === 'NYSE' && !spec.metric.endsWith('_m') ? NYSE_TAPE : ''",
+      "to": "NYSE_TAPE",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "sits beside ours"
+    },
+    {
+      "id": "BH21",
+      "mutant": "a bare index name is refused again",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "if (!v && t) return _witnessAliases[t] || coinRowOf('', t)",
+      "to": "if (!v && t) return coinRowOf('', t)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/indexNames.test.js",
+      "expectRed": "a bare SPX is SP:SPX"
+    },
+    {
+      "id": "BH22",
+      "mutant": "a bare ADV reads the stock listed under those letters",
+      "file": "app/src/components/chart/engine/pineBreadth.js",
+      "from": "ADV: 'ADVN.NY', ADD: 'ADD',",
+      "to": "ADD: 'ADD',",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "a name our own series stands in for"
     }
   ]
 }

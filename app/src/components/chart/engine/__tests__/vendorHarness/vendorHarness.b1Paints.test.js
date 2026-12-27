@@ -108,8 +108,10 @@ describe('B1 — paints graded against the captures that record them', () => {
     'inside-bar-range-mother-candle-breakoutbreakdown-with-volume-confirmat-spy-1d-2026-10-03.json': ['refused pine:state'],
     'kalman-price-filter-backquant-rddt-1d-2026-10-03.json': ['refused pine:block'],
     'artemis-oscillator-pro-rddt-1d-2026-09-28.json': ['supply bar0 warmup=0', 'plot_32 naBoth 632/632 painted=0'],
-    'mcclellan-indicators-rddt-1d-2026-09-28.json': ['supply bar0 warmup=0', 'plot_4 naBoth 632/632 painted=0', 'plot_15 naBoth 632/632 painted=0'],
-    'mcclellan-indicators-spy-1d-2026-10-03.json': ['supply warm vw-object-gc-b-spy-1d-2026-09-28.json 6677 notReplayed', 'plot_4 naBoth 1800/1800 painted=0', 'plot_15 naBoth 1800/1800 painted=0'],
+    // (engine 159: they read UCT's own advancing and declining counts, which no row beside these two captures holds;
+    //  before, both paints were blank on every bar on both sides)
+    'mcclellan-indicators-rddt-1d-2026-09-28.json': ['refused the supply this grade needs is not recorded — other symbol ADVN: UCT breadth rows (USI~ADVN.NY) were not recorded beside this capture; other symbol DECN: UCT breadth rows (USI~DECL.NY) were not recorded beside this capture'],
+    'mcclellan-indicators-spy-1d-2026-10-03.json': ['refused the supply this grade needs is not recorded — other symbol ADVN: UCT breadth rows (USI~ADVN.NY) were not recorded beside this capture; other symbol DECN: UCT breadth rows (USI~DECL.NY) were not recorded beside this capture'],
     'renko-candles-overlay-rddt-1d-2026-10-03.json': ['refused pine:collection'],
     'renko-candles-overlay-spy-1d-2026-10-03.json': ['refused pine:collection'],
     'renko-candles-overlay-crwv-1d-2026-11-16.json': ['refused pine:collection'],

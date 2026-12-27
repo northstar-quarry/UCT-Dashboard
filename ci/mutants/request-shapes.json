@@ -1,0 +1,177 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Shapes written inside `request.security`: what they read is the requested bars', and never a silent blank; and a loop limited by a helper.",
+  "mutants": [
+    {
+      "id": "RQ1",
+      "mutant": "an hourly request's average price asks the chart's timeframe, and is each hour's own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (['D', 'W', 'M'].includes(String(periodHere())",
+      "to": "          if (['D', 'W', 'M'].includes(String(lanePeriod)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "average price"
+    },
+    {
+      "id": "RQ2",
+      "mutant": "the change of a clock name is a global of the script's in a request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "|| (!atObjectDoor && !env.has(srcNode.name) && outerSlot(srcNode.name) === null",
+      "to": "|| (false && !env.has(srcNode.name) && outerSlot(srcNode.name) === null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "ta.change(month)"
+    },
+    {
+      "id": "RQ3",
+      "mutant": "the sample deviation is refused in a request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(err.guard === 'runtime:statement' && perRunAlone(node))",
+      "to": "(false && perRunAlone(node))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "ta.stdev(close, 5, false)"
+    },
+    {
+      "id": "RQ4",
+      "mutant": "the start of the month is blank inside a request for weeks",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "        this.refuseDayClockInRequest(`${pineName}(\"${rawTf}\")`, tok)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "time(\"M\")"
+    },
+    {
+      "id": "RQ5",
+      "mutant": "the close of the day is a blank line inside a request",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      this.refuseDayClockInRequest('time_close(\"D\")', node.tok)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "time_close(\"D\")"
+    },
+    {
+      "id": "RQ6",
+      "mutant": "the last bar of the session is a blank line inside an hourly request",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "        this.refuseDayClockInRequest(name, node.tok)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "session.islastbar"
+    },
+    {
+      "id": "RQ7",
+      "mutant": "a look-back by a name Pine also has is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& scope && namesHeld(e, scope)) {",
+      "to": "&& scope && !scope) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "barsAgo"
+    },
+    {
+      "id": "RQ8",
+      "mutant": "a helper that only counts a list stops the loop it limits",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!(lists && n.kind === EXPR.ARRAY && arrayWrites(n.fn) === 'none')",
+      "to": "!(lists && !lists)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "runs, in the main lines"
+    },
+    {
+      "id": "RQ9",
+      "mutant": "a helper that changes a list limits a loop counted once",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!(lists && n.kind === EXPR.ARRAY && arrayWrites(n.fn) === 'none')",
+      "to": "!(lists && n.kind === EXPR.ARRAY)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "the helper changes a list itself"
+    },
+    {
+      "id": "RQ10",
+      "mutant": "which list a helper counts is not known to the pass that changes it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        heap.add('array-size')\n        if (n.fn !== 'array.size') heap.add('array')",
+      "to": "        if (n.fn !== 'array.size') heap.add('array')",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "the pass changes the list it counts"
+    },
+    {
+      "id": "RQ11",
+      "mutant": "the end of a week asked for in a monthly request is its opening",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (node.name === 'time_close') return opened(time, 1)",
+      "to": "if (node.name === 'time_close') return opened(time, 0)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b8:"
+    },
+    {
+      "id": "RQ12",
+      "mutant": "a day's end is its year's",
+      "file": "app/src/components/chart/engine/runtime/clockFns.js",
+      "from": "(code === 'D' ? iso(at) : code === 'M'",
+      "to": "(code === 'M'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b4:"
+    },
+    {
+      "id": "RQ13",
+      "mutant": "every requested hour is the last of its day",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return two('>=', nm('time_close'), call('time_close', { type: 'string', value: 'D', tok }))",
+      "to": "return two('>=', nm('time_close'), nm('time_close'))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b3:"
+    },
+    {
+      "id": "RQ14",
+      "mutant": "an hour's trading day is the hour's own instant",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return two('*', call('math.floor', two('/', nm('time'), num1(DAY))), num1(DAY))",
+      "to": "return nm('time')",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b14:"
+    },
+    {
+      "id": "RQ15",
+      "mutant": "a clock's arguments by name are not put in their places",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const whole = placed.length === args.length",
+      "to": "const whole = false && placed.length === args.length",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "reads as its arguments in their places"
+    },
+    {
+      "id": "RQ16",
+      "mutant": "a helper ending on the names it unpacks hands back nothing to a request",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "if (!isP(h[0], '[') || shut < 3",
+      "to": "if (true || !isP(h[0], '[') || shut < 3",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b2:"
+    },
+    {
+      "id": "RQ17",
+      "mutant": "a value left out by `_` is lost",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "word(t) === '_' ? { ...t, value: `__left_${i}` } : t",
+      "to": "t",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "a helper may leave out a value it names"
+    },
+    {
+      "id": "RQ18",
+      "mutant": "a helper ending on `var x = …` hands back nothing to a request",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "word(h[0]) === 'var' || word(h[0]) === 'varip' ?",
+      "to": "false ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b17:"
+    },
+    {
+      "id": "RQ19",
+      "mutant": "a helper ending on a loop is refused in a request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(!(opts && opts.multi) && (key === 'for' || key === 'while'))",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b15:"
+    }
+  ]
+}

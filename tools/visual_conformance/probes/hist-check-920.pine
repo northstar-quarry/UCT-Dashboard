@@ -1,0 +1,15 @@
+//@version=6
+indicator("Hist Check 920")
+a = input.int(14)
+b = input.int(6)
+l = a / int(b * 0.6)
+k = 11 / 2
+plot(l, "l")
+plot(k, "k")
+plot(ta.sma(close, l), "sma")
+plot(ta.ema(close, l), "ema")
+plot(ta.rma(close, l), "rma")
+plot(ta.stdev(close, l), "sd")
+plot(ta.wma(close, l), "wma")
+plot(ta.rsi(close, l), "rsi")
+plot(ta.atr(l), "atr")

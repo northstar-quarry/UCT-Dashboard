@@ -14,7 +14,8 @@ describe('B2 — the breadth door', () => {
   it('asks the LONG spelling\'s one URL (an alias reads its long spelling), never the bars route', () => {
     expect(breadthUrl('ADVN.NY')).toBe('/api/pine/breadth/USI%3AADVN.NY')
     expect(breadthUrl('ADV')).toBe('/api/pine/breadth/USI%3AADVN.NY')
-    expect(breadthUrl('UVOL')).toBeNull()
+    expect(breadthUrl('UPVOL.NY')).toBe('/api/pine/breadth/USI%3AUVOL')
+    expect(breadthUrl('UPVOL.AM')).toBeNull()
   })
 
   it('one ask per spelling: a 200 becomes `available` with the rows as bars, the same object until it changes', async () => {

@@ -132,6 +132,7 @@ describe('a session text that is chosen or handed on', () => {
   it('one that moves with the bars is each bar\'s own', () => {
     const open = (t) => `(na(time(timeframe.period, "${t}")) ? 0 : 1)`
     alike(`s = switch\n    close > open => "0930-1130"\n    => "1300-1500"\n${IN('s')}\nplot(close > open ? ${open('0930-1130')} : ${open('1300-1500')})`, HOUR)
+    alike(`[on, s] = switch\n    close > open => [true, "0930-1130"]\n    => [false, "1300-1500"]\n${IN('s')}\nplot(close > open ? ${open('0930-1130')} : ${open('1300-1500')})`, HOUR)
   })
   it('`time_close` with a function\'s session is the written one', () => {
     alike('f(s) => time_close(timeframe.period, s)\nplot(f("0930-1130"))\nplot(time_close(timeframe.period, "0930-1130"))', HOUR)
@@ -331,8 +332,8 @@ describe('five published scripts, as TradingView drew them', () => {
     const r = replay('relative-volume-rddt-1d-2026-11-14')
     // (its three alert columns are blank, not 0, on the bars before the averages start: not drawn, and no alert either way)
     expect([r.columns, r.off]).toEqual([10, []])
-    alike('f(x, d) => x * 2\nplot(f(close, syminfo.description))\nplot(close * 2)')
-    expect(why('f(x, d) => d == "a" ? x : 0\nplot(f(close, syminfo.description))')).toMatch(/syminfo\.description/)
+    alike('f(x, d) => x * 2\nplot(f(close, syminfo.isin))\nplot(close * 2)')
+    expect(why('f(x, d) => d == "a" ? x : 0\nplot(f(close, syminfo.isin))')).toMatch(/syminfo\.isin/)
   })
 })
 

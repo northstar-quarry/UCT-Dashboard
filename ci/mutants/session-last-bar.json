@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "`session.islastbar` / `session.islastbar_regular` by the session's clock (`hist-check-917`).",
+  "mutants": [
+    {
+      "id": "LB1",
+      "mutant": "with extended hours on, the regular flag waits for the end of the whole day",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "reaches(ccLeaf('dayclosetime'))",
+      "to": "reaches(dayClose())",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionIsLastBar.test.js",
+      "expectRed": "60x: both flags"
+    },
+    {
+      "id": "LB2",
+      "mutant": "a day chart answers by the intraday clock",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "dayClockGateNode(own), ccNum(1)])",
+      "to": "dayClockGateNode(own), ccNum(0)])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionIsLastBar.test.js",
+      "expectRed": "1d: both flags"
+    },
+    {
+      "id": "LB3",
+      "mutant": "only a bar that ends past the close is the last",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "ccOp('>=', [ccLeaf('timeclose'), end])",
+      "to": "ccOp('>', [ccLeaf('timeclose'), end])",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionIsLastBar.test.js",
+      "expectRed": "15: both flags"
+    },
+    {
+      "id": "LB4",
+      "mutant": "a requested week answers by the clock of its Monday",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (['D', 'W', 'M'].includes(this.requestPeriod)) return cNum(1)\n        this.refuse",
+      "to": "if (['D', 'W', 'M'].includes(this.requestPeriod)) return cNum(0)\n        this.refuse",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionIsLastBar.test.js",
+      "expectRed": "asked for a day, a week or a month"
+    },
+    {
+      "id": "LB5",
+      "mutant": "a function run on requested days does not know the flag",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(regionTf === 'D' || regionTf === 'W' || regionTf === 'M') && node && node.type === 'name'",
+      "to": "regionTf === 'W' && node && node.type === 'name'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionIsLastBar.test.js",
+      "expectRed": "asked for a day, a week or a month"
+    },
+    {
+      "id": "LB6",
+      "mutant": "the oldest daily bar opens no session",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (name === 'session.isfirstbar' && days) return cNum(1)",
+      "to": "if (name === 'session.isfirstbar' && days) return { type: 'series', name: 'sessionfirst' }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionIsLastBar.test.js",
+      "expectRed": "every daily bar is the FIRST"
+    }
+  ]
+}

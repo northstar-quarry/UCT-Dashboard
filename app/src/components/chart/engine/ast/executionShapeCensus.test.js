@@ -374,7 +374,7 @@ describe('⭐⭐ what each shape is worth on the corpus', () => {
     expect(Object.fromEntries(notCarried),
       `blocked on call-windowed-state WITHOUT reaching a carried builtin: ${notCarried.map(([f, k]) => `${f} (${k})`).join(', ')}`)
       .toEqual(KNOWN_WINDOW_COMPOSITE_ONLY)
-  })
+  }, 90000)   // (every script of the corpus, some 20 s of it on a quick machine)
 
   it('⭐ scripts reaching ONLY already-shipped shapes still refuse for other reasons', () => {
     // ⛔ A GUARD AGAINST READING THIS FILE AS A ROADMAP. "Ship `carried` and the

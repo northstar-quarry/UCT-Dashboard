@@ -222,6 +222,24 @@ describe('a reply that arrives while the conversation is open', () => {
     await screen.findByText(words)
   }
 
+  // 2026-12-27: we can attach a picture to a reply. It goes up a moment after the reply, so it arrives with no new
+  // message and no change of status: the conversation says how many pictures it holds, and that is what is watched.
+  it('a picture that arrives after its reply is there at the next look, and nothing is announced', async () => {
+    const s = await openOnClock({ content: 1000, window: 300 })
+    const shots = () => messages().querySelectorAll('button[aria-expanded] img').length
+    const reads = () => s.calls.filter((c) => c.url === '/api/auth/tickets/t1/attachments').length
+    expect(shots()).toBe(0)
+    const before = reads()
+    await act(async () => { vi.advanceTimersByTime(5000) })
+    expect(reads()).toBe(before)                       // CONTROL: nothing changed, the pictures are not read again
+    s.atts.t1 = [{ id: 'a9', message_id: 'm2', url: '/api/auth/tickets/t1/attachments/a9', filename: 'where-to-press.png' }]
+    s.threads.t1.ticket.attachment_count = 1
+    await act(async () => { vi.advanceTimersByTime(5000) })
+    await waitFor(() => expect(shots()).toBe(1))
+    expect(newSaid()).toBe('')
+    expect(jump()).toBeNull()
+  })
+
   it('is said to a screen reader, politely, in a line that was already there', async () => {
     const s = await openOnClock({ content: 1000, window: 300 })
     const line = document.querySelector('[data-thread-new]')

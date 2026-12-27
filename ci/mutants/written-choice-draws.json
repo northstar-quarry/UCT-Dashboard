@@ -1,0 +1,51 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A write that draws in one arm of a choice, a method on a colour written out, a request with no timeframe (`hist-check-936`).",
+  "mutants": [
+    {
+      "id": "WC1",
+      "mutant": "a write that ends a function is asked as the test of its own choice",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const eq = findTop(h.slice(0, q), (t) => isPunct(t, ':=') || isPunct(t, '='))",
+      "to": "const eq = -1",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/writtenChoiceDraws.test.js",
+      "expectRed": "every column"
+    },
+    {
+      "id": "WC2",
+      "mutant": "the arm is made and never written",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "sub: [{ ...last, header: [...to, ...yes] }] }",
+      "to": "sub: [{ ...last, header: yes }] }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/writtenChoiceDraws.test.js",
+      "expectRed": "every column"
+    },
+    {
+      "id": "WC3",
+      "mutant": "a script's method takes Pine's own colour function",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!atObjectDoor && /^color$/.test(uf.recv) && !definedNames.has(uf.recv)) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/writtenChoiceDraws.test.js",
+      "expectRed": "every column"
+    },
+    {
+      "id": "WC4",
+      "mutant": "a colour written out has no methods",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "prev.kind === 'string' || prev.kind === 'colour' ||",
+      "to": "prev.kind === 'string' ||",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/writtenChoiceDraws.test.js",
+      "expectRed": "every column"
+    },
+    {
+      "id": "WC5",
+      "mutant": "a missing timeframe is no timeframe",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (reach && reach.missing && node.name === 'na') return 'timeframe.period'\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/writtenChoiceDraws.test.js",
+      "expectRed": "every column"
+    }
+  ]
+}

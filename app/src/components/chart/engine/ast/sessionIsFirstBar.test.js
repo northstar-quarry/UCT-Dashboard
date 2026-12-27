@@ -5,8 +5,7 @@
 // `vw-bi-session-isfirstbar.pine`): on AMEX:SPY 5 with extended hours ON TradingView answers 1 on the 04:00 bar
 // (the first bar of the chart's own session), not the 09:30 one `session.isfirstbar_regular` answers; on AMEX:SPY 1D
 // it is 1 on every bar. Graded here on every bar but the oldest, which has no previous day to differ from
-// (blank, never a guess). ⛔ `session.islastbar` stays refused: it is decided by the session's END, which the bars
-// before it cannot show.
+// (blank, never a guess). `session.islastbar` is `sessionIsLastBar.test.js`.
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -57,11 +56,5 @@ describe('session.isfirstbar is the first bar of each trading day the chart hold
   it('CONTROL: on the extended 5m chart it is NOT session.isfirstbar_regular (09:30)', () => {
     const r = grade('vw-bi-session-isfirstbar-spy-5-2026-11-19', '5', 'session.isfirstbar_regular ? 1 : 0', 'F1_isfirstbar')
     expect(r.bad).toBeGreaterThan(100)
-  })
-  it('CONTROL: session.islastbar stays refused by name', () => {
-    const t = translatePine(`${V6}plot(session.islastbar ? 1 : 0)`, { strict: true, basePeriod: '5' })
-    const ref = t.ok ? t.outputs.map((o) => o.refusal).find(Boolean) : t.refusal
-    expect(ref).toBeTruthy()
-    expect(String(ref.message)).toMatch(/session\.islastbar/)
   })
 })

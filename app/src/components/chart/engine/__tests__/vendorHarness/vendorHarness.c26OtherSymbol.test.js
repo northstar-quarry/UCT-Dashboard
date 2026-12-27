@@ -102,7 +102,6 @@ const namedText = (ours) => [ours.refusal || '', ...(ours.plots || []).map((p) =
 describe('C26 refused — the graded captures\' other-symbol reads, each named', () => {
   const CASES = {
     'smt-divergence-ict-01-tradingfinder-smart-money-technique-rddt-1d-2026-09-28.json': ['XAUUSD'],
-    'mcclellan-indicators-rddt-1d-2026-09-28.json': ['ADVN', 'DECN'],
     'htf-liquidity-dashboard-tfo-rddt-1d-2026-09-28.json': ['AUDUSD', 'EURUSD', 'GBPUSD', 'USDJPY'],
   }
   for (const [file, tickers] of Object.entries(CASES)) {

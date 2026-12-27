@@ -24,7 +24,7 @@
       "id": "RN-3",
       "mutant": "a name read in an arm on the body's own line is worked out in the arm",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "    if (!place || (hoistSink === place.out && r4Level() <= 0 && condDepth === 0)) return null\n",
+      "from": "    if (!place || (hoistSink === place.out && r4Level() <= 0 && condDepth === 0 && armDepth === 0)) return null\n",
       "to": "    if (!place || hoistSink === place.out) return null\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
       "expectRed": "one arm of a choice"
@@ -69,7 +69,7 @@
       "id": "RN-9",
       "mutant": "on a daily chart the sums of a function's own value read a clock no daily bar has",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "          if (['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) {\n",
+      "from": "          if (['D', 'W', 'M'].includes(String(periodHere()).replace(/^\\d+/, ''))) {\n",
       "to": "          if (false) {\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
       "expectRed": "hist-check-601"
@@ -78,7 +78,7 @@
       "id": "RN-10",
       "mutant": "within the day a call in a block is its own value every run",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "        if (args === 1 && !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\\d+/, ''))) {\n",
+      "from": "        if (args === 1 && !['D', 'W', 'M'].includes(String(periodHere()).replace(/^\\d+/, ''))) {\n",
       "to": "        if (args === 1 && false) {\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedNames.test.js",
       "expectRed": "hist-check-604"

@@ -291,6 +291,9 @@ describe('what no reading shows is refused by name', () => {
     // (engine 155: another symbol's are read, `hist-check-658`; one this chart holds nothing of is not)
     expect(g('request.security_lower_tf("AMEX:SPY", "60", close)')).toBe(null)
     expect(g('request.security_lower_tf("BINANCE:BTCUSDT", "60", close)')).toBe('lower-tf:other-symbol')
+    // ⛔ nor is an index, a breadth or economic series or a coin: UCT holds the bars inside a day of US listings alone (a coin's hours: `hist-check-918`)
+    for (const s of ['BTCUSD', 'COINBASE:BTCUSD', 'SPX', 'SP:SPX', 'VIX', 'USI:ADD', 'ADD', 'USI:PCCE', 'FRED:DGS10', 'INDEX:ADDN', 'BINANCE:BTCUSDT.P']) expect(g(`request.security_lower_tf("${s}", "60", close)`), s).toBe('lower-tf:other-symbol')
+    for (const s of ['SPY', 'NASDAQ:QQQ', 'NYSE:GE']) expect(g(`request.security_lower_tf("${s}", "60", close)`), s).toBe(null)
     // (this symbol's extended hours are read too, `hist-check-659`; another symbol's are not)
     expect(g('request.security_lower_tf(ticker.new(syminfo.prefix, syminfo.ticker, session.extended), "60", close)')).toBe(null)
     expect(g('request.security_lower_tf(ticker.new("AMEX", "SPY", session.extended), "60", close)')).toMatch(/^lower-tf:(session|other-symbol)$/)
@@ -307,7 +310,7 @@ describe('what no reading shows is refused by name', () => {
     for (const more of [', ignore_invalid_symbol = true', ', currency = currency.USD', ', currency = syminfo.currency', ', currency = currency.NONE', ', currency = "USD"']) expect(g(LTF('60', 'close', more)), more).toBe(null)
   })
   it('an expression that reads the bar\'s state, another request or a clock field', () => {
-    for (const expr of ['timenow', 'last_bar_time', 'syminfo.session == session.regular ? 1 : 0', 'session.islastbar ? 1 : 0']) expect(g(LTF('60', expr)), expr).toBe('lower-tf:expression')
+    for (const expr of ['timenow', 'last_bar_time', 'syminfo.session == session.regular ? 1 : 0']) expect(g(LTF('60', expr)), expr).toBe('lower-tf:expression')
     // (another request of this symbol's bars: `hist-check-642`, read since, `requestInsideRequest.test.js`)
     expect(g(LTF('60', 'request.security(syminfo.tickerid, "D", close)'))).toBe(null)
     expect(g(LTF('60', 'k()'), 'D', 'k() => request.security(syminfo.tickerid, "D", close)\n')).toBe(null)

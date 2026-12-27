@@ -1040,7 +1040,35 @@
  *  slippage; a fee per order; margin calls over several trades, at any margin, beside exits; sizes above 100% and of nothing; parts of several trades;
  *  `strategy.order` with a fee; orders on the bar's close with parts; several orders at one open; an entry with a stop and a limit; `close_entries_rule = "ANY"`;
  *  limits that wait for ticks past their level; closes at once; a script run again on its own fills; a function that ends in an order. */
-export const SCRIPT_ENGINE_VERSION = 158
+/** 159 = WHAT A SCRIPT SETTLES BEFORE ITS FIRST BAR, AND WHAT ITS HELPERS HAND ON (`hist-check-852` to `-891`, NYSE:RDDT 1D from its listing).
+ *  Faults: requested-running-values.json, RV1 to RV81. Rail: requestedRunningValues.test.js.
+ *  ⭐⭐ BREADTH: a script that reads TradingView's `ADVN`, `USI:UVOL`, `INDEX:S5TH`, `INDEX:HIGN` and their kin draws from UCT's own nearest series,
+ *  labelled UCT breadth data and never the exchange's official figure (owner, 2026-12-26; `pineBreadth.js`). `USI:PCC`, `USI:PCCE` and `USI:PCCI` read Cboe's own put/call figures (all options, stock and fund, index). A name with no near series is refused by name.
+ *  ⭐⭐ RENKO BRICKS AND LINE BREAK BARS: calculations over them (`hist-check-866` to `-870`); a box sized by ATR is refused by name.
+ *  ⭐⭐ SERVED, refused before: a length, session, zone, symbol or timeframe the script's own lines work out, keep in a `var`, or hand through helpers to a
+ *  request; a request's value built by a helper that ends in an `if` or a `switch`, or chosen by an enum; moving lengths inside a requested value; records
+ *  and lists out of a block; a library's function written twice; `while` as a name before version 4.
+ *  ⚰️ A LENGTH INSIDE A REQUEST THAT ASKS ITS TIMEFRAME answered for the chart's timeframe. A version 1 or 2 count kept in its own declaration was drawn
+ *  empty, and those versions' renko requests read one brick late. A local whose line could not be kept was read as a later line's value (an average of 7 bars
+ *  for one of 3). A length below nothing stops the script on bar 0, and only where it is taken. */
+/** 160 = NAMES A STOCK SCRIPT MEETS THAT ARE NOT STOCKS, AND SETTINGS THAT START ON ONE UCT DOES NOT HOLD (`hist-check-904` to `-918`, NYSE:RDDT).
+ *  ⭐⭐ SERVED, refused before: a script whose SYMBOL SETTING starts on a symbol UCT holds no bars of opens with that read blank and a note, and reads the
+ *  symbol the member picks (a symbol written into the script still refuses); the bare names TradingView opens an index or a breadth series for (`SPX`, `NDX`,
+ *  `RUT`, `VIX`, `ADD`); a coin on a stock's chart, placed by when its bars close; economic series by TradingView's `FRED:` and `ECONOMICS:` names;
+ *  `syminfo.description`, UCT's own name for the company, said so; `session.islastbar` and `session.islastbar_regular`; `ta.sar`, pivot levels and random
+ *  numbers under an arm a setting chooses; a list the script built, asked for on another timeframe by a helper of its own.
+ *  ⚰️ VERSIONS 1 TO 3 stepped a named built-in inside a request otherwise than version 4 does.
+ *  ⛔ A LIST OF THE BARS INSIDE A DAY of an index, a breadth or economic series or a coin is refused by name: only US listings are held that way.
+ *  Faults: requested-running-values, breadth-house, coins, economy, symbol-settings, company-name, sar-in-arms, session-last-bar .json. */
+/** 161 = WHAT A REQUEST RUNS, BAR BY BAR OF THE TIMEFRAME ASKED FOR (`hist-check-920` to `-948`, NYSE:RDDT 1D). Rails: requestShapes, requestedPeriods,
+ *  requestedBarsOwn, handedToLists, writtenChoiceDraws; faults in the manifests of the same names.
+ *  ⚰️ INSIDE A HIGHER TIMEFRAME'S REQUEST a helper called on only some of the bars looked back at the wrong one (it looks back over its own runs); a helper's own
+ *  parameter named `close` or `open` was ignored; a text, length or number worked out from `timeframe.*` was the chart's timeframe's; `ta.vwap` in an hourly request
+ *  began again every hour; `time("M")` and its kin in a weekly or monthly one drew blank with nothing said.
+ *  ⭐⭐ SERVED, refused before: calendar periods on requested bars, and when they end (`time_close("M")`); the last bar of a requested day; helpers that end on the
+ *  names they unpack, on a `var` line or on a loop; loops limited by a helper; a script's own names `barsAgo`, `change`, `max`; Heikin-Ashi inside a request; a
+ *  clock's arguments by name; `US10Y`, `US02Y` and `TVC:US03MY`, read as the Treasury's own daily yields and said so. */
+export const SCRIPT_ENGINE_VERSION = 161
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

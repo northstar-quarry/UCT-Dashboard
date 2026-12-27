@@ -640,21 +640,25 @@ describe('Multi Chart: time-range sync', () => {
     const offs = Object.keys(seen).map(id => H.chartProps[id].subscribeTimeRange((r) => seen[id].push(r)))
     return { seen, off: () => offs.forEach(f => f()) }
   }
-  it('a member\'s move reaches every other cell, and not its own', () => {
+  // Followers move on the next animation frame with the newest view (grid/rangeSyncBus.js), not inside the sender's event.
+  const frame = () => act(() => new Promise((r) => requestAnimationFrame(() => r())))
+  it('a member\'s move reaches every other cell, and not its own', async () => {
     synced()
     mount()
     const { seen } = follow()
     H.chartProps.c0.onTimeRangeChange(R, { memberMoved: true })
+    await frame()
     expect(seen.c1).toEqual([R])
     expect(seen.c2).toEqual([R])
     expect(seen.c0).toEqual([])
   })
-  it('a chart framing its own load or timeframe moves nobody', () => {
+  it('a chart framing its own load or timeframe moves nobody', async () => {
     synced()
     mount()
     const { seen } = follow()
     H.chartProps.c0.onTimeRangeChange(R, { memberMoved: false })
     H.chartProps.c0.onTimeRangeChange(R)
+    await frame()
     expect(seen.c1).toEqual([])
   })
   it('turning sync on after load wires the cells; turning it off unwires them', async () => {
@@ -665,6 +669,7 @@ describe('Multi Chart: time-range sync', () => {
     await waitFor(() => expect(H.chartProps.c0.onTimeRangeChange).toBeTypeOf('function'))
     const { seen, off } = follow()
     H.chartProps.c1.onTimeRangeChange(R, { memberMoved: true })
+    await frame()
     expect(seen.c0).toEqual([R])
     off()
     act(() => H.mc.setSyncTimeRange(false))

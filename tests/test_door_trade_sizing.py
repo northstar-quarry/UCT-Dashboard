@@ -136,7 +136,8 @@ def test_THE_SWITCH_off_says_and_finds_nothing(monkeypatch):
 def test_THE_FINDING_names_the_results_and_tells_the_repair_how():
     [f] = dts.findings(UNSIZED)
     assert f.code == dts.CODE and "the total return and the drawdown" in f.sentence
-    assert "size: Math.min(100, 100 * shares * fill / (account * bar.trade.equity / 100))" in f.detail
+    assert "size: 100 * shares * fill / (account * bar.trade.equity / 100) })" in f.detail
+    assert "Math.min" not in f.detail and "cannot buy" not in f.detail         # (2026-12-25) no cap at one full position
 
 
 def test_THE_SENTENCE_is_added_once_and_never_beside_a_reply_that_says_it():
@@ -163,7 +164,10 @@ def test_THE_SENTENCE_is_a_door_line_the_reply_rails_never_judge():
 def test_THE_WRITERS_LINE_only_for_a_backtest_sized_by_risk():
     ask_ = "backtest a pullback buy, 1% risk per trade on a 50k account, show the shares and the total return"
     [line] = dts.contract_lines(("trade.enter", "fmt"), ask_)
-    assert "Math.min(100, 100 * shares * fill / (account * bar.trade.equity / 100))" in line
+    assert "size: 100 * shares * fill / (account * bar.trade.equity / 100) })" in line
+    assert "Math.min" not in line and "above 100" not in line                  # (2026-12-25) no cap at one full position
+    assert "half of this trade is bar.trade.exit({ pct: bar.state.size / 2 })" in line
+    assert "a plain bar.trade.exit() closes all of it, whatever its size" in line
     assert dts.contract_lines(("fmt",), ask_) == []                                       # no trade tools handed over
     assert dts.contract_lines(("trade.enter",), "backtest a pullback buy and show the win rate") == []
     assert dts.contract_lines(("trade.enter",), "a position size calculator for 1% risk") == []
@@ -368,7 +372,7 @@ def test_THE_SCALE_OUT_SENTENCE_once_plain_and_a_door_line():
 
 
 def test_THE_WRITERS_LINE_teaches_the_part_as_a_share_of_the_size():
-    assert "bar.trade.exit({ pct: bar.state.size / 2 })" in dts.CONTRACT_LINE and "pct: 50 sells all of it" in dts.CONTRACT_LINE
+    assert "bar.trade.exit({ pct: bar.state.size / 2 })" in dts.CONTRACT_LINE and "pct: 50 is half a FULL position" in dts.CONTRACT_LINE
 
 
 PROBE = """indicator({ name: 'probe', pane: 'own', inputs: {}, outputs: { held: { type: 'line', label: 'Held' },
@@ -394,6 +398,19 @@ def test_THE_ENGINE_a_part_exit_is_a_percent_of_a_full_position(pct, held, exit_
 
 
 @needs_js
+@pytest.mark.parametrize("pct,held,exit_bar", [("st.size / 2", 125, 40), ("50", 200, 40), ("null", 0, 20)])
+def test_THE_ENGINE_a_size_above_one_full_position_exits_whole_with_a_plain_exit(pct, held, exit_bar):
+    """(2026-12-25, engine #6411) Entered at 250: its half is pct 125; pct 50 is a fifth; a plain exit() leaves nothing
+    held, so the writer's size is never capped at 100."""
+    src = PROBE.replace("size: 40 })) st.size = 40", "size: 250 })) st.size = 250")
+    src = src.replace("bar.trade.exit({ pct: PCT })", "bar.trade.exit()" if pct == "null" else f"bar.trade.exit({{ pct: {pct} }})")
+    cols = ssl.run(src, _bars(60))["columns"]
+    assert cols["held"][15] == pytest.approx(250)
+    assert cols["held"][21] == pytest.approx(held) and cols["held"][41] == 0
+    assert cols["n"][-1] == 1 and cols["exitBar"][-1] == exit_bar
+
+
+@needs_js
 def test_THE_TURN_a_sized_scale_out_that_sells_all_gets_the_repair(conv, clean_env, model, lane):
     client = model([writes_js(_scale("50"), reply="It sells half at the target and moves the stop on the rest."),
                     writes_js(_scale("st.size / 2"), reply="It sells half at the target and moves the stop on the rest.")])
@@ -408,3 +425,134 @@ def test_THE_TURN_a_repair_that_still_sells_all_ships_with_the_sentence(conv, cl
                     writes_js(_scale("50"), reply="It sells half at the target and moves the stop on the rest.")])
     r = ask(conv, ASK, accepts=ACCEPTS_JS)
     assert r["ok"] is True and dts.SCALE_SAID in r["reply"]
+
+
+# ═══ a position larger than the account (2026-12-26, the rig drive of the uncapped size) ═══════════════════════════
+def test_THE_WRITERS_LINE_says_a_size_past_the_account_and_caps_only_for_no_leverage():
+    for text in (dts.CONTRACT_LINE, dts.REPAIR):
+        assert "larger than the account (borrowed money)" in text and "naming the risk setting" in text
+        assert "no leverage" in text and "hold it to 100" in text and "the risk is then smaller than asked" in text
+        assert "Math.min" not in text                                   # never capped by default
+    assert "the reply says so in one plain sentence" in dts.CONTRACT_LINE
+    assert "Say in `reply` that the results follow that size, and that a tight stop" in dts.REPAIR
+
+
+@pytest.mark.parametrize("book,fact", [
+    ({"closed": [{"size": 0.4}, {"size": 2.5}], "open": None}, {dts.OVER_FACT: 250}),
+    ({"closed": [{"size": 0.4}], "open": {"size": 1.8}}, {dts.OVER_FACT: 180}),
+    ({"closed": [{"size": 1.0}, {"size": 0.3}], "open": None}, {}),         # the whole account at most: no fact
+    ({"closed": [{"size": 1.004}], "open": None}, {}),                      # 100 once rounded
+    ({"closed": [{"size": True}, {"pct": 3}], "open": None}, {}),           # no size it can read
+    ({"closed": [], "open": None}, {}), (None, {}), ("x", {}),
+])
+def test_THE_FACT_is_the_largest_size_above_the_account(book, fact):
+    assert dts.book_fact(book) == fact
+
+
+OVER_FACTS = {dts.OVER_FACT: 250}
+OVER_LINE = ("UCT's check: some trades on this chart take a position larger than the account (up to 250% of it, so the "
+             "results assume borrowed money); a lower 'Risk per trade %' or a wider stop makes them smaller.")
+
+
+def test_THE_OVER_SENTENCE_is_added_once_naming_the_members_risk_setting():
+    trace: dict = {}
+    out = dts.with_over_said("It buys a pullback.", OVER_FACTS, APPLIED, trace)
+    assert out == f"It buys a pullback. {OVER_LINE}" and trace == {"size_over_said": True}
+    assert dts.with_over_said(out, OVER_FACTS, APPLIED) == out
+    no_label = APPLIED.replace("label: 'Risk per trade %'", "label: 'Reward to risk'")
+    assert "a lower risk per trade or a wider stop" in dts.with_over_said("Done.", OVER_FACTS, no_label)
+
+
+@pytest.mark.parametrize("reply", ["A tight stop can make a trade larger than your account.",
+                                   "Positions above 100% use margin.", "Sizes past 100 borrow money.",
+                                   "It is leveraged on tight stops.", "A position can exceed the account."])
+def test_CONTROL_a_reply_that_says_it_gets_no_sentence(reply):
+    assert dts.with_over_said(reply, OVER_FACTS, APPLIED) == reply
+
+
+@pytest.mark.parametrize("facts", [{}, None, {dts.OVER_FACT: 100}, {dts.OVER_FACT: "250"}, {"drawn": 3}])
+def test_CONTROL_no_trade_past_the_account_gets_no_sentence(facts):
+    assert dts.with_over_said("It buys a pullback.", facts, APPLIED) == "It buys a pullback."
+
+
+@pytest.mark.parametrize("env", [dts.OVER_ENV, dts.ENV])
+def test_THE_SWITCH_off_no_fact_and_no_over_sentence(monkeypatch, env):
+    monkeypatch.setenv(env, "off")
+    assert dts.book_fact({"closed": [{"size": 2.5}], "open": None}) == {}
+    assert dts.with_over_said("It buys a pullback.", OVER_FACTS, APPLIED) == "It buys a pullback."
+
+
+def test_THE_OVER_SENTENCE_is_plain_and_a_door_line():
+    from api.services import reply_claims
+    assert reply_claims.DOOR_LINE.search(OVER_LINE)
+    assert "—" not in OVER_LINE and "`" not in OVER_LINE and "bar." not in OVER_LINE
+
+
+def test_the_over_route_is_a_closed_js_step_name_above_the_reply_colours():
+    from api.services import definition_conversation as dconv
+    flags = list(dconv.JS_STEP_FLAGS)
+    assert flags.index("size_over_said") == flags.index("reply_colour_words") - 1
+    assert dconv.routes_of({"js": {"size_over_said": True}}) == "js:size_over_said"
+
+
+#: the uncapped size with a 2% risk and the helper's buying-power cap off (`bar.size` holds the count to what the account
+#: buys unless ``cap: false``: measured, its largest size here is 99.8): a stop a few percent away buys more than the account
+UNCAPPED = "bar.trade.enter('long', { stop: lo, size: 100 * sh * bar.close / (i.acct * bar.trade.equity / 100) })"
+OVER = (HELPER.replace("ENTRY", UNCAPPED).replace("default: 0.5, min: 0.1", "default: 2, min: 0.1")
+        .replace("riskPct: i.riskPct, stop: lo })", "riskPct: i.riskPct, stop: lo, cap: false })"))
+
+
+def _days(n: int):
+    import datetime as dt
+    out, day = [], dt.date(2026, 12, 11)
+    while len(out) < n:
+        if day.weekday() < 5:
+            out.append(int(day.strftime("%Y%m%d")))
+        day -= dt.timedelta(days=1)
+    return out[::-1]
+
+
+@pytest.fixture
+def store(monkeypatch):
+    """The check's history: 400 daily bars of `_bars`, dated as the store dates them."""
+    from api.services import door_self_verify as dsv
+    rows = [{**b, "t": t} for b, t in zip(_bars(400), _days(400))]
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: list(rows[-cap:]))
+    monkeypatch.setattr(dsv, "LONGER_RUN_MAX_S", 60.0)
+    return rows
+
+
+@needs_js
+def test_THE_RUN_records_a_trade_larger_than_the_account_and_the_capped_one_none(store):
+    from api.services import door_self_verify as dsv
+    over = dts.book_fact(ssl.run(OVER, store)["trades"])[dts.OVER_FACT]
+    assert over > 100
+    v = dsv.verify_js(OVER, ASK, {"sym": "OLD", "tf": "D"})
+    assert v.ran and v.facts.get(dts.OVER_FACT) == over
+    # the check's first run alone (bars given: no longer run is made) records it too
+    assert dsv.verify_js(OVER, ASK, {"sym": "OLD", "tf": "D"}, bars=list(store)).facts.get(dts.OVER_FACT) == over
+    capped = OVER.replace(UNCAPPED, SIZED)
+    assert dts.book_fact(ssl.run(capped, store)["trades"]) == {}
+    assert dts.OVER_FACT not in dsv.verify_js(capped, ASK, {"sym": "OLD", "tf": "D"}).facts
+
+
+@needs_js
+def test_THE_TURN_a_silent_reply_on_a_size_past_the_account_gets_the_sentence(conv, clean_env, model, lane, monkeypatch):
+    from api.services import door_self_verify as dsv
+    monkeypatch.setattr(dsv, "verify_js", lambda *a, **k: dsv.Verdict(ran=True, facts={dts.OVER_FACT: 250}))
+    model([writes_js(OVER, reply="It buys a pullback; the results follow the share size.")])
+    r = ask(conv, ASK, accepts=ACCEPTS_JS)
+    assert r["ok"] is True and OVER_LINE in r["reply"]
+
+
+@needs_js
+@pytest.mark.parametrize("reply,off", [("It buys a pullback; a tight stop can make a trade larger than your account.", False),
+                                       ("It buys a pullback; the results follow the share size.", True)])
+def test_CONTROL_THE_TURN_a_reply_that_says_it_or_the_switch_off(conv, clean_env, model, lane, monkeypatch, reply, off):
+    from api.services import door_self_verify as dsv
+    monkeypatch.setattr(dsv, "verify_js", lambda *a, **k: dsv.Verdict(ran=True, facts={dts.OVER_FACT: 250}))
+    if off:
+        monkeypatch.setenv(dts.OVER_ENV, "off")
+    model([writes_js(OVER, reply=reply)])
+    r = ask(conv, ASK, accepts=ACCEPTS_JS)
+    assert r["ok"] is True and "UCT's check: some trades" not in r["reply"]

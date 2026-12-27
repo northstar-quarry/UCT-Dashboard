@@ -45,7 +45,10 @@
   "155": "8fa24f8bc0e02364",
   "156": "73cea035e32812e1",
   "157": "7fc026eac48af381",
-  "158": "7fc026eac48af381"
+  "158": "7fc026eac48af381",
+  "159": "9a3e5c2188440249",
+  "160": "ecef41a396a759d4",
+  "161": "ecef41a396a759d4"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -53,8 +56,8 @@
    "refused:pine:function"
   ],
   "committed/4c-nyse-market-breadth-ratio__722410befd.pine": [
-   "refused:pine:request",
-   "refused:pine:request"
+   "2d31be13acf30fb0",
+   "refused:runtime:call-text-state"
   ],
   "committed/72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt.pine": [
    "refused:pine:statement",
@@ -174,7 +177,7 @@
   ],
   "committed/boom-hunter-entry-point-screener-alerts__0fc5982548.pine": [
    "refused:pine:function-def",
-   "refused:pine:request"
+   "6a589cf9d20a1875"
   ],
   "committed/breaks-and-retests-hg__ddba061af8.pine": [
    "refused:pine:reassign",
@@ -250,7 +253,7 @@
   ],
   "committed/cumulative-volume-delta__c772250751.pine": [
    "refused:pine:request",
-   "refused:pine:request"
+   "9663ae08f38e1265"
   ],
   "committed/cvd-cumulative-volume-delta-candles__fb6471a4d9.pine": [
    "refused:pine:module",
@@ -394,7 +397,7 @@
   ],
   "committed/htf-liquidity-dashboard-tfo__ec8f8316a4.pine": [
    "refused:pine:objects-only",
-   "refused:pine:request"
+   "6adf9862d20c163c"
   ],
   "committed/ict-institutional-order-flow-fadi__25d4834579.pine": [
    "refused:pine:objects-only",
@@ -573,8 +576,8 @@
    "refused:runtime:presentation"
   ],
   "committed/mcclellan-indicators__29fdf0235d.pine": [
-   "5d018a7802557c11",
-   "refused:pine:request"
+   "fb214268881bafce",
+   "5ec9792cda37f43a"
   ],
   "committed/mgi-levels-suite__285168ddfb.pine": [
    "refused:pine:no-output",
@@ -705,7 +708,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/pmax-explorer__jN9HBNhynF.pine": [
-   "62078eb1b32721b8",
+   "d2695ac5999f3be9",
    "refused:runtime:clock-zone"
   ],
   "committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine": [
@@ -761,7 +764,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/relative-volume__LnFmPEoFXQ.pine": [
-   "3c2ce68571047205",
+   "52b8132ec4dcf1ed",
    "refused:interpret:bind-time-text"
   ],
   "committed/renderingnature-smc-reversal-engine-v71__f8734584d9.pine": [
@@ -870,7 +873,7 @@
   ],
   "committed/smt-divergence-ict-01-tradingfinder-smart-money-technique__3f66e16b3c.pine": [
    "9aa2404c532dbeaa",
-   "refused:pine:request"
+   "refused:runtime:presentation"
   ],
   "committed/smt-divergence-ict-killzones__c932d56665.pine": [
    "refused:pine:reassign",
@@ -898,10 +901,10 @@
   ],
   "committed/strong-start-rvol-dashboard__36140b1cbe.pine": [
    "refused:pine:objects-only",
-   "6854cfa8bc82e992"
+   "2ee5bc47b8b7eb75"
   ],
   "committed/sub__1xYROVYMlX.pine": [
-   "refused:pine:request",
+   "4b301b79ca4de436",
    "refused:pine:request"
   ],
   "committed/supertrend-explorer__V4MsmtCeKs.pine": [
@@ -1034,7 +1037,7 @@
   ],
   "committed/vold-market-breadth__9c5cde9557.pine": [
    "refused:pine:objects-only",
-   "refused:pine:request"
+   "6a1762cad72c2788"
   ],
   "committed/volume-delta-hapharmonic__d5748870fd.pine": [
    "refused:pine:type",
@@ -1078,7 +1081,7 @@
   ],
   "committed/volume-spikes-growing-volume-signals-with-alerts-scanner__8e706f448f.pine": [
    "refused:budget:lookback",
-   "refused:pine:request"
+   "9bb3776fbb6c23e1"
   ],
   "committed/volume-suite-by-leviathan__48da793360.pine": [
    "b88ae17cd56b89ac",

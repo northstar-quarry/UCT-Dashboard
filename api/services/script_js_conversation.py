@@ -2703,6 +2703,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             source, name, one_name = door_one_name.one(prior, written, source, name, NAME_MAX_CHARS)
             if one_name:
                 trace["js"]["one_name"] = one_name
+            # ⭐⭐ (2026-12-27, set n N042) a level line drawn one bar long that would only be SAID is given its length,
+            # with no call, before the program is said; kept only when it runs clean (`door_short_line_mend`). Read from
+            # the run this turn already made of it (a title kept in step changes no drawing)
+            if source and not held:
+                from api.services import door_short_line_mend   # noqa: PLC0415 -- read where it is used
+                source = door_short_line_mend.kept(answer, source, verdicts.get(source) or verdicts.get(written),
+                                                   verified, program_check, message, asked_before, trace["js"])
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);
@@ -2731,6 +2738,23 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
                 reply = got["reply"] or reply
+                # (2026-12-22) a member who asked why and whose reply gives no reason: the REPLY is asked for once more
+                # (`script_reply.why_reply`), only where the check above was made. DOOR_REPLY_WHY=off
+                if trace["js"].get("reply_check") not in (None, "no_room", "cap", "failed"):
+                    got = script_reply.why_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
+                                                 run_line=lambda: door_self_verify.line_for(verified(source)),
+                                                 last_call_s=extra_state["last_call_s"], user_id=user_id,
+                                                 market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                                 trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
+                    extra_state["cost"] += got["usd"]
+                    extra_state["tokens"]["input"] += got["input"]
+                    extra_state["tokens"]["output"] += got["output"]
+                    if got["reply"]:
+                        reply = got["reply"]
+            # (2026-12-22) "it takes only the first trade" over a run whose trade book holds more: the run's fact is said
+            # in its place (`door_reply_facts.with_trade_book`; the run is the one the line below reads). No book: as written
+            if source and door_reply_facts.claims_one_trade(reply):
+                reply = door_reply_facts.with_trade_book(reply, verified(source), trace["js"])
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
             said = reply or door_reply(source)
             if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
@@ -2815,7 +2839,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if moved and moved not in said:
                 trace["js"]["kept_said"] = True
                 said = f"{said} {moved}".strip()
-            said = door_table_blanks.said_with(said, getattr(verdict, "record", None))   # (2026-12-22) still mostly n/a
+            said = door_table_blanks.said_with(said, getattr(verdict, "record", None), trace["js"])   # (2026-12-22) still mostly n/a
             # (2026-12-22, class 7) a rule over every earlier line still leaves out the line this edit added: said
             # plainly, unless the reply already says the rule was kept (`door_edit_propagation`)
             unreached = door_edit_propagation.findings((prior or {}).get("source"), source, message) if prior else []
@@ -2849,6 +2873,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # (2026-12-25) a share size from risk the trade results still leave out: said, never silence
             from api.services import door_trade_sizing   # noqa: PLC0415
             said = door_trade_sizing.with_said(said, source, trace["js"])
+            # (2026-12-26) a trade the run sized larger than the account: said, unless the reply says it
+            said = door_trade_sizing.with_over_said(said, getattr(verdict, "facts", None), source, trace["js"])
             # ⭐⭐ (2026-12-24, `door_threw`) a build that stops with an error is answered plainly: it does not run yet, and
             # no sentence describing its drawings stays
             plain = door_threw.said(verdict)

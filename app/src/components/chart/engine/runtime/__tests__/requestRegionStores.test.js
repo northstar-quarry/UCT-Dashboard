@@ -126,7 +126,9 @@ describe('the hoisted series is the REGION\'s: stored and committed inside it', 
       const stored = new Set(ops.filter(([op]) => op === OP.STORE_LOCAL).map(([, a]) => a))
       const rings = ops.filter(([op]) => op === OP.READ_HIST_SLOT).map(([, a]) => p.history[a]).filter((h) => h.site === null)
       // the class's own shape: a main-frame ring read in the region, whose live slot the region stores
-      expect(rings.length, label).toBeGreaterThan(0)
+      // (engine 161: a helper called in one arm looks back over its OWN runs, `hist-check-932`, so its past is kept at that call and no ring of the region is read)
+      if (label === 'the helper in a ?: arm') expect([rings.length, p.history.some((h) => h.site !== null) || p.functions.length > 0]).toEqual([0, true])
+      else expect(rings.length, label).toBeGreaterThan(0)
       for (const h of rings) expect(stored.has(h.slot), `${label}: ${h.name}`).toBe(true)
       expect(requestRegionUnstoredRead(p)).toBe(null)
     })

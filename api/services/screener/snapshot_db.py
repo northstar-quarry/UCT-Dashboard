@@ -110,6 +110,8 @@ COLUMNS = [
     # how far the price is from that pivot, percent (REAL, signed: negative = below it). Worked out by the builder from
     # the two columns above it and `price`; live during the session (live_tier).
     "base_pivot_dist_pct",
+    # every matched structure's own pivot, ",flat-base:95.37,": what a screen for one pattern reads (bases.own_pivots)
+    "base_pivots",
     # levels the LIVE tier reuses to classify the forming bar (see live_tier)
     "avg_body", "avg_range",
     # the WEEKLY bar's structure, resampled from the daily series
@@ -387,7 +389,7 @@ _TEXT = {"ticker", "company", "sector", "industry", "exchange", "security_type",
          "candle_recent", "candle_recent_label", "candle_recent_status",
          "candle_weekly", "candle_weekly_label",
          "candle_monthly", "candle_monthly_label",
-         "base_shape", "base_shape_label", "base_matches", "base_render",
+         "base_shape", "base_shape_label", "base_matches", "base_render", "base_pivots",
          "snapshot_date", "bars_asof",
          # Wave 1. `accdis` joins _TEXT here too: it has always held letter
          # grades in a REAL-declared column (latent since v1; SQLite dynamic

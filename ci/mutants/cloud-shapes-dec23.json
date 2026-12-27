@@ -96,8 +96,8 @@
    "id": "DR-1",
    "mutant": "the drawing is made on the bars its arm is not taken",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "{ header: [at('if'), ...h.slice(0, q)], body: [], sub: [{ ...last, header: yes }] }",
-   "to": "{ header: [at('if'), at('not'), ...h.slice(0, q)], body: [], sub: [{ ...last, header: yes }] }",
+   "from": "{ header: [at('if'), ...h.slice(eq + 1, q)], body: [], sub: [{ ...last, header: [...to, ...yes] }] }",
+   "to": "{ header: [at('if'), at('not'), ...h.slice(eq + 1, q)], body: [], sub: [{ ...last, header: [...to, ...yes] }] }",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes.test.js -t 'at the end of an .if. is made on the bars'",
    "expectRed": "FAIL"
   },

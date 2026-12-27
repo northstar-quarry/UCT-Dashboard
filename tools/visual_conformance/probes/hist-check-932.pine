@@ -1,0 +1,79 @@
+//@version=6
+indicator("Hist Check 932", overlay = false)
+fa(float c) => c - nz(c[1])
+fb(float c) => c - nz(close[1])
+fc(float c) => c - nz((c * 2)[1])
+fd(float c) => ta.sma(c, 3)
+fe(float c) => ta.ema(c, 3)
+fg(float c) =>
+    var float s = 0.0
+    s += c
+    s
+fh(float c) =>
+    q = c[1]
+    w = q * 2
+    w - nz(w[1])
+fi(float c) => ta.change(c)
+fj(float c) => fa(c) + 1
+fk(float c) => ta.highest(c, 3)
+fm(float c) =>
+    float r = na
+    r := nz(r[1]) + c
+    r
+g(bool u) =>
+    a = u ? fa(close) : 0
+    b = u ? fb(close) : 0
+    c = u ? fc(close) : 0
+    d = u ? fd(close) : 0
+    e = u ? fe(close) : 0
+    f = u ? fg(close) : 0
+    [a, b, c, d, e, f]
+h(bool u) =>
+    a = u ? fh(close) : 0
+    b = u ? fi(close) : 0
+    c = u ? fj(close) : 0
+    d = u ? fk(close) : 0
+    e = u ? fm(close) : 0
+    f = switch
+        u => fa(close)
+        => 0
+    [a, b, c, d, e, f]
+k(bool u) =>
+    a = if u
+        fa(close)
+    else
+        0
+    b = u and fa(close) > 0 ? 1 : 0
+    c = u ? ta.sma(close, 3) : 0
+    d = u ? 0 : u[1] ? fa(open) : fa(close)
+    z = high + low
+    e = u ? fa(z) : 0
+    f = 0.0
+    if u
+        f := fa(z)
+    [a, b, c, d, e, f]
+[a1, a2, a3, a4, a5, a6] = request.security(syminfo.tickerid, "W", g(close > open))
+[b1, b2, b3, b4, b5, b6] = request.security(syminfo.tickerid, "W", h(close > open))
+[c1, c2, c3, c4, c5, c6] = request.security(syminfo.tickerid, "W", k(close > open))
+plot(a1, "a1")
+plot(a2, "a2")
+plot(a3, "a3")
+plot(a4, "a4")
+plot(a5, "a5")
+plot(a6, "a6")
+plot(b1, "b1")
+plot(b2, "b2")
+plot(b3, "b3")
+plot(b4, "b4")
+plot(b5, "b5")
+plot(b6, "b6")
+plot(c1, "c1")
+plot(c2, "c2")
+plot(c3, "c3")
+plot(c4, "c4")
+plot(c5, "c5")
+plot(c6, "c6")
+plot(request.security(syminfo.tickerid, "W", close > open ? fa(close) : 0), "d1")
+plot(request.security(syminfo.tickerid, "W", ta.sma(close > open ? fa(close) : 0, 3)), "d2")
+plot(request.security(syminfo.tickerid, "W", close > open ? fg(close) : 0), "d3")
+plot(request.security(syminfo.tickerid, "W", close > open ? close[1] : 0), "d4")

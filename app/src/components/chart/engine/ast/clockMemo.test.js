@@ -12,7 +12,7 @@
 //   * a column the session replays over NEW bars (same length, slid one bar) reads those bars' clock;
 //   * every runtime-lane document a member is served draws the same columns, drawings and refusals, bit for bit, memo
 //     on and off, on a daily chart and on a 5m chart, and the corpus computes the clock fewer times with it.
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -150,6 +150,15 @@ function servedDocs() {
 }
 
 describe('every runtime-lane document a member is served draws the same, memo on and off', () => {
+  // ⭐ built once for both charts, on a clock of its own: the committed scripts grow with every capture (2,135 on 2026-12-27, about
+  // 0.3 s each to build), and each chart's test used to build them all again inside its own limit
+  let docs = null
+  beforeAll(() => {
+    vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
+    vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
+    docs = servedDocs()
+    vi.unstubAllEnvs()
+  }, 1800000)
   const days = []
   for (let t = Date.UTC(2020, 0, 6) / 1000; days.length < 1500; t += 86400) {
     const d = new Date(t * 1000)
@@ -165,7 +174,6 @@ describe('every runtime-lane document a member is served draws the same, memo on
       vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
       vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
       const ctx = { ...base, symbol: { ticker: 'SPY', exchange: 'AMEX', securityType: 'fund', industry: 'Investment Trusts/Mutual Funds', sector: 'Miscellaneous' } }
-      const docs = servedDocs()
       expect(docs.length).toBeGreaterThan(80)
       const computed = { on: 0, off: 0 }
       for (const doc of docs) {

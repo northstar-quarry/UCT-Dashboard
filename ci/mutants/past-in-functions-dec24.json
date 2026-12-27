@@ -60,8 +60,8 @@
       "id": "PF-7",
       "mutant": "a length cut to nothing is not one",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "(read.value === 0 || cutToNothing(len, read.value, bare, scope))",
-      "to": "read.value === 0",
+      "from": "(below || read.value === 0 || cutToNothing(len, read.value, bare, scope))",
+      "to": "(below || read.value === 0)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/pastInFunctions.test.js",
       "expectRed": "cut to nothing"
     },

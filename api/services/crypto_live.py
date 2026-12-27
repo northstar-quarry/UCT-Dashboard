@@ -115,7 +115,10 @@ MAP_RETRY_S = 1800
 #: "USDC", FMP "UNUS SED LEO" / CoinGecko "LEO Token"), checked against both vendors' lists. Kept equal
 #: to the other module's table (test_crypto_matching).
 _FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana",
-          "USDCUSD": "usd-coin", "LEOUSD": "leo-token"}
+          "USDCUSD": "usd-coin", "LEOUSD": "leo-token",
+          # (2026-12-27) coins that changed their name or their ticker: each checked by coin id and by price that day
+          "POLUSD": "polygon-ecosystem-token", "FETUSD": "fetch-ai", "SUNUSD": "sun-token", "GTUSD": "gatechain-token",
+          "RNDRUSD": "render-token", "TONUSD": "the-open-network", "FTMUSD": "sonic-3"}
 
 _lock = threading.Lock()
 _viewed: Dict[str, float] = {}               # coin id -> last time a pair of it was asked for
@@ -436,6 +439,9 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         from api.services import coingecko
         t = _now() if now is None else now
         feed = _fmp_feed()
+        if crypto_bars.gecko_id(crypto_bars.normalize(pair)):
+            from api.services import crypto_gecko
+            return crypto_gecko.connecting(crypto_bars.normalize(pair))
         if feed and feed.connecting(crypto_bars.normalize(pair), t):
             return True                           # FMP's first read of this pair is in flight
         if not active() or coingecko.stream_allowance(t) <= 0:
