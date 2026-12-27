@@ -36,6 +36,10 @@ import re
 from typing import Any, Dict, List, Mapping, Optional
 
 ENV = "DOOR_FOLLOWUP_KEPT"
+#: (2026-12-27) the gone-row branch (`gone_rows`): a table row the previous turn drew and this one does not. OFF unless
+#: set to on: a finding there sends the writer a repair note in a call master never made, and no rig drive has yet
+#: measured it (the stored-repair replay compared repairs with their drafts, not follow-ups with the turn before)
+GONE_ROW_ENV = "DOOR_FOLLOWUP_GONE_ROW"
 #: where the findings ride on the check's facts (and so on the answer's ``verified``)
 FACT = "kept_unasked"
 #: where the raw comparison rides (every kept part that moved, asked for or not): the trace's own record
@@ -78,6 +82,14 @@ def on() -> bool:
         return (os.environ.get(ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
     except Exception:                              # noqa: BLE001
         return True
+
+
+def gone_row_on() -> bool:
+    """Is the gone-row branch on? Only when `GONE_ROW_ENV` says so (1, on, true, yes); unset is off."""
+    try:
+        return (os.environ.get(GONE_ROW_ENV) or "").strip().lower() in ("1", "on", "true", "yes")
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 # ----------------------------------------------------------------------------------------- what the words ask for
@@ -160,6 +172,29 @@ def _rows(run: Mapping[str, Any]) -> Dict[str, str]:
             elif label:
                 out[label] = str(row[1])
     return out
+
+
+def _row_names(run: Mapping[str, Any]) -> List[str]:
+    """The first cell of every table row a run drew: off the drawings when the run kept them (any number of columns),
+    else the two-column tables' labels (`_rows`)."""
+    from api.services import door_repair_keeps
+    raw = run.get("drawings_raw")
+    return door_repair_keeps.row_labels(raw) if isinstance(raw, list) else list(_rows(run))
+
+
+def gone_rows(old: Any, new: Any) -> List[str]:
+    """(2026-12-25) The table rows ``old`` drew that ``new`` does not, by their first cell, while ``new`` still draws a
+    table (a table gone altogether is the drawing that is gone), read as `door_repair_keeps.row_gone` reads it."""
+    from api.services import door_repair_keeps
+    try:
+        if not isinstance(old, Mapping) or not isinstance(new, Mapping):
+            return []
+        now = _row_names(new)
+        if not now:
+            return []
+        return [label for label in dict.fromkeys(_row_names(old)) if door_repair_keeps.row_gone(label, now)]
+    except Exception:                              # noqa: BLE001
+        return []
 
 
 def _cell_differs(was: float, cell: str) -> Optional[bool]:
@@ -249,6 +284,8 @@ def kept_changes(new: Any, old: Any, n_bars: int) -> List[Dict[str, Any]]:
             if label in now_rows and now_rows[label].strip() != cell.strip():
                 out.append({"key": "__row", "label": label, "kind": "row", "status": "changed",
                             "was": cell.strip(), "now": now_rows[label].strip()})
+        for label in gone_rows(old, new) if gone_row_on() else []:   # (2026-12-25) drawn before, not now
+            out.append({"key": "__row", "label": label, "kind": "row", "status": "gone"})
         was_drawn, now_drawn = old.get("drawings") or {}, new.get("drawings") or {}
         for family in was_drawn.get("kinds") or []:
             if int(was_drawn.get("count") or 0) and family not in (now_drawn.get("kinds") or []):
@@ -299,7 +336,8 @@ def _what_moved(part: Mapping[str, Any]) -> str:
     name, kind = _tick(str(part.get("label") or part.get("key") or "")), part.get("kind")
     if part.get("status") == "gone":
         return (f"the {part.get('label')} the working script drew are no longer drawn" if kind == "drawing"
-                else "the alert no longer fires" if kind == "alert" else f"{name} is gone")
+                else "the alert no longer fires" if kind == "alert"
+                else f"the table row {name} is no longer drawn" if kind == "row" else f"{name} is gone")
     if kind == "event":
         return f"{name} was on {part.get('was')} bars and is now on {part.get('now')}"
     if kind == "alert":
