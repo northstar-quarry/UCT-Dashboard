@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SWRConfig } from 'swr'
-import Support from './Support'
+import Support, { REPORT_FROM_PAGE } from './Support'
 import { AuthContext } from '../context/AuthContext'
 import { __resetNotebookFlags, latchNotebookFlags } from './journal-2-0/lib/offline/notebookFlags'
 
@@ -12,6 +12,7 @@ let tickets
 
 beforeEach(() => {
   __resetNotebookFlags()
+  window.localStorage.clear()   // the form keeps half-written words on this device: one test's are not the next one's
   // The Notebook tours are armed, so a paid member's side column lists Walkthroughs (links into the Notebook).
   latchNotebookFlags({ notebook_onboarding_enabled: true, notebook_getting_started_enabled: true })
   tickets = [{ id: 't1', subject: 'Card was declined', status: 'open', category: 'account', message_count: 2,
@@ -53,8 +54,11 @@ describe('the list, with no plan', () => {
     expect(screen.getByRole('heading', { name: 'Your reports' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Talk to us' })).toBeInTheDocument()
     // the page's own button and the "Talk to us" card's: both open the form
-    expect(screen.getAllByRole('button', { name: 'Write to support' })).toHaveLength(2)
-    expect(screen.getByRole('button', { name: 'Report a problem' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Write to us' })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /Report a problem/ })).toBeNull()
+    // "report it from that page" is for a member who has other pages: with no plan this is the only one
+    expect(screen.queryByText(REPORT_FROM_PAGE)).toBeNull()
+    expect(screen.getByText('We reply within one business day.')).toBeInTheDocument()
   })
 
   it('shows no answers, tours, feature lists or Floor line, and no link to a page they cannot open', async () => {
@@ -82,6 +86,7 @@ describe('the list, with no plan', () => {
     expect(screen.getByRole('heading', { name: 'Quick answers' })).toBeInTheDocument()
     expect(screen.getByLabelText('Search help')).toBeInTheDocument()
     expect(screen.getByText(/Something wrong on The Floor/)).toBeInTheDocument()
+    expect(screen.getByText(REPORT_FROM_PAGE)).toBeInTheDocument()
     expect(screen.getByText('Answers, walkthroughs and a direct line to the team.')).toBeInTheDocument()
     expect(await screen.findByText('Walkthroughs')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'What is here' })).toBeInTheDocument()
@@ -98,9 +103,9 @@ describe('writing to us, with no plan', () => {
 
   it('the form is there and does not suggest answers', async () => {
     open({ isPaid: false, entry: '/support?view=new' })
-    expect(screen.getByRole('heading', { name: 'Write to support' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Write to us' })).toBeInTheDocument()
     typeSubject('reset my password')
-    expect(screen.queryByText('This might already answer it')).toBeNull()
+    expect(screen.queryByText('This might answer it')).toBeNull()
     expect(screen.getByRole('button', { name: 'Send to support' })).toBeInTheDocument()
     expect(within(screen.getByRole('heading', { level: 1, name: 'Support' }).parentElement).getByText('A direct line to the team.')).toBeInTheDocument()
   })
@@ -108,6 +113,6 @@ describe('writing to us, with no plan', () => {
   it('CONTROL: for a paid member the same subject does suggest an answer', async () => {
     open({ isPaid: true, entry: '/support?view=new' })
     typeSubject('reset my password')
-    expect(await screen.findByText('This might already answer it')).toBeInTheDocument()
+    expect(await screen.findByText('This might answer it')).toBeInTheDocument()
   })
 })

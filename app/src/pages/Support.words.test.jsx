@@ -132,7 +132,7 @@ describe('the list', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search your reports' }), { target: { value: 'zzqqxx' } })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search help' }), { target: { value: 'zzqqxx' } })
     expect(screen.getByText('No reports match.')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'write to support' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'write to us' })).toBeInTheDocument()
     expect(offending()).toEqual([])
   })
 
@@ -260,7 +260,7 @@ describe('the form', () => {
     open('/support?view=new')
     expect(offending()).toEqual([])
     fireEvent.change(await screen.findByLabelText('Subject'), { target: { value: 'reset my password' } })
-    await screen.findByText('This might already answer it')
+    await screen.findByText('This might answer it')
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'It does not arrive.' } })
     fireEvent.click(screen.getByRole('button', { name: /^Topic: / }))
     expect(offending()).toEqual([])

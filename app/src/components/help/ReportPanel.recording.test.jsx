@@ -201,6 +201,24 @@ describe('⛔ the panel gets out of the way while the tab records, and comes bac
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Watch the recording' }))
   })
 
+  it('⛔ the panel that comes back still takes a dropped picture: the file never opens in the tab over the report', async () => {
+    shot.normalizeChosen.mockResolvedValue({ blob: new Blob(['chosen'], { type: 'image/webp' }), type: 'image/webp', width: 800, height: 600 })
+    open()
+    type('The chart froze when I changed the timeframe')
+    const first = screen.getByRole('dialog', { name: 'Report a problem' })
+    await record()
+    const back = screen.getByRole('dialog', { name: 'Report a problem' })
+    expect(back).not.toBe(first)                              // non-vacuity: the frame really is a new element
+    const file = new File(['raw'], 'mine.png', { type: 'image/png' })
+    const e = new Event('drop', { bubbles: true, cancelable: true })
+    Object.assign(e, { dataTransfer: { types: ['Files'], files: [file], dropEffect: 'none' } })
+    act(() => { within(back).getByRole('heading', { name: 'Report a problem' }).dispatchEvent(e) })
+    expect(e.defaultPrevented).toBe(true)
+    await waitFor(() => expect(document.querySelector('[data-picture-row]').getAttribute('data-state')).toBe('ready'))
+    expect(shot.normalizeChosen).toHaveBeenCalledWith(file)
+    expect(box().value).toBe('The chart froze when I changed the timeframe')
+  })
+
   it('in a narrow window (the sheet) too: back with focus on Watch, and the sheet does not take it for itself', async () => {
     narrow()
     open()
