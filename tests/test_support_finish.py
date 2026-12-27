@@ -355,6 +355,14 @@ def test_a_masked_address_is_a_first_letter_three_stars_and_the_domain():
         assert mask(nothing) == "***", nothing
 
 
+def test_the_mail_service_masks_with_the_pattern_support_masks_with():
+    # One pattern in two files, on purpose: the mail service is in the bars-api service's import closure and may
+    # not import support code (tests/test_bars_api_closure.py). This holds the two equal.
+    assert email_service._ADDRESS_IN_TEXT.pattern == support_notices.EMAIL_PATTERN.pattern
+    said = email_service._logged_error(RuntimeError("could not deliver to sam@local.dev: mailbox full"), ())
+    assert said == "RuntimeError: could not deliver to (email) mailbox full"
+
+
 def test_a_reply_emails_log_lines_carry_neither_the_address_nor_the_subject(monkeypatch, lines):
     provider = _Provider()
     monkeypatch.setattr(email_service, "_resend", provider)

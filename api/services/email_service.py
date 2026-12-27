@@ -62,6 +62,11 @@ def is_unroutable(address: str) -> bool:
 # The value: (what the lines call the email, the member's words a provider could repeat back in an error).
 _LOGGED_AS: contextvars.ContextVar = contextvars.ContextVar("email_logged_as", default=None)
 _CONVERSATION_LABEL = re.compile(r"[A-Za-z]{1,20} [0-9]{1,12}")       # "Report 1042": a kind and a number
+# An address standing in running text (an error a provider words). The same pattern support_notices masks with
+# (EMAIL_PATTERN there), written here and not imported: this module is in the bars-api service's import closure
+# and support_notices must not be (tests/test_bars_api_closure.py). tests/test_support_finish.py holds the two
+# equal, so they cannot drift apart.
+_ADDRESS_IN_TEXT = re.compile(r"\S{1,64}@\S{1,255}")
 
 
 def masked_address(address: str) -> str:
@@ -77,11 +82,10 @@ def _logged_error(e: BaseException, members_words: tuple) -> str:
     """What a failed send says in a masked log line: the error's kind and its words, with any address in them
     masked and the member's words taken out (a provider can repeat either back). Longest first, so the whole
     subject line goes before the part of it the member typed."""
-    from api.services.support_notices import EMAIL_PATTERN
     said = str(e)[:400]
     for words in sorted({w for w in members_words if w}, key=len, reverse=True):
         said = said.replace(words, "(subject)")
-    return f"{type(e).__name__}: {EMAIL_PATTERN.sub('(email)', said)[:200]}"
+    return f"{type(e).__name__}: {_ADDRESS_IN_TEXT.sub('(email)', said)[:200]}"
 
 
 # ⛔ A WAIT THAT RAN OUT IS NOT A SEND THAT FAILED (2026-12-26 review). send_email stops waiting after
