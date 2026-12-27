@@ -1,0 +1,39 @@
+//@version=6
+strategy("Hist Check 881", pyramiding = 100)
+strategy.risk.max_intraday_filled_orders(5)
+hi = open > high[1]
+lo = open < low[1]
+n = math.abs(strategy.position_size)
+d = strategy.position_size < 0 ? -1 : 1
+if hi
+    strategy.entry("Gu", strategy.long, stop = high[1])
+else
+    strategy.cancel("Gu")
+if strategy.position_size < 0 and open > close
+    strategy.entry("Ds", strategy.short, stop = close)
+else
+    strategy.cancel("Ds")
+if lo
+    strategy.entry("Gd", strategy.short, stop = low[1])
+else
+    strategy.cancel("Gd")
+if strategy.position_size > 0 and open < close
+    strategy.entry("Us", strategy.long, stop = close)
+else
+    strategy.cancel("Us")
+turn = strategy.position_size > 0 ? lo : strategy.position_size < 0 ? hi : false
+if n > 0 and not turn
+    strategy.order("T", d < 0 ? strategy.long : strategy.short, n, limit = strategy.position_avg_price + d * 0.5, oca_name = "R", oca_type = strategy.oca.reduce)
+    strategy.order("S", d < 0 ? strategy.long : strategy.short, n, stop = strategy.position_avg_price - d * 0.5, oca_name = "R", oca_type = strategy.oca.reduce)
+if n == 0 or turn
+    strategy.cancel("T")
+    strategy.cancel("S")
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.equity, "eq")
+plot(strategy.netprofit, "net")
+plot(strategy.closedtrades, "ct")
+plot(strategy.opentrades, "ot")
+plot(strategy.opentrades > 0 ? strategy.opentrades.entry_price(0) : na, "ep0")
+plot(strategy.opentrades > 0 ? strategy.opentrades.size(0) : na, "sz0")
+plot(strategy.closedtrades > 0 ? strategy.closedtrades.profit(strategy.closedtrades - 1) : na, "lp")

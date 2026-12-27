@@ -1,0 +1,191 @@
+{
+ "schema": "uct.strategy-verdict/v1",
+ "captureId": "hist-check-826-rddt-1d-2026-12-26",
+ "captureSha256": "a708175ae8832567bd39abadba38720b5deb013b404f9958637e91bec262796c",
+ "receipt": 2195828111,
+ "sourceSha256": "c3ffadcfca04bbc1787e5fe3ba9070072113c489986d27bb1828cb841fe6afc4",
+ "queueTargetId": "Q-S1d",
+ "symbol": "NYSE:RDDT",
+ "timeframe": "1D",
+ "gradeMethod": "a",
+ "verdict": "MATCH",
+ "step": 7,
+ "reason": "every trade, fill and stated report slot equal; every value series equal bar by bar",
+ "first": null,
+ "graded": {
+  "trades": true,
+  "fills": true,
+  "slots": 9,
+  "values": 12,
+  "texts": 0
+ },
+ "referenceTrades": 328,
+ "rulesExercised": [
+  "B-CLOSE",
+  "B-CLOSE-GAP-EXIT",
+  "B-CLOSE-PCT",
+  "B-CLOSE-QTY",
+  "B-DEFAULTS",
+  "B-DIR",
+  "B-EXIT-BIND",
+  "B-EXIT-FIFO",
+  "B-EXIT-LIFE",
+  "B-EXIT-NA",
+  "B-EXIT-PLACED",
+  "B-FIFO",
+  "B-FILL",
+  "B-GAP",
+  "B-GAP-AGAIN",
+  "B-MARGIN",
+  "B-MARKET",
+  "B-PAST-AT-ENTRY",
+  "B-PATH",
+  "B-POC",
+  "B-POC-PRICE",
+  "B-POC-PYR",
+  "B-PYR",
+  "B-QTY-PART",
+  "B-ROUND-LONG",
+  "B-SIG",
+  "B-TICK-PRICES",
+  "B-VAL"
+ ],
+ "ungradedSlots": [
+  {
+   "slot": "maxDrawdown",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "maxRunup",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "buyAndHoldReturn",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "percentProfitable",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgWinningTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgLosingTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "largestWinningTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "largestLosingTrade",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "avgBarsInTrades",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "sharpeRatio",
+   "why": "ours runtime:strategy-report-unstated"
+  },
+  {
+   "slot": "sortinoRatio",
+   "why": "ours runtime:strategy-report-unstated"
+  }
+ ],
+ "ungradedTexts": [],
+ "markersDiverge": "ours: runtime:strategy-markers-tie-order",
+ "firstDifference": null,
+ "prefixExact": null,
+ "culprit": null,
+ "afterDifference": null,
+ "provenance": {
+  "strategySettings": {
+   "properties": [
+    {
+     "name": "Initial Capital",
+     "value": 100000
+    },
+    {
+     "name": "Default entry/order Qty Type",
+     "value": "fixed"
+    },
+    {
+     "name": "Default entry/order Qty Value",
+     "value": 60
+    },
+    {
+     "name": "pyramiding",
+     "value": 3
+    },
+    {
+     "name": "Process orders on bar Close",
+     "value": true
+    },
+    {
+     "name": "Calculate Strategy on Order's Fill(s)",
+     "value": false
+    },
+    {
+     "name": "Calculate Strategy on every Tick(s)",
+     "value": false
+    },
+    {
+     "name": "Backtesting Limit Order(s) fill assumption",
+     "value": 0
+    },
+    {
+     "name": "Base Currency",
+     "value": "NONE"
+    },
+    {
+     "name": "Backtesting slippage for market orders",
+     "value": 0
+    },
+    {
+     "name": "Commission Type",
+     "value": "percent"
+    },
+    {
+     "name": "Commission Value",
+     "value": 0
+    },
+    {
+     "name": "Close entries rule",
+     "value": "FIFO"
+    },
+    {
+     "name": "Margin Long",
+     "value": 100
+    },
+    {
+     "name": "Margin Short",
+     "value": 100
+    },
+    {
+     "name": "Risk free rate",
+     "value": 2
+    },
+    {
+     "name": "Use Bar Magnifier",
+     "value": false
+    },
+    {
+     "name": "Fill orders using standard OHLC",
+     "value": false
+    },
+    {
+     "name": "Calculate Strategy on every History Tick",
+     "value": false
+    }
+   ]
+  }
+ }
+}

@@ -9,8 +9,8 @@ import { headerScaleFor, useUctHeaderScale } from '../../charts/uctHeaderSlot'
 import gear from '../../charts/widgets/NewHighsLowsWidget.module.css'
 import { mergeNhnlSettings } from '../../charts/widgets/nhnlSettings'
 import { SWITCHES } from '../focus/board/boardModel'
-import { LIST_STYLES, TEXT_SIZES } from './widgetLook'
-import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from './widgetTypes'
+import { LIST_STYLES, TEXT_SIZES, shownByDefault, showsIn } from './widgetLook'
+import { COMPARE, CONTRACT, CONTRACTS, DAYS, GROUPS, HEAT, INTEREST, IV_RANK, NUMBERS, PLOT, SPREAD, VOLUME } from './widgetTypes'
 
 const NewsSettingsPanel = lazy(() => import('../../charts/widgets/NewsSettingsPanel'))
 const ON_OFF = [{ key: 'on', label: 'On' }, { key: 'off', label: 'Off' }]
@@ -21,8 +21,8 @@ const ROWS = { label: 'Rows', rows: [
 ] }
 const STYLE = { ...ROWS, rows: ROWS.rows.slice(0, 1) } // charts have no rows for the switches to change
 const SWITCH_KEYS = SWITCHES.map(([key]) => key)
-// What the pictures of a list say with their text color, and with up and down: these four have nothing green or red in them.
-const PICTURES = [NUMBERS, GROUPS, SPREAD, PLOT, HEAT, DAYS, COMPARE], NO_SIGNS = [SPREAD, PLOT, DAYS, COMPARE]
+// What the pictures of a list say with their text color, and with up and down: the ones in NO_SIGNS have nothing green or red in them.
+const PICTURES = [NUMBERS, GROUPS, SPREAD, PLOT, HEAT, DAYS, COMPARE, CONTRACTS, VOLUME, IV_RANK, INTEREST, CONTRACT], NO_SIGNS = [SPREAD, PLOT, DAYS, COMPARE, CONTRACTS, VOLUME, IV_RANK]
 
 export default function WidgetSettings({ type, title, opts, onOptsChange, list = false }) {
   const [open, setOpen] = useDockedSettingsState()
@@ -31,14 +31,14 @@ export default function WidgetSettings({ type, title, opts, onOptsChange, list =
   const shown = useMemo(() => {
     const s = mergeNhnlSettings(own)
     const colors = { ...s, textColor: s.textColor || '#ededed', upColor: s.upColor || '#34d17c', downColor: s.downColor || '#f24b42' }
-    return list ? { ...colors, rows: opts?.rows || 'line', ...Object.fromEntries(SWITCH_KEYS.map(k => [k, opts?.[k] ? 'on' : 'off'])) } : colors
+    return list ? { ...colors, rows: opts?.rows || 'line', ...Object.fromEntries(SWITCH_KEYS.map(k => [k, showsIn(k, opts) ? 'on' : 'off'])) } : colors
   }, [own, opts, list])
   // Only what the member changed is kept, so the rest goes on following the page.
   const change = patch => {
     const bag = {}, look = {}
     for (const [k, v] of Object.entries(patch)) {
       if (list && k === 'rows') bag.rows = v
-      else if (list && SWITCH_KEYS.includes(k)) bag[k] = v === 'on' ? true : undefined
+      else if (list && SWITCH_KEYS.includes(k)) bag[k] = (v === 'on') === shownByDefault(k, { ...opts, ...bag }) ? undefined : v === 'on'
       else if (JSON.stringify(v) !== JSON.stringify(shown[k])) look[k] = v
     }
     onOptsChange({ ...(opts || {}), ...bag, ...(Object.keys(look).length ? { settings: { ...(own || {}), ...look } } : {}) })

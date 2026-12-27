@@ -142,8 +142,14 @@ describe('⛔ the entry chunk does not statically reach the chart engine', () =>
     // with the ticker popup: MobileNav's movers sheet and the compare doors are lazy now, so the shell modules that
     // opened them stand in for them here.
     for (const m of ['App.jsx', 'components/Layout.jsx', 'components/MobileNav.jsx',
-      'components/mobile/TickerHubSheet.jsx']) {
+      'components/mobile/TickerHubDoor.jsx']) {
       expect(closure.has(at(m)), `${m} is not on the entry's static closure`).toBe(true)
+    }
+  })
+
+  it('⛔ the ticker hub is not on it: TickerHubDoor loads the sheet once the page is idle, or on the press (2026-12-26)', () => {
+    for (const m of ['components/mobile/TickerHubSheet.jsx', 'components/TickerActions.jsx']) {
+      expect(closure.has(at(m)), `${m} is on every page's first load again (the Notebook's byte budget)`).toBe(false)
     }
   })
 

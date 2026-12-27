@@ -645,6 +645,52 @@ export function serverLacks(want, require) {
 }
 /** the reason a run stops when the server names none of the W / M it requires (`serverLacks`) */
 export const serverLacksWhy = (lacks, want) => `server names no ${lacks.join(' / ')} (build ${want?.build ?? 'unknown'})`
+/** (2026-12-26, the c-d5t smoke) THE PACK WAIT'S REOPEN RULE. A timeframe no chart on screen NAMES (workerCore: the ingest ask's
+ *  `inView`) is downloaded only after the device's start jitter, a random 0 to DOWNLOAD_JITTER_MIN minutes drawn again by EVERY
+ *  page load (a new worker). The member snapshot shows extended hours (the app default), so its 60m chart reads the '60e' key, the
+ *  device serves none, and 60 / x60 are never named: they come by the jitter only. The rig opened the page again after 3 quiet
+ *  minutes, and each reopen drew a new jitter: 0.7 a window of missing it, so base got 60 after 824 s and 4 reopens, cand never
+ *  in 903 s. Now, while the device says its ingest is waiting out that jitter (`__uctDeviceInfo().jitter.waiting`), the page is
+ *  NOT opened again until JITTER_QUIET_MS (the longest jitter and a minute to download); any other quiet stall reopens after
+ *  REOPEN_QUIET_MS as before (a stalled first seed resumes from its bytes on disk). `info` null (not read): as before. */
+export const DOWNLOAD_JITTER_MIN = 10
+export const REOPEN_QUIET_MS = 3 * 60000
+export const JITTER_QUIET_MS = (DOWNLOAD_JITTER_MIN + 1) * 60000
+export function packReopen(info, quietMs) {
+  const jit = info?.jitter?.waiting === true
+  if (jit && quietMs < JITTER_QUIET_MS) return { reopen: false, why: `the device is waiting out its download jitter (0-${DOWNLOAD_JITTER_MIN} min, drawn again by every page open): not opened again before ${DOWNLOAD_JITTER_MIN + 1} quiet minutes` }
+  if (quietMs < REOPEN_QUIET_MS) return { reopen: false, why: null }
+  return { reopen: true, why: jit ? `nothing new in ${DOWNLOAD_JITTER_MIN + 1} minutes although the device waits its jitter` : `nothing new in ${Math.round(quietMs / 60000)} minutes` }
+}
+/** (the pack wait) did a download in progress grow since the last look? `was` / `now`: page-probe packProgress ({slot: {have, of}}).
+ *  A wait whose bytes still arrive is not quiet (a slow D is never reopened: that would only resume it) */
+export function packGrew(was, now) {
+  for (const [slot, x] of Object.entries(now || {})) {
+    if (Number.isFinite(x?.have) && !(x.have <= (was?.[slot]?.have ?? -1))) return true
+    // (round 11, review G2) a pack held open by the worker reads no size: the store's usage growing while it is open is its growth
+    if (x?.open && Number.isFinite(x.usage) && Number.isFinite(was?.[slot]?.usage) && x.usage > was[slot].usage) return true
+  }
+  return false
+}
+/** what the device's own records say of a pack wait (`__uctDeviceInfo()`): the jitter, the last ingest's statuses that are not
+ *  'ingested' or 'current' (set when an ingest ENDS: a jitter wait still shows the one before), and the M5 / M7 records (no room, a pack backed off). Device facts only: slots, statuses, builds, counts, times. */
+export function packStallFacts(info, prog = null) {
+  const mb = (n) => (Number.isFinite(n) ? `${Math.round(n / 1e6)} MB` : '?')
+  const parts = Object.entries(prog || {}).map(([slot, x]) => `partial ${slot} ${x?.open ? `held open (store ${mb(x?.usage)})` : mb(x?.have)} of ${mb(x?.of)}`)
+  if (!info || typeof info !== 'object') return ['device info not read', ...parts].join('; ')
+  if (info.none || info.err) return [`device info: ${String(info.none || info.err).slice(0, 80)}`, ...parts].join('; ')
+  const out = [...parts]
+  const j = info.jitter
+  if (j) out.push(`jitter ${j.waiting === true ? 'WAITING' : 'not waiting'}${Number.isFinite(j.lastMs) ? ` (last drawn ${Math.round(j.lastMs / 1000)} s)` : ''}`)
+  const li = Array.isArray(info.lastIngest) ? info.lastIngest : []
+  const odd = li.filter((r) => r && r.status !== 'ingested' && r.status !== 'current')
+  out.push(li.length ? `last ingest ${li.length - odd.length} fine${odd.length ? `, ${odd.slice(0, 8).map((r) => `${r.tf} ${r.status}${r.error ? ` (${String(r.error).slice(0, 60)})` : ''}`).join('; ')}` : ''}` : 'no ingest recorded')
+  const st = info.ingestState || {}
+  if (st.noRoom) out.push(`NO ROOM ${st.noRoom.tf ?? ''} ${st.noRoom.why ?? ''}`.trim())
+  const bad = Object.entries(st.bad || {})
+  if (bad.length) out.push(`backed off ${bad.map(([tf, b]) => `${tf} (${b.tries} tries, ${String(b.error || '').slice(0, 60)})`).join('; ')}`)
+  return out.join('; ')
+}
 /** the tickers whose drawn chart jumps like an unapplied split, one line each */
 export function splitLines(recs, named = {}) {
   const by = new Map()
@@ -909,6 +955,29 @@ export function bootRows(rects, view, hitAt) {
 }
 // node lib.mjs --self-check: the boot check's rows, calibrated on the c-d5s smoke (run 51925460954): 0 dialogs and 3 of 7 rows read
 // "covered" by the list's own body (pick mode), the widget's resize handle and nothing, while the plan clicked every ticker
+// node lib.mjs --self-check: the pack wait's reopen rule (c-d5t: 60 / x60 by the jitter only, a reopen every 3 minutes drew it again)
+export function packWaitSelfCheck() {
+  const fails = []
+  const jit = { jitter: { waiting: true, lastMs: 420000 }, lastIngest: [{ tf: '5', status: 'ingested' }], ingestState: { bad: {} } }
+  if (packReopen(jit, 3 * 60000 + 5000).reopen) fails.push('packReopen: a device waiting its jitter was opened again after 3 minutes (that draws the jitter again)')
+  if (!packReopen(jit, JITTER_QUIET_MS).reopen) fails.push('packReopen: a jitter wait past the longest jitter must reopen')
+  const stalled = { jitter: { waiting: false }, lastIngest: [] }
+  if (!packReopen(stalled, 3 * 60000 + 5000).reopen) fails.push('packReopen: a stall that is not the jitter must reopen after 3 quiet minutes, as before')
+  if (packReopen(stalled, 60000).reopen || packReopen(null, 60000).reopen) fails.push('packReopen: reopened before 3 quiet minutes')
+  if (!packReopen(null, 3 * 60000 + 5000).reopen) fails.push('packReopen: device info not read must reopen after 3 minutes, as before')
+  const f = packStallFacts({ jitter: { waiting: true, lastMs: 420000 }, lastIngest: [{ tf: '5', status: 'ingested' }, { tf: 'D', status: 'error', error: 'network' }], ingestState: { bad: { D: { tries: 1, error: 'sha256' } }, noRoom: null } })
+  for (const want of ['jitter WAITING (last drawn 420 s)', 'last ingest 1 fine, D error (network)', 'backed off D (1 tries, sha256)']) if (!f.includes(want)) fails.push(`packStallFacts: "${want}" not in "${f}"`)
+  if (packStallFacts(null) !== 'device info not read') fails.push('packStallFacts: a missing info must say so')
+  if (!packStallFacts(null, { D: { have: 52e6, of: 147e6 } }).includes('partial D 52 MB of 147 MB')) fails.push('packStallFacts: a partial download not named')
+  if (!packGrew({ D: { have: 1 } }, { D: { have: 2 } }) || !packGrew({}, { D: { have: 0 } })) fails.push('packGrew: a growing (or new) partial must read as moving')
+  if (packGrew({ D: { have: 2 } }, { D: { have: 2 } }) || packGrew({ D: { have: 2 } }, { D: { have: null } }) || packGrew(null, {})) fails.push('packGrew: a still or unreadable partial read as moving')
+  // (round 11, G2) a pack held open grows by the store's usage; a still store, a first look or no usage is not growth
+  if (!packGrew({ D: { have: null, open: true, usage: 5e7 } }, { D: { have: null, open: true, usage: 6e7 } })) fails.push('packGrew: a pack held open whose store grew must read as moving')
+  if (packGrew({ D: { have: null, open: true, usage: 6e7 } }, { D: { have: null, open: true, usage: 6e7 } }) || packGrew({}, { D: { have: null, open: true, usage: 6e7 } })
+      || packGrew({ D: { have: null, open: true, usage: null } }, { D: { have: null, open: true, usage: null } })) fails.push('packGrew: a held-open pack with a still (or unread) store read as moving')
+  if (!packStallFacts(null, { D: { have: null, of: 147e6, open: true, usage: 9e7 } }).includes('partial D held open (store 90 MB) of 147 MB')) fails.push('packStallFacts: a held-open pack must say so')
+  return fails
+}
 export function bootRowsSelfCheck() {
   const fails = []
   const view = { left: 0, top: 100, right: 300, bottom: 296 }   // the list's scroll viewport: 7 rows of 28 px
@@ -1189,8 +1258,8 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
   const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os')
   const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
   let fails
-  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
+  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck(), ...packWaitSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport; the pack wait: a jitter wait never reopened before the longest jitter, any other stall after 3 minutes, the device facts named')
   process.exit(fails.length ? 1 : 0)
 }

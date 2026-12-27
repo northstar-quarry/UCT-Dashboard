@@ -52,10 +52,14 @@ bgcolor(retest ? color.new(color.green, 85) : na, title="Retest bar")
 def test_1_every_lane_carries_the_one_offer_rule():
     rule = rv.ONE_NEXT_STEP_RULE
     assert "exactly ONE offer" in rule and "say back" in rule and "Never offer two" in rule
-    assert rule in sc.TOOL["input_schema"]["properties"]["reply"]["description"]
-    assert rule in sjs.TOOL["input_schema"]["properties"]["reply"]["description"]
-    assert rule in script_reply.REPLY_ASK
     assert rule in dconv.REPLY_DESCRIPTION
+    # (2026-12-25) the script lanes: one offer at most, on a first build only (`reply_brief`; off: the rule above)
+    from api.services import reply_brief
+    script_rule = reply_brief.OFFER_RULE if reply_brief.on() else rule
+    assert script_rule in rv.SCRIPT_REPLY_RULES
+    assert script_rule in sc.TOOL["input_schema"]["properties"]["reply"]["description"]
+    assert script_rule in sjs.TOOL["input_schema"]["properties"]["reply"]["description"]
+    assert script_rule in script_reply.REPLY_ASK
 
 
 def test_1_the_formula_lane_has_no_stacked_offer_rule_left():
@@ -116,7 +120,8 @@ def test_2_AT_THE_DOOR_CONTROL_a_reply_that_names_colours_gets_no_legend(conv, c
 
 # ── 3. DEFAULTS STATED ─────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_3_the_numbers_the_member_did_not_give_are_named_as_settings():
+def test_3_the_numbers_the_member_did_not_give_are_named_as_settings(monkeypatch):
+    monkeypatch.setenv("DOOR_REPLY_BRIEF", "off")      # (2026-12-25) said only with the switch off (`reply_brief`)
     line = rv.settings_line(RETEST, "mark retests of the breakout level", "It marks each retest.")
     assert line == ("Numbers I chose, all changeable in the indicator's settings: Breakout lookback (bars) 20, "
                     "Retest band % 1.0.")
@@ -130,10 +135,12 @@ def test_3_the_numbers_the_member_did_not_give_are_named_as_settings():
 
 def test_3_no_lane_tells_the_model_not_to_state_the_settings():
     assert "restate the settings" not in script_reply.REPLY_ASK
-    assert rv.DEFAULTS_RULE in script_reply.REPLY_ASK
+    from api.services import reply_brief           # (2026-12-25) a default that matters, not every default
+    defaults = reply_brief.SETTINGS_RULE if reply_brief.on() else rv.DEFAULTS_RULE
+    assert defaults in script_reply.REPLY_ASK
     assert "the inputs or the settings" not in output_budget.BUDGET_NOTE
     assert "Never restate the request or the settings the member gave" in output_budget.BUDGET_NOTE
-    assert rv.DEFAULTS_RULE in sc.TOOL["input_schema"]["properties"]["reply"]["description"]
+    assert defaults in sc.TOOL["input_schema"]["properties"]["reply"]["description"]
 
 
 def test_3_AT_THE_DOOR_an_edit_does_not_restate_the_settings(conv, clean_env, model, lane):

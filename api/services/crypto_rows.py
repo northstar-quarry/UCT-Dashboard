@@ -3,6 +3,38 @@ until 2026-12-26). Its own small module because bars-api writes the same rows wh
 importing the price router there brought most of the site's code into that server (`tools/bars_api_closure.py`)."""
 from __future__ import annotations
 
+import math
+import re
+
+#: Reads as a currency pair by its shape alone (`app/src/lib/cryptoPairs.js` isPairShaped): no listed ticker is five
+#: letters ending in USD.
+_PAIR_SHAPED = re.compile(r"[A-Z0-9]{2,20}USD\Z")
+
+
+def pair_shaped(sym) -> bool:
+    return bool(_PAIR_SHAPED.match(str(sym or "").upper()))
+
+
+def round_the_clock(sym) -> bool:
+    """Does `sym` trade day and night: a coin, or a ratio whose every leg is one (BTCUSD/ETHUSD)?"""
+    if pair_shaped(sym):
+        return True
+    from api.services import ratio_symbol
+    ratio = ratio_symbol.parse(sym)
+    return bool(ratio) and all(pair_shaped(x) for x in ratio.legs)
+
+
+def price_text(v: float) -> str:
+    """A coin's price in words (`app/src/lib/priceDecimals.js`, the same rule): `49,037.70`, `2.1436`, `0.000003612`."""
+    a = abs(float(v))
+    if a >= 10 or a == 0:
+        digits = 2
+    elif a >= 1:
+        digits = 4
+    else:
+        digits = min(12, 3 - math.floor(math.log10(a)))
+    return f"{v:,.{digits}f}"
+
 
 def px(v):
     """A pair's price for a list row, with the decimals the lists write it in (`app/src/lib/priceDecimals.js`): cents from

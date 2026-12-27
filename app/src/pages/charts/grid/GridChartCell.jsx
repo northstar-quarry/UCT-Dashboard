@@ -24,6 +24,7 @@ import { noteChartFault } from '../chartFaults'
 import { useFlagged } from '../../../hooks/useFlagged'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import { alertRefusal, REFUSAL_MS } from '../../../lib/priceAlert'
+import { alertPriceText } from '../../../lib/alertPrice'
 import CellChartHeader from '../../../components/chart/pane/CellChartHeader'
 import { useCellSession, useCellStats } from '../../../components/chart/pane/useCellChart'
 import useTickerMeta from '../../../hooks/useTickerMeta'
@@ -335,7 +336,7 @@ function GridChartCell({
     closeCtx()
     // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
     Promise.resolve(createAlert(sym, price, dir))
-      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} $${price.toFixed(2)}`))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} ${alertPriceText(sym, price)}`))
       .catch(() => setCtxToast('Could not set alert'))
   }, [ctxMenu, sym, createAlert, closeCtx])
 
@@ -536,7 +537,7 @@ function GridChartCell({
             {Number.isFinite(ctxMenu.price) && (
               <button type="button" className={wsStyles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                 <UIcon name="bell" size={14} className={wsStyles.chartCtxIcon} />
-                Set alert @ ${ctxMenu.price.toFixed(2)}
+                Set alert @ {alertPriceText(sym, ctxMenu.price)}
               </button>
             )}
             <button type="button" className={wsStyles.chartCtxItem} onClick={() => { ctxMenu.resetView?.(); closeCtx() }}>

@@ -1,6 +1,6 @@
 // app/src/pages/Screener.focusSwitch.test.jsx
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { vi, expect, test, afterEach } from 'vitest'
 import { AuthContext } from '../context/AuthContext'
 import { PanelFreshnessContext, TerminalPanelContext } from '../components/terminal'
@@ -8,7 +8,7 @@ import styles from './Screener.module.css'
 
 vi.mock('./screener/shell/ScannerShell', () => ({ default: () => <div data-testid="old-shell" /> }))
 vi.mock('./screener/focus/FocusScreener', () => ({ default: () => <div data-testid="focus" /> }))
-vi.mock('./screener/workspace/ScreenerWorkspace', () => ({ default: ({ tier }) => <div data-testid="boards" data-tier={tier || 'desktop'} /> }))
+vi.mock('./screener/workspace/ScreenerWorkspace', () => ({ default: ({ tier, side, modeTabs }) => <div data-testid="boards" data-tier={tier || 'desktop'} data-side={side}>{modeTabs}</div> }))
 vi.mock('./screener/workspace/phone/PhoneWorkspace', () => ({ default: ({ modeTabs }) => <div data-testid="phone-boards">{modeTabs}</div> }))
 vi.mock('./screener/options/OptionsScreener', () => ({ default: () => <div data-testid="options" /> }))
 import Screener from './Screener'
@@ -67,6 +67,33 @@ test('flag on renders the focus layout', async () => {
   wrap({ screenerFocusLayoutEnabled: true })
   expect(await screen.findByTestId('focus')).toBeInTheDocument()
   expect(screen.queryByTestId('old-shell')).toBeNull()
+})
+
+const SIDES = { screenerFocusLayoutEnabled: true, screenerWorkspaceEnabled: true, optionsScreenerEnabled: true }
+test('on a computer Options is boards too, and the side is in the address', async () => {
+  setWidth(1280)
+  const Where = () => <output data-testid="where">{useLocation().search}</output>
+  const at = () => screen.getByTestId('where').textContent
+  render(<MemoryRouter initialEntries={['/screener?symbol=NVDA']}><AuthContext.Provider value={SIDES}><Screener /><Where /></AuthContext.Provider></MemoryRouter>)
+  expect(await screen.findByTestId('boards')).toHaveAttribute('data-side', 'stocks')
+  fireEvent.click(screen.getByRole('tab', { name: 'Options' }))
+  expect(screen.getByTestId('boards')).toHaveAttribute('data-side', 'options')
+  expect([screen.queryByTestId('options'), at()]).toEqual([null, '?symbol=NVDA&tab=options'])
+  fireEvent.click(screen.getByRole('tab', { name: 'Stocks' }))
+  expect([screen.getByTestId('boards').dataset.side, at()]).toEqual(['stocks', '?symbol=NVDA'])
+})
+test('an address with the options side opens on it', async () => {
+  setWidth(1280)
+  render(<MemoryRouter initialEntries={['/screener?tab=options']}><AuthContext.Provider value={SIDES}><Screener /></AuthContext.Provider></MemoryRouter>)
+  expect(await screen.findByTestId('boards')).toHaveAttribute('data-side', 'options')
+})
+test('a tablet keeps the options page it had', async () => {
+  setWidth(820)
+  wrap(SIDES)
+  await screen.findByTestId('boards')
+  fireEvent.click(screen.getByRole('tab', { name: 'Options' }))
+  expect(await screen.findByTestId('options')).toBeInTheDocument()
+  expect(screen.queryByTestId('boards')).toBeNull()
 })
 
 test('embedded always renders the old shell', async () => {

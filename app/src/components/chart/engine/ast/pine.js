@@ -2923,7 +2923,20 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // produce up to four refusals pointing at functions the member never wrote —
   // the same reasoning `vwma` above states for its own length. `stdev` of a
   // single sample is a divide-by-zero waiting to happen, so 2 is the floor.
-  correlation: (a) => CALL_EXPANSIONS.correlation.build(a),
+  // ⭐⭐ (engine 157) …AND A SERIES THAT DOES NOT VARY IN ITS WINDOW GIVES 0 (`hist-check-680` p27 to p29, and row C5 of the run's own reading), where
+  // `cov / d` is 0/0. With `v` 1 where both vary and 0 where one does not: `(cov / (d + (1 - v))) * v` is `cov / d` to the last bit where the two vary, 0 where one does not, missing where
+  // either is. ⛔ Never `d == 0`: `==` holds two numbers within Pine's epsilon equal, and a product of two small deviations is far below it.
+  correlation: (a) => {
+    const plain = CALL_EXPANSIONS.correlation.build(a)
+    if (!plain || plain.refusal || plain.type !== 'op' || plain.name !== '/') return plain
+    const [cov, d] = plain.args
+    // ⚰️ `sign(d)` alone: the deviation of a flat window is a rounding trace, not 0, on 5 of the 39 flat bars of `hist-check-680` p22 (125.32 five times
+    // over), and TradingView's correlation is 0 on all 39. So a side varies where the highest of its window is not the lowest. ⛔ Never by its mean: a
+    // regression line is `ta.correlation(bar_index, y, n)`, and a mean of `bar_index` turns on where the chart's bars start (`barIndexShift.js`)
+    const range = (s) => cOp('-', [cCall('highest', s.args), cCall('lowest', s.args)])
+    const varies = cCall('sign', [cOp('*', [range(d.args[0]), range(d.args[1])])])
+    return cOp('*', [cOp('/', [cov, cOp('+', [d, cOp('-', [cNum(1), varies])])]), varies])
+  },
   // the two legs of `ta.supertrend` (`PINE_TUPLE_BUILTINS.supertrend`) — the native
   // language's `supertrend` / `supertrendDirection`, one builder for both doors
   supertrendvalue: (a) => CALL_EXPANSIONS.supertrend.build(a),
@@ -2975,7 +2988,10 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // ast/taRangeBuiltin.test.js (each bar against the window's own max - min).
   range: (a) => {
     if (a.length !== 2) return null
-    return cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+    const range = cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+    // ⭐ (engine 157) it starts once it has its `length` values (`hist-check-680` p6, p17, p23), where the two extremes answer from the first: over a
+    // source with days missing, the average of the same window is missing exactly until then
+    return isBarPriceTree(a[0]) ? range : cOp('+', [range, cOp('*', [cNum(0), cCall('sma', [a[0], a[1]])])])
   },
   swma: (a) => {
     if (a.length !== 1) return null
@@ -3477,8 +3493,7 @@ export const legacyBarsSignUnstated = (pineName, pineVersion) => (
  *  `strategy(`, `pineV1Declared`) is Pine v1, as TradingView runs it: its bare `highestbars` / `lowestbars` take
  *  the v1 sign (Q-HS2, `vw-hs2-v1-highestbars-spy-1d-2026-12-11`, a source with no version line: 0, -1, -2, …).
  *  UCT's own formula box (no `//@version`, no Pine declaration) is NOT Pine and keeps the house column: never
- *  inferred v1. Scoped to these two names: other bare v1-v4 names keep their own rules (`pineNamespacedName` is
- *  re-routed only by a stated version). The version both lanes ask the bars rules with. */
+ *  inferred v1. (Engine 157: so do all the other names, `Resolver.pineVersion`.) The version both lanes ask the bars rules with. */
 export const barsSignVersion = (pineName, pineVersion, pineV1) => (
   (pineVersion === null || pineVersion === undefined) && pineV1 === true
     && (pineName === 'highestbars' || pineName === 'lowestbars') ? 1 : pineVersion)
@@ -9576,15 +9591,16 @@ export class Resolver {
      *  `pivothigh` emits ON the pivot bar and Pine emits at the CONFIRMATION
      *  bar. That is not an offset — it is LOOK-AHEAD, and `PINE_NAMESPACED_TREE`
      *  says so itself: the `[R]` shift is what cancels it. */
-    this.pineVersion = Number.isFinite(opts.pineVersion) ? opts.pineVersion : null
+    // ⭐⭐⭐ ENGINE 157 — …AND A PINE SCRIPT WITH NO VERSION LINE IS VERSION 1, for every rule (`hist-check-684`: `time("D")` was seconds here, a thousandth
+    // of TradingView's number, and `pivothigh` was drawn before the bars that confirm it). Only the formula box and thinkScript have no version.
+    this.pineVersion = Number.isFinite(opts.pineVersion) ? opts.pineVersion : opts.pineV1 === true ? 1 : null
     /** ⭐ ENGINE 56 — this Resolver reads a PINE script (`translatePine`, the runtime lane's
      *  pure subtrees), where a missing `//@version` is v1; `null` without it is the house
      *  language (thinkScript), whose `na` conditions keep their answer. */
     this.pineScript = opts.pineScript === true
     /** ⭐⭐ LEGACY SEMANTICS (B2) — a pragma-less source that declares itself Pine (`study(`), i.e. v1
-     *  (`pineV1Declared`, carried on the lex). `pineVersion` stays `null` for it, so every rule that
-     *  reads `null` as the formula box is unchanged; a rule that is Pine v1's asks this too. */
-    this.pineV1 = this.pineVersion === null && opts.pineV1 === true
+     *  (`pineV1Declared`, carried on the lex). */
+    this.pineV1 = !Number.isFinite(opts.pineVersion) && opts.pineV1 === true
     /** ⭐ F1 — `declarationWordsOf` this script's tokens, for a Resolver built
      *  outside `translatePine` (the runtime lane's pure subtrees); inside it the
      *  translation's own `DECL_WORDS_SINK` answers. */
@@ -19474,10 +19490,15 @@ export class Resolver {
         if (bare === 'cci' && (!want || JSON.stringify(got) !== JSON.stringify(want))) {
           const n = foldWindow(this.resolve(args[1].value))
           if (n && n.type === 'num' && Number.isInteger(Number(n.value)) && Number(n.value) >= 1) {
-            return cOp('/', [
-              cOp('-', [got, cCall('sma', [got, n])]),
-              cOp('*', [cNum(0.015), cCall('dev', [got, n])]),
-            ])
+            const dev = cCall('dev', [got, n])
+            const cci = cOp('/', [cOp('-', [got, cCall('sma', [got, n])]), cOp('*', [cNum(0.015), dev])])
+            // ⭐ (engine 157) A WINDOW WHOSE VALUES ARE ALL THE SAME IS 0/0, and TradingView keeps the last answer (`hist-check-680` p2, p13: a
+            // count that stands still, a held price). ⚰️ It was blank, and where the mean rounds a made-up 66.67. ⛔ Not of a bar's own price,
+            // which does not stand still for a window; not on a screen, which has no history to keep an answer from; not of a large source.
+            if (this.screen || isBarPriceTree(got) || termsOf(got) > PAST_READS_STATED_MAX_TERMS) return cci
+            const flat = cOp('==', [cCall('highest', [got, n]), cCall('lowest', [got, n])])
+            const known = cOp('&&', [cOp('!', [flat]), cOp('!', [cCall('na', [cci])])])
+            return cOp('?:', [cOp('&&', [flat, cOp('!', [cCall('na', [dev])])]), cCall('valuewhenOccurrence', [known, cci, cNum(0)]), cci])
           }
         }
         if (!want || JSON.stringify(got) !== JSON.stringify(want)) {
@@ -25779,6 +25800,25 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return null
   }
 
+  /** ⭐ ENGINE 157 — WHAT IS MISSING IN A NAME DECLARED `na`: a `string`'s text prints as nothing, a number as "NaN" (`hist-check-48`: `str.tostring(e)` is ""
+   *  and `str.format("<{0}>", e)` is "<>"; `hist-check-39`, a `float`: "NaN|true|it"). ⚰️ This lane printed each the other way round. → 'text', 'number' or null */
+  const missingAs = (node, scope) => {
+    let at = node
+    let from = scope
+    let word = null
+    for (let hop = 0; hop < 8 && at && at.type === 'name'; hop += 1) {
+      const bound = from && typeof from.get === 'function' ? from.get(at.name) : null
+      if (!bound) return at.name === 'na' ? word : null
+      const words = (bound.kind === 'expr' && bound.at && DECL_WORDS_SINK && DECL_WORDS_SINK.get(bound.at.index)) || []
+      if (word === null) word = words.includes('string') ? 'text' : words.includes('float') || words.includes('int') ? 'number' : null
+      const opened = openName(at, from, 0)
+      if (!opened) return null
+      at = opened.node
+      from = opened.env
+    }
+    return null
+  }
+
   /**
    * ⭐⭐ A TEXT EXPRESSION — the half of the reachable corpus a numeric model
    * could not reach. See `objectProgram.js`'s own note: 19 of the 27 reachable
@@ -26380,6 +26420,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       textRefuse('pine:text-value', `this text nests deeper than the reader follows (${entry})`)
       return null
     }
+    if (messageNumber && missingAs(node, scope) === 'number') return numNode(canonicalOf({ type: 'name', name: 'na', tok: node.tok }), undefined, true)
     if (node.type === 'string') return { t: 'lit', s: String(node.value) }
     if (node.type === 'number' && node.tok && node.tok.kind === 'ident') return { t: 'lit', s: Number(node.value) ? 'true' : 'false' }
     if (node.type === 'number') return numNode({ type: 'num', value: Number(node.value) }, undefined, true)
@@ -26389,6 +26430,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       const arg0 = node.args && node.args[0] && node.args[0].value
       if (arg0 && arg0.type === 'name' && own(BUILTIN_SYMBOL_SCOPED, arg0.name)
         && !(node.args[1])) return { t: 'sym', name: arg0.name }
+      if (!enumLeaves && node.args.length === 1 && missingAs(arg0, scope) === 'text') return { t: 'lit', s: '' }
       // ⭐ CENSUS-CAUSES (pine:text-value) — AND OF A STRING LITERAL, THAT LITERAL.
       // `tostring("RSI over EMA")` (v4) / `str.tostring("…")` with no format is the
       // text itself; it went to `canonicalOf`, the numeric reader, which refuses

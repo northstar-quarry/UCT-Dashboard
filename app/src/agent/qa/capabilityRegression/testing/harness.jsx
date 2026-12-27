@@ -433,9 +433,9 @@ const TERMINAL_DATA = {
       pending_removed: 1, left_out: ['entry', 'stop', 'target_1', 'target_2', 'portfolio', 'nav', 'price', 'change', 'thesis', 'company_desc'] } }
   },
   'options.ivHistory': (p) => {
-    const all = [{ date: '2026-10-30', atm_iv: 0.425, atm_dte: 28, atm_expiration: '2026-11-27', rule: 'closest-30', complete: true },
-      { date: '2026-10-29', atm_iv: null, atm_dte: null, atm_expiration: null, rule: 'closest-30', complete: false },
-      { date: '2026-10-28', atm_iv: 0.4, atm_dte: 30, atm_expiration: '2026-11-27', rule: 'closest-30', complete: true }]
+    const all = [{ date: '2026-10-30', atm_iv: 0.425, atm_dte: 28, atm_expiration: '2026-11-27', rule: 'fair-pair-30', complete: true },
+      { date: '2026-10-29', atm_iv: null, atm_dte: null, atm_expiration: null, rule: 'fair-pair-30', complete: false },
+      { date: '2026-10-28', atm_iv: 0.4, atm_dte: 30, atm_expiration: '2026-11-27', rule: 'fair-pair-30', complete: true }]
     const rows = all.slice(0, p.rows || 20)
     return { freshness: 'historical', as_of: '2026-10-30T04:00:00Z', data: { symbol: String(p.symbol || '').toUpperCase(), rows, count: rows.length, total: all.length, cut: rows.length < all.length, as_of: '2026-10-30',
       logging_began: '2026-10-28', covers_from: '2026-10-28', covers_to: '2026-10-30', sessions_logged: 3, sessions_with_iv: 2, missing_sessions: 0, rank: null, rank_note: '3 sessions logged, rank needs 20.',

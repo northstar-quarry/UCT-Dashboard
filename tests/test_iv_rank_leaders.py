@@ -2,7 +2,7 @@
 route (`GET /api/options-screener/iv-rank`).
 
 Over a SEEDED local copy of the options log's layout, written with the logger's own column list
-(`options_universe_log.UNDERLYING_FIELDS`). Every symbol and number is invented. No network.
+(`options_universe_log.READING_FIELDS`). Every symbol and number is invented. No network.
 """
 from __future__ import annotations
 
@@ -51,12 +51,13 @@ class Log:
         self.root = str(root)
         self.store = iv_history.LocalStore(self.root)
 
-    def day(self, session, rows, *, legacy=False):
+    def day(self, session, rows, *, legacy=False, summary=False):
         ydir = os.path.join(self.root, "options_log", session[:4])
         os.makedirs(ydir, exist_ok=True)
-        fields = log.UNDERLYING_FIELDS if not legacy else (
+        fields = (log.UNDERLYING_FIELDS if summary else log.READING_FIELDS) if not legacy else (
             "underlying", "contracts", "call_oi", "put_oi", "underlying_price", "atm_iv", "atm_expiration", "atm_strike")
-        with gzip.open(os.path.join(ydir, f"{session}.underlyings.csv.gz"), "wt", newline="", encoding="utf-8") as fh:
+        kind = "underlyings" if legacy or summary else "readings"
+        with gzip.open(os.path.join(ydir, f"{session}.{kind}.csv.gz"), "wt", newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
             w.writeheader()
             for r in sorted(rows, key=lambda r: r["underlying"]):
@@ -277,6 +278,26 @@ def test_a_first_run_day_is_left_out_of_every_rank_and_named(seeded):
     assert iv_history.iv_history("AAQX", now=NOW)["rank"]["window_sessions"] == 20
 
 
+def test_a_day_read_the_first_way_is_left_out_and_named_and_its_readings_bring_it_back(seeded):
+    days = trading_days("2026-10-01", 26)
+    for i, d in enumerate(days):
+        seeded.day(d, [row("AAA", 9.0 if i == 3 else 0.30 + i / 100)], summary=i == 3)
+    out = ivr.build(store=seeded.store)
+    assert out["legacy_sessions"] == [days[3]] and out["unread_sessions"] == [] and out["rankable_sessions"] == 25
+    assert out["high"][0]["high"] == 0.55 and out["high"][0]["iv_rank"] == 100, "the inflated day set no high"
+    seeded.day(days[3], [row("AAA", 0.33)])
+    out = ivr.build(store=seeded.store)
+    assert out["legacy_sessions"] == [] and out["rankable_sessions"] == 26 and out["high"][0]["sessions"] == 26
+
+
+def test_the_lists_of_the_old_readings_are_never_served_again():
+    """2026-12-26: the held list and the Screener's map are new files, so a restart after the deploy holds nothing and the
+    catch-up builds from the new readings instead of serving the old ones until the next evening."""
+    assert ivr.DISK_VERSION == ivr.MAP_VERSION == 2
+    assert ivr.DISK_FILE == "leaders_v2.json" and ivr.MAP_FILE == "rank_map_v2.json"
+    assert ivr.behind(None) is True
+
+
 def test_the_window_is_the_service_window(seeded, monkeypatch):
     monkeypatch.setattr(iv_history, "RANK_WINDOW", 21)
     days = trading_days("2026-10-01", 30)
@@ -291,7 +312,7 @@ def test_the_window_is_the_service_window(seeded, monkeypatch):
 def test_a_file_that_breaks_half_way_is_unread_never_half_a_day(seeded):
     days = build_25(seeded)
     good = ivr.build(now=NOW)
-    broken = os.path.join(seeded.root, "options_log", days[10][:4], f"{days[10]}.underlyings.csv.gz")
+    broken = os.path.join(seeded.root, "options_log", days[10][:4], f"{days[10]}.readings.csv.gz")
     raw = open(broken, "rb").read()
     with open(broken, "wb") as fh:
         fh.write(raw[: len(raw) // 2])
@@ -308,7 +329,7 @@ def test_a_file_whose_compressed_data_is_damaged_is_unread_never_a_failed_build(
     import zlib
     days = build_25(seeded)
     good = ivr.build(now=NOW)
-    path = os.path.join(seeded.root, "options_log", days[10][:4], f"{days[10]}.underlyings.csv.gz")
+    path = os.path.join(seeded.root, "options_log", days[10][:4], f"{days[10]}.readings.csv.gz")
     raw = open(path, "rb").read()
     damaged = None
     for k in range(12, len(raw) - 8):

@@ -318,6 +318,9 @@ describe('the front end\'s reads of the bars', () => {
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // engine 157: "are there bars at all" (the class `none`) beside the symbol's timezone, read through `bindConsts` as `exchangeZone` is: the days, weeks and months of
+      // a session are New York's own
+      "if (code === null || (/^1?[DWM]$/.test(code) && bars.length > 0 && bindConsts['syminfo.timezone'] !== 'America/New_York')) return null",
       // engine 144: "are there bars at all" (the class `none`) and the listing fact. Neither moves under a kept build: the
       // class and every build option but the bars and the symbol, `historyFromListing` with them, are in `buildMemoKey`; a
       // session is keyed by the listing fact too (`runKey`) and `columnsOver` refuses a build of another class

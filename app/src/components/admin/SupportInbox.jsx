@@ -27,6 +27,9 @@
  *
  * Release 4 (2026-12-24): a report about one chart bar carries that bar. "What was sent" has a "Bar" row (the sentence
  * the member read), and directly under that block sits "Check this bar" (BarCheck: read only, and it sends nothing).
+ *
+ * 2026-12-26: a report can carry one short recording of the member's tab. "What was sent" has a "Recording" row, and
+ * the recording itself plays from under the report's first message (ClipChip), beside its picture.
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -35,6 +38,8 @@ import Select from '../ui/Select'
 import Textarea from '../ui/Textarea'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { parseServerTime, timeAgo } from '../../lib/serverTime'
+import { recordingHolder, recordingOf } from '../../lib/supportThread'
+import ClipChip from '../help/recording/ClipChip'
 import BarCheck from './BarCheck'
 import HandoffPanel from './HandoffPanel'
 import { WITH_DEVELOPERS_LABEL, handoffMark, isWithDevelopers } from './handoffCopy'
@@ -148,6 +153,24 @@ export function pictureLine(picture, shot) {
   return NO_PICTURE_LINE.get(shot) || ''
 }
 
+/**
+ * The "Recording" row of "What was sent". `recording` is the admin thread's `context.recording`: null, a stored
+ * recording ({ id, url, seconds, amounts_hidden, message_id }) or one deleted by the 180-day rule ({ expired: true }).
+ * '' is no row.
+ */
+export function recordingLine(recording) {
+  if (!recording || typeof recording !== 'object') return ''
+  if (recording.expired) return 'Deleted after 180 days'
+  const secs = Math.round(Number(recording.seconds) || 0)
+  const parts = ['Attached']
+  if (secs > 0) parts.push(`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`)   // (0 is "the browser did not say")
+  parts.push(recording.amounts_hidden ? 'amounts hidden' : 'amounts showing')
+  return parts.join(', ')
+}
+// What the recording is called here: it is the member's, and the reader is the team.
+const RECORDING_LABEL = 'Member’s recording'
+const RECORDING_HINT = 'Recorded by the member and sent with this report.'
+
 /** What a thumbnail under a message is called: the report's own picture is named for what it is. */
 export function shotAlt(attachment, picture) {
   if (!picture?.id || attachment?.id !== picture.id) return 'Screenshot'
@@ -179,6 +202,7 @@ export function sentRows(ctx) {
   add('Indicators', Array.isArray(c.indicators) ? c.indicators.join(', ') : '')
   add('Board', c.board)
   add('Picture', pictureLine(ctx.picture, c.shot))
+  add('Recording', recordingLine(ctx.recording))
   const sc = c.screen
   add('Screen', sc?.w && sc?.h
     ? `${sc.w} × ${sc.h}${sc.dpr && sc.dpr !== 1 ? `, ${sc.dpr}x` : ''}${sc.touch ? ', touch' : ''}`
@@ -322,6 +346,8 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
           || d.ticket?.status !== prev.ticket?.status || d.ticket?.rating !== prev.ticket?.rating
           // A report's picture is uploaded a moment AFTER its words: a drawer opened in between gets it here.
           || (d.context?.picture?.id || null) !== (prev.context?.picture?.id || null)
+          // ... and so is its recording, which takes longer still.
+          || (d.context?.recording?.id || null) !== (prev.context?.recording?.id || null)
           // The hand-off moves without a message: a coding session picks it up, records the fix, marks it live.
           || handoffStamp(d.handoff) !== handoffStamp(prev.handoff))) load(true)
       }).catch(() => {})
@@ -421,6 +447,9 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
   const sent = sentRows(thread?.context)
   // The report's picture is one of the thumbnails under the first message (shotAlt names it).
   const picture = thread?.context?.picture || null
+  // The report's recording plays from under the first message too (one that has expired is only a row above).
+  const clip = recordingOf(thread?.context?.recording)
+  const clipUnder = recordingHolder(thread?.messages, clip)
   // Planned and Not planned answer an idea. `kind` is the server's; a row from before kinds reads its category.
   const isIdea = t?.kind ? t.kind === 'idea' : t?.category === 'feature'
   const showCloseAs = mode === 'reply' && t?.status !== 'resolved'
@@ -538,6 +567,7 @@ export function TicketDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMis
                         ))}
                       </div>
                     )}
+                    {m.id === clipUnder ? <ClipChip recording={clip} label={RECORDING_LABEL} hint={RECORDING_HINT} /> : null}
                     {seenByMember && m === lastOurs && <div className={s.receipt}><UIcon name="check" size={11} gold={false} /> Seen by member</div>}
                   </li>
                 )

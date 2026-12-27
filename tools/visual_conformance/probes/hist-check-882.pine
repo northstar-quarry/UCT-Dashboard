@@ -1,0 +1,13 @@
+//@version=4
+strategy("Hist Check 882", default_qty_type=strategy.percent_of_equity, default_qty_value=50, commission_type=strategy.commission.percent, commission_value=0.05)
+f = sma(close, 3)
+s = sma(close, 9)
+t = round(atr(7) / syminfo.mintick)
+strategy.entry("up", strategy.long, when = crossover(f, s))
+strategy.entry("dn", strategy.short, when = crossunder(f, s))
+strategy.exit("x", loss = 3 * t, trail_points = t, trail_offset = round(t / 2))
+plot(strategy.position_size, title="size")
+plot(strategy.position_avg_price, title="avg")
+plot(strategy.equity, title="eq")
+plot(strategy.netprofit, title="net")
+plot(strategy.openprofit, title="open")

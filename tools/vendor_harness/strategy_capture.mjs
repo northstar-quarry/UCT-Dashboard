@@ -245,7 +245,7 @@ function sameValue(kind, declared, read, key = null) {
  *  `unread` lists what could not be read back; it is not a disagreement. */
 export function settingsAgreement(c) {
   const ss = ((c || {}).provenance || {}).strategySettings
-  const { found, missing } = propertiesByKey(ss, pineVersionOf(c && c.source && c.source.text))
+  const { found, missing } = propertiesByKey(ss, pineVersionOf(c && c.source && c.source.text) ?? 1) // (no version line is version 1, `hist-check-684`)
   const decl = declaredStrategyArgs(c && c.source && c.source.text)
   const declared = decl || {}
   const disagreements = []
@@ -304,7 +304,7 @@ export function validateStrategyProvenance(c) {
   const ss = prov.strategySettings
   need(isObj(ss), 'strategy-capture: provenance.strategySettings is required: a strategy capture with no settings read-back is refused')
   if (isObj(ss)) {
-    const { missing } = propertiesByKey(ss, pineVersionOf(c.source && c.source.text))
+    const { missing } = propertiesByKey(ss, pineVersionOf(c.source && c.source.text) ?? 1)
     if (missing.length) errors.push(`strategy-capture: the Properties read-back lacks ${missing.length} required input(s): ${missing.join(', ')}`)
     need(isObj(ss.chartData) && Array.isArray(ss.chartData.adjustments),
       'strategy-capture: provenance.strategySettings.chartData.adjustments must list the dividend / back-adjustment reads (an empty list is the honest "unread")')

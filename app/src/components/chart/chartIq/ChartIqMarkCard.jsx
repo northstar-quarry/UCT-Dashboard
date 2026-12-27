@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { mutate } from 'swr'
 import { STYLE } from './chartIqPlan'
 import { alertRefusal } from '../../../lib/priceAlert'
+import { alertPriceText } from '../../../lib/alertPrice'
 import { createPriceAlert } from '../../../hooks/useWatchlistAlerts'
 import { alertBody, alertTargets, markFacts, wrongBody, WRONG_REASONS } from './chartIqMarkAlert'
 import { chartIqKey, getChartIqEngine } from '../../../hooks/useChartIq'
@@ -84,7 +85,7 @@ export default function ChartIqMarkCard({ pin, refMark, width, height, source, l
       const refused = alertRefusal(await createPriceAlert(body))
       setStatus(refused || (body.alert_type === 'trendline'
         ? `Alert set: ${body.sym} crosses ${body.direction} this line. It keeps today's line if Chart IQ redraws.`
-        : `Alert set: ${body.sym} crosses ${body.direction} ${Number(body.target_price).toFixed(2)}. It stays there if Chart IQ redraws.`))
+        : `Alert set: ${body.sym} crosses ${body.direction} ${alertPriceText(body.sym, body.target_price, { dollar: false })}. It stays there if Chart IQ redraws.`))
     } catch (e) {
       setStatus(`Alert not set: ${e.message}`)
     } finally {

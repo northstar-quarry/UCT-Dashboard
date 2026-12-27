@@ -1,0 +1,22 @@
+//@version=6
+strategy("Hist Check 877", pyramiding = 3, initial_capital = 100000, commission_type = strategy.commission.percent, commission_value = 0.1, slippage = 2)
+k = bar_index % 14
+if k == 0
+    strategy.entry("A", strategy.long, qty = 8)
+if k == 1
+    strategy.entry("B", strategy.long, qty = 12)
+if k == 2
+    strategy.exit("X", qty = 5, limit = close * 1.02, stop = close * 0.97)
+if k == 6
+    strategy.close("A", qty = 3)
+if k == 9
+    strategy.close_all()
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.equity, "eq")
+plot(strategy.netprofit, "net")
+plot(strategy.closedtrades, "ct")
+plot(strategy.opentrades, "ot")
+plot(strategy.opentrades > 0 ? strategy.opentrades.entry_price(0) : na, "ep0")
+plot(strategy.opentrades > 0 ? strategy.opentrades.size(0) : na, "sz0")
+plot(strategy.closedtrades > 0 ? strategy.closedtrades.profit(strategy.closedtrades - 1) : na, "lp")

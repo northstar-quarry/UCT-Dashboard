@@ -16577,6 +16577,7 @@ JS_STEP_FLAGS = (
     "mended_shape",
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
     "picture_fit", "picture_fit_none",                 # (2026-12-22) `door_picture_fit`
+    "mended_legend_reading",
     "in_view_repaired", "in_view_said",
     "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
     "literal_names",                                   # (2026-12-24) `door_literal_names`
@@ -16584,6 +16585,9 @@ JS_STEP_FLAGS = (
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
     "none_in_view_repaired", "none_in_view_said",      # (2026-12-25) `door_in_view_repair.MANY`
+    "followup_offer_cut",                              # (2026-12-25) `reply_brief`
+    "reply_fidelity_checked",                          # (2026-12-25) `door_reply_wording`
+    "reply_colour_words", "reply_colour_fixed_cut",    # (2026-12-26) `door_reply_colours`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
     "threw_repair", "threw_kept_draft", "threw_said",

@@ -21,13 +21,14 @@ import { labelOf, readFields } from './analysis/fields'
 import { useScreens } from './analysis/useList'
 import { keepRules } from './createApi'
 import OwnProgress from './OwnProgress'
+import { cleanOptions, sayOptions } from './options/asks'
 import { rulesIn } from '../focus/ownRules'
 import { useOwnRules } from './useOwnRules'
 import BoardPicture from './BoardPicture'
 import { boardFrom, boardSaid, listsOf, ontoBoard, setTo, wholeBoard, widgetsLeft } from './boardPlan'
 import { aboutPlan, afterCut, isItself, leftOf, listOptions, onList, onNamed, onlyOf, openScreen, partOf, planParts, planSpec, shownSo } from './createPlan'
 import { useBus } from './screenBus'
-import { MENU_TYPES, RESULTS, typeMeta, typeName, typesFor } from './widgetTypes'
+import { MENU_TYPES, RESULTS, isOptionType, typeMeta, typeName, typesFor } from './widgetTypes'
 import css from './Create.module.css'
 import frame from './Window.module.css'
 
@@ -41,14 +42,26 @@ const EXAMPLES = [
   'How many stocks gapped up each day over the last 6 months',
   'Crossed above the 50-day in the last 15 days, then 3 days of volume below its average',
 ]
+const OPTION_EXAMPLES = [
+  'NVDA calls 30 to 60 days out, no more than 10% above the price',
+  'Puts with IV over 80%, two weeks to two months out, open interest over 1,000',
+  'Stocks whose options traded far more than usual, mostly calls',
+  'Where implied volatility is lowest in its own range',
+  'An options board for TSLA: contracts, open interest, a chart and the news',
+  'Calls under $1 on the strongest semiconductors, with the list and a chart',
+  'Contracts opened since the day before, puts only',
+]
 const SAID = { [DESCRIBE_DOWN]: 'Create is not available on your account right now.', [DESCRIBE_BUSY]: 'That could not be answered just now. Try again shortly.' }
 const widgetsOf = types => types.map(type => ({ type, name: typeMeta(type).label.slice(0, 60), about: String(typeMeta(type).blurb || '').slice(0, 240) }))
 const NONE = new Set(), NONE_OF_IT = []
+const onOptions = plan => plan?.kind === 'widget' && isOptionType(plan.widget)
 /** What one widget of a board plan will show, in a line; which list it is about, when the board has more than one. */
 function saysOn(w, plan, lists, has) {
   const about = lists[w.of_list - 1]?.name, many = lists.filter(Boolean).length > 1
   if (w.widget === RESULTS) return about || 'The first of your screens'
-  const said = sayWidget(w.widget, setTo(plan, w, lists, has) || {}, has.fields)
+  const set = setTo(plan, w, lists, has) || {}
+  if (isOptionType(w.widget)) return sayOptions(w.widget, set, w.stock, about)
+  const said = sayWidget(w.widget, set, has.fields)
   return [said || (many && about ? '' : typeMeta(w.widget).blurb.replace(/\.$/, '')), many && about].filter(Boolean).join(' · ')
 }
 const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a plain list' }
@@ -59,8 +72,9 @@ const named = (columns, fields) => columns.map(c => (fields.of(c) ? labelOf(fiel
 
 /** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words),
  *  newBoard(board) and roomForBoard, say?(note), done?() }. `tier`: whose boards this page has.
- *  `types`: the widgets this page can draw. `start`: words to read as it is made (a new key makes it anew). */
-export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES, tier = 'desktop', start = null }) {
+ *  `types`: the widgets this page can draw. `start`: words to read as it is made (a new key makes it anew). `options`: the
+ *  boards about options are in front, so what it offers to begin with is about them. */
+export default function CreatePanel({ open, onClose, bus, door, place, types = MENU_TYPES, tier = 'desktop', start = null, options: aboutOptions = false }) {
   const list = useBus(bus, b => (open ? b.get(b.main()) : null))
   const [text, setText] = useState('')
   const [plans, setPlans] = useState([]) // the plan on show is the last; "Back" goes to the one before
@@ -91,7 +105,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
     const about = onShow ? openScreen(name || plan.name, spec, plan.columns) : now ? openScreen(list.screenName, now[0], now[1]) : null
     const had = onShow ? only : now?.[2]?.filters
     asking.current = new AbortController()
-    const read = await door.run(said, { screen: about, widgets: widgetsOf(types), screens: names, board: shown && boardSaid(shown), signal: asking.current.signal })
+    const read = await door.run(said, { screen: about, widgets: widgetsOf(types), screens: names, board: shown && boardSaid(shown), widget: onOptions(plan) ? { widget: plan.widget, options: cleanOptions(plan.widget, plan.options), stock: plan.stock } : null, signal: asking.current.signal })
     if (!read) return
     if (shown || read.kind === 'board') {
       const known = onNamed(read, find)
@@ -126,7 +140,8 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   const title = name.trim() || plan?.name || 'My screen'
   const columns = plan?.columns || []
   const about = plan ? aboutPlan(plan, spec, title, out) : null // a screen of its own, or null for the list in use
-  const options = plan?.kind === 'widget' ? optionsFrom(plan.widget, plan, about, fields) : null
+  const ofOptions = onOptions(plan)
+  const options = ofOptions ? cleanOptions(plan.widget, plan.options) : plan?.kind === 'widget' ? optionsFrom(plan.widget, plan, about, fields) : null
   const openNew = { label: 'Open as a new list', off: !place.fits(RESULTS), run: () => place.newList(listOptions(plan, about, { rows, day }, meta, out)) }
   const part = day ? null : partOf(plan, meta, out)
   const intoOpen = list && { label: plan?.from_open ? `${part && !out.size ? 'Show only these in' : 'Change'} ${list.screenName}` : `Open in place of ${list.screenName}`,
@@ -134,15 +149,15 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
   const choices = !plan ? [] : {
     screen: () => (!spec ? [] : plan.from_open && intoOpen ? [intoOpen, openNew] : [openNew, intoOpen]),
     columns: () => (list ? [{ label: rows === 'table' && !day ? `Show ${columns.length === 1 ? 'it' : 'them'} in ${list.screenName}` : `Change ${list.screenName}`, run: () => list.acts.place({ add: columns, rows, day: day || undefined }) }] : []),
-    widget: () => [{ label: `Add ${typeName(plan.widget)}`, off: !place.fits(plan.widget) || (!!plan.spec && !spec), run: () => (plan.widget === RESULTS && spec ? openNew.run() : place.add(plan.widget, options)) }],
+    widget: () => [{ label: `Add ${typeName(plan.widget)}`, off: !place.fits(plan.widget) || (!!plan.spec && !spec), run: () => (plan.widget === RESULTS && spec ? openNew.run() : place.add(plan.widget, options, plan.stock)) }],
     formula: () => [{ label: 'Build the formula', run: () => place.formula(plan.formula) }],
   }[plan.kind]?.().filter(Boolean) || []
   if (plan?.kind === 'board') choices.push({ label: 'Make this board', off: !board || !place.roomForBoard, run: () => place.newBoard(board) })
   const onBoard = plan?.kind === 'board' ? widgetsLeft(plan) : [], theirs = plan?.kind === 'board' ? listsOf(plan, out, title) : []
   const crowded = plan?.kind !== 'board' && choices.some(c => c.off)
-  const changes = plan?.kind === 'screen' || plan?.kind === 'board' // any other answer is not what the next sentence is about (ask)
+  const changes = plan?.kind === 'screen' || plan?.kind === 'board' || ofOptions // any other answer is not what the next sentence is about (ask)
   const send = changes ? 'Change the plan' : 'Show the plan'
-  const hint = door.busy ? 'Reading your words' : !plan && list ? `You can also change ${list.screenName}: "now only tech".`
+  const hint = door.busy ? 'Reading your words' : !plan && aboutOptions ? 'Option prices and open interest are from the last close.' : !plan && list ? `You can also change ${list.screenName}: "now only tech".`
     : plans.length > 1 ? <button type="button" className={css.link} onClick={back}>Back to the plan before</button> : null
 
   return (
@@ -152,7 +167,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
           <div className={css.field}>
           <UIcon name="sparkle" size={16} gold={false} className={css.spark} />
           <Textarea ref={box} className={css.box} rows={1} maxLength={600} aria-label="What do you want to see?" value={text} onChange={e => setText(e.target.value)}
-            placeholder={changes ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : 'Describe any scan, board, column or widget'}
+            placeholder={ofOptions ? 'Change it: "only puts", "under $2", "30 to 60 days"' : changes ? 'Change it: "only above the 50-day", "top 10", "drop the price rule"' : aboutOptions ? 'Describe the contracts, or a whole board' : 'Describe any scan, board, column or widget'}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text) } }} />
           {door.busy ? <button type="button" className={css.quiet} onClick={() => asking.current?.abort()}>Stop</button>
             : <button type="submit" className={css.send} disabled={!text.trim()} aria-label={send} title={send}><SendArrow /></button>}
@@ -162,7 +177,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
         {door.error && !door.busy && <p className={css.problem} role="alert">{SAID[door.error] || door.error}</p>}
         {!plan && (
           <ul className={css.examples} aria-label="Examples">
-            {EXAMPLES.map(x => <li key={x}><button type="button" disabled={door.busy} onClick={() => ask(x)}>{x}</button></li>)}
+            {(aboutOptions ? OPTION_EXAMPLES : EXAMPLES).map(x => <li key={x}><button type="button" disabled={door.busy} onClick={() => ask(x)}>{x}</button></li>)}
           </ul>
         )}
         {plan && (
@@ -170,7 +185,8 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
             <p className={css.asked}>&ldquo;{plans.at(-1).said}&rdquo;</p>
             {plan.kind === 'cannot' && <p className={css.words}>{plan.say}</p>}
             {plan.kind === 'formula' && <><p className={css.words}>This needs a formula of its own: {plan.formula}</p><p className={css.note}>A formula is checked on every stock after the close, so its list fills after the next nightly run.</p></>}
-            {plan.kind === 'widget' && (options
+            {ofOptions && <><p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{sayOptions(plan.widget, options, plan.stock, list?.screenName)}</span></p><p className={css.note}>From the options log of the last close, not live.</p></>}
+            {plan.kind === 'widget' && !ofOptions && (options
               ? <p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{sayWidget(plan.widget, options, fields)}{` · ${options.of?.name || list?.screenName || 'The list in use'}`}</span></p>
               : <p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{typeMeta(plan.widget).blurb}</span></p>)}
             {plan.kind === 'columns' && <p className={css.words}><b>{columns.length ? `Column${columns.length === 1 ? '' : 's'} to show` : 'How the list is shown'}</b> <span className={css.sub}>{[named(columns, fields), ROWS_SAID[rows], day && `As it was on ${fmtDay(day)}`].filter(Boolean).join(' · ')}</span></p>}
