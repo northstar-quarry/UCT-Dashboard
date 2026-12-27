@@ -108,6 +108,9 @@ export const BREADTH_SPELLINGS = Object.freeze({
   SUTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_util', sector: 'utilities', what: '% of utilities members above their 20-day average', closeOnly: true }),
   SVTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_hlth', sector: 'health care', what: '% of health care members above their 20-day average', closeOnly: true }),
   SYTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_disc', sector: 'consumer discretionary', what: '% of consumer discretionary members above their 20-day average', closeOnly: true }),
+  // ⭐ Cboe's own published ratios, not a count of ours: every option (`CBOE:PCC`), and stock options (`UCTPC`)
+  PCC: Object.freeze({ exchange: 'Cboe', universe: 'cboe', metric: 'total_put_call', what: 'total put/call ratio', closeOnly: true }),
+  PCCE: Object.freeze({ exchange: 'Cboe', universe: 'cboe', metric: 'equity_put_call', what: 'stock-options put/call ratio', closeOnly: true }),
   NYHL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'net_new_highs', what: 'new 52-week highs less new lows', closeOnly: true }),
   UVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'up_volume', what: 'up volume', closeOnly: true }),
   DVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'down_volume', what: 'down volume', closeOnly: true }),
@@ -184,7 +187,7 @@ export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', 
   'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ' })
 /** UCT's first session per exchange (Exchange Breadth V1). A bar before it is withheld by name, per bar. */
 export const BREADTH_COVERAGE_FROM = Object.freeze({ NYSE: '2009-06-11', Nasdaq: '2008-01-02', US: '2008-01-02',
-  'S&P 500': '2008-01-02', 'Nasdaq-100': '2008-01-02', Dow: '2008-02-19' })
+  'S&P 500': '2008-01-02', 'Nasdaq-100': '2008-01-02', Dow: '2008-02-19', Cboe: '1995-09-27' })
 
 // ─── the refusals, from the spelling alone ───────────────────────────────────────────────────────────────────────
 
@@ -244,7 +247,7 @@ export function breadthStaticRefusal(ticker, codes) {
       + 'this indicator draws from it is not computed.' }
   }
   return { code: codes.BREADTH_UNKNOWN, reason: `${s} is not a breadth series UCT serves (UCT serves NYSE and Nasdaq `
-    + 'advancing, declining and unchanged issues, new highs and lows, and up and down volume), so what this indicator draws from it is not '
+    + 'advancing, declining and unchanged issues, new highs and lows, up and down volume, and Cboe\'s put/call ratios), so what this indicator draws from it is not '
     + 'computed.' }
 }
 
@@ -298,6 +301,7 @@ const METRIC_SAID = Object.freeze({ add: 'that closed up, less the count that cl
   net_new_highs: 'that traded above their 52-week high, less the count that traded below their 52-week low', new_52w_highs: 'that traded above their 52-week high', new_52w_lows: 'that traded below their 52-week low' })
 const VOLUME_SAID = Object.freeze({ up_volume: 'that closed up', down_volume: 'that closed down', total_volume: 'in all',
   net_volume: 'that closed up, less the shares of those that closed down' })
+const PUT_CALL_SAID = Object.freeze({ total_put_call: 'all options (index, fund and stock)', equity_put_call: 'stock options' })
 const ABOVE_WHOSE = Object.freeze({ 'S&P 500': 'the S&P 500\'s members that day', 'Nasdaq-100': 'the Nasdaq-100\'s members that day',
   Dow: 'the Dow\'s members that day', Nasdaq: 'Nasdaq-listed common stocks and ADRs', US: 'US-listed common stocks and ADRs' })
 const CLOSE_ONLY = (spec, said) => (spec && spec.closeOnly ? ` \`${said}\` holds each session's close only; its open, high and `
@@ -309,6 +313,10 @@ export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
   const said = venue ? `${venue}:${t}` : t
   const spec = base ? BREADTH_SPELLINGS[base] : null
   const above = spec ? /^above_(\d+)(?:_[a-z]+)?$/.exec(spec.metric) : null
+  if (spec && PUT_CALL_SAID[spec.metric]) {
+    return `This script reads \`${said}\`. It uses the put/call ratio Cboe publishes for ${PUT_CALL_SAID[spec.metric]}, one value for each `
+      + `session.${CLOSE_ONLY(spec, said)}`
+  }
   if (above) {
     return `This script reads \`${said}\`. It uses UCT breadth data (our own calculation), not TradingView's figures: the share of `
       + `${spec.sector ? `the S&P 500's ${spec.sector} members that day (by the sector each has today)` : ABOVE_WHOSE[spec.exchange]} whose price is above their own ${above[1]}-day simple average, so the values differ a little.`

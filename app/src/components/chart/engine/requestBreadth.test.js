@@ -140,7 +140,7 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     for (const t of ['ADVN.AM', 'ADVN.DJ', 'ADVN.AX', 'DECL.AM', 'ADVA', 'DECLA']) {
       expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_EXCHANGE })
     }
-    for (const t of ['PCC', 'PC', 'OVSPX']) expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_UNKNOWN })
+    for (const t of ['PCCI', 'PC', 'OVSPX']) expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_UNKNOWN })
     const spread = '(USI:ADVN.NY - USI:DECL.NY) / (USI:UNCH.NY + 1)'
     expect(spellingUnservable(spread)).toMatchObject({ code: R.BREADTH_SPREAD })
     expect(spellingUnservable(spread).reason).toMatch(/read each with its own `request.security`/)
@@ -155,6 +155,11 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     expect(s).toMatch(/`INDEX:S5FI`.*UCT breadth data.*the S&P 500's members that day whose price is above their own 50-day/)
     expect(breadthSourceNote('SKTW', 'INDEX')).toMatch(/the S&P 500's technology members that day .*their own 20-day/)
     expect(breadthSourceNote('MMTH', 'INDEX')).not.toMatch(/close only/) // a stored series holds its own open, high and low
+    // Cboe's ratios are Cboe's own figures, and are said to be
+    expect(breadthSourceNote('PCC')).toBe('This script reads `USI:PCC`. It uses the put/call ratio Cboe publishes for all options (index, fund and '
+      + 'stock), one value for each session. `USI:PCC` holds each session\'s close only; its open, high and low read `na`.')
+    expect(breadthSourceNote('PCCE')).toMatch(/for stock options, one value/)
+    for (const t of ['PCC', 'PCCE']) expect(spellingUnservable(`USI:${t}`), t).toBeFalsy()
     expect(breadthNamed('', 'DVOL'), 'a listed fund').toBe(null)
     expect(breadthNamed('INDEX', 'NVLD')).toBe('DVOL')
   })

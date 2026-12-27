@@ -81,6 +81,9 @@ SPELLINGS = {
     "USI:SUTW": ("sp500", "above_20_util"),
     "USI:SVTW": ("sp500", "above_20_hlth"),
     "USI:SYTW": ("sp500", "above_20_disc"),
+    # Cboe's own published ratios: every option, and stock options
+    "USI:PCC": ("cboe", "total_put_call"),
+    "USI:PCCE": ("cboe", "equity_put_call"),
     "USI:NYHL": ("nyse", "net_new_highs"),
     "USI:UVOL": ("nyse", "up_volume"),
     "USI:DVOL": ("nyse", "down_volume"),
@@ -131,12 +134,16 @@ ALIASES = {"USI:ADV": "USI:ADVN.NY", "USI:DECL": "USI:DECL.NY", "USI:ADVQ": "USI
 NOT_HELD = {f"USI:{k}VOL.{x}" for k in ("UP", "DN") for x in ("AM", "AX", "DJ")}
 
 
-EXCHANGES = {"nyse": "NYSE", "nasdaq": "Nasdaq", "us": "US", "sp500": "S&P 500", "ndx": "Nasdaq-100", "dow": "Dow"}
+EXCHANGES = {"nyse": "NYSE", "nasdaq": "Nasdaq", "us": "US", "sp500": "S&P 500", "ndx": "Nasdaq-100", "dow": "Dow", "cboe": "Cboe"}
+_PUT_CALL = {"total_put_call": ("CBOE:PCC", "all options (index, fund and stock)"),
+             "equity_put_call": ("UCTPC", "stock options")}
 _VOLUME = {"up_volume": "stocks that closed up", "down_volume": "stocks that closed down", "total_volume": "every stock",
            "net_volume": "stocks that closed up, less the shares of those that closed down"}
 
 
 def definition(universe: str, metric: str) -> str:
+    if metric in _PUT_CALL:
+        return f"The put/call ratio Cboe publishes for {_PUT_CALL[metric][1]}, one value for each session."
     exch = EXCHANGES[universe]
     if metric in _VOLUME:
         return (f"UCT breadth: the shares traded that session in {_VOLUME[metric]}, over {exch}-listed operating equity "
@@ -212,6 +219,8 @@ _CODES = {"up_volume": "UVOL", "down_volume": "DVOL", "total_volume": "TVOL", "a
 
 def series_of(universe: str, metric: str) -> str:
     """The UCT series a volume or above-average spelling reads (`NYSE:UVOL`, `SP500:A50`, `US:ADV`)."""
+    if metric in _PUT_CALL:
+        return _PUT_CALL[metric][0]
     if metric.startswith("above_"):
         n, _, sector = metric[6:].partition("_")
         return ":".join(x for x in (_X[universe], sector.upper(), f"A{n}") if x)
@@ -229,6 +238,9 @@ def _series_rows(sid: str) -> list:
     from api.services import breadth_house, breadth_symbols
     if sid in breadth_house.SERIES:
         return [{"d": d, "o": None, "h": None, "l": None, "c": v} for d, v in zip(*breadth_house.daily(sid)) if v is not None]
+    if sid == "CBOE:PCC":
+        from api.services.market_indicators import series as _mi
+        return [{"d": b["t"], "o": None, "h": None, "l": None, "c": b["c"]} for b in _mi.daily_bars(sid)]
     from datetime import datetime
     from zoneinfo import ZoneInfo
     now = datetime.now(ZoneInfo("America/New_York"))

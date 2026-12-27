@@ -106,7 +106,19 @@ def test_a_volume_or_average_name_reads_the_series_uct_holds(monkeypatch):
     for uni, metric in pb.SPELLINGS.values():
         if metric.startswith("above_") or metric.endswith("_volume") and metric != "net_volume" or uni == "us":
             assert pb.series_of(uni, metric) in set(bh.SERIES) | library, (uni, metric)
-        assert pb.definition(uni, metric).startswith("UCT breadth")
+        assert pb.definition(uni, metric).startswith("The put/call ratio Cboe" if uni == "cboe" else "UCT breadth")
+
+
+def test_a_put_call_name_reads_cboes_ratio_for_those_options(monkeypatch):
+    """`USI:PCC` is every option (`CBOE:PCC`), `USI:PCCE` stock options (`UCTPC`): never one for the other."""
+    from api.services import breadth_symbols as bs
+    from api.services.market_indicators import registry, series
+    monkeypatch.setattr(series, "daily_bars", lambda sid, last_out=None: [{"t": "2026-12-23", "o": .72, "h": .72, "l": .72, "c": .72}]
+                        if sid == "CBOE:PCC" else [])
+    monkeypatch.setattr(bs, "build_breadth_bars", lambda sid, tf, n: {"bars": [{"t": "2026-12-23", "c": .53}] if sid == "UCTPC" else []})
+    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCC"])] == [.72]
+    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCE"])] == [.53]
+    assert registry.get("CBOE:PCC") is not None and "UCTPC" in bs.SYMBOLS
 
 
 def test_a_series_not_built_yet_is_asked_for_again_soon(monkeypatch):

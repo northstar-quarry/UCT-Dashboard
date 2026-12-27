@@ -703,6 +703,24 @@
       "to": "calls.push(true)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/l4cArmDrawing.test.js",
       "expectRed": "inside another arm"
+    },
+    {
+      "id": "RV80",
+      "mutant": "the total put/call name reads the stock-options ratio",
+      "file": "api/services/pine_breadth.py",
+      "from": "\"total_put_call\": (\"CBOE:PCC\"",
+      "to": "\"total_put_call\": (\"UCTPC\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k reads_cboes_ratio",
+      "expectRed": "reads_cboes_ratio"
+    },
+    {
+      "id": "RV81",
+      "mutant": "Cboe's own ratio is said to be UCT's count",
+      "file": "app/src/components/chart/engine/pineBreadth.js",
+      "from": "if (spec && PUT_CALL_SAID[spec.metric]) {",
+      "to": "if (spec && VOLUME_SAID[spec.metric] === 0) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "say what they are"
     }
   ]
 }
