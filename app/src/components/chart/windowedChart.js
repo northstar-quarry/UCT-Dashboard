@@ -508,10 +508,13 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       switch (prop) {
         case RAW: return raw
         case 'getVisibleLogicalRange': return () => plus(raw.getVisibleLogicalRange())
-        case 'setVisibleLogicalRange': return (r) => {
+        // (`setVisibleLogicalRangeNow`: the build's library edit, the same range applied in the call as well, see
+        // scripts/chartLibraryPatch.mjs; a library without it answers undefined above)
+        case 'setVisibleLogicalRange':
+        case 'setVisibleLogicalRangeNow': return (r) => {
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
-          return raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          return raw[prop](r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
         case 'scrollToPosition': return (...a) => { dropEnd(); return raw.scrollToPosition(...a) }

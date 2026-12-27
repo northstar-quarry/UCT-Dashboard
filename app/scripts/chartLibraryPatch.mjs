@@ -1,10 +1,12 @@
-// Fourteen exact edits to lightweight-charts' production build, applied at BUILD time by
+// Nineteen exact edits to lightweight-charts' production build, applied at BUILD time by
 // `patchChartLibrary()` in vite.config.js. Nothing in node_modules is changed. Edits 1-3 are the
 // data layer (below); edits 4-5 stop the series markers plugin copying the whole series on every
 // redraw and every data change; edit 6 stops `setData` rebuilding the time scale when no time
 // point was added or removed; edit 7 paints what a draw's own layout raised in that draw, and edits
 // 8-10 stop a canvas the paint resized asking for a second paint (see their entries in PATCHES).
-// The last two change what is DRAWN: TradingView's own dashes, and a scale number under a value tag.
+// Three let a series prepare a coming draw (a range press: its conflated rows and items), one keeps a tick from leaving
+// another level's merged rows stale, one applies a range in the call. The last two change what is DRAWN: TradingView's own
+// dashes, and a scale number under a value tag.
 //
 // WHY. Flipping a chart to another symbol calls `series.setData` on every series. The library's
 // data layer does work proportional to (time points x series) on EACH of those calls, so a chart
@@ -179,6 +181,78 @@ export const PATCHES = [
     name: 'a historical update is applied while the library conflates (the next draw re-conflates)',
     find: 'if(n&&t.Na())throw new Error("Historical updates are not supported when conflation is enabled. Conflation requires data to be processed in order.");',
     replace: '/*uct: a historical update under conflation is applied*/',
+  },
+  // ⚡ (2026-12-26, the speed rig's range presses, R3) A RANGE PRESS'S DRAW, PREPARED BEFORE THE PRESS. Under conflation
+  // (chart/conflationSwitch.js) a draw at a zoom level the series last drew at another level does two things for EVERY
+  // series, over every row the library holds, before it draws a pixel: builds that level's merged rows
+  // (`_internal_conflatedBars` -> `_regenerateConflatedDataByFactor`; a `setData` drops them all), and rebuilds the pane
+  // view's items from them (SeriesPaneViewBase `_makeValid`: a changed conflation key sets `_dataInvalidated`, and
+  // `_fillRawPoints` maps every row to a fresh item). Measured on a production build at 3x CPU (tools/range_press_timing.py,
+  // 5m, 40,560 rows): the first 3M / 1Y / 6M press after the series were set drew in 58-216 ms, the same press again in
+  // 13-32; with the merged rows built ahead, the items alone still held the first press at 78-102 ms.
+  // Three edits, used only by `series.prepareConflation(barSpacing)` (StockChart's range preparation, chart/prepareFrame.js):
+  //   A. the series API asks the series for the level a draw at that bar spacing uses (the library's own factor rule, `Sr`
+  //      over `_getConflationParams` `ml`), builds its merged rows with the library's own routine and cache
+  //      (`_precomputeConflationLevel` `gl`: nothing when held or empty), and has the pane view build that level's items;
+  //   B. a series answers `uctF` as its conflation factor while it is set (only inside A: the items of the coming level are
+  //      built by the series' own `_fillRawPoints` from that level's merged rows);
+  //   C. the pane view keeps the items of the level it leaves and of a prepared level (two at most, `uctK`), and takes them
+  //      back when the time scale arrives at that level, instead of rebuilding them. Any data or options change of the
+  //      series drops every kept level (`_dataInvalidated` / `_optionsInvalidated` clear them before the rebuild, as they
+  //      would rebuild). A kept level's items are the very objects `_fillRawPoints` built from the same rows: coordinates are
+  //      converted again for the new view (`_makeValidImpl`, as on every view change), so what is drawn is the same.
+  //      A series changed since its last draw (data or options not yet taken) prepares nothing: its draw rebuilds anyway.
+  // A prepared level whose series a tick or a re-set changes before the press is dropped, and the draw builds it as before.
+  // Rail: chartLibraryPrepareConflation.test.js (drawn identically to a draw that prepared nothing, on the patched build).
+  {
+    name: 'a series can prepare its draw at a coming bar spacing (A: the series API)',
+    find: 'seriesType(){return this.ae.bh()}lastValueData(t){',
+    replace: 'seriesType(){return this.ae.bh()}prepareConflation(t){const i=this.ae,o=i.Qt().Et().N();if(!o.enableConflation||!(t>0))return 1;const{pl:n,vl:s}=i.ml(),e=i.pa.Sr(t,n,s);e>1&&i.gl(e);const k=i.pa.Sr(t,n,o.conflationThresholdFactor??1),v=i.Yh;if(v&&v.uctPrep){i.uctF=e;try{v.uctPrep(k)}finally{i.uctF=void 0}}return e}lastValueData(t){',
+    introduces: ['prepareConflation', 'uctF', 'uctPrep'],   // (B and C use these names too: checked here, before any is written)
+  },
+  {
+    name: 'a series can prepare its draw at a coming bar spacing (B: the factor while preparing)',
+    find: 'Fa(){const{fl:t,pl:i,vl:n}=this.ml();return this.pa.Sr(t,i,n)}',
+    replace: 'Fa(){if(void 0!==this.uctF)return this.uctF;const{fl:t,pl:i,vl:n}=this.ml();return this.pa.Sr(t,i,n)}uctDrop(){const n=this.Na()?this.Fa():0,h=this.pa.br.get(this.qt.Bh());if(h)for(const k of[...h.Pr.keys()])k!==n&&h.Pr.delete(k)}',
+    introduces: ['uctDrop'],   // (used by D)
+  },
+  {
+    name: 'a series can prepare its draw at a coming bar spacing (C: the pane view keeps prepared levels)',
+    find: 'yg(){const t=this.le.Et(),i=t.N().enableConflation?t.Qc():0;i!==this.xg&&(this.Mg=!0,this.xg=i),this.Mg&&(this.Dg(),this.Mg=!1),this.gg&&(this.Tg(),this.gg=!1),this.wg&&(this.Ig(),this.wg=!1)}',
+    replace: 'yg(){const t=this.le.Et(),i=t.N().enableConflation?t.Qc():0;if(i!==this.xg){const m=this.uctK;let c;m&&(m.set(this.xg,this.bg),c=m.get(i),m.delete(i),this.uctKeep());this.xg=i,c?this.bg=c:this.Mg=!0}this.Mg&&(this.uctK&&this.uctK.clear(),this.Dg(),this.Mg=!1),this.gg&&(this.uctK&&this.uctK.clear(),this.Tg(),this.gg=!1),this.wg&&(this.Ig(),this.wg=!1)}uctKeep(){const m=this.uctK;for(const k of m.keys()){if(m.size<=2)break;m.delete(k)}}uctPrep(k){if(this.Mg||this.gg)return;const t=this.le.Et();if(!t.N().enableConflation)return;const m=this.uctK||(this.uctK=new Map);if(k===this.xg||m.has(k))return;const b=this.bg;this.Dg(),m.set(k,this.bg),this.bg=b,this.uctKeep()}',
+    introduces: ['uctK', 'uctKeep'],
+  },
+  // D. ⛔ A TICK THAT REPLACES THE LAST BAR KEEPS NO OTHER LEVEL'S MERGED ROWS. The library's merged rows are cached per
+  //    rows array and per level (`ConflationEngine`, a WeakMap keyed by the series' rows), checked against a hash of the
+  //    rows' count and first and last index. `update()` on the last bar replaces it IN the same array (same count, same
+  //    indices: the hash holds) and refreshes only the level drawn now (`_updateConflationForLastBar`); every other level
+  //    cached for those rows, and the halves the drawn one was merged from, keep the old last bar. Found by this rail's P4
+  //    (a level prepared at rest, a tick, the press: the last candle drawn as before the tick), and the shipped build has the
+  //    same hole without any preparation (zoom out, back in, a tick, out again). Every level but the one drawn now is
+  //    dropped on such a tick, before the library refreshes that one: the next draw at another level merges it from the
+  //    rows as they are. (A new bar or a re-set changes the count or the array: the cache clears itself, as it did.)
+  {
+    name: 'a tick that replaces the last bar keeps no other conflation level',
+    find: 'n?this._g(t,u,h.$n):c&&t.Na()&&hs(u)?(t.Rr(u),this.ug(t,u)):this.ug(t,u)',
+    replace: 'n?this._g(t,u,h.$n):(c&&t.uctDrop(),c&&t.Na()&&hs(u)?(t.Rr(u),this.ug(t,u)):this.ug(t,u))',
+  },
+  // ⚡ (2026-12-26, the speed rig's range presses, R10: "2-4 frames between the input and the paint, no long task") A RANGE
+  // PRESS'S VIEW IS THE CHART'S VIEW FROM THE PRESS ON. `setVisibleLogicalRange` only queues the range: the time scale takes
+  // it in the next animation frame's draw (`_applyTimeScaleInvalidations`), so until that draw the chart still reports the
+  // old view, and every visible-range listener (the switch-speed meter's "the view moved", the label and overlay updates,
+  // the speed rig's own read) first hears of the press INSIDE that draw: what they then ask for (a frame, a render) lands
+  // a frame later. Measured (tools/range_press_timing.py, 5m, 3x CPU): drawn in the first frame after the press 9/9, seen
+  // moved by a read at the start of a frame only in the second, 9/9.
+  // `setVisibleLogicalRangeNow(range)` queues the range exactly as `setVisibleLogicalRange` does AND applies it to the time
+  // scale in the call (`Jc`, the very call the draw makes for it): the chart reports the new view at once, the listeners
+  // run in the press, and what they ask for is in the press's first frame. The queued range is applied again by that draw,
+  // as before, so the view drawn is the one the shipped build draws (a change in between, a resize, lands the same way).
+  // Used by the range bar only (StockChart applyRange / centerFirstBar). Rail: chartLibraryRangeNow.test.js.
+  {
+    name: 'a logical range can be applied in the call as well as queued',
+    find: 'setVisibleLogicalRange(t){o(t.from<=t.to,"The from index cannot be after the to index."),this.sn.tf(t)}resetTimeScale(){',
+    replace: 'setVisibleLogicalRange(t){o(t.from<=t.to,"The from index cannot be after the to index."),this.sn.tf(t)}setVisibleLogicalRangeNow(t){this.setVisibleLogicalRange(t),this.ia.Jc(t)}resetTimeScale(){',
+    introduces: ['setVisibleLogicalRangeNow'],
   },
   // ── TradingView's own dashes ──
   // Two more line styles beside the library's five: 5 = dashes of 5 widths, 6 apart; 6 = dots of 1 width, 3 apart. A level or a plot
