@@ -13651,7 +13651,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const fieldOfHeldIn = (e, scope, depth = 0) => {
     if (!e || typeof e !== 'object' || depth > 24) return null
     if (Array.isArray(e)) { for (const x of e) { const f = fieldOfHeldIn(x, scope, depth); if (f) return f } return null }
-    const held = (name) => (name.includes('.') && scope.lookup(name.split('.')[0]) !== null ? name : null)
+    // (engine 159: or of the script's own first level, read inside a function)
+    const base = (name) => scope.lookup(name.split('.')[0]) ?? (atObjectDoor ? null : outerSlot(name.split('.')[0]) ?? null)
+    const held = (name) => (name.includes('.') && base(name) !== null ? name : null)
     if (e.type === 'name') {
       const name = String(e.name)
       const bound = name.includes('.') || scope.lookup(name) !== null ? null : env.get(name)
@@ -13668,8 +13670,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  Splitting them would let a knob mean one thing in an offset and another in a
    *  length, which is precisely the divergence the frozen-default rule exists to
    *  prevent. */
-  const callsOwnFunction = (n) => !!n && typeof n === 'object' && (Array.isArray(n) ? n.some(callsOwnFunction)
-    : (n.type === 'call' && isUserFn(n.name)) || Object.entries(n).some(([k, v]) => k !== 'tok' && callsOwnFunction(v)))
+  // (⭐ ENGINE 159: or a name for one, `n = length()` / `ta.sma(close, n)`, in lines run on requested bars, where the name is what it was given)
+  const callsOwnFunction = (n) => asksOwnFunction(n)
   const foldConstNode = (e, at, what = null, scope = null, use = null) => {
     // ⭐⭐ C35 — A NAME THIS FRAME HOLDS IS ANSWERED BY THE FRAME, NEVER BY `env`.
     //
@@ -19953,7 +19955,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** How many values a value-position block yields: a bracket list or a
    *  destructuring at any leaf says so; otherwise one. */
-  const blockArityOf = (lines, said = {}) => {
+  const blockArityOf = (lines, said = {}, depth0 = 0) => {
     let n = 1
     const leaf = (t) => {
       // ⭐ ENGINE 155 — and an arm that calls a function of the script's hands on what that one does (`if a` / `f()` / `else` / `g()`), a
@@ -19961,6 +19963,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const name = !atObjectDoor && t && t.length > 2 && t[0].kind === 'ident' && isPunct(t[1], '(') && isPunct(t[t.length - 1], ')') ? String(t[0].value) : null
       const fn = name !== null && fnByName.has(name) ? functions[fnByName.get(name)] : null
       if (fn && fn.tupleResult) { n = Math.max(n, fn.returns); said.tupled = true; return }
+      // ⭐ ENGINE 159 — or one compiled for each of its calls (a timeframe handed to a request in it): as many as its own last line gives
+      const src = name !== null && (!fn || fn.compiling) && depth0 < 16 ? fnSourceByName.get(name) : null
+      if (src && src.st && src.st.sub && src.st.sub.length) {
+        const own = {}
+        n = Math.max(n, blockArityOf(src.st.sub, own, depth0 + 1))
+        if (own.tupled || n > 1) said.tupled = true
+        return
+      }
       if (!t || !t.length || !isPunct(t[0], '[')) return
       let depth = 0
       let count = 1
@@ -20268,7 +20278,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         calls.get(key).push(dot >= 0 || args.some((a) => a.length > 1 && isPunct(a[1], '=')) ? null : { args, sc })
       })
     }
-    const visit = (list, sc) => {
+    const visit = (list, sc, top = false) => {
       for (const st of list || []) {
         const h = st.header || []
         const fn = fnDefName(h)
@@ -20295,7 +20305,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           const inline = h.slice(arrow + 1)
           if (inline.length) visit([{ header: inline, sub: [] }], fn)
-          visit(st.sub, fn)
+          visit(st.sub, fn, true)
           // ⭐ (re-review 2 H-2) a user function's value is its LAST line's, typed in its
           // own scope. ⭐ (re-review 3 M-1) a body ending in an `if` chain or a `switch`
           // yields its arms' values (a missing `else`/default is `na`: fine for a number).
@@ -20311,19 +20321,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             // ⭐ (re-review 2 H-2) `[a, b] = rhs`: each name is the rhs tuple's element
             let i = 0
             for (const x of t.slice(1, eq - 1)) {
-              if (x.kind === 'ident') { add(sc, String(x.value), { ty: null, rhs: null, sc, tuple: { rhs: t.slice(eq + 1), i } }); i += 1 }
+              if (x.kind === 'ident') { add(sc, String(x.value), { ty: null, rhs: null, sc, top, tuple: { rhs: t.slice(eq + 1), i } }); i += 1 }
             }
             continue
           }
           if (eq <= 0 || !t[eq - 1] || t[eq - 1].kind !== 'ident') continue
           const tyTok = t.slice(0, eq - 1).find((x) => x.kind === 'ident' && TYPE_WORDS.has(x.value))
-          add(sc, String(t[eq - 1].value), { ty: tyTok ? writtenType(t, t.indexOf(tyTok)) : null, rhs: t.slice(eq + 1), sc })
+          add(sc, String(t[eq - 1].value), { ty: tyTok ? writtenType(t, t.indexOf(tyTok)) : null, rhs: t.slice(eq + 1), sc, top })
         }
         visit(st.sub, sc)
       }
     }
     visit(stmts, '')
-    typeInfo = { decls, results, calls, memo: new Map() }
+    typeInfo = { decls, results, calls, memo: new Map(), ending: null }
     return typeInfo
   }
   const curTypeScope = () => (owner === null ? '' : String((functions[owner] && functions[owner].name) || ''))
@@ -20339,9 +20349,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** element `i` of a tuple-valued rhs: a numeric builtin tuple, or a user function
    *  whose every definition ends in a tuple literal `[…]` */
-  const tupleElementNumeric = ({ rhs, i }) => {
+  const tupleElementNumeric = ({ rhs, i }, sc = '') => {
     let node = null
     try { node = parseWholeExpression(rhs) } catch { return false }
+    // ⭐ ENGINE 159 — a request hands back the parts of its value, written out or a helper's
+    if (!atObjectDoor && node && isDataRequest(node)) {
+      node = requestedValueOf(node)
+      if (node && node.type === 'collection' && Array.isArray(node.elements)) return !!node.elements[i] && provablyNonBoolNode(node.elements[i], sc)
+    }
     if (!node || node.type !== 'call') return false
     const nm = String(node.name)
     const rs = typeTables().results.get(nm)
@@ -20358,7 +20373,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           cur.push(x)
         }
         parts.push(cur)
-        return !!parts[i] && provablyNonBoolToks(parts[i], nm)
+        return !!parts[i] && endingIn(nm, () => provablyNonBoolToks(parts[i], nm))
       }))
     }
     return NUMERIC_TUPLE_CALL.has(nm)
@@ -20369,16 +20384,28 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const calls = typeTables().calls.get(fn)
     return !!calls && calls.every((c) => !!c && !!c.args[i] && c.args[i].length > 0 && provablyNonBoolToks(c.args[i], c.sc))
   }
+  /** `ask`, of the line the function `fn` ends in. */
+  const endingIn = (fn, ask) => {
+    const was = typeInfo.ending
+    typeInfo.ending = fn
+    try { return ask() } finally { typeInfo.ending = was }
+  }
   const nameIsNumeric = (sc, nm) => {
     const { memo } = typeTables()
-    const key = `${sc}\u0000${nm}`
+    const result = !atObjectDoor && sc !== '' && typeInfo.ending === sc
+    const key = `${result ? 'at the end of ' : ''}${sc}\u0000${nm}`
     if (memo.has(key)) return memo.get(key)
     memo.set(key, false)   // a cycle is not a proof
-    const ds = declsOf(sc, nm)
+    // ⭐ ENGINE 159 — in the line a function ends in, a name its own first level gives a value is that one, whatever the main program calls so
+    // (`[c, d] = f()` of an `f` that ends in `[c, d]`: the main one was asked too, and it is the call being typed)
+    const own = result ? (typeTables().decls.get(`${sc}\u0000${nm}`) || []) : []
+    typeInfo.ending = null
+    const ds = own.some((d) => d.top) ? own : declsOf(sc, nm)
     const ok = !!ds && ds.every((d) => (d.ty ? NON_BOOL_TYPES.has(d.ty)
-      : d.tuple ? tupleElementNumeric(d.tuple)
+      : d.tuple ? tupleElementNumeric(d.tuple, d.sc)
         : d.param ? everyCallHandsNumber(d.param)
         : d.rhs !== null && provablyNonBoolToks(d.rhs, d.sc)))
+    typeInfo.ending = result ? sc : null
     memo.set(key, ok)
     return ok
   }
@@ -20435,7 +20462,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const key = `\u0001${fn}`
     if (memo.has(key)) return memo.get(key)
     memo.set(key, false)   // recursion is not a proof
-    const ok = results.get(fn).every((cands) => !!cands && cands.every((toks) => !!toks && provablyNonBoolToks(toks, fn)))
+    const ok = results.get(fn).every((cands) => !!cands && cands.every((toks) => !!toks && endingIn(fn, () => provablyNonBoolToks(toks, fn))))
     memo.set(key, ok)
     return ok
   }

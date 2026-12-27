@@ -262,6 +262,60 @@
       "to": "",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "reads a drawing is refused"
+    },
+    {
+      "id": "RV31",
+      "mutant": "a name for a helper is no helper",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "  const callsOwnFunction = (n) => asksOwnFunction(n)\n",
+      "to": "  const callsOwnFunction = (n) => !!n && n.type === 'call' && isUserFn(n.name)\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a length a helper works out"
+    },
+    {
+      "id": "RV32",
+      "mutant": "a record of the first level is not seen in a function",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "?? (atObjectDoor ? null : outerSlot(name.split('.')[0]) ?? null)\n",
+      "to": "?? null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a past counted by a list"
+    },
+    {
+      "id": "RV33",
+      "mutant": "the own symbol stays a var",
+      "file": "app/src/components/chart/engine/ast/pineFixedVars.js",
+      "from": "&& (own || !asked.has(h[eq - 1].value)) &&",
+      "to": "&& !asked.has(h[eq - 1].value) &&",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "own symbol kept in a `var`"
+    },
+    {
+      "id": "RV34",
+      "mutant": "a helper compiled per call gives one value",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (src && src.st && src.st.sub && src.st.sub.length) {\n",
+      "to": "      if (false) {\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "hands on another helper"
+    },
+    {
+      "id": "RV35",
+      "mutant": "a requested list proves nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!atObjectDoor && node && isDataRequest(node)) {\n",
+      "to": "    if (false) {\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "hands on another helper"
+    },
+    {
+      "id": "RV36",
+      "mutant": "the main names speak for the function",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    const ds = own.some((d) => d.top) ? own : declsOf(sc, nm)\n",
+      "to": "    const ds = declsOf(sc, nm)\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "hands on another helper"
     }
   ]
 }

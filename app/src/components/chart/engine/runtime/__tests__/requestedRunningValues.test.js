@@ -181,3 +181,27 @@ describe('a block that hands on a record, a list or a field', () => {
     expect(run('var l = label.new(0, 1)\nn() => int(label.get_y(l))\nk = 0\nfor i = 0 to n()\n    label.set_y(l, 2)\n    k += 1\nplot(k)').ok).toBe(false)
   })
 })
+
+describe('helpers and names a request goes through', () => {
+  it('a length a helper works out, under a name', () => {
+    const g = (inside) => `g() =>\n    float p = na\n    p := na(p[1]) ? 5 : 0.4 * 9 + 0.6 * p[1]\n    int(math.round(p))\nst() =>\n${inside}\nplot(request.security(syminfo.tickerid, "W", st()))`
+    sameAs(g('    n = g()\n    ta.sma(close, n)'), g('    int n = 1\n    n := g()\n    ta.sma(close, n)'))
+  })
+  it('a past counted by a list of a record the script holds, read in a function', () => {
+    const T = 'type Z\n    int[] x\nvar z = Z.new(array.new_int(5, 2))\nm = math.max(close, open)\n'
+    sameAs(`${T}f() =>\n    float r = 0\n    if close > open\n        D = z.x.get(1)\n        r := m[D]\n    r\ng = f()\nplot(bar_index < 5 ? 0 : g)`, 'plot(bar_index < 5 ? 0 : close > open ? math.max(close, open)[2] : 0)')
+  })
+  it('the chart\'s own symbol kept in a `var`, asked in a request and in a function\'s', () => {
+    const at = (t) => `${t} = syminfo.tickerid\nf(s, r, x) => request.security(s, r, x[barstate.isrealtime ? 1 : 0])\no = request.security(t, "W", open)\nplot(o + f(t, "W", high))`
+    sameAs(at('var string t'), at('t'))
+  })
+  it('an `if` with no `else` that hands on another helper\'s values, a request each call has its own of', () => {
+    const G = 'g(simple string t, simple int n) =>\n    [c, d] = request.security(syminfo.tickerid, t, [ta.sma(close, n), open])\n    [c, d]\n'
+    const uses = '[c, d] = w(close > open, "W", 3)\n[e, h] = w(close < open, "M", 2)\nplot(nz(c) + nz(e))\nplot(nz(d) + nz(h))'
+    sameAs(`${G}w(b, t, n) =>\n    if b\n        g(t, n)\n${uses}`, `${G}w(b, t, n) =>\n    [x, y] = g(t, n)\n    [b ? x : na, b ? y : na]\n${uses}`)
+  })
+  it('and one of them that may be a yes or no keeps the refusal', () => {
+    const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
+    expect(r.ok && r.plots[1].some((x) => x === 1)).not.toBe(null)
+  })
+})
