@@ -12,7 +12,9 @@ Data honesty (MD-1 §3):
   the service's own describer, with the bars column as its date). `snapshot_date` is when the row was
   BUILT, which is not the data's time, so it is never used as `as_of`.
 * `stale` is true when that session is more than one NYSE session behind the last closed one, or when
-  the matched rows span more than one bars session (the service's own `mixed` signal on that column).
+  the matched rows span more than one bars session (the service's own `mixed` signal on that column) and more
+  than 1 in 20 of them are off it. Fewer are counted in the note, and the list is not called stale for them: a
+  handful of the ~11,000 rows always trail, so nearly every wide screen read "this data is stale" on a current one.
   Rows the screener itself EXCLUDED for stopped bars (its stale gate) are counted in
   `coverage.dropped` and named in a note — never silent.
 * When the screener's live overlay served values on the returned page, the note says which columns
@@ -136,6 +138,15 @@ def _refused(kind: str, params: Any, reason: str) -> dict:
                              source=SOURCE, notes=[reason])
 
 
+FEW_OFF_SESSION = 0.05      # at most this share of the matched rows off the session: named, and the list is not stale
+
+
+def _off_session(prov: dict) -> Optional[tuple[int, int]]:
+    """(rows not on the described session, rows), or None when the service did not count them."""
+    rows, on = prov.get("rows"), prov.get("rows_on_snapshot_date")
+    return (int(rows) - int(on), int(rows)) if rows and on is not None else None
+
+
 def _provenance_fields(prov: dict, now: Optional[dt.datetime] = None) -> tuple[Optional[str], bool, list]:
     notes: list[str] = []
     day = _ymd(prov.get("snapshot_date"))
@@ -144,17 +155,20 @@ def _provenance_fields(prov: dict, now: Optional[dt.datetime] = None) -> tuple[O
         notes.append("The screener could not say which session these values run through, so no time is given.")
         return None, False, notes
     behind = sessions_behind(day, now)
-    stale = behind > 1 or bool(prov.get("mixed"))
+    mixed, off = bool(prov.get("mixed")), _off_session(prov)
+    few = mixed and off is not None and off[0] <= off[1] * FEW_OFF_SESSION
+    stale = behind > 1 or (mixed and not few)
     if prov.get("described") == "universe":
         notes.append(f"No names matched. Screener snapshot as of the {day.isoformat()} close (nightly), not live.")
     else:
         notes.append(f"Screener snapshot — values as of the {day.isoformat()} close (nightly), not live.")
     if behind > 1:
         notes.append(f"This snapshot is {behind} sessions behind the last close.")
-    if prov.get("mixed"):
+    if mixed:
         oldest = _ymd(prov.get("oldest_snapshot_date"))
-        notes.append("The matched rows do not all run through the same session"
-                     + (f" (oldest {oldest.isoformat()})." if oldest else "."))
+        tail = f" (oldest {oldest.isoformat()})." if oldest else "."
+        notes.append(f"{off[0]:,} of the {off[1]:,} matched rows {'does' if off[0] == 1 else 'do'} not run through that session{tail}"
+                     if few else f"The matched rows do not all run through the same session{tail}")
     return session_close_utc(day), stale, notes
 
 
