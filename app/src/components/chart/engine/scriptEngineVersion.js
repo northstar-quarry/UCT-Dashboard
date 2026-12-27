@@ -1040,7 +1040,18 @@
  *  slippage; a fee per order; margin calls over several trades, at any margin, beside exits; sizes above 100% and of nothing; parts of several trades;
  *  `strategy.order` with a fee; orders on the bar's close with parts; several orders at one open; an entry with a stop and a limit; `close_entries_rule = "ANY"`;
  *  limits that wait for ticks past their level; closes at once; a script run again on its own fills; a function that ends in an order. */
-export const SCRIPT_ENGINE_VERSION = 158
+/** 159 = WHAT A SCRIPT SETTLES BEFORE ITS FIRST BAR, AND WHAT ITS HELPERS HAND ON (`hist-check-852` to `-891`, NYSE:RDDT 1D from its listing).
+ *  Faults: requested-running-values.json, RV1 to RV77. Rail: requestedRunningValues.test.js.
+ *  ⭐⭐ BREADTH: a script that reads TradingView's `ADVN`, `USI:UVOL`, `INDEX:S5TH`, `INDEX:HIGN` and their kin draws from UCT's own nearest series,
+ *  labelled UCT breadth data and never the exchange's official figure (owner, 2026-12-26; `pineBreadth.js`). A name with no near series is refused by name.
+ *  ⭐⭐ RENKO BRICKS AND LINE BREAK BARS: calculations over them (`hist-check-866` to `-870`); a box sized by ATR is refused by name.
+ *  ⭐⭐ SERVED, refused before: a length, session, zone, symbol or timeframe the script's own lines work out, keep in a `var`, or hand through helpers to a
+ *  request; a request's value built by a helper that ends in an `if` or a `switch`, or chosen by an enum; moving lengths inside a requested value; records
+ *  and lists out of a block; a library's function written twice; `while` as a name before version 4.
+ *  ⚰️ A LENGTH INSIDE A REQUEST THAT ASKS ITS TIMEFRAME answered for the chart's timeframe. A version 1 or 2 count kept in its own declaration was drawn
+ *  empty, and those versions' renko requests read one brick late. A local whose line could not be kept was read as a later line's value (an average of 7 bars
+ *  for one of 3). A length below nothing stops the script on bar 0, and only where it is taken. */
+export const SCRIPT_ENGINE_VERSION = 159
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
