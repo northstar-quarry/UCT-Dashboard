@@ -15,6 +15,8 @@ const always = (...urls) => () => urls
 const stockOrMarket = (one, all) => (p) => { const s = sym(p); return s ? one(enc(s)) : p?.symbol ? [] : all }
 const oneOf = (v, list, otherwise) => (list.includes(v) ? v : otherwise)
 
+// ⛔ `market.analogs` is left out: its route is one of the Breadth team's, which the Agent never calls over http
+// (tests/test_uct_agent_breadth_current.py), so that read still says it is not held.
 /** kind → the request(s) its own panel makes. tests/test_agent_open_first_routes.py holds every path to a real route. */
 export const OPENS = Object.freeze({
   // one stock
@@ -54,7 +56,6 @@ export const OPENS = Object.freeze({
   'groups.rank': (p) => [`/api/research/group-stats?kind=${oneOf(p?.kind, ['sector', 'industry'], 'sector')}`],
   'insider.market': always('/api/insider/clusters', '/api/insider/feed?scope=market'),
   'ipo.lockups': always('/api/scans/ipo-lockups'),
-  'market.analogs': always('/api/breadth-monitor/analogues?top_n=5'),
   'market.deals': always('/api/research/mergers', '/api/research/index-changes'),
   'market.failsToDeliver': always('/api/research/ftd-market'),
   'market.history': always('/api/research/market-history'),
