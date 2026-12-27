@@ -19,7 +19,8 @@ export const VISIBLE_RIGHT = 'chart.right_visible_bar_time'
 /** How long after the last move of the view a script that reads it is computed again. */
 export const VISIBLE_SETTLE_MS = 700
 
-const READ = /\bchart\.(?:left|right)_visible_bar_time\b/
+/** (or its library does: `PineCoders/VisibleChart` is the published one whose lines read them) */
+const READ = /\bchart\.(?:left|right)_visible_bar_time\b|\bimport\s+PineCoders\s*\/\s*VisibleChart\s*\//
 const _reads = new WeakMap()
 /** Does this definition's script read the visible bars? */
 export function readsVisibleBars(def) {

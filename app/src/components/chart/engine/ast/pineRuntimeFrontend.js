@@ -2560,7 +2560,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return false
   }
   // ⭐⭐ the version island: this lane judges these families of a v5 library per token (`versionAt`)
-  lexed = linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES })
+  // (a library's own lines read the bars in view as the script's do: `PineCoders/VisibleChart`)
+  lexed = withVisibleBarsOfChart(linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES }), opts)
   // ⭐⭐ (2026-12-12) a built-in TradingView's reference writes in Pine (`ta.sar`) is read as that function
   if (!atObjectDoor) lexed = linkBuiltinSources(lexed, { lexPine })
   holder.link = lexed.libraryLink || null
