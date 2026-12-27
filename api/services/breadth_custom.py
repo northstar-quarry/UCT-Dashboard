@@ -41,6 +41,7 @@ import numpy as np
 
 from api.services import breadth_custom_levels as bcl
 from api.services import breadth_custom_recover as _recover
+from api.services.breadth_custom_store import PRESENTATION_KEYS as _PRESENTATION_KEYS, db_path as _db_path, rule_key
 
 _log = logging.getLogger(__name__)
 
@@ -83,18 +84,6 @@ LEVEL_KEYS = ("prev_close", "ema20_prev", "max52", "min52", "max20", "min20", "v
 SMA_WINDOWS = (5, 10, 20, 40, 50, 100, 150, 200)
 BACK_BARS = (5, 21, 65)
 EMA20_ALPHA = 2.0 / 21
-
-
-def _db_path() -> str:
-    override = os.environ.get("BREADTH_CUSTOM_DB")
-    if override:
-        return override
-    data = os.environ.get("DATA_DIR") or ("/data" if os.path.exists("/data") else None)
-    if data:
-        return str(Path(data) / "breadth_custom.db")
-    local = Path(__file__).parent.parent.parent / "data" / "breadth_custom.db"
-    local.parent.mkdir(exist_ok=True)
-    return str(local)
 
 
 #: (incident 2026-12-12) the members' metric definitions live in their OWN small store beside the rebuildable one, so a
@@ -1675,12 +1664,6 @@ def _start_epoch(session_date: str, minutes: int = LATE_START_MIN) -> float:
 
 
 #: what the member reads it as, not what it counts: flipping "Good when" keeps the same values (and history)
-_PRESENTATION_KEYS = ("better", "show", "over")
-
-
-def rule_key(rule: dict) -> str:
-    counted = {k: v for k, v in rule.items() if k not in _PRESENTATION_KEYS}
-    return hashlib.sha1(json.dumps(counted, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def _rank_1d(vals: np.ndarray, pop: np.ndarray) -> np.ndarray:

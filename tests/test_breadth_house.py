@@ -62,16 +62,14 @@ def test_a_formula_may_read_a_column_only_once_it_is_held():
     assert fr.unserved_now("SP500:A50") is None
 
 
-def test_a_sector_series_is_that_sectors_own_share_and_keeps_its_key_when_the_screener_is_unread(monkeypatch):
+def test_every_rule_is_written_as_the_engine_writes_it(monkeypatch):
+    """The key is the hash of the rule, and the reading path never asks the checker: a rule the checker would write
+    another way would be built under one key and looked for under another."""
     from api.services.licensed_reference import SECTORS
     assert set(bh.SECTORS.values()) == set(SECTORS) and bh.SECTORS == registry.HOUSE_SECTORS
-    keys = []
-    for vocab in ({}, {"sector": sorted(SECTORS)}, {"sector": ["Energy"]}):          # unread, whole, half-loaded
-        monkeypatch.setattr(bc, "_static_meta", lambda *a, v=vocab: {"vocab": v, "rows": {}})
-        monkeypatch.setattr(bh, "_rules", None)
-        keys.append([bh.key_of(s) for s in bh.SERIES])
-        assert len(bh.rules()) == len(bh.SERIES)
-    assert keys[0] == keys[1] == keys[2]
+    monkeypatch.setattr(bc, "_static_meta", lambda *a, **k: {"vocab": {"sector": sorted(SECTORS)}, "rows": {}})
+    for sid, raw in bh.SERIES.items():
+        assert bc.validate(raw) == raw and bc.rule_key(bc.validate(raw)) == bh.key_of(sid), sid
     assert "Technology" in registry.SERIES["SP500:TECH:A20"].display
 
 

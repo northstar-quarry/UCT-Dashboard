@@ -22,6 +22,7 @@ from typing import Optional
 import numpy as np
 
 from api.services import breadth_custom as bc
+from api.services import breadth_custom_store as store
 
 #: Sessions before a block's first day that its levels need (the 52-week window is 251 prior closes; the Wilder RSI /
 #: ATR and the 20-day EMA converge well inside this).
@@ -486,16 +487,13 @@ def series(rule_key: str) -> list:
     """[[date, value], …] oldest first."""
     with bc._conn() as c:
         _schema(c)
-        return [[d, v] for d, v in c.execute(
-            "SELECT date, value FROM metric_daily WHERE rule_key=? ORDER BY date", (rule_key,))]
+        return store.series(c, rule_key)
 
 
 def status(rule_key: str) -> dict:
     with bc._conn() as c:
         _schema(c)
-        r = c.execute("SELECT state, reason, first_date, last_date FROM metric_history WHERE rule_key=?",
-                      (rule_key,)).fetchone()
-    return {"state": r[0], "reason": r[1], "first": r[2], "last": r[3]} if r else {"state": None}
+        return store.status(c, rule_key)
 
 
 def rule_of(rule_key: str) -> Optional[dict]:

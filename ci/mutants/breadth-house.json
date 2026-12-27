@@ -112,12 +112,12 @@
     },
     {
       "id": "BH13",
-      "mutant": "a sector the screener does not list yet stops every column of the site",
+      "mutant": "a rule is written in a way the engine would not write it",
       "file": "api/services/breadth_house.py",
-      "from": "        if \"among\" not in raw:\n            raise\n        return raw",
-      "to": "        raise",
-      "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k keeps_its_key_when_the_screener",
-      "expectRed": "keeps_its_key_when_the_screener"
+      "from": "\"among\": {\"is\": [\"sector\", [name]]}",
+      "to": "\"among\": {\"is\": [\"sector\", [name.lower()]]}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k written_as_the_engine_writes_it",
+      "expectRed": "written_as_the_engine_writes_it"
     }
   ]
 }
