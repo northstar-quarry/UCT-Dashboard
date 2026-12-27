@@ -235,6 +235,8 @@ const ResultList = forwardRef(function ResultList(
             let caption = d ? d.caption : null
             const tag = d ? d.tag : (newSet && newSet.has(r.ticker) ? 'New' : null)
             if (!d && (!table || board.setup)) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
+            // A screen for one pattern says that pattern in the Structure column too; the row's own first one follows in the tip.
+            const own = table && structures.matched?.length ? setupLine({ ...r, price }, structures) : null
             const lead = table ? null : leadOf(r)
             const near = !d && !table && structures.fact ? factWords(structures.fact, { ...r, price }) : null
             const Row = table ? table.Row : BoardRow
@@ -243,7 +245,7 @@ const ResultList = forwardRef(function ResultList(
             const rowEl = (
               <Row key={r.ticker} columns={table?.columns} setup={table ? !!board.setup : undefined} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
                 onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
-                caption={caption} near={near} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
+                caption={caption} near={near} structure={own?.lead} structureTip={own?.lead ? own.text : undefined} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
                 spark={spark} logos={!!board.logos} showSpark={!!board.spark} seen={seenOn && seen.has(r.ticker)} mark={board.marks?.[r.ticker]} />
             )
             return gh ? [gh, rowEl] : rowEl

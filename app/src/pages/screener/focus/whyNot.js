@@ -14,7 +14,7 @@
 // never counted as passed: the answer then says "every rule that can be checked here".
 import { plainColumnLabel } from './plainWords'
 import { ownOf, savedOf } from './ownRules'
-import { isCheckable, isMissing, isYes, requiresFalse, fmtValue, checkLabel, noteLabel, whyColumns } from './whyItsHere'
+import { isCheckable, isMissing, isYes, requiresFalse, fmtValue, checkLabel, noteLabel, checkColumns } from './whyItsHere'
 
 // What a ticker may look like (the server applies the same shape before it reads anything).
 const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,11}$/
@@ -99,7 +99,7 @@ export function evaluateRules({ filters = {}, logic = null, metaFilters = [], ro
 // single-criterion ranking orders by (to say where the stock ranks).
 export function whyNotColumns(filters, rank) {
   const crit = rankCriterion(rank)
-  return [...new Set([...whyColumns(filters), ...(crit ? [crit.key] : [])])]
+  return [...new Set([...checkColumns(filters), ...(crit ? [crit.key] : [])])]
 }
 
 // A ranking this page can place a stock in: exactly one criterion. With several, the order is a

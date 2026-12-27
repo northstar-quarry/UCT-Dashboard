@@ -26,6 +26,8 @@
 .quiet:hover { background: var(--scr-soft); }
 .n { margin-left: 5px; padding: 0 5px; border-radius: 5px; background: var(--scr-soft-hi); color: var(--scr-bright); font-size: 11px; font-variant-numeric: tabular-nums; }
 .spacer { flex: 1 1 0; min-width: 0; }
+.under { flex: none; white-space: nowrap; }
+.under > * { margin-right: 0; }
 /* when the data is from: always one line */
 .spacer ~ *, .spacer ~ * button { flex: none; white-space: nowrap; }
 /* the market sentence once it has been read: said again from here */

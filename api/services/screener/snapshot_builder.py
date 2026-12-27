@@ -388,8 +388,56 @@ def _ymd_int(d) -> int:
     return d.year * 10000 + d.month * 100 + d.day
 
 
+#: A name that trades this much a day (its 30-session average) trades every session. When its bars have been missing for
+#: this many, it has stopped trading: a completed takeover, a matured fund, a delisting. Measured on two years of stored
+#: bars, 4,105 names that were ever this liquid: 247 had gone quiet by the end, and 49 times one came back after a gap of
+#: three or more, most of them on the same few dates (a hole in the store, not a halt).
+LIQUID_DOLLAR_VOL = 5_000_000
+STOPPED_SESSIONS = 3
+#: More liquid names behind than this is a feed that broke, not that many takeovers in one fortnight. The shorter limit
+#: then stands down and only `stale_price_sessions` decides, so an outage cannot quietly thin every screen.
+STOPPED_MAX_ROWS = 60
+
+
 class StaleGateUnreadable(Exception):
     """`stale_row_gate(strict=True)` could not read the table, so it has no answer to keep."""
+
+
+def _oldest_fresh(ref, is_stale):
+    """The oldest date `is_stale` still calls fresh against `ref`, found by walking it back a day at a time; None past
+    `_STALE_SEARCH_DAYS`."""
+    day = ref
+    for _ in range(_STALE_SEARCH_DAYS):
+        prev = day - datetime.timedelta(days=1)
+        if is_stale(_ymd_int(prev)):
+            return _ymd_int(day)
+        day = prev
+    return None
+
+
+def _stopped_cutoff(conn, table, ref, general):
+    """The oldest `bars_asof` a LIQUID row may carry. None when it would leave out no row the `general` limit keeps, or too
+    many of them (STOPPED_MAX_ROWS; the long dead are not counted, the general limit has them)."""
+    reference = _ymd_int(ref)
+
+    def missed(ymd):
+        age = price_age_sessions(ymd, reference)
+        return age is None or age >= STOPPED_SESSIONS
+
+    cutoff = _oldest_fresh(ref, missed)
+    if cutoff is None or cutoff <= general:
+        return None
+    try:
+        n = conn.execute(
+            f'SELECT COUNT(*) FROM {table} WHERE "dollar_vol_30d" >= ? AND CAST("bars_asof" AS INTEGER) >= ? '
+            'AND CAST("bars_asof" AS INTEGER) < ?', (LIQUID_DOLLAR_VOL, general, cutoff)).fetchone()[0]
+    except Exception:  # noqa: BLE001 -- a table without the column has no liquid row to speak of
+        return None
+    if n > STOPPED_MAX_ROWS:
+        log.warning("[screener] %d liquid rows are %d or more sessions behind: read as a feed gap, not as names that "
+                    "stopped trading; the shorter limit is off for this snapshot", n, STOPPED_SESSIONS)
+        return None
+    return cutoff if n else None
 
 
 def stale_row_gate(conn, table="screener_rows", *, strict=False):
@@ -398,13 +446,16 @@ def stale_row_gate(conn, table="screener_rows", *, strict=False):
     ``query.stale_gate`` (interactive scans; see the block above it there for
     the why) and ``scan_evaluator._stale_rows`` (the nightly saved-scan sweep).
 
-    Returns ``{"sql", "params", "cutoff", "reference", "max_sessions"}`` —
+    Returns ``{"sql", "params", "cutoff", "reference", "max_sessions", "stopped_cutoff"}`` —
     ``sql`` keeps a row whose own ``bars_asof`` is at or after ``cutoff``, the
     oldest session ``price_is_stale`` still calls fresh when measured against
     ``reference`` (the newest ``bars_asof`` in the table). The cutoff is FOUND
     by walking ``price_is_stale`` back one day at a time, never by restating its
     session arithmetic. Measured against the table's newest bar, never the wall
     clock, so a build outage cannot empty every scan.
+
+    A LIQUID row (``LIQUID_DOLLAR_VOL``) has a shorter limit of its own, ``STOPPED_SESSIONS``: IRDM's last
+    bar was 2026-12-16, and on 12-24 two screens still listed it as a stock on 13.8 times its usual volume.
     """
     if conn is None:
         return None
@@ -420,22 +471,23 @@ def stale_row_gate(conn, table="screener_rows", *, strict=False):
             raise StaleGateUnreadable(str(e)) from e
         return None
     reference = _ymd_int(ref)
-    day, cutoff = ref, None
-    for _ in range(_STALE_SEARCH_DAYS):
-        prev = day - datetime.timedelta(days=1)
-        if price_is_stale(_ymd_int(prev), reference):
-            cutoff = _ymd_int(day)
-            break
-        day = prev
-    if cutoff is None or mn is None or int(mn) >= cutoff:
+    cutoff = _oldest_fresh(ref, lambda ymd: price_is_stale(ymd, reference))
+    if cutoff is None or mn is None:
+        return None
+    stopped = _stopped_cutoff(conn, table, ref, cutoff)
+    if int(mn) >= cutoff and stopped is None:
         return None
     # ⛔ THE NIGHTLY ROW'S OWN DATE, never an overlaid value: the question is
     # whether THIS ROW's bars stopped, and the live tier never serves a row
     # whose anchor is that old anyway (its own `stale_anchor` gate).
-    return {"sql": (f'({table}."bars_asof" IS NULL OR '
-                    f'CAST({table}."bars_asof" AS INTEGER) >= ?)'),
-            "params": [cutoff], "cutoff": cutoff, "reference": reference,
-            "max_sessions": stale_price_sessions()}
+    asof = f'CAST({table}."bars_asof" AS INTEGER)'
+    kept, params = f'{asof} >= ?', [cutoff]
+    if stopped is not None:
+        kept = f'({kept} AND ({asof} >= ? OR COALESCE({table}."dollar_vol_30d", 0) < ?))'
+        params += [stopped, LIQUID_DOLLAR_VOL]
+    return {"sql": f'({table}."bars_asof" IS NULL OR {kept})',
+            "params": params, "cutoff": cutoff, "reference": reference,
+            "max_sessions": stale_price_sessions(), "stopped_cutoff": stopped}
 
 
 def identity_row_cap() -> int:

@@ -73,6 +73,14 @@ export function rankLabelOf(starter, rank) {
   return own && rank && rankSig(own) === rankSig(rank) ? label.trim() : null
 }
 
+// What a ready-made ranked screen that names no order of its own is ranked by, while the working spec still carries its rank:
+// the one column's name, or null ("Your ranking" is for a rank the member made or changed: UCT 50's is not theirs).
+export function rankedBy(starter, rank, nameOf) {
+  const own = starter?.spec?.rank
+  if (!own || !rank || rankSig(own) !== rankSig(rank) || rank.criteria?.length !== 1) return null
+  return nameOf(rank.criteria[0].key) || null
+}
+
 // What the list head calls the screen's order (unit U12): the starter's own name for it while the
 // working spec still carries the starter's own ORDER, else null and the head says what it always
 // did ("Your ranking" for a rank, the sort column for a sort). A ranked starter is compared by its
