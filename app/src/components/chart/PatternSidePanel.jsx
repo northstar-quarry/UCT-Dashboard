@@ -25,6 +25,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import UIcon from '../ui/UIcon'
 import PatternArchiveStats from './PatternArchiveStats'
+import { patternPrice } from './patternShapes/patternPrice'
 import styles from './PatternSidePanel.module.css'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -32,7 +33,8 @@ import styles from './PatternSidePanel.module.css'
 function fmtPrice(v) {
   if (v == null || isNaN(v)) return '—'
   const n = Number(v)
-  return `$${n.toFixed(n >= 100 ? 2 : n >= 1 ? 2 : 4)}`
+  if (n > 0 && n < 0.1) return `$${patternPrice(n)}`   // a coin's: $0.000003612
+  return `$${n.toFixed(n >= 1 ? 2 : 4)}`
 }
 
 function fmtRatio(v) {
