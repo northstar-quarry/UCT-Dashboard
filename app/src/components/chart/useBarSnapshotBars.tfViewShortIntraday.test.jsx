@@ -37,9 +37,10 @@ vi.mock('../../data/barStore/index', async (orig) => {
 })
 // (review of #6576 R2, F3) every need the hook asks, with the relax it passed: a pass-through spy, so LB6 rails the CALL SITE
 const needCalls = vi.hoisted(() => [])
+const needOut = vi.hoisted(() => [])
 vi.mock('./paintLog', async (orig) => {
   const m = await orig()
-  return { ...m, viewNeedOfSpan: (span, relax) => { needCalls.push(relax ?? null); return m.viewNeedOfSpan(span, relax) } }
+  return { ...m, viewNeedOfSpan: (span, relax) => { needCalls.push(relax ?? null); const n = m.viewNeedOfSpan(span, relax); needOut.push(n); return n } }
 })
 const { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS, viewNeedRelaxOf } = await import('./useBarSnapshotBars')
 const { viewNeedOfSpan } = await import('./paintLog')
@@ -509,10 +510,10 @@ describe('an intraday timeframe press never paints a page short of the view it w
   // (review of #6576 R2, F-A) the chart's own rule counts its symbol's day: a coin trades 24 hours (two 5m days are 576 rows,
   // and the previous day's lines read the whole day before the newest from the held rows); an equity's widest day is 04:00-20:00
   it('LB5 the session counted is the symbol\'s: a coin 5m view 65 across asks 576, an equity 465', () => {
-    const coin = viewNeedRelaxOf({ sym: 'BTCUSD', resolvedTf: '5', historyLookback: 252 })
+    const coin = viewNeedRelaxOf({ allDaySession: true, resolvedTf: '5', historyLookback: 252 })
     expect(coin.session).toBe('allDay')
     expect(viewNeedOfSpan(65, coin)).toBe(576)
-    const eq = viewNeedRelaxOf({ sym: SYM, resolvedTf: '5', historyLookback: 252 })
+    const eq = viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252 })
     expect(eq.session).toBe('extended')
     expect(viewNeedOfSpan(65, eq)).toBe(465)
     expect(viewNeedOfSpan(65, { tf: '60', lookback: 252, session: 'allDay' }), '60m: two coin days are 48 rows').toBe(465)
@@ -535,6 +536,37 @@ describe('an intraday timeframe press never paints a page short of the view it w
     needCalls.length = 0
     await relaxPaint(252, { replayCutoff: '2026-03-12' })
     expect(needCalls.filter(Boolean), 'a replay: the hook passed a relax').toEqual([])
+  })
+  // (review of #6576 R3, N1) THE CHART'S OWN TIMEFRAME PRESS ONTO 5m, at the hook: a chart whose rows are a 24-hour day
+  // (`allDaySession`, StockChart roundTheClock: a coin, or a host-marked 24-hour symbol; the hook reads only that flag, not
+  // the symbol's shape, so this world's symbol stands in: a pair-shaped name reads another store path here) asks two whole 24-hour days (576) under a 65-bar view, never width + 400
+  // (465), so its previous-day lines are never drawn from a partly held day; the same press on an equity asks 465
+  async function pressCoin(sym, allDaySession) {
+    ETH.on = true
+    ETH.days = [5, 6, 9, 10, 11, 12]
+    world({ lakeDelayMs: 1500, restDelayMs: 80 })
+    const p = params({ sym, resolvedTf: 'D', _barsTf: 'D', isIntraday: false, historyLookback: 252, allDaySession })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    const q = { ...p, isIntraday: true, resolvedTf: '5', _barsTf: '5', _chartRef: chartShowing(65) }
+    q._onScreenSrcRef.current = null
+    q._shownTfRef.current = { sym, tf: 'D' }
+    needCalls.length = 0
+    needOut.length = 0
+    h.rerender(q)
+    const painted = []
+    await watch(h, q, 1400, painted)
+    const needs = [...new Set(needOut)]
+    h.unmount()
+    return { painted, needs }
+  }
+  it('LB7 a coin 5m press, 65 across: the chart asks 576 (two 24-hour days), an equity 465', async () => {
+    const coin = await pressCoin(SYM, true)
+    expect(coin.needs, 'NON-VACUITY: the coin press asked a need').not.toEqual([])
+    expect(coin.needs, 'the coin press asked width + 400, not two 24-hour days').toEqual([576])
+    S.store?.dispose()
+    const eq = await pressCoin(SYM, false)
+    expect(eq.needs, 'NON-VACUITY: the equity press asked width + 400').toEqual([465])
   })
   it('F9 the lake rejects (600 ms): the unavailable note at once, never the loading note', async () => {
     const { seen, states } = await firstPaint(600, { lakeFail: true })

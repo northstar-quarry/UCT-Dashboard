@@ -5697,9 +5697,9 @@ function StockChartBody({
     () => (replayCutoff || barsOverrideProp != null ? null
       : historyLookbackOf({
         cs, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null,
-        tf: resolvedTf, session: _pairId ? 'allDay' : resolveShowExtended(cs, forceExtendedHours) ? 'extended' : 'rth',
+        tf: resolvedTf, session: roundTheClock ? 'allDay' : resolveShowExtended(cs, forceExtendedHours) ? 'extended' : 'rth',
       })),
-    [cs, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp, resolvedTf, forceExtendedHours, _pairId],
+    [cs, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp, resolvedTf, forceExtendedHours, roundTheClock],
   )
   const historyLookbackRef = useRef(historyLookback)
   historyLookbackRef.current = historyLookback
@@ -10196,6 +10196,9 @@ function StockChartBody({
     tfSwitchHoldRef, provisionalStaleRef,
     // (2026-12-26, R5) how far back of its left edge this chart reads: its view-short rules use the switch's own need
     historyLookback,
+    // (review of #6576 R3, N2) ...counting 24-hour days when the chart's rows are (`roundTheClock`: the same source as the
+    // lookback's AVWAP session kind above)
+    allDaySession: !!roundTheClock,
     // (2026-12-02) the listing read this render holds (`_meta`, no subscription): a D / W / M series that starts at the
     // listing is whole however short, so a press onto it never waits for the deep history (useBarSnapshotBars)
     _listingInfo: ipoInfo || null,
