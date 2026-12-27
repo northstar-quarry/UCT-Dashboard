@@ -24,6 +24,7 @@
 import { preload } from 'swr'
 import { SWRGlobalState, cache } from 'swr/_internal'
 
+import { isPairShaped } from '../../../lib/pairShape'
 import { feedQuery } from './newsFeedModel'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 
@@ -39,6 +40,7 @@ const enc = encodeURIComponent
 /** The SWR-keyed payloads, in the order a member is most likely to want them. */
 export function panelKeys(sym) {
   const s = enc(sym)
+  if (isPairShaped(sym)) return [`/api/fundamentals-full/${s}`]      // a coin's one other tab (`companyTabsFor`)
   return [
     `/api/fundamentals-full/${s}`,          // Overview + Ownership
     `/api/fundamentals/${s}`,               // Overview

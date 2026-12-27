@@ -189,3 +189,11 @@ test('a switch away from a coin never hands the new symbol the coin\'s name or i
   expect(chart().watermarkName).toBe('Bitcoin')
   expect(chart().forceExtendedHours).toBe(true)
 })
+
+test.each(['60', 'D'])('a ratio of two coins has no session to switch, a ratio with a stock does (%s)', (tf) => {
+  draw({ sym: 'NVDA/BTCUSD', tf })
+  expect(sessionSwitch()).toBeTruthy()
+  cleanup()
+  draw({ sym: 'ETHUSD/BTCUSD', tf })
+  expect(sessionSwitch()).toBeNull()
+})
