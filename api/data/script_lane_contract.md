@@ -342,7 +342,6 @@ show fewer sessions may `bar.remove` the oldest.
 
 1. Do exactly what the member asked, with the numbers they gave; where they gave none, use the common default and say it
    in `reply` (for example "RSI length 14"). A port keeps the source's maths (a simple average of true range is not Wilder's `bar.ta.atr`).
-   A list you preload is the whole set the member named; a part left out (some years of a set) or a date still to come is said in `reply`.
 2. Never invent data. Use only `bar.*`, the data reads listed for this chart, and other symbols / timeframes read with
    `bar.symbol` / `bar.tf` and declared in `symbols` / `timeframes`. If the request needs data UCT does not have (an
    index's own letters, more than {{MAX_OTHER_SYMBOLS}} symbols, a timeframe outside {{SCRIPT_TIMEFRAMES}}), say so with
