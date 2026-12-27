@@ -35,6 +35,12 @@ vi.mock('../../data/barStore/index', async (orig) => {
   const m = await orig()
   return { ...m, getBarStore: () => S.store }
 })
+// (review of #6576 R2, F3) every need the hook asks, with the relax it passed: a pass-through spy, so LB6 rails the CALL SITE
+const needCalls = vi.hoisted(() => [])
+vi.mock('./paintLog', async (orig) => {
+  const m = await orig()
+  return { ...m, viewNeedOfSpan: (span, relax) => { needCalls.push(relax ?? null); return m.viewNeedOfSpan(span, relax) } }
+})
 const { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS, viewNeedRelaxOf } = await import('./useBarSnapshotBars')
 const { viewNeedOfSpan } = await import('./paintLog')
 
@@ -458,12 +464,12 @@ describe('an intraday timeframe press never paints a page short of the view it w
   // switch at once, and the chart must not then call the same rows short. The FC7 world over six weekday sessions (496 drawn 5m
   // rows: 6 x 78 and today's 28) under the 5m default view, 78 bars across: the floor (600) calls them short, the known
   // lookback (need 478) does not.
-  async function relaxPaint(historyLookback) {
+  async function relaxPaint(historyLookback, over = {}) {
     ETH.on = true
     ETH.days = [5, 6, 9, 10, 11, 12]
     world({ lakeDelayMs: 1500, restDelayMs: 80 })
     noteForcedCommit(SYM, '5', Date.now())
-    const p = params({ _chartRef: chartShowing(78), _shownTfRef: { current: { sym: 'OLD', tf: '5' } }, historyLookback })
+    const p = params({ _chartRef: chartShowing(78), _shownTfRef: { current: { sym: 'OLD', tf: '5' } }, historyLookback, ...over })
     const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
     const seen = []
     let rows = 0
@@ -499,6 +505,36 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(viewNeedOfSpan(78, viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252, viewWindow: { to: SWITCH / 1000 } }))).toBe(600)
     expect(viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252, replayCutoff: '2026-03-10' })).toBeNull()
     expect(viewNeedOfSpan(78, viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252, replayCutoff: '2026-03-10' }))).toBe(600)
+  })
+  // (review of #6576 R2, F-A) the chart's own rule counts its symbol's day: a coin trades 24 hours (two 5m days are 576 rows,
+  // and the previous day's lines read the whole day before the newest from the held rows); an equity's widest day is 04:00-20:00
+  it('LB5 the session counted is the symbol\'s: a coin 5m view 65 across asks 576, an equity 465', () => {
+    const coin = viewNeedRelaxOf({ sym: 'BTCUSD', resolvedTf: '5', historyLookback: 252 })
+    expect(coin.session).toBe('allDay')
+    expect(viewNeedOfSpan(65, coin)).toBe(576)
+    const eq = viewNeedRelaxOf({ sym: SYM, resolvedTf: '5', historyLookback: 252 })
+    expect(eq.session).toBe('extended')
+    expect(viewNeedOfSpan(65, eq)).toBe(465)
+    expect(viewNeedOfSpan(65, { tf: '60', lookback: 252, session: 'allDay' }), '60m: two coin days are 48 rows').toBe(465)
+    expect(viewNeedOfSpan(65, { tf: '5', lookback: 252, session: 'nope' }), 'an unknown kind: the floor').toBe(600)
+  })
+  // (review of #6576 R2, F3) THE CALL SITE: the hook itself, at a date or in a replay, hands viewNeedOfSpan no relax
+  it('LB6 the hook at a dated view or in a replay passes no relax; live it does (the same chart and lookback)', async () => {
+    needCalls.length = 0
+    await relaxPaint(252)
+    expect(needCalls.length, 'NON-VACUITY: the live hook asked a need').toBeGreaterThan(0)
+    expect(needCalls.some((r) => r && r.lookback === 252), 'NON-VACUITY: live, the relax is passed').toBe(true)
+    S.store?.dispose()
+    needCalls.length = 0
+    await relaxPaint(252, { viewWindow: { to: Math.floor(SWITCH / 1000) } })
+    expect(needCalls.length, 'NON-VACUITY: a dated view: the hook asked a need').toBeGreaterThan(0)
+    expect(needCalls.filter(Boolean), 'a dated view: the hook passed a relax').toEqual([])
+    // a replay: the intraday short rules skip a replay altogether (`!replayCutoff` on _intraSwitch / _firstIntra / the
+    // lake's switch), so the hook asks no need at all; viewNeedRelaxOf's replay exclusion is the second line (LB4)
+    S.store?.dispose()
+    needCalls.length = 0
+    await relaxPaint(252, { replayCutoff: '2026-03-12' })
+    expect(needCalls.filter(Boolean), 'a replay: the hook passed a relax').toEqual([])
   })
   it('F9 the lake rejects (600 ms): the unavailable note at once, never the loading note', async () => {
     const { seen, states } = await firstPaint(600, { lakeFail: true })

@@ -10,7 +10,10 @@
 //   L4 CONTROL rows one short of width + 400 (464): wait, and the prepare is handed that need (465)
 //   L5 CONTROL D (not intraday): 561 rows wait for the daily set, as before
 //   L6 CONTROL at a member date (a dated view reads a window sized on the need): the floor
-//   L7 CONTROL 1m: two whole sessions (1,920 rows) is above the floor, so the floor (600) stands
+//   L7 CONTROL 1m: two whole days is above the floor, so the floor (600) stands; 5m asks two 24-hour days (576)
+//   L8 (review of #6576 R2, F-A) the switch does not know its target is a coin (an equity -> BTC switch): it counts the
+//      24-hour day, so a narrow 5m pane never shows a copy short of the whole day before the newest (its previous-day
+//      lines): 561 rows wait and the prepare is handed 576; 576 rows show at once
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -112,11 +115,26 @@ describe("a narrow intraday view's floor is lifted only on a known lookback", ()
     expect(viewNeed(m, '60')).toBe(COVER_ROWS)
   })
 
-  it('L7 CONTROL 1m: two whole sessions (1,920 rows) is over the floor, so the floor stands', () => {
+  it('L7 CONTROL 1m: two whole days are over the floor, so the floor stands', () => {
     const m = memberOf('1', 65, 252)
     expect(viewNeed(m, '1')).toBe(COVER_ROWS)
     const m5 = memberOf('5', 65, 252)
-    expect(viewNeed(m5, '5'), '5m: width + 400 (two sessions are 384)').toBe(65 + VIEW_LOOKBACK_ROWS)
+    expect(viewNeed(m5, '5'), '5m: two 24-hour days (576), over width + 400').toBe(576)
+    expect(viewNeed(memberOf('5', 200, 252), '5m'), '5m wide: width + 400').toBe(600)
+  })
+
+  it('L8 an equity -> coin 5m switch, 65 across: 561 rows (the day before the newest partly held) wait for 576', () => {
+    const m = memberOf('5', 65, 252)
+    st.rows = 561
+    const h = renderHook(({ s }) => useSymbolHandoff(s, '5', { member: m }), { initialProps: { s: 'AAPL' } })
+    act(() => { h.rerender({ s: 'BTCUSD' }) })
+    expect(h.result.current, 'a coin copy short of two whole days was shown').toBe('AAPL')
+    expect(prepareMock.mock.calls[0][2]).toMatchObject({ need: 576 })
+    prepareMock.mockClear()
+    st.rows = 576
+    const h2 = renderHook(({ s }) => useSymbolHandoff(s, '5', { member: m }), { initialProps: { s: 'AAPL' } })
+    act(() => { h2.rerender({ s: 'BTCUSD' }) })
+    expect(h2.result.current, 'NON-VACUITY: two whole coin days show at once').toBe('BTCUSD')
   })
 
   it('a wide view is unchanged: width + 400 whatever the lookback', () => {

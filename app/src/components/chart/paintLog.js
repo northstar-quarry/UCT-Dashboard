@@ -106,14 +106,21 @@ export function viewNeed(member, tf = null, nowMs = Date.now()) {
  *  (viewNeed) and a timeframe press onto D/W/M (useBarSnapshotBars, the view-short hold).
  *
  *  ⭐ (2026-12-26, the rig's R5: `hold prep:short:561/600`, ~100 switches of 200-1,200 ms, 60m panes 65 bars across) ...AND
- *  THE FLOOR IS LIFTED ONLY WHERE NOTHING DRAWN COULD MOVE. `relax` = `{ tf, lookback }`: on a native intraday timeframe
+ *  THE FLOOR IS LIFTED ONLY WHERE NOTHING DRAWN COULD MOVE. `relax` = `{ tf, lookback, session }`: on a native intraday timeframe
  *  (RELAX_TFS) whose chart says how far back of its left edge it reads (chart/historyLookback: `lookback`, a number no
  *  larger than VIEW_LOOKBACK_ROWS), the rows asked are the view's width plus VIEW_LOOKBACK_ROWS, the same 400 rows left of
  *  the edge the default 200-bar view is given, and at least NEWEST_SESSIONS whole sessions back of the newest row (the
  *  marks anchored there: the previous day's high / low / close, the pre-market levels). Never more than without it.
- *  (review of #6576, F5) the sessions are counted the widest way (extended hours), so a 1m view never relaxes: two
- *  extended 1m sessions are 1,920 rows, over the 600 floor, and `Math.min` keeps the floor. 5m asks 465 at 65 bars across
- *  (two sessions are 384), 15m / 30m / 60m their width plus 400.
+ *  ⛔ (review of #6576 R2, F-A) THE SESSIONS ARE THE TARGET'S, AND AN UNKNOWN TARGET'S ARE THE WIDEST: THE 24-HOUR DAY.
+ *  `session` (historyLookback sessionRows kind) is the kind of the rows the view will draw: the chart's own view-short rules
+ *  know their symbol (useBarSnapshotBars viewNeedRelaxOf: 'allDay' for a coin, else 'extended', the widest equity day);
+ *  the switch (viewNeed) does not know its target (an equity -> BTC switch), so it leaves `session` out and counts
+ *  'allDay'. A coin trades 24 hours: two coin days on 5m are 576 rows, and the previous day's lines (computePrevDayLevels,
+ *  on by default on every intraday timeframe) read the whole day before the newest from the HELD rows. So:
+ *    1m never relaxes (two days are 1,920 / 2,880 rows, over the floor; `Math.min` keeps the floor);
+ *    5m asks max(width + 400, 576) at the switch (65 across: 576), and max(width + 400, 384) on an equity chart's own rule;
+ *    15m / 30m / 60m ask their width plus 400 (two coin days are 192 / 96 / 48).
+ *  A kind sessionRows does not know is the floor.
  *  Everything else (no `relax`, D/W/M, a custom code, no width, a lookback unknown or over 400) is the rule above,
  *  unchanged: the floor is the default view's for a chart that cannot say what it reads. */
 export function viewNeedOfSpan(span, relax = null) {
@@ -121,13 +128,14 @@ export function viewNeedOfSpan(span, relax = null) {
   const lb = relax ? relax.lookback : null
   const tf = relax ? _tfOf(relax.tf) : null
   if (!(Number.isFinite(span) && span > 0) || !RELAX_TFS.has(tf) || !(Number.isFinite(lb) && lb >= 0 && lb <= VIEW_LOOKBACK_ROWS)) return base
-  return Math.min(base, Math.max(Math.ceil(span) + VIEW_LOOKBACK_ROWS, NEWEST_SESSIONS * SESSION_ROWS_MAX[tf]))
+  const day = sessionRows(tf, relax.session === undefined ? WIDEST_SESSION : relax.session)
+  if (!(day > 0)) return base
+  return Math.min(base, Math.max(Math.ceil(span) + VIEW_LOOKBACK_ROWS, NEWEST_SESSIONS * day))
 }
 /** (viewNeedOfSpan `relax`) the native intraday timeframes whose floor a known lookback may lift. */
 const RELAX_TFS = new Set(['1', '5', '15', '30', '60'])
-/** The rows of one whole session at each of them, counted the widest way (extended hours: historyLookback sessionRows,
- *  04:00-20:00), so a regular-hours view, which counts fewer, is asked at least as many. */
-const SESSION_ROWS_MAX = Object.freeze(Object.fromEntries([...RELAX_TFS].map((t) => [t, sessionRows(t, true)])))
+/** The session kind counted when the target's is not known (the switch): the widest, a coin's 24-hour day. */
+const WIDEST_SESSION = 'allDay'
 /** The whole sessions back of the newest row a first paint holds (the previous day's marks need it and today's). */
 export const NEWEST_SESSIONS = 2
 /** (re-review of #3081) THE ROWS A DATED FRAME DRAWS AT AND BEFORE ITS DATE (the date is the right edge): the frame's width and

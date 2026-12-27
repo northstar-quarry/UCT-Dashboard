@@ -351,6 +351,44 @@ describe('StockChart on a layer keep-alive board', () => {
     __resetPageViewForTests()
   })
 
+  // (review of #6576 R2, F-B) the switch reads the member's lookback OUTSIDE React, in the keydown task. The write is in the
+  // commit (a layout effect), so the earliest anything can run after a settings commit (a later sibling's layout effect,
+  // before any passive effect or event) already sees the new number. The settings come from a store, not an input event.
+  it('S9e a settings commit from a store: a read right after the commit (the keydown switch) sees the new lookback', async () => {
+    const { PaintMemberContext, viewNeed, noteMemberView, __resetPageViewForTests } = await import('./chart/paintLog')
+    const { mergeChartSettings } = await import('./chart/chartDefaults')
+    const { useState, useLayoutEffect } = await import('react')
+    __resetPageViewForTests()
+    const member = { m: 'lookback-commit' }
+    const vis = createBoardVisibility({ layer: true })
+    const plain = mergeChartSettings({})
+    const pine = { ...plain, indicatorInstances: [...plain.indicatorInstances, { instanceId: 'p', defId: 'pine:myScript', inputs: {} }] }
+    const store = { set: null }
+    const reads = []
+    const KeyProbe = ({ over }) => { useLayoutEffect(() => { reads.push([over === pine ? 'pine' : 'plain', viewNeed(member, '60')]) }, [over]); return null }
+    const Board = () => {
+      const [over, setOver] = useState(plain)
+      store.set = setOver
+      return (
+        <PaintMemberContext.Provider value={member}>
+          <BoardVisibilityContext.Provider value={vis}>
+            <StockChart sym="AAPL" tf="60" chartId="lookback-commit" settingsOverride={over} />
+            <KeyProbe over={over} />
+          </BoardVisibilityContext.Provider>
+        </PaintMemberContext.Provider>
+      )
+    }
+    noteMemberView(member, 65, { tf: '60' })
+    const view = render(<Board />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+    expect(reads.at(-1), 'NON-VACUITY: the default chart, read in the commit').toEqual(['plain', 465])
+    await act(async () => { await new Promise((r) => setTimeout(() => { store.set(pine); r() }, 0)) })   // a store's commit, no input
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(reads.find(([k]) => k === 'pine'), 'a read right after the settings commit saw the old lookback').toEqual(['pine', 600])
+    view.unmount()
+    __resetPageViewForTests()
+  })
+
   it("S9 (red first) a pass on a hidden layer is no group member's paint; on a shown one it is", async () => {
     const { PaintMemberContext, onChartPaint } = await import('./chart/paintLog')
     const seen = []

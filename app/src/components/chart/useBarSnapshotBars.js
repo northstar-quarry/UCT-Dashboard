@@ -28,6 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, use
 import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnapshot'
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
+import { isPairShaped } from '../../lib/pairShape'
 import { windowReadRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
 import { listingStartOf } from './engine/listingSeed'
@@ -147,17 +148,19 @@ export const WM_IDLE_READ_MS = 150
 /** How often one older-history window is asked again after an error / a `filling` answer. */
 export const DEEP_RETRIES = 3
 
+/** (2026-12-26, R5) paintLog viewNeedOfSpan's `relax` for this chart's own view-short rules: its timeframe, lookback
+ *  (StockChart historyLookback) and the session kind of its symbol's rows (a coin's 24-hour day, else the widest equity
+ *  day, review of #6576 R2 F-A), or null (the 600-row floor) at a date (`viewWindow`: a dated intraday view reads a window
+ *  sized on the plain floor, coverRows windowReadRows) or in a replay (the rows end at the cutoff, not at the newest
+ *  sessions the relaxed need counts back from). Rails: useBarSnapshotBars.tfViewShortIntraday.test.jsx LB4-LB6. */
+export function viewNeedRelaxOf({ sym = null, resolvedTf, historyLookback = null, viewWindow = null, replayCutoff = null }) {
+  if (viewWindow || replayCutoff) return null
+  return { tf: resolvedTf, lookback: historyLookback, session: typeof sym === 'string' && isPairShaped(sym) ? 'allDay' : 'extended' }
+}
+
 /** The store key a chart reads, or null when it reads none (override, economic, no symbol).
  *  The key itself is the facade's ONE view-key function (prefetch.viewKeyFor), so a handoff
  *  prepare for this pane (same showExtended) names exactly this key. */
-/** (2026-12-26, R5) paintLog viewNeedOfSpan's `relax` for this chart's own view-short rules: its timeframe and lookback
- *  (StockChart historyLookback), or null (the 600-row floor) at a date (`viewWindow`: a dated intraday view reads a window
- *  sized on the plain floor, coverRows windowReadRows) or in a replay (the rows end at the cutoff, not at the newest
- *  sessions the relaxed need counts back from). Rail: useBarSnapshotBars.tfViewShortIntraday.test.jsx LB4. */
-export function viewNeedRelaxOf({ resolvedTf, historyLookback = null, viewWindow = null, replayCutoff = null }) {
-  return viewWindow || replayCutoff ? null : { tf: resolvedTf, lookback: historyLookback }
-}
-
 export function chartKeyFor({ sym, resolvedTf, showExtended, replayCutoff, hasOverride, viewWindow = null }) {
   if (!sym || !resolvedTf || hasOverride) return null
   const custom = !isNativeTf(resolvedTf)
@@ -653,7 +656,7 @@ export function useBarSnapshotBars({
   const [, _setLakeTick] = useState(0)
   // (2026-12-26, R5) the switch's own need for this view (paintLog viewNeed): its floor lifted only on a native intraday
   // timeframe whose drawing reads no more than VIEW_LOOKBACK_ROWS back of its left edge; never at a date or in a replay
-  const _needRelax = viewNeedRelaxOf({ resolvedTf, historyLookback, viewWindow, replayCutoff })
+  const _needRelax = viewNeedRelaxOf({ sym, resolvedTf, historyLookback, viewWindow, replayCutoff })
   const _lakeDue = _isTfSwitch && !!key && _lakeSwitchRef.current.key === key
     && !_lakeSwitchRef.current.done && !!store.lakePending?.(key)
   // eslint-disable-next-line react-hooks/purity

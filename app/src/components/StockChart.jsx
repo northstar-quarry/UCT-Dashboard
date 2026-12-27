@@ -5697,9 +5697,9 @@ function StockChartBody({
     () => (replayCutoff || barsOverrideProp != null ? null
       : historyLookbackOf({
         cs, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null,
-        tf: resolvedTf, extended: resolveShowExtended(cs, forceExtendedHours),
+        tf: resolvedTf, session: _pairId ? 'allDay' : resolveShowExtended(cs, forceExtendedHours) ? 'extended' : 'rth',
       })),
-    [cs, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp, resolvedTf, forceExtendedHours],
+    [cs, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp, resolvedTf, forceExtendedHours, _pairId],
   )
   const historyLookbackRef = useRef(historyLookback)
   historyLookbackRef.current = historyLookback
@@ -5707,7 +5707,12 @@ function StockChartBody({
   // change or a layer show; a member who adds a study that reads further (or one this module cannot bound) without moving
   // the view would leave the old, smaller number behind, and the next switch would ask too few rows. So a change of the
   // number writes it again, from the shown chart only (noteChartView's rule: a hidden layer's number is not the member's).
-  useEffect(() => {
+  // ⛔ (review of #6576 R2, F-B) A LAYOUT EFFECT, NOT A PASSIVE ONE: the switch reads this number OUTSIDE React, inside the
+  // keydown task (useSymbolHandoff canShowNow -> viewNeed). A passive effect after a default-lane settings commit waits for
+  // a scheduler task, and a queued keydown can run first and show a copy on the OLD number; a layout effect runs inside the
+  // commit, so no event comes between the new settings and the write. (Still open, a follow-up: a settings render that has
+  // not committed yet; the number then still matches what is on screen.)
+  useLayoutEffect(() => {
     if (!boardHiddenNow(boardVisibilityRef.current)) noteMemberLookback(paintMemberRef.current, historyLookback)
   }, [historyLookback])
 
