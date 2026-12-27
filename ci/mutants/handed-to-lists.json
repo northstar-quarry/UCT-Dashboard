@@ -1,0 +1,24 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "What a function hands on into a list of intraday bars, and a `switch` arm of two lines.",
+  "mutants": [
+    {
+      "id": "HL1",
+      "mutant": "a list of hours reads the chart's name",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    && (/^((request\\.)?security|request\\.security_lower_tf)$/.test(",
+      "to": "    && (/^(request\\.)?security$/.test(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToLists.test.js",
+      "expectRed": "out of a setting"
+    },
+    {
+      "id": "HL2",
+      "mutant": "an arm of two lines stays one",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "=== 'switch' ? st.sub.map(armOnItsLines) : st.sub",
+      "to": "=== 'never' ? st.sub.map(armOnItsLines) : st.sub",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToLists.test.js",
+      "expectRed": "on the same line"
+    }
+  ]
+}

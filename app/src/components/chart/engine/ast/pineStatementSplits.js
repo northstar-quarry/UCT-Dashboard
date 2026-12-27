@@ -210,6 +210,16 @@ function valuesOfALoop(st, seq) {
     line([punct('['), ...own.flatMap((n, k) => (k ? [punct(','), n] : [n])), punct(']')])] }
 }
 
+/** (2026-12-27) `"DEMA" => e = ta.ema(s, n), 2 * e - ta.ema(e, n)`, an arm of a `switch` that opens its line and gives a name a value: its parts, a line each. */
+function armOnItsLines(st) {
+  const h = st.header || []
+  const to = h.findIndex((t) => isP(t, '=>'))
+  if (to < 0 || (st.sub || []).length) return st
+  const parts = pieces(h, to + 1, h.length)
+  if (!parts || parts.length < 2 || !parts.slice(0, -1).some((p) => word(p[0]) !== null && isP(p[1], '='))) return st
+  return { ...st, header: h.slice(0, to + 1), sub: parts.map((header) => ({ ...st, header, sub: [] })) }
+}
+
 export function withSplitLines(given0) {
   let passes = 0
   const looped = (given0 || []).map((st) => { const v = valuesOfALoop(st, passes); if (v) passes += 1; return v || st })
@@ -229,7 +239,8 @@ export function withSplitLines(given0) {
     }
     const out = flat.flatMap((st) => {
       if (st.sub && st.sub.length) {
-        const sub = walk(st.sub)
+        const arms = word((st.header || [])[0]) === 'switch' ? st.sub.map(armOnItsLines) : st.sub
+        const sub = walk(arms.some((a, i) => a !== st.sub[i]) ? arms : st.sub)
         if (sub === st.sub) return [st]
         changed = true
         return [{ ...st, sub }]

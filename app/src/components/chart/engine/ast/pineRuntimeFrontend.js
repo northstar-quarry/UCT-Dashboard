@@ -10977,7 +10977,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** Does the bracket at `i` open a request, or a call of a function that hands what it is given to one? */
   const opensRequest = (h, i) => i > 0 && !!h[i - 1] && h[i - 1].kind === 'ident'
-    && (/^(request\.)?security$/.test(String(h[i - 1].value)) || requestValueParams.has(String(h[i - 1].value)))
+    && (/^((request\.)?security|request\.security_lower_tf)$/.test(String(h[i - 1].value)) || requestValueParams.has(String(h[i - 1].value)))
   /** Is `p` read anywhere in `st` but inside the brackets of a request, or of a function that hands it to one? */
   const readOutsideRequests = (st, p) => {
     const h = st.header || []
