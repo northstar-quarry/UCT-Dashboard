@@ -1043,7 +1043,7 @@
 /** 159 = WHAT A SCRIPT SETTLES BEFORE ITS FIRST BAR, AND WHAT ITS HELPERS HAND ON (`hist-check-852` to `-891`, NYSE:RDDT 1D from its listing).
  *  Faults: requested-running-values.json, RV1 to RV81. Rail: requestedRunningValues.test.js.
  *  ⭐⭐ BREADTH: a script that reads TradingView's `ADVN`, `USI:UVOL`, `INDEX:S5TH`, `INDEX:HIGN` and their kin draws from UCT's own nearest series,
- *  labelled UCT breadth data and never the exchange's official figure (owner, 2026-12-26; `pineBreadth.js`). `USI:PCC` and `USI:PCCE` read Cboe's own published put/call ratios. A name with no near series is refused by name.
+ *  labelled UCT breadth data and never the exchange's official figure (owner, 2026-12-26; `pineBreadth.js`). `USI:PCC`, `USI:PCCE` and `USI:PCCI` read Cboe's own put/call figures (all options, stock and fund, index). A name with no near series is refused by name.
  *  ⭐⭐ RENKO BRICKS AND LINE BREAK BARS: calculations over them (`hist-check-866` to `-870`); a box sized by ATR is refused by name.
  *  ⭐⭐ SERVED, refused before: a length, session, zone, symbol or timeframe the script's own lines work out, keep in a `var`, or hand through helpers to a
  *  request; a request's value built by a helper that ends in an `if` or a `switch`, or chosen by an enum; moving lengths inside a requested value; records

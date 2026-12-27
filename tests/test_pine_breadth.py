@@ -94,6 +94,10 @@ def test_a_volume_or_average_name_reads_the_series_uct_holds(monkeypatch):
     monkeypatch.setattr(bh, "daily", lambda sid: tuple(zip(*held[sid])) if sid in held else ([], []))
     assert [r["c"] for r in pb.fetch_rows("nyse", "up_volume")] == [5.0, 9.0]
     assert [(r["d"], r["c"]) for r in pb.fetch_rows("nyse", "net_volume")] == [("2026-12-23", 5.0)]
+    # `INDEX:NVLU` is quoted in millions of shares
+    held["NYSE:UVOL"] = [("2026-12-23", 1_266_354_321.0)]
+    assert pb.fetch_rows(*pb.SPELLINGS["USI:NVLU"]) == [{"d": "2026-12-23", "o": None, "h": None, "l": None, "c": 1266.35}]
+    assert pb.definition("nyse", "up_volume_m").endswith("In millions of shares.")
     assert pb.fetch_rows("sp500", "above_50") == [{"d": "2026-12-23", "o": None, "h": None, "l": None, "c": 61.5}]
     asked = []
     bars = [{"t": "2026-12-22", "o": 1, "h": 3, "l": 1, "c": 2, "ohlc": 1}, {"t": "2026-12-23", "o": 2, "h": 2, "l": 2, "c": 2},
@@ -110,15 +114,14 @@ def test_a_volume_or_average_name_reads_the_series_uct_holds(monkeypatch):
 
 
 def test_a_put_call_name_reads_cboes_ratio_for_those_options(monkeypatch):
-    """`USI:PCC` is every option (`CBOE:PCC`), `USI:PCCE` stock options (`UCTPC`): never one for the other."""
-    from api.services import breadth_symbols as bs
+    """`USI:PCC` is every option, `USI:PCCE` stock and fund options, `USI:PCCI` index options: never one for another."""
     from api.services.market_indicators import registry, series
-    monkeypatch.setattr(series, "daily_bars", lambda sid, last_out=None: [{"t": "2026-12-23", "o": .72, "h": .72, "l": .72, "c": .72}]
-                        if sid == "CBOE:PCC" else [])
-    monkeypatch.setattr(bs, "build_breadth_bars", lambda sid, tf, n: {"bars": [{"t": "2026-12-23", "c": .53}] if sid == "UCTPC" else []})
+    held = {"CBOE:PCC": .72, "CBOE:PCCE": .6967, "CBOE:PCCI": .7387}
+    monkeypatch.setattr(series, "daily_bars", lambda sid, last_out=None: [{"t": "2026-12-23", "o": held[sid], "h": held[sid], "l": held[sid], "c": held[sid]}])
     assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCC"])] == [.72]
-    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCE"])] == [.53]
-    assert registry.get("CBOE:PCC") is not None and "UCTPC" in bs.SYMBOLS
+    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCE"])] == [.6967]
+    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCI"])] == [.7387]
+    assert all(registry.get(s) is not None for s in held)
 
 
 def test_a_series_not_built_yet_is_asked_for_again_soon(monkeypatch):

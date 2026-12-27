@@ -83,12 +83,15 @@ SPELLINGS = {
     "USI:SYTW": ("sp500", "above_20_disc"),
     # Cboe's own published ratios: every option, and stock options
     "USI:PCC": ("cboe", "total_put_call"),
-    "USI:PCCE": ("cboe", "equity_put_call"),
+    "USI:PCCE": ("cboe", "stock_fund_put_call"),
+    "USI:PCCI": ("cboe", "index_put_call"),
     "USI:NYHL": ("nyse", "net_new_highs"),
     "USI:UVOL": ("nyse", "up_volume"),
     "USI:DVOL": ("nyse", "down_volume"),
     "USI:TVOL": ("nyse", "total_volume"),
     "USI:VOLD": ("nyse", "net_volume"),
+    "USI:NVLU": ("nyse", "up_volume_m"),
+    "USI:NVLD": ("nyse", "down_volume_m"),
     "USI:UVOLQ": ("nasdaq", "up_volume"),
     "USI:DVOLQ": ("nasdaq", "down_volume"),
     "USI:TVOLQ": ("nasdaq", "total_volume"),
@@ -136,12 +139,19 @@ NOT_HELD = {f"USI:{k}VOL.{x}" for k in ("UP", "DN") for x in ("AM", "AX", "DJ")}
 
 EXCHANGES = {"nyse": "NYSE", "nasdaq": "Nasdaq", "us": "US", "sp500": "S&P 500", "ndx": "Nasdaq-100", "dow": "Dow", "cboe": "Cboe"}
 _PUT_CALL = {"total_put_call": ("CBOE:PCC", "all options (index, fund and stock)"),
-             "equity_put_call": ("UCTPC", "stock options")}
+             "stock_fund_put_call": ("CBOE:PCCE", "stock and fund options"),
+             "index_put_call": ("CBOE:PCCI", "index options")}
 _VOLUME = {"up_volume": "stocks that closed up", "down_volume": "stocks that closed down", "total_volume": "every stock",
            "net_volume": "stocks that closed up, less the shares of those that closed down"}
 
 
+#: `INDEX:NVLU` / `INDEX:NVLD` are quoted in millions of shares, two decimals (hist-check-907)
+_MILLIONS = {"up_volume_m": "up_volume", "down_volume_m": "down_volume"}
+
+
 def definition(universe: str, metric: str) -> str:
+    if metric in _MILLIONS:
+        return definition(universe, _MILLIONS[metric]) + " In millions of shares."
     if metric in _PUT_CALL:
         return f"The put/call ratio Cboe publishes for {_PUT_CALL[metric][1]}, one value for each session."
     exch = EXCHANGES[universe]
@@ -238,7 +248,7 @@ def _series_rows(sid: str) -> list:
     from api.services import breadth_house, breadth_symbols
     if sid in breadth_house.SERIES:
         return [{"d": d, "o": None, "h": None, "l": None, "c": v} for d, v in zip(*breadth_house.daily(sid)) if v is not None]
-    if sid == "CBOE:PCC":
+    if sid in {s for s, _ in _PUT_CALL.values()}:
         from api.services.market_indicators import series as _mi
         return [{"d": b["t"], "o": None, "h": None, "l": None, "c": b["c"]} for b in _mi.daily_bars(sid)]
     from datetime import datetime
@@ -254,6 +264,8 @@ def _series_rows(sid: str) -> list:
 def fetch_rows(universe: str, metric: str) -> list:
     """[{d, o, h, l, c}] by session date, oldest first. `add` = advancing - declining, OHLC from the closes only (a
     difference of two intraday ranges is not a range), so o = h = l = c."""
+    if metric in _MILLIONS:
+        return [{**r, "c": round(r["c"] / 1e6, 2)} for r in fetch_rows(universe, _MILLIONS[metric])]
     if metric == "net_volume":
         up = {r["d"]: r["c"] for r in _series_rows(series_of(universe, "up_volume"))}
         rows = [{**r, "c": up[r["d"]] - r["c"]} for r in _series_rows(series_of(universe, "down_volume")) if r["d"] in up]

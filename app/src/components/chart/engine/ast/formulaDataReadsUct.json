@@ -52,6 +52,28 @@
       ]
     },
     {
+      "ticker": "CBOE:PCCE",
+      "family": "mi_sentiment",
+      "field": "CBOE:PCCE",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe Stock and Fund Put/Call Ratio (the survey as of its publication)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "CBOE:PCCI",
+      "family": "mi_sentiment",
+      "field": "CBOE:PCCI",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe Index Put/Call Ratio (the survey as of its publication)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "CBOE:RVX",
       "family": "mi_volatility",
       "field": "CBOE:RVX",
