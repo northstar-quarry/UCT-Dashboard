@@ -193,14 +193,14 @@ plot(close * lineWidth, title = "X")
     expect([...unbackedDeclaredInputs(t.outputs, t.declared).keys()]).toEqual([])
   })
 
-  it('⭐ `Multiplier` keeps its witness — a numbered parameter where the document has those, a named setting where it has none', () => {
+  it('⭐ `Multiplier` keeps its witness — a numbered parameter, and the same formula whether or not the caller asked for those', () => {
     const at = (opts) => {
       const t = memberInputTranslation(translatePine, UPPERCASE_INITIAL, opts)
       expect([...unbackedDeclaredInputs(t.outputs, t.declared).keys()]).toEqual([])
       return [t.declared, (t.outputs || []).find((o) => o && o.formula).formula]
     }
     expect(at({ paramManifest: true })).toEqual([[], 'atrPine(high, low, close, 14) * 2'])
-    expect(at({})).toEqual([['Multiplier'], 'atrPine(high, low, close, 14) * Multiplier'])
+    expect(at({})).toEqual(at({ paramManifest: true }))
   })
 
   it('the skip reason names the KEY rule, not a missing hand-back — and the column is still right', () => {

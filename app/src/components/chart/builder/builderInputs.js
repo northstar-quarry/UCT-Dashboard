@@ -204,7 +204,8 @@ const startsCapital = (n) => n[0] !== n[0].toLowerCase()
 
 /** The capitalised ones of `names` that are a numbered parameter in the document a translation without them makes: the number stands in a
  *  formula (`paramLocatorsIn`, the manifest's own question; a switch folded away is listed in `inputParams` and stands nowhere).
- *  See `memberInputTranslation`. Asked only when there is a capitalised name at all. */
+ *  See `memberInputTranslation`. Asked only when there is a capitalised name at all, and always with the manifest on, so a caller that
+ *  did not ask for one gets the same trees (`paramSingleTranslation.test.js`). */
 function addressedNames(names, without) {
   if (!names.some(startsCapital)) return new Set()
   const t = without()
@@ -871,7 +872,7 @@ export function memberInputTranslation(translate, source, opts = {}) {
   // ⛔⛔ (engine 162) A NAME THAT ALREADY HAS AN ADDRESS KEEPS IT. A capital first letter used to rule a name out, so such a number in a plot's value was
   // a numbered parameter (`__uct_param_3`), and the copies members saved hold their values by that number. Declared by name it would
   // be another setting, and theirs would be lost. So a capitalised name is offered only where it had no control at all.
-  const addressed = addressedNames(named, () => translate(source, { ...opts, declareInputs: named.filter((n) => !startsCapital(n)) }))
+  const addressed = addressedNames(named, () => translate(source, { ...opts, paramManifest: true, declareInputs: named.filter((n) => !startsCapital(n)) }))
   const declarable = named.filter((n) => !addressed.has(n))
 
   // ⭐⭐ AND THEN THE CLOSURE IS *MEASURED*, NOT ARGUED.
