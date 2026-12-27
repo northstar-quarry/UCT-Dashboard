@@ -368,8 +368,26 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   /** Listeners of a window change (its start moved): window-aware markers re-hand their list. */
   const changeSubs = new Set()
   function fireChange() { for (const cb of [...changeSubs]) { try { cb() } catch { /* a listener */ } } }
-  const targetSubs = new Set()   // control.onTarget: a view the app asked for, told in the asking task
-  function fireTarget(r) { if (!targetSubs.size || !r) return; for (const cb of [...targetSubs]) { try { cb(r) } catch { /* a listener */ } } }
+  // control.onTarget: the LAST view the app asked for in a task, told once in a microtask (still before the library's frame).
+  // A task may ask for a range and then correct it (setCandleFrame / restoreView / updateChart's frame: set in candle space,
+  // then `scrollToPosition`): the first range is never drawn, so judging it would make a paint of its own. Any other view
+  // move in the same task (a scroll, a time range, a fit, a reset, an animated return to the present, a right offset) takes
+  // the asked range back: nothing is told, and the library's own range report decides, as before.
+  const targetSubs = new Set()
+  let targetPending = null, targetQueued = false
+  function askTarget(r) {
+    if (!targetSubs.size || !r) return
+    targetPending = { from: r.from, to: r.to }
+    if (targetQueued) return
+    targetQueued = true
+    queueMicrotask(() => {
+      targetQueued = false
+      const t = targetPending; targetPending = null
+      if (!t) return
+      for (const cb of [...targetSubs]) { try { cb(t) } catch { /* a listener */ } }
+    })
+  }
+  function dropTarget() { targetPending = null }
   /** Move the window start left to `newWs` (full index): every series re-set, primary first. */
   function extendTo(newWs) {
     if (st.extending || !(newWs < st.ws)) return false
@@ -514,14 +532,17 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
           const out = raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
-          fireTarget(r)
+          askTarget(r)
           return out
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
-        case 'scrollToPosition': return (...a) => { dropEnd(); return raw.scrollToPosition(...a) }
-        case 'scrollToRealTime': return (...a) => { dropEnd(); return raw.scrollToRealTime(...a) }
+        case 'scrollToPosition': return (...a) => { dropTarget(); dropEnd(); return raw.scrollToPosition(...a) }
+        // (animated over the library's 400 ms: the newest bar comes in mid-way, so no target is told for it)
+        case 'scrollToRealTime': return (...a) => { dropTarget(); dropEnd(); return raw.scrollToRealTime(...a) }
+        case 'fitContent': return (...a) => { dropTarget(); return raw.fitContent(...a) }
+        case 'resetTimeScale': return (...a) => { dropTarget(); return raw.resetTimeScale(...a) }
         // (2026-12-02) handed only what the time scale does not already hold (see gatedScale below)
-        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) dropEnd(); applyChangedOptions(raw, o, { timeScale: true }) }
+        case 'applyOptions': return (o) => { if (o && o.rightOffset !== undefined) { dropTarget(); dropEnd() } applyChangedOptions(raw, o, { timeScale: true }) }
         case 'scrollPosition': return () => {
           const v = raw.scrollPosition()
           const full = primary ? series.get(primary)?.full : null
@@ -540,6 +561,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case 'logicalToCoordinate': return (i) => raw.logicalToCoordinate(i - st.ws)
         case 'coordinateToLogical': return (x) => { const l = raw.coordinateToLogical(x); return l == null ? l : l + st.ws }
         case 'setVisibleRange': return (r) => {
+          dropTarget()
           if (r && st.wsTime != null && cmpTime(r.from, st.wsTime) === -1) {
             const k = primaryIndexOfTime(r.from) ?? firstAtOrAfter(series.get(primary)?.full || [], r.from)
             if (k != null) ensureFrom(k, st.span)
@@ -855,8 +877,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     /** Call `cb` whenever the window start moves; returns the unsubscribe. */
     onChange(cb) { changeSubs.add(cb); return () => changeSubs.delete(cb) },
     /**
-     * ⭐ (2026-12-26, first paint is final) Call `cb(range)` (full indices) the moment the app ASKS for a view, in the same
-     * task: the library applies a `setVisibleLogicalRange` in its next frame and reports the range change from inside
+     * ⭐ (2026-12-26, first paint is final) Call `cb(range)` (full indices) with the view the app ASKED for, once, in a
+     * microtask of the asking task (its last `setVisibleLogicalRange`; none when another view move followed it): the library applies a `setVisibleLogicalRange` in its next frame and reports the range change from inside
      * that frame, so anything keyed on the range change alone (the axis tags: StockChart's `lastBarOff`) lands a frame
      * after the moved view is drawn. Returns the unsubscribe.
      */

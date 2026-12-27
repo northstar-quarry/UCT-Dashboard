@@ -11728,7 +11728,7 @@ function StockChartBody({
     // toggle it here or the off→on restore double-shows it beside the 'rth' chip.
     // This effect owns only the MA + volume tags (no session-tag suppression there).
     const tagsFor = (off) => {
-      if (off === lastBarOffRef.current) return
+      if (off == null || off === lastBarOffRef.current) return
       lastBarOffRef.current = off
       setLastBarOff(off)   // drives the candle-tag effect + drops the session tags
       overlaySeriesRefs.current.forEach((s) => { try { s?.applyOptions({ lastValueVisible: off ? false : !!cs.showMaLabels }) } catch { /* */ } })
@@ -11746,10 +11746,8 @@ function StockChartBody({
       try { lr = ts.getVisibleLogicalRange() } catch { return }
       // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
       if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
-      const N = barCountRef.current
-      if (!lr || N < 1) return
-      const lastIdx = N - 1
-      tagsFor(lr.to < lastIdx - 0.5)
+      if (!lr) return
+      tagsFor(offFor(lr))
     }
     visLabelApplyRef.current = apply
     // ⭐⭐ (2026-12-26, first paint is final: the sweep's Origin presses) THE TAGS FOLLOW THE VIEW THE APP ASKS FOR, IN THE ASKING
@@ -11762,12 +11760,15 @@ function StockChartBody({
     // and the moved view is drawn once with its final tags. The newest index is the one the library holds now (the series
     // set before the frame that moves it), `barCountRef` where it cannot say. `apply` still reads the range the library
     // REPORTS (a clamped view, a pan, a resize): the same rule, so it changes nothing where the asked view landed.
-    const onTarget = (r) => {
-      if (!r || !Number.isFinite(r.to)) return
+    // ONE newest bar for both readers (review of #6577, F2): the library's own logical index of the newest real candle,
+    // the candle count only where it cannot say. The view and the newest bar are then in the same index space whatever
+    // else the axis holds (a compare series' extra times, a series of the last symbol still on it).
+    const offFor = (r) => {
+      if (!r || !Number.isFinite(r.to)) return null
       const last = newestLogicalIndex(chart, cSeries, barCountRef.current)
-      if (!Number.isFinite(last) || last < 0) return
-      tagsFor(r.to < last - 0.5)
+      return Number.isFinite(last) && last >= 0 ? r.to < last - 0.5 : null
     }
+    const onTarget = (r) => { const off = offFor(r); if (off != null) tagsFor(off) }
     let offTarget = null
     try { offTarget = chart.window?.onTarget?.(onTarget) || null } catch { offTarget = null }
     const onRange = () => {
@@ -17189,16 +17190,17 @@ function StockChartBody({
   // exactly one price label. Gated on the tag actually existing (a pre-market
   // session with no prints yet has none) — otherwise the scale would go bare.
   const intradayExtTagActive = !!intradaySessionTagLines?.length
-  // the rule below, for a view the app asks for (the tags effect's `onTarget`: set in the asking task, before the frame)
-  candleTagOnRef.current = (off) => !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !off
+  // THE candle tag's rule, ONE copy: this effect's and the tags effect's `onTarget` (set before the library's frame). The ref
+  // is handed it in a layout effect: a render React throws away never leaves its props' rule behind.
+  const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !off
+  useLayoutEffect(() => { candleTagOnRef.current = candleTagOn })
   useEffect(() => {
     if (!chartReady || !candleSeriesRef.current) return
     // lastBarOff: the whole-axis hide when the latest bar is scrolled off-screen.
     // This is the SINGLE authority for the candle last-value tag — including the
     // session-tags suppression — so the off→on restore can't re-add a tag the
     // session 'rth' chip is already showing (the duplicate-716.43 bug).
-    const on = !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !lastBarOff
-    try { candleSeriesRef.current.applyOptions({ lastValueVisible: on }) } catch { /* older LWC */ }
+    try { candleSeriesRef.current.applyOptions({ lastValueVisible: candleTagOn(lastBarOff) }) } catch { /* older LWC */ }
   }, [sessionTagsActive, intradayExtTagActive, hideLastValue, chartReady, cs.chartType, cs.showPriceLabels, lastBarOff])
 
   // Once the tabular-figures axis font ('Instrument Sans Tab') has actually

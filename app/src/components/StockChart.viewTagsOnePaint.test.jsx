@@ -10,7 +10,7 @@
 // The REAL StockChart on the production path (the bar store and the render-window facade), the library replaced by one
 // that behaves as the real one does on this point: a view asked for is NOT applied when asked, only in the library's
 // next frame (`paint()` here), which then reports the range change. The rule: by the time that frame draws (that is,
-// still inside the task that asked), every tag already holds the value the moved view needs.
+// still inside the task that asked: the facade tells the asked view in a microtask of it), every tag already holds the value the moved view needs.
 //   T1 a move that puts the newest bar off screen (Origin's shape): every tag that was on is off before the frame;
 //   T2 the move back to the present: the tags are on again before the frame, as the later frames leave them;
 //   T3 non-vacuity: with the facade's `onTarget` taken away the same move leaves the tags on until a later frame.
@@ -164,6 +164,7 @@ describe('a view the app moves is drawn once with its final axis tags', () => {
     expect(tags().filter((t) => t.on).map((t) => t.type)).toEqual(expect.arrayContaining(['Candlestick', 'Histogram']))
     // T1: Origin's shape, the first bar at the centre. Asked, not yet drawn: every tag already off
     ts.setVisibleLogicalRange({ from: -33.5, to: 33.5 })
+    await Promise.resolve(); await Promise.resolve()               // (the asking task's microtasks only: no act, so React renders nothing yet; no frame)
     expect(R.ts.pending).not.toBe(null)                            // (the library has not drawn it yet)
     expect(onCount()).toBe(0)
     act(() => { R.ts.paint() })
@@ -172,6 +173,8 @@ describe('a view the app moves is drawn once with its final axis tags', () => {
     expect(onCount()).toBe(0)                                      // (and the range report agrees: nothing flips back)
     // T2: back to the present: on again before the frame
     ts.setVisibleLogicalRange({ from: n - 64, to: n + 3 })
+    await Promise.resolve(); await Promise.resolve()
+    expect(R.ts.pending).not.toBe(null)
     const back = onCount()
     expect(back).toBeGreaterThan(0)
     act(() => { R.ts.paint() })
