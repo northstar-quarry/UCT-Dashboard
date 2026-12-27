@@ -1,0 +1,26 @@
+//@version=6
+indicator("Hist Check 964")
+bool e = bar_index % 2 == 0
+int k = bar_index % 4
+// a: both stops and both colours change bar by bar, over a flat band
+a1 = plot(10, "a1", color.gray)
+a0 = plot(0, "a0", color.gray)
+fill(a1, a0, e ? 10 : 6, e ? 0 : 4, e ? color.red : color.lime, e ? color.blue : color.yellow, "fa")
+// b: a stop that is blank on every fourth bar, and a colour that is blank on another
+b1 = plot(25, "b1", color.gray)
+b0 = plot(15, "b0", color.gray)
+fill(b1, b0, k == 1 ? na : 25, 15, k == 3 ? na : color.red, color.blue, "fb")
+// c: edges that move, stops at the edges
+float ch = 40 + (k == 0 ? 0 : k == 1 ? 6 : k == 2 ? 2 : 8)
+c1 = plot(ch, "c1", color.gray)
+c0 = plot(30, "c0", color.gray)
+fill(c1, c0, ch, 30, color.new(color.green, 0), color.new(color.green, 100), "fc")
+// d: the two stops the same number, and turned round
+d1 = plot(65, "d1", color.gray)
+d0 = plot(55, "d0", color.gray)
+fill(d1, d0, k < 2 ? 60 : 55, k < 2 ? 60 : 65, color.red, color.blue, "fd")
+// e: a solid band whose colour changes, to see where each bar's slice stands
+g1 = plot(80, "g1", color.gray)
+g0 = plot(70, "g0", color.gray)
+fill(g1, g0, k == 0 ? color.red : k == 1 ? color.lime : k == 2 ? color.blue : color.yellow, "fg")
+plot(k, "k", display = display.data_window)

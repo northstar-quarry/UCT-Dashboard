@@ -8,7 +8,7 @@
 // Web Worker now, and a worker's module graph may hold no React component: importing the sheet put
 // React, the chart and every builder panel into it. ⛔ Pure: no React, no DOM, no network.
 import { PANE_PARTS } from '../engine/paneParts'
-import { SCHEMA_VERSION, PLOT_LINE_STYLES } from '../engine/defSchema'
+import { SCHEMA_VERSION, PLOT_LINE_STYLES, gradientColumnOf } from '../engine/defSchema'
 import { astHash } from '../engine/ast/parse'
 // ⛔ THE SECOND MACHINE-ASSIGNED BADGE, AND IT IS MEASURED HERE (`buildDefinition`) FOR THE SAME
 // REASON `repaint` IS: `validateUserDefinitions` REQUIRES `meta.freshness` on
@@ -311,7 +311,9 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
           fill: {
             with: r.fill.with,
             // ⭐⭐ visual step 4 — a vertical gradient between two prices (`defSchema` validates it)
-            ...(r.fill.gradient ? { gradient: { ...r.fill.gradient } } : {}),
+            // (one of its parts read from a column this document does not carry: the band is left without it, as `with` is)
+            ...(r.fill.gradient && Object.values(r.fill.gradient).every((v) => gradientColumnOf(v) === null || rows.some((o) => o.key === gradientColumnOf(v)))
+              ? { gradient: { ...r.fill.gradient } } : {}),
             // ⭐ e97 U7 — the band drawn as the instance's settings decide (`binder.fillActiveFor` → `plotHiddenAt`)
             ...(r.fill.hiddenWhen ? { hiddenWhen: r.fill.hiddenWhen } : {}),
             ...(r.fill.across === true ? { across: true } : {}),

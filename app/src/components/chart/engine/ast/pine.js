@@ -39146,11 +39146,13 @@ function resolvePaints(paints, ctx) {
  *  `bottom_value`. Carried when both values are numbers this door can fold and both colours are static (a
  *  `color.new(c, t)` keeps its `t` as the colour's alpha byte); anything else answers null and the band stays flat,
  *  which the style table says (`style_capabilities._pine`). */
+function isGradientFill(args) {
+  return args.filter((a) => !a.name).length >= 6 || args.some((a) => a.name && FILL_GRADIENT_ARGS.includes(a.name))
+}
 function fillGradientOf(f, ctx) {
   const args = f.args || []
   const positional = args.filter((a) => !a.name)
-  const named = args.some((a) => a.name && FILL_GRADIENT_ARGS.includes(a.name))
-  if (positional.length < 6 && !named) return null
+  if (!isGradientFill(args)) return null
   const at = (name, i) => {
     const n = args.find((a) => a.name === name)
     return n ? n.value : (positional[i] ? positional[i].value : undefined)
@@ -39310,10 +39312,13 @@ function resolveFillHandles(fills, outputs, resolved, ctx) {
       : null
     let gradient = null
     try { gradient = fillGradientOf(f, ctx) } catch { gradient = null }
+    // ⭐ (2026-12-27) a gradient this door cannot read (its prices or colours move): the run reads all four bar by bar (`costRoute`)
+    const gradientUnread = !gradient && isGradientFill(f.args || [])
     out.push({
       a: ai,
       b: bi,
       ...(gradient ? { gradient } : {}),
+      ...(gradientUnread ? { gradientUnread: true } : {}),
       ...(pres.color ? { color: pres.color } : {}),
       ...(staticInput ? { colorInput: { ...staticInput } } : {}),
       ...(Number.isFinite(staticOpacity) ? { opacity: staticOpacity } : {}),

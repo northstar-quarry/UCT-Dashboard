@@ -79,7 +79,8 @@ export function fillRuns(upper, lower, colors, from, to) {
   // solid bands, no gaps, the last band in the last bar's colour). ⚰️ A run started at its own first bar, so the space where
   // the colour changes was never filled: one bar wide at each change, and a colour that moves on every bar (a shade that
   // deepens with the distance) was drawn as one-pixel stripes.
-  // ⛔ After a bar with NO colour the run still starts at its own first bar (R30): that case was not in the capture.
+  // ⭐ (2026-12-27) …and so does the space after a bar with NO colour (`hist-check-965`, bands a, b and e: the space leading up to the
+  // next coloured bar is filled whole). Only an edge with no value leaves it empty.
   const runs = []
   let start = -1
   let runColour
@@ -92,7 +93,11 @@ export function fillRuns(upper, lower, colors, from, to) {
       if (start >= 0) { runs.push({ from: start, to: i - 1, color: runColour }); start = -1 }
       continue
     }
-    if (start < 0) { start = i; runColour = c; continue }
+    if (start < 0) {
+      start = dyn && i > lo && Number.isFinite(upper[i - 1]) && Number.isFinite(lower[i - 1]) ? i - 1 : i
+      runColour = c
+      continue
+    }
     if (dyn && c !== runColour) {
       runs.push({ from: start, to: i - 1, color: runColour })
       start = i - 1
@@ -242,6 +247,22 @@ export function gradientFillStyle(ctx, g, priceToY) {
   grad.addColorStop(0, g.topColor)
   grad.addColorStop(1, g.bottomColor)
   return grad
+}
+
+/** ⭐⭐ (2026-12-27) A GRADIENT WHOSE PRICES OR COLOURS CHANGE BAR BY BAR: the space leading up to a bar is painted by that bar's own four values
+ *  (`hist-check-964`). One bar's paint travels as text, as every per-bar colour of a band does, and `paintGroups` reads it back.
+ *  Null (nothing painted) where a price is missing, the two prices are the same, or neither colour is there; one missing colour is clear black. */
+const GRADIENT_SLICE = 'gradient|'
+const CLEAR = 'rgba(0, 0, 0, 0)'
+export function gradientSlice(topValue, bottomValue, topColor, bottomColor) {
+  if (!Number.isFinite(topValue) || !Number.isFinite(bottomValue) || topValue === bottomValue || !(topColor || bottomColor)) return null
+  return `${GRADIENT_SLICE}${topValue}|${bottomValue}|${topColor || CLEAR}|${bottomColor || CLEAR}`
+}
+/** The canvas paint of one run's colour: itself, or the gradient it names (null when a price has no pixel). */
+export function slicePaint(ctx, colour, priceToY) {
+  if (typeof colour !== 'string' || !colour.startsWith(GRADIENT_SLICE)) return colour
+  const [top, bottom, topColor, bottomColor] = colour.slice(GRADIENT_SLICE.length).split('|')
+  return gradientFillStyle(ctx, { topValue: Number(top), bottomValue: Number(bottom), topColor, bottomColor }, priceToY)
 }
 
 export const EDGE_PAD_PX = 8
@@ -768,15 +789,18 @@ export function createFillPrimitive(initial) {
     // through that same `fillPaint`. Applying `opts.opacity` to a run colour
     // would dim it a second time and be a second authority over one value.
     const dynamic = !!(colors && colors.length)
+    const yOf = (p) => { try { return series.priceToCoordinate(p) } catch { return null } }
     ctx.save()
     if (!dynamic) ctx.fillStyle = fillPaint(opts.color, opts.opacity) || opts.color
     // ⭐⭐ visual step 4 — a Pine gradient fill: one vertical gradient for the whole frame, between its two prices
     if (!dynamic && opts.gradient && series) {
-      const g = gradientFillStyle(ctx, opts.gradient, (p) => { try { return series.priceToCoordinate(p) } catch { return null } })
+      const g = gradientFillStyle(ctx, opts.gradient, yOf)
       if (g) ctx.fillStyle = g
     }
     for (const group of groups) {
-      if (dynamic) ctx.fillStyle = group.color
+      const own = dynamic ? slicePaint(ctx, group.color, yOf) : null
+      if (dynamic && own === null) continue
+      if (dynamic) ctx.fillStyle = own
       const style = ctx.fillStyle
       for (const poly of group.polys) {
         ctx.beginPath()

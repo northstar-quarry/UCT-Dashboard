@@ -70,7 +70,8 @@ import { outputTypeOf, OUTPUT_TYPES } from './outputType'
 // ⭐ e97 U6 — the ONE answer to "is this plot hidden for this instance" (`plots[].hidden` / `plots[].hiddenWhen`)
 import { plotHiddenAt, plotLineStyleAt } from './knobBind.js'
 import { paneMode, paneStretchPlan, paneHeightMismatch } from './paneLayout'
-import { createFillPrimitive, createFillLayerGroup } from './fillPrimitive'
+import { createFillPrimitive, createFillLayerGroup, gradientSlice } from './fillPrimitive'
+import { gradientColumnOf } from './defSchema'
 import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, applyAxisTenancy } from './placement'
 import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
@@ -670,6 +671,24 @@ export function paintColoursFor(paint, instanceId, columns, n, { unknownNone = f
   return c ? new Array(n).fill(c) : null
 }
 
+/** A band's gradient written once for every bar, or null (one that moves is in its per-bar colours). */
+const stillGradient = (fill) => (fill && fill.gradient && !gradientMoves(fill.gradient) ? fill.gradient : null)
+/** Does one of a band gradient's four parts read a column (`'column:<key>'`)? */
+const gradientMoves = (g) => !!g && [g.topValue, g.bottomValue, g.topColor, g.bottomColor].some((v) => gradientColumnOf(v) !== null)
+/** ⭐⭐ (2026-12-27) A band's gradient, bar by bar (`fillPrimitive.gradientSlice`): each part is written, or read from its column. */
+function gradientBandColours(g, instanceId, columns, n, theme) {
+  const at = (v) => {
+    const key = gradientColumnOf(v)
+    return key === null ? () => v : ((col) => (i) => (col ? col[i] : NaN))(columns.get(bindingKey(instanceId, key)))
+  }
+  const plan = columnColorsForPlot(withPackedTheme({ colorMode: 'column:_', colorPacked: {} }, theme))
+  const colour = (v) => { const f = at(v); return gradientColumnOf(v) === null ? f : (i) => packedPointColour(plan.packed, f(i)) }
+  const [top, bottom, topColor, bottomColor] = [at(g.topValue), at(g.bottomValue), colour(g.topColor), colour(g.bottomColor)]
+  const out = new Array(n)
+  for (let i = 0; i < n; i += 1) out[i] = gradientSlice(top(i), bottom(i), topColor(i), bottomColor(i))
+  return out
+}
+
 function fillColours(fillSpec, instanceId, columns, n, unknownNone = false) {
   const cc = columnColorsForPlot(fillSpec)
   if (!cc) return null
@@ -693,6 +712,8 @@ function fillColours(fillSpec, instanceId, columns, n, unknownNone = false) {
  * there is exactly one alpha, applied exactly once.
  */
 export function bandColoursFor(plot, instanceId, columns, n, unknownNone = false, inputs = null, theme = null) {
+  const g = plot && plot.fill && plot.fill.gradient
+  if (gradientMoves(g)) return gradientBandColours(g, instanceId, columns, n, theme)
   // ⭐ CO-2 — the chart's own colours on the band's plan (`pool.withPackedTheme`)
   const spec = withPackedTheme(plot && plot.fill, theme)
   if (!spec || typeof spec.colorMode !== 'string') return null
@@ -3806,7 +3827,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           }
           fill.setOptions({
             color: colour.color, opacity: colour.opacity,
-            gradient: (fillSpec && fillSpec.gradient) || null, across: !!(fillSpec && fillSpec.across === true),
+            gradient: stillGradient(fillSpec), across: !!(fillSpec && fillSpec.across === true),
             // each edge where its own plot is drawn, the colours with the first; past the newest bar too
             ...bandDrawn(b.def, { upper: own, lower: other, own: ownShift, other: plotShift(fillWith),
               colors: bandColoursFor(b.plot, b.instanceId, columns, bars.length, unknownColourRule(b.def), (b.inst && b.inst.inputs) || null, chartThemeOf(ctx.cs)) }),
@@ -3888,7 +3909,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           const hc = effectiveFillColour(hp, (b.inst && b.inst.inputs) || null)
           h.setOptions({
             color: hc.color, opacity: hc.opacity,
-            gradient: (hp.fill && hp.fill.gradient) || null, across: !!(hp.fill && hp.fill.across === true),
+            gradient: stillGradient(hp.fill), across: !!(hp.fill && hp.fill.across === true),
             // ⭐ (j) j.3 — the HOSTED band is Clouds' case: the fill is declared on
             // a `display.none` anchor, so this is the site that colours a cloud.
             ...bandDrawn(b.def, { upper, lower, own: drawShiftOf(hp, b.def, b.inst && b.inst.inputs), other: plotShift(hw),
@@ -4316,7 +4337,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         const hc = effectiveFillColour(hp, inst.inputs || null)
         h.setOptions({
           color: hc.color, opacity: hc.opacity,
-          gradient: (hp.fill && hp.fill.gradient) || null, across: !!(hp.fill && hp.fill.across === true),
+          gradient: stillGradient(hp.fill), across: !!(hp.fill && hp.fill.across === true),
           ...bandDrawn(def, { upper, lower, own: drawShiftOf(hp, def, inst.inputs), other: shiftOf(hp.fill.with),
             colors: bandColoursFor(hp, id, columns, bars.length, unknownColourRule(def), inst.inputs || null, chartThemeOf(ctx.cs)) }),
         })

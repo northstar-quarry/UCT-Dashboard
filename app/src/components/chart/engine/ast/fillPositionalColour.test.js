@@ -39,10 +39,10 @@ describe('a fill colour passed by position', () => {
     // ⚰️ read by position, `close` / `100` there became a "colour this lane could not
     // carry" (`colorDynamic`) — a false disclosure about a band whose colour is a gradient
     // ⭐ VISUAL STEP 4 (2026-12-08): numbers that fold are the band's GRADIENT stops (`fillGradientOf`), still never
-    // a colour; series values cannot be stops, so that band stays flat and says nothing false either
+    // a colour; series values are read by the run (`gradientUnread`, 2026-12-27)
     expect(fillsOf(5, 'fill(p1, p2, 100, 0, color.red, color.green)')[0]).toEqual({ a: 0, b: 1,
       gradient: { topValue: 100, bottomValue: 0, topColor: '#FF5252', bottomColor: '#4CAF50' } })
-    expect(fillsOf(5, 'fill(p1, p2, close, open, color.red, color.green)')[0]).toEqual({ a: 0, b: 1 })
+    expect(fillsOf(5, 'fill(p1, p2, close, open, color.red, color.green)')[0]).toEqual({ a: 0, b: 1, gradientUnread: true })
   })
 })
 

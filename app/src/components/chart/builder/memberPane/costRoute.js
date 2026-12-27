@@ -22,6 +22,8 @@
 /** The code a cost route that stays on the host lane is told by when the pictures differ. */
 export const COST_ROUTE_SURFACE = 'cost-route:surface'
 
+import { plotValueIsNaLiteral } from '../../engine/otherSymbols.js'
+
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x)
 
 /** What one door answer draws. `built` is `memberPaneDefinition`'s `{definition, rows, translation}`. */
@@ -61,6 +63,13 @@ export function drawnSurfaceOf(built) {
 export function sameDrawnSurface(host, run, { moreDrawings = false } = {}) {
   const h = drawnSurfaceOf(host)
   const r = drawnSurfaceOf(run)
+  // ⭐ (2026-12-27) a line the run draws and the formula lane hides for having no value at these settings (`on ? average : na`, switched off) draws
+  // nothing on either: not a different picture (a published RSI whose own average is off by default)
+  const blank = (v) => {
+    const o = v.startsWith('out:') && ((host && host.translation && host.translation.outputs) || [])[parseInt(v.slice(4), 10)]
+    return !!o && o.hidden === true && plotValueIsNaLiteral(o.ast)
+  }
+  r.visible = r.visible.filter((v) => h.visible.includes(v) || !blank(v))
   const differ = []
   if (h.visible.join('|') !== r.visible.join('|')) {
     const missing = h.visible.filter((v) => !r.visible.includes(v)).length

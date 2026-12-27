@@ -1282,6 +1282,8 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       if (typeof f.color === 'string') row.fillColor = f.color
       // (engine 129) a band whose colour this door cannot read is tinted with its plot's colour; ⚰️ nothing said so
       else if (colourUnread(f)) bandsTinted.push(f)
+      // (2026-12-27) …and the run may read what this door could not (`routeByCost`)
+      if (f.gradientUnread || (colourUnread(f) && typeof f.color !== 'string')) row.bandUnread = true
       // ⭐⭐ …and a static band colour that is the script's `input.color` is the
       // member's pick (`binder.effectiveFillColour`), like the two above.
       if (f.colorInput && memberInputKey(f.colorInput.name)) {
@@ -2245,8 +2247,10 @@ function drawingsPastNodeBudget(def) {
  *  one), so there the chart draws this document's host form instead (`engine/ordinaryForm.js`), off the main thread.
  *  ⛔ Only while the runtime pane is on for THIS viewer (`runtimePaneEnabled`): with it off nothing is
  *  asked and the answer is byte-identical to before. */
-/** The visible plots of a document whose colour is withheld whole because it could not be READ (`pine:colour-unread`). */
-const unreadColoursOf = (rows) => (rows || []).filter((r) => r && !r.hidden && r.colorWithheld && !r.colorWithheld.points && r.colorWithheld.code === COLOUR_UNREAD)
+/** The visible plots of a document whose colour is withheld whole because it could not be READ (`pine:colour-unread`), and its bands (a colour,
+ *  or a gradient whose prices or colours move). */
+const unreadColoursOf = (rows) => (rows || []).filter((r) => r && ((r.fill && r.bandUnread)
+  || (!r.hidden && r.colorWithheld && !r.colorWithheld.points && r.colorWithheld.code === COLOUR_UNREAD)))
 
 function routeByCost({ host, source, id, name, t, no }) {
   if (!runtimePaneEnabled()) return host
@@ -2273,11 +2277,11 @@ function routeByCost({ host, source, id, name, t, no }) {
     hostReason: cost.over ? `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`
       : skips ? 'one of its calculations sits in code that runs on some bars only'
         : bySymbol ? 'one of its settings is a symbol its drawings read'
-          : byColour ? 'the colour of one of its plots is worked out bar by bar' : 'one of its drawings reads a formula longer than its formula lane computes',
+          : byColour ? 'the colour of one of its plots or bands is worked out bar by bar' : 'one of its drawings reads a formula longer than its formula lane computes',
     drawnBecause: cost.over ? 'because drawn as formulas it would hold the chart for a noticeable time on every update'
       : skips ? 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars'
         : bySymbol ? 'because its drawings read symbols you can choose in its settings'
-          : byColour ? 'because the colour of one of its plots is worked out bar by bar' : 'because one of its drawings reads a value too long to be drawn as one formula',
+          : byColour ? 'because the colour of one of its plots or bands is worked out bar by bar' : 'because one of its drawings reads a value too long to be drawn as one formula',
   }) || {}
   // ⭐⭐ e89 — A HELD WITHHOLD NEVER DECIDES THE LANE. Whether the script moves is decided WITHOUT the list (`heldFull`:
   // the run with its held withholds ignored, the picture the host document is compared with); once it moves, the list
@@ -3899,6 +3903,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
       const other = host === edges[1] ? edges[0] : edges[1]
       bandOf.set(host, {
         fill: { with: other, ...(f.across ? { across: true } : {}), ...(when ? { hiddenWhen: when } : {}),
+          ...(f.gradient ? { gradient: Object.fromEntries(Object.entries(f.gradient).map(([k, v]) => [k, Number.isInteger(v.out) ? `column:${mint(v.out, pane)}` : v.hex || v.value])) } : {}),
           ...(f.packed ? { colorMode: `column:${(pane ? priceKeyByOutput : colourKeyByOutput).get(f.out) || mint(f.out, pane)}`, colorPacked: f.packed } : {}) },
         ...(f.fixed ? { fillColor: f.fixed.color, fillOpacity: f.fixed.opacity, fillTransparency: f.fixed.transparency } : {}),
       })
@@ -4046,16 +4051,10 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
     const fname = `\`fill\`${line === null ? '' : ` (line ${line})`}`
     notes.push({ name: fname, note: `${fname} is not drawn: ${why}.`, withheld: 'runtime:presentation', line })
   }
-  const gradients = (probe.outputs || []).filter((ro) => ro && ro.call === 'fill' && ro.gradient === true && ro.hidden !== true)
-  const gradientLines = gradients.map((ro) => ro.line).filter(Number.isInteger)
   const undrawn = [...new Set([
     ...(t.outputs || [])
       .filter((o) => o && !o.hidden && Object.hasOwn(RUNTIME_UNDRAWN_KINDS, o.kind))
       .map((o) => o.kind),
-    // ⭐ WS-E — a `fill` is the RUN's output, not the host's (`t.outputs` lists no
-    // fill), so a run's fills were dropped from this note: the band was not drawn
-    // and nothing said so. A solid one is drawn or named on its own line (`fillPlan`); a gradient is named here.
-    ...gradients.map(() => 'fill'),
   ])]
   const drawingNote = heldRunFamilies.length
     ? heldDrawingsNote(heldRunFamilies, objectFamiliesOf(t.objects))
@@ -4092,8 +4091,6 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
         ...unnamedFamilies.map(familyWord)].join(', ')}, `
         + 'which a script drawn bar by bar does not draw here yet. '
         + (unnamedFamilies.length ? 'Those are not drawn here.' : 'Its lines are drawn; those are not.'),
-      // (engine 129: a solid fill is drawn or named above, so the editor marks only the lines this names)
-      fillLines: gradientLines,
     })
   }
   // ⭐⭐ RS RATING L3 — the substituted-value disclosure, the same sentence the host document says.

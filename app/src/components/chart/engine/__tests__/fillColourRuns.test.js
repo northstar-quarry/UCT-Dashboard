@@ -210,7 +210,7 @@ describe('(j) j.3 / R30 — a fill is drawn as runs', () => {
   })
 
   it('⛔⛔ AN na BAR IS A GAP — four polygons, and the run before it ENDS', () => {
-    // up(0-2), down(3), [bar 4 draws NOTHING], down(5), up(6).
+    // up(0-2), down(3), [the space leading up to bar 4 draws NOTHING], down(5), up(6).
     const rec = drawWith({ colors: coloursFor(COND_NA) })
     const polys = rec.polygons()
     expect(polys.length, 'four runs survive the na bar').toBe(4)
@@ -224,9 +224,10 @@ describe('(j) j.3 / R30 — a fill is drawn as runs', () => {
     const distinct = rec.fillStyles().filter((v, i, a) => i === 0 || a[i - 1] !== v)
     expect(distinct, 'three distinct colours, in order').toEqual([UP, DOWN, UP])
     expect(rec.polygonColours()).toEqual([UP, DOWN, DOWN, UP])
-    // ⛔ THE GAP IS NOT BRIDGED. Bar 4 sits at x = 50; no vertex may.
-    expect(polys.flat().some((p) => p.x === 50), 'bar 4 was drawn — the gap was guessed')
-      .toBe(false)
+    // ⛔ THE GAP IS NOT BRIDGED: bar 3 stands at x = 40 and bar 4 at x = 50, and no polygon has both. ⭐ (2026-12-27) The space leading up to
+    // bar 5 is that bar's own, and starts at bar 4 (`hist-check-965`, read off TradingView).
+    expect(polys.some((poly) => poly.some((p) => p.x === 40) && poly.some((p) => p.x === 50)), 'the gap was bridged').toBe(false)
+    expect(polys[2].map((p) => p.x)).toEqual([50, 60, 60, 50])
   })
 
   it('⛔ RUN SEGMENTATION IS COMPUTED ONCE PER FRAME, and it is a pure function', () => {
@@ -238,7 +239,7 @@ describe('(j) j.3 / R30 — a fill is drawn as runs', () => {
       .toEqual([[0, 2, UP], [2, 5, DOWN], [5, 6, UP]])
     const naRuns = fillRuns(UPPER, LOWER, coloursFor(COND_NA))
     expect(naRuns.map((r) => [r.from, r.to, r.color]))
-      .toEqual([[0, 2, UP], [2, 3, DOWN], [5, 5, DOWN], [5, 6, UP]])
+      .toEqual([[0, 2, UP], [2, 3, DOWN], [4, 5, DOWN], [5, 6, UP]])
     // a colour that moves on every bar (a shade that deepens): every space filled, in the colour of the bar it leads to
     expect(fillRuns([1, 2, 3, 4], [0, 0, 0, 0], ['a', 'b', 'c', 'd']).map((r) => [r.from, r.to, r.color])).toEqual([[0, 0, 'a'], [0, 1, 'b'], [1, 2, 'c'], [2, 3, 'd']])
     // …and with no colour array it is exactly what it has always been.

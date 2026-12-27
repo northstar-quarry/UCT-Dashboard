@@ -109,10 +109,10 @@ describe('⭐⭐ DIV-4 — the host lane withholds this colour, and says why', (
     const bg = translatePine(SRC.replace('barcolor(', 'bgcolor('), { strict: true }).presentation.paints[0]
     expect(bg.withheld.code).toBe('paint:colour')
     expect(bg[PAINT_RUNTIME_COLOUR]).toMatchObject({ line: PAINT_LINE, column: 1 })
-    // ⛔ one with a `transp` carries none: its style transparency is not read from a run
+    // ⭐ (2026-12-27) one with a `transp` hands that on beside its colour: the run puts it on the bars whose colour has none (hist-check-958)
     const bgT = translatePine(SRC.replace(/barcolor\(([^\n]*)\)/, 'bgcolor($1, transp = 40)'), { strict: true }).presentation.paints[0]
     expect(bgT.withheld.code).toBe('paint:colour')
-    expect(bgT[PAINT_RUNTIME_COLOUR]).toBeUndefined()
+    expect(bgT[PAINT_RUNTIME_COLOUR]).toMatchObject({ line: PAINT_LINE, fade: { type: 'number', value: 40 } })
   })
   it('⛔ with the runtime pane OFF the document is exactly what it was', () => {
     const d = door(false)
@@ -384,7 +384,7 @@ describe('⛔ DIV-4 r1 — a reached runtime.error, and a script below v4', () =
     expect(registry.columnErrors(cols).rtcolour1.message).toMatch(/stops itself with its own error/)
     expect(registry.columnErrors(cols).rtcolour1.code).toBe(registry.RUNTIME_ERROR_GUARD)
   })
-  it('a v3 script is not lifted', () => {
+  it('a v3 script is lifted too (2026-12-27: a published version 1 background, drawn as TradingView draws it)', () => {
     const v3 = [
       '//@version=3',
       'study("div4 v3", overlay = true)',
@@ -408,7 +408,7 @@ describe('⛔ DIV-4 r1 — a reached runtime.error, and a script below v4', () =
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
     const d = memberPaneDefinition({ source: v3, id: 'u_00000000d4c2', name: 'v3' })
     expect(d.ok, d.reason).toBe(true)
-    expect(d.definition.compute.runtimeColours).toBeUndefined()
+    expect(d.definition.compute.runtimeColours).toBeTruthy()
   })
 })
 

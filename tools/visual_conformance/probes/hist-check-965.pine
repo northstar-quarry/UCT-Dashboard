@@ -1,0 +1,32 @@
+//@version=6
+indicator("Hist Check 965")
+int k = bar_index % 4
+// a: a solid band with no colour on two bars of four
+a1 = plot(10, "a1", color.gray)
+a0 = plot(0, "a0", color.gray)
+fill(a1, a0, k == 1 or k == 3 ? na : k == 0 ? color.blue : color.red, "fa")
+// b: the same, the colour wholly see-through instead of none
+b1 = plot(25, "b1", color.gray)
+b0 = plot(15, "b0", color.gray)
+fill(b1, b0, k == 1 or k == 3 ? color.new(color.red, 100) : k == 0 ? color.blue : color.red, "fb")
+// c: one edge blank on a bar
+c1 = plot(k == 1 ? na : 40, "c1", color.gray)
+c0 = plot(30, "c0", color.gray)
+fill(c1, c0, k == 0 ? color.blue : k == 2 ? color.red : color.green, "fc")
+// d: a gradient whose top edge is blank on a bar
+d1 = plot(k == 1 ? na : 55, "d1", color.gray)
+d0 = plot(45, "d0", color.gray)
+fill(d1, d0, 55, 45, k == 2 ? color.red : color.green, color.blue, "fd")
+// e: a gradient with both colours none on a bar, and only the lower one none
+g1 = plot(70, "g1", color.gray)
+g0 = plot(60, "g0", color.gray)
+fill(g1, g0, 70, 60, k == 1 ? na : color.red, k == 1 or k == 3 ? na : color.blue, "fg")
+// f: a gradient between levels
+h1 = hline(85, "h1")
+h0 = hline(75, "h0")
+fill(h1, h0, 85, 75, k == 0 ? color.red : color.green, color.blue, "fh")
+// g: a gradient whose stops lie outside the band
+i1 = plot(100, "i1", color.gray)
+i0 = plot(90, "i0", color.gray)
+fill(i1, i0, 110, 80, color.red, color.blue, "fi")
+plot(k, "k", display = display.data_window)

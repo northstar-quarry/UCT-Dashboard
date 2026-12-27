@@ -19293,6 +19293,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ RUN FILLS — what a solid `fill(…)` says beside its colour column, for the pane that draws the band: its line, its
    *  `transp =`, whether its colour is provably opaque, and its colour itself where that is one written constant. */
   const FILL_ARGS_READ = new Set(['plot1', 'plot2', 'hline1', 'hline2', 'color', 'transp', 'title', 'editable', 'display'])
+  const GRADIENT_ARGS = ['top_value', 'bottom_value', 'top_color', 'bottom_color']
   const describeFill = (args, positional, colourNode, scope, desc, at) => {
     if (!wantColours) return desc
     if (at && Number.isInteger(at.line)) desc.line = at.line
@@ -19310,6 +19311,40 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const fixed = constantColour(colourNode, scope)
     if (fixed) desc.fixedColour = fixed
     return desc
+  }
+
+  /** ⭐⭐⭐ (2026-12-27) A GRADIENT BAND'S TWO PRICES AND TWO COLOURS, EACH ON EVERY BAR (`hist-check-964`, `-965`): `desc.stops`, each part a written
+   *  number, a written colour, an output of its own, or why it was not read. The four are outputs behind every other one, as a plot's colour is. */
+  const describeGradient = (args, positional, scope, out, desc) => {
+    const stops = {}
+    desc.stops = stops
+    if (args.some((a) => a && a.name === 'display')) desc.display = true
+    const unread = args.find((a) => a && a.name && !FILL_ARGS_READ.has(a.name) && !GRADIENT_ARGS.includes(a.name)
+      && !(a.name === 'fillgaps' && literalBool(argValue(a)) === false))
+    if (unread) desc.unreadArg = unread.name
+    GRADIENT_ARGS.forEach((name, i) => {
+      const node = callArg(args, name, i + 2) || (positional[i + 2] ? argValue(positional[i + 2]) : null)
+      if (!node) { stops[name] = { refused: `it writes no \`${name}\`` }; return }
+      if (i > 1) {
+        const fixed = constantColour(node, scope)
+        if (fixed) stops[name] = { hex: fixed.hex, t: fixed.t }
+        else emitColourField(node, scope, out, stops, name, true, desc)
+        return
+      }
+      const sign = node.type === 'unary' && node.op === '-' ? -1 : 1
+      const bare = sign < 0 ? node.arg : node
+      if (bare && bare.type === 'number' && !(bare.tok && bare.tok.kind === 'ident') && Number.isFinite(Number(bare.value))) {
+        stops[name] = { value: sign * Number(bare.value) }
+        return
+      }
+      try {
+        const stmt = emit(-1, lowerExpr(node, scope))
+        out.push(stmt)
+        colourEmits.push({ stmt, desc: stops, field: name, owner: desc })
+      } catch (err) {
+        stops[name] = { refused: String((err && err.message) || err).slice(0, 200) }
+      }
+    })
   }
 
   /** RT6 — what a plot-family / paint call says about its colour, recorded on its
@@ -19340,14 +19375,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** W4-T13 - lower ONE colour expression into a deferred colour output and record it on
    *  `desc[field]` (`{output}` once the indices are fixed up, or `{refused}`). The ONE place a
    *  colour becomes an output: a plot's `color =` and a candle's three colours both come here. */
-  const emitColourField = (colourNode, scope, out, desc, field, allowNa = false) => {
+  const emitColourField = (colourNode, scope, out, desc, field, allowNa = false, owner = desc) => {
     // A candle's `wickcolor = na` is the idiom for "no wick": a colour that is Pine's `na` on
     // every bar. It rides as an all-`na` column, which draws nothing, exactly as TradingView
     // draws nothing for an `na` colour. (A plot's own `color = na` is not widened by this.)
     if (allowNa && isBuiltinNa(colourNode, scope)) {
       const stmt = emit(-1, naValue())
       out.push(stmt)
-      colourEmits.push({ stmt, desc, field })
+      colourEmits.push({ stmt, desc, field, owner })
       return
     }
     if (!holdsColour(colourNode, scope)) {
@@ -19362,7 +19397,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return
     }
     out.push(stmt)
-    colourEmits.push({ stmt, desc, field })
+    colourEmits.push({ stmt, desc, field, owner })
   }
 
   // ─── W4-T13 - `plotcandle` / `plotbar` FROM THE RUN ──────────────────────────────────────
@@ -19630,7 +19665,6 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // named argument, six positionals, or a third AND fourth positional that are
     // neither a colour nor text (the solid form's third is its colour, its fourth
     // its title).
-    const GRADIENT_ARGS = ['top_value', 'bottom_value', 'top_color', 'bottom_color']
     const p3 = positional.length > 2 ? argOf(positional[2]) : null
     const p4 = positional.length > 3 ? argOf(positional[3]) : null
     // ⛔ review L1 — six positionals alone is not the gradient form: the solid
@@ -19649,9 +19683,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const displayNode = named.get('display')
     const hiddenByDisplay = !!displayNode && displayNode.type === 'name' && displayNode.name === 'display.none'
     if (gradient) {
-      outputs.push({ call: 'fill', upper, lower, gradient: true, ...(hiddenByDisplay ? { hidden: true } : {}),
-        ...(wantColours && at && Number.isInteger(at.line) ? { line: at.line } : {}) })
+      const band = { call: 'fill', upper, lower, gradient: true, ...(hiddenByDisplay ? { hidden: true } : {}),
+        ...(wantColours && at && Number.isInteger(at.line) ? { line: at.line } : {}) }
+      outputs.push(band)
       out.push(emit(outputs.length - 1, naValue()))
+      if (wantColours && !hiddenByDisplay) describeGradient(args, positional, scope, out, band)
       return
     }
 
@@ -26897,7 +26933,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // ⭐ RT6 — the plot colours take their output indices LAST, after every output
   // the walk and the object pass minted, so no existing index moves.
   for (const ce of colourEmits) {
-    const of = outputs.indexOf(ce.desc)
+    const of = outputs.indexOf(ce.owner)
     ce.stmt.output = outputs.length
     ce.desc[ce.field || 'colour'] = { output: outputs.length }
     outputs.push({ call: 'colour', of })

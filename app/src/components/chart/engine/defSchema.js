@@ -3515,9 +3515,11 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
   if (isPlainObject(plot.fill) && plot.fill.gradient !== undefined) {
     const g = plot.fill.gradient
     const hex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v)
-    if (!isPlainObject(g) || !isFiniteNumber(g.topValue) || !isFiniteNumber(g.bottomValue) || g.topValue === g.bottomValue
-      || !hex(g.topColor) || !hex(g.bottomColor)) {
-      errors.push(`${path}.fill.gradient: expected {topValue, bottomValue} as two different numbers and {topColor, bottomColor} as "#RRGGBB" or "#RRGGBBAA" colours, got ${fmt(g)}`)
+    // (each of the four may instead be read from a column, `'column:<key>'`: `validateFills` says which exist)
+    const col = (v) => gradientColumnOf(v) !== null
+    if (!isPlainObject(g) || !(isFiniteNumber(g.topValue) || col(g.topValue)) || !(isFiniteNumber(g.bottomValue) || col(g.bottomValue)) || g.topValue === g.bottomValue
+      || !(hex(g.topColor) || col(g.topColor)) || !(hex(g.bottomColor) || col(g.bottomColor))) {
+      errors.push(`${path}.fill.gradient: expected {topValue, bottomValue} as two different numbers and {topColor, bottomColor} as "#RRGGBB" or "#RRGGBBAA" colours, or any of them as "column:<key>", got ${fmt(g)}`)
     }
   }
   // ⭐ 2026-10-01 — `sparse`: this plot is BLANK BY DESIGN on some bars
@@ -4225,6 +4227,9 @@ function validateLiveTails(def, plots, errors, inputsByKey) {
   })
 }
 
+/** `'column:<key>'` → `<key>`: the column one part of a band's gradient is read from, or null (a written number or colour). */
+export const gradientColumnOf = (v) => (typeof v === 'string' && v.startsWith('column:') && v.length > 7 ? v.slice(7) : null)
+
 function validateFills(plots, errors, inputsByKey = new Map()) {
   const styleByKey = new Map()
   for (const p of plots) {
@@ -4257,6 +4262,10 @@ function validateFills(plots, errors, inputsByKey = new Map()) {
     // of it. The inputs' condition grammar, the key a declared input.
     if (plot.fill.activeWhen !== undefined) {
       validateInputCondition(plot.fill.activeWhen, `${path}.activeWhen`, inputsByKey, errors)
+    }
+    for (const [part, v] of Object.entries(isPlainObject(plot.fill.gradient) ? plot.fill.gradient : {})) {
+      const key = gradientColumnOf(v)
+      if (key !== null && !styleByKey.has(key)) errors.push(`${path}.gradient.${part}: ${fmt(v)} names no declared plot (declared: ${list([...styleByKey.keys()]) || 'none'})`)
     }
     const other = plot.fill.with
     if (other === plot.key) {

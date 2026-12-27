@@ -18,7 +18,8 @@
 //                 90 over a per-bar palette of opaque colours)
 // ⛔ Whatever none of those settles is WITHHELD BY NAME, never drawn on a guess: a style transparency over a colour that
 // may carry its own, an argument that moves the band (`show_last`, `fillgaps`), an edge this pane does not draw, edges
-// drawn away from their own bars. A gradient is not lowered by the run and stays named.
+// drawn away from their own bars.
+// ⭐ (2026-12-27) A GRADIENT is its two prices and two colours, each written once or read on every bar (`hist-check-964`, `-965`).
 import { isLegacyPineVersion, styleTransparencyOpacity, V4_FILL_DEFAULT_TRANSP } from '../../engine/ast/pine'
 
 /** The colour one run fill paints with: `{fixed: {color, opacity, transparency}}`, `{packed: {transparency?}}`, or `{why}`. */
@@ -40,6 +41,22 @@ export function runFillColour(ro, version) {
   return { packed: t > 0 ? { transparency: t } : {} }
 }
 
+/** The four parts of a gradient: `{gradient: {topValue: {value} | {out}, …, topColor: {hex} | {out}, …}}`, or `{why}`. */
+function runGradient(ro) {
+  const stops = ro.stops || {}
+  const gradient = {}
+  for (const [name, field] of [['top_value', 'topValue'], ['bottom_value', 'bottomValue'], ['top_color', 'topColor'], ['bottom_color', 'bottomColor']]) {
+    const s = stops[name]
+    if (s && Number.isInteger(s.output)) gradient[field] = { out: s.output }
+    else if (s && Number.isFinite(s.value)) gradient[field] = { value: s.value }
+    else if (s && s.hex) {
+      const t = s.t === null ? 0 : s.t
+      gradient[field] = { hex: t === 0 ? s.hex : s.hex + Math.round(((100 - t) * 255) / 100).toString(16).padStart(2, '0').toUpperCase() }
+    } else return { why: (s && s.refused) || 'one of its two prices or colours could not be read here' }
+  }
+  return { gradient }
+}
+
 /**
  * Every band the run lowered, as what the pane draws or why it does not.
  *
@@ -54,8 +71,8 @@ export function runFillPlan({ outputs, version, displays = [], edgeOf }) {
   const withheld = []
   let hidden = 0
   ;(outputs || []).forEach((ro, out) => {
-    // (a gradient, and a band its author hid or coloured `na`, are the caller's: named, and nothing)
-    if (!ro || ro.call !== 'fill' || ro.hidden === true || ro.gradient === true) return
+    // (a band its author hid or coloured `na` is nothing)
+    if (!ro || ro.call !== 'fill' || ro.hidden === true) return
     const line = Number.isInteger(ro.line) ? ro.line : null
     const no = (why) => { withheld.push({ line, why }) }
     let hiddenWhen = null
@@ -66,7 +83,7 @@ export function runFillPlan({ outputs, version, displays = [], edgeOf }) {
       if (said[0].when) hiddenWhen = said[0].when
     }
     if (ro.unreadArg) { no(`it writes \`${ro.unreadArg}\`, which changes where the band is drawn and is not drawn here yet`); return }
-    const colour = runFillColour(ro, version)
+    const colour = ro.gradient === true ? runGradient(ro) : runFillColour(ro, version)
     if (colour.why) { no(colour.why); return }
     if (ro.upper === ro.lower) return
     const a = edgeOf(ro.upper)
@@ -75,7 +92,7 @@ export function runFillPlan({ outputs, version, displays = [], edgeOf }) {
     if (bad) { no(bad.why); return }
     // (engine 152) one colour between two levels fills the whole pane, past the newest bar too (`hist-check-478`, `-497`)
     const level = (k) => !!outputs[k] && outputs[k].call === 'hline'
-    const across = !colour.packed && level(ro.upper) && level(ro.lower)
+    const across = !!colour.fixed && level(ro.upper) && level(ro.lower)
     fills.push({ out, line, upper: ro.upper, lower: ro.lower, ...colour, ...(across ? { across } : {}), ...(hiddenWhen ? { hiddenWhen } : {}) })
   })
   return { fills, withheld, hidden }

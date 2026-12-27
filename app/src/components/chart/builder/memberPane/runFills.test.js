@@ -67,12 +67,16 @@ describe('a band of a script drawn bar by bar', () => {
     expect(note(built, 'Not drawn by this pane')).toBeUndefined()
   })
 
-  it('v4 per bar with no `transp` is 90 over opaque colours; over a colour with its own alpha it is named, not guessed', () => {
+  it('v4 per bar with no `transp` is 90 over opaque colours; a colour with its own alpha keeps it (hist-check-958)', () => {
     const [b] = bands(door(`${PQ}fill(p, q, color = close > open ? color.red : color.lime)\n`, 4))
     expect(b.fill.colorPacked).toEqual({ transparency: 90 })
-    const own = door(`${PQ}fill(p, q, color = close > open ? color.new(color.red, 20) : color.lime)\n`, 4)
-    expect(bands(own).length).toBe(0)
-    expect(note(own, '`fill` (line 7)')).toMatch(/is not drawn: a transparency applies over a colour that may carry its own/)
+    const own = door(`${PQ}fill(p, q, color = bar_index % 2 == 0 ? color.new(color.red, 20) : color.lime)\n`, 4)
+    const [k] = bands(own)
+    expect(k.fill.colorPacked).toEqual({})
+    const { def, map } = compute(own)
+    const seen = bandColoursFor(def.plots.find((x) => x.fill), 'i', map, BARS.length)
+    const at = (even) => seen[even ? 6 : 7]
+    expect([at(true), at(false)]).toEqual(['#FF5252CC', '#00E67619'])   // (90 as the run packs it: one step of 255 from a style's own rounding)
   })
 
   it('a colour a setting chooses follows the setting', () => {
@@ -114,10 +118,9 @@ describe('a band of a script drawn bar by bar', () => {
     expect(note(apart, '`fill` (line 7)')).toBeUndefined()
   })
 
-  it('a gradient is still named as not drawn', () => {
+  it('a gradient is drawn (`gradientBands.test.js`)', () => {
     const built = door(`${PQ}fill(p, q, 100, 0, top_color = color.red, bottom_color = color.lime)\n`)
-    expect(bands(built).length).toBe(0)
-    expect(note(built, 'Not drawn by this pane')).toMatch(/a fill between two plots/)
+    expect(bands(built).map((b) => b.fill.gradient)).toEqual([{ topValue: 100, bottomValue: 0, topColor: '#FF5252', bottomColor: '#00E676' }])
   })
 
   it('no key an older document names moves: the bands\' own columns come last', () => {

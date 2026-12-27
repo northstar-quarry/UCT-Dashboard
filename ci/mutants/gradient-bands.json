@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A band shaded by a gradient whose prices or colours change bar by bar is painted as TradingView paints it (hist-check-964, -965).",
+  "mutants": [
+    {
+      "id": "GB1",
+      "mutant": "the space after a bar with no colour stays empty",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": "      start = dyn && i > lo && Number.isFinite(upper[i - 1]) && Number.isFinite(lower[i - 1]) ? i - 1 : i",
+      "to": "      start = i",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "is filled up to the next coloured bar"
+    },
+    {
+      "id": "GB2",
+      "mutant": "an edge with no value is bridged",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": "      start = dyn && i > lo && Number.isFinite(upper[i - 1]) && Number.isFinite(lower[i - 1]) ? i - 1 : i",
+      "to": "      start = dyn && i > lo ? i - 1 : i",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "is filled up to the next coloured bar"
+    },
+    {
+      "id": "GB3",
+      "mutant": "two equal prices are painted",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": " || topValue === bottomValue || !(topColor || bottomColor)) return null",
+      "to": " || !(topColor || bottomColor)) return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "hist-check-964"
+    },
+    {
+      "id": "GB4",
+      "mutant": "one missing colour hides the bar",
+      "file": "app/src/components/chart/engine/fillPrimitive.js",
+      "from": " || !(topColor || bottomColor)) return null",
+      "to": " || !(topColor && bottomColor)) return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "hist-check-964"
+    },
+    {
+      "id": "GB5",
+      "mutant": "a price with no pixel is painted in the text of its gradient",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "  if (gradientMoves(g)) return gradientBandColours(g, instanceId, columns, n, theme)",
+      "to": "  if (g) return gradientBandColours(g, instanceId, columns, n, theme)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "one written once for every bar"
+    },
+    {
+      "id": "GB6",
+      "mutant": "the two prices are swapped by position",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      const node = callArg(args, name, i + 2) || (positional[i + 2] ? argValue(positional[i + 2]) : null)",
+      "to": "      const node = callArg(args, name, 9) || (positional[i + 2] ? argValue(positional[i < 2 ? 3 - i : i + 2]) : null)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "hist-check-964"
+    },
+    {
+      "id": "GB7",
+      "mutant": "an argument nobody reads is passed over",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (unread) desc.unreadArg = unread.name\n    GRADIENT_ARGS",
+      "to": "    GRADIENT_ARGS",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "a gradient hidden by its author"
+    },
+    {
+      "id": "GB8",
+      "mutant": "a gradient the page cannot read stays flat",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "      if (f.gradientUnread || ",
+      "to": "      if (",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "hist-check-964"
+    },
+    {
+      "id": "GB9",
+      "mutant": "a solid band the page cannot read stays in its line's colour",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "      if (f.gradientUnread || (colourUnread(f) && typeof f.color !== 'string')) row.bandUnread = true",
+      "to": "      if (f.gradientUnread) row.bandUnread = true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "a solid band whose colour the page cannot read"
+    },
+    {
+      "id": "GB10",
+      "mutant": "a transparency written on a stop is dropped",
+      "file": "app/src/components/chart/builder/memberPane/runFills.js",
+      "from": "hex: t === 0 ? s.hex : s.hex +",
+      "to": "hex: t >= 0 ? s.hex : s.hex +",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "hist-check-964"
+    },
+    {
+      "id": "GB11",
+      "mutant": "the number of a stop loses its sign",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        stops[name] = { value: sign * Number(bare.value) }",
+      "to": "        stops[name] = { value: Number(bare.value) }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "prices below zero"
+    },
+    {
+      "id": "GB12",
+      "mutant": "a line switched off keeps the script on the page",
+      "file": "app/src/components/chart/builder/memberPane/costRoute.js",
+      "from": "    return !!o && o.hidden === true && plotValueIsNaLiteral(o.ast)",
+      "to": "    return false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/gradientBands.test.js",
+      "expectRed": "keeps no script on the page"
+    }
+  ]
+}

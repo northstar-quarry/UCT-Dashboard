@@ -86,8 +86,8 @@
    "id": "RF11",
    "mutant": "show_last on a fill is ignored",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (unread) desc.unreadArg = unread.name",
-   "to": "if (false) desc.unreadArg = unread.name",
+   "from": "    if (unread) desc.unreadArg = unread.name\n    else if (positional",
+   "to": "    if (false) desc.unreadArg = unread.name\n    else if (positional",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runFills.test.js",
    "expectRed": "what moves the band is named"
   },

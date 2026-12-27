@@ -213,7 +213,7 @@
    "id": "RB-2",
    "mutant": "the run's band of many colours runs across the pane",
    "file": "app/src/components/chart/builder/memberPane/runFills.js",
-   "from": "!colour.packed && level(ro.upper)",
+   "from": "!!colour.fixed && level(ro.upper)",
    "to": "level(ro.upper)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/tvDashes.test.js",
    "expectRed": "fills the pane"
