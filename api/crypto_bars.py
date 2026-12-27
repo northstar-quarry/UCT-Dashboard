@@ -191,6 +191,8 @@ TTL_S = 300
 FULL_REFRESH_S = 7 * DAY_S
 #: After a refresh that got nothing, the next one is not tried for this long.
 RETRY_S = 60
+#: ...except a pair with nothing held whose read was REFUSED (`_refused`): a member is waiting on its first chart.
+REFUSED_RETRY_S = 5
 FMP_TIMEOUT_S = 10
 
 #: A held quote older than this is read again (one read at a time, off the request thread).
@@ -214,6 +216,9 @@ _now = time.time                      # the serve clock (tests pin it)
 _lock = threading.Lock()
 _held: Dict[str, dict] = {}           # pair -> {saved_at, full_at, series}
 _failed_at: Dict[str, float] = {}     # pair -> unix s of the newest refresh that got nothing
+#: (2026-12-27) The keys (`BTCUSD`, `BTCUSD@5`, its quote `BTCUSD?`) whose newest read the vendor did not answer (its rate limit, our own reads-a-minute budget, a
+#: timeout). ⛔ That is "ask again", never "nobody carries it": GALUSD and FXSUSD said so for a minute in a busy one.
+_refused: set = set()
 _inflight: set = set()
 # Four workers (2 until 2026-12-23): a board of several coins opened at once queued behind two, and its last charts
 # were completed 0.6 s after its first. The jobs wait on the vendor, and FMP's shared token budget still bounds them.
@@ -756,6 +761,12 @@ def _parse_rows(raw, start: _dt.date, end: _dt.date) -> Dict[_dt.date, dict]:
     return out
 
 
+def _note_read(key: str, error: Optional[Exception] = None) -> None:
+    """How the newest read of `key` ended: a refusal (over the rate, timed out) is a read to make again; all else is an answer."""
+    from api.services import fmp_client
+    (_refused.add if isinstance(error, (fmp_client.FMPRateLimited, fmp_client.FMPTransient)) else _refused.discard)(key)
+
+
 def _read_span(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.date, dict]]:
     """Every daily row FMP has for `pair` from `start` to `end`, paged oldest first. None
     when ANY page fails (the caller keeps what it holds); an empty page is not a failure
@@ -776,6 +787,7 @@ def _read_span(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
         except Exception as e:                    # noqa: BLE001 - recorded, the copy held stays
             logger.warning("[crypto_bars] FMP daily %s %s..%s failed: %s", pair, f, t_end,
                            type(e).__name__)
+            _note_read(pair, e)
             return None
         if not isinstance(raw, list):             # a refused endpoint answers no list
             logger.warning("[crypto_bars] FMP daily %s %s..%s: no list", pair, f, t_end)
@@ -809,6 +821,7 @@ def _read_back(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
         except Exception as e:                    # noqa: BLE001 - recorded, the copy held stays
             logger.warning("[crypto_bars] FMP daily %s %s..%s failed: %s", pair, f, t,
                            type(e).__name__)
+            _note_read(pair, e)
             return None
         if not isinstance(raw, list):
             logger.warning("[crypto_bars] FMP daily %s %s..%s: no list", pair, f, t)
@@ -891,15 +904,17 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
     return {"saved_at": now, "full_at": full_at, "series": run}
 
 
-def _last_trade(pair: str, now: float) -> Optional[float]:
+def _last_trade(pair: str, now: float, key: str = "") -> Optional[float]:
     """When a coin whose candles stop days ago last traded, asked of the vendor (one quote read, on the refresh's own
-    thread), or None: it traded within `MAX_GAP_DAYS`, or nobody can say.
+    thread), or None: it traded within `MAX_GAP_DAYS`, or nobody can say (a refused read: `key`'s is to be made again).
     ⭐ (2026-12-27) 249 of FMP's 1,992 coins had stopped trading and their daily and 5-minute charts said nobody carries them,
     beside a header that said "Last traded 38 days ago". The coin's own last trade tells the two cases apart: it stopped
     (its history is the chart, up to that day), or it trades on and the vendor's candles are behind (still not served)."""
     if gecko_id(pair):
         return None
     at = _num((_read_quote(pair, now) or {}).get("as_of"))
+    if pair + "?" in _refused:
+        _refused.add(key or pair)
     return at if at is not None and 0 < at < now - MAX_GAP_DAYS * DAY_S else None
 
 
@@ -1225,6 +1240,7 @@ def _refresh(pair: str) -> bool:
     """One vendor read for `pair` -> memory + disk. False when it got nothing (recorded and
     logged by name; the copy held stays in place)."""
     now = _now()
+    _note_read(pair)
     try:
         entry = _build(pair, _entry(pair), now)
     except Exception as e:                        # noqa: BLE001 - never out of a worker thread
@@ -1294,6 +1310,8 @@ def _refresh_due(pair: str, saved_at, now: float, ttl: float = TTL_S) -> bool:
     if gecko_id(pair.partition("@")[0]):          # CoinGecko's candles cost credits: read when a new one can be there
         from api.services import crypto_gecko
         ttl, retry = crypto_gecko.ttl(pair, saved_at, now), crypto_gecko.RETRY_S if not pair.endswith("@1") else 10
+    elif saved_at is None and pair in _refused:
+        retry = REFUSED_RETRY_S
     if failed is not None and now - failed < retry:
         return False
     return saved_at is None or now - float(saved_at) > ttl
@@ -1361,6 +1379,7 @@ def _read_intraday(pair: str, tf: str, frm: Optional[str] = None,
         return crypto_gecko.read_candles(pair, tf)
     from api.services import fmp_client
     interval, step = INTRADAY[tf][0], INTRADAY[tf][1]
+    _note_read(_ikey(pair, tf))
     try:
         raw = fmp_client.get_crypto_intraday(_info(pair)["fmp"], interval, frm, to,
                                              timeout=FMP_TIMEOUT_S).value
@@ -1369,6 +1388,7 @@ def _read_intraday(pair: str, tf: str, frm: Optional[str] = None,
     except Exception as e:                        # noqa: BLE001 - recorded, the copy held stays
         logger.warning("[crypto_bars] FMP %s %s %s..%s failed: %s", interval, pair, frm, to,
                        type(e).__name__)
+        _note_read(_ikey(pair, tf), e)
         return None
     if not isinstance(raw, list):
         logger.warning("[crypto_bars] FMP %s %s: no list", interval, pair)
@@ -1477,7 +1497,7 @@ def _refresh_intraday(pair: str, tf: str) -> bool:
                 deep_at = held_deep
         new = _read_intraday(pair, tf, frm, to)
         if new == {} and not (held or {}).get("series"):
-            ended = _last_trade(pair, now)        # FMP's default depth is counted back from today
+            ended = _last_trade(pair, now, key)   # FMP's default depth is counted back from today
             if ended is not None:
                 day = _dt.datetime.fromtimestamp(ended, _zone()).date()
                 new = _read_intraday(pair, tf, (day - _dt.timedelta(days=INTRADAY[tf][3])).isoformat(), day.isoformat())
@@ -1602,7 +1622,7 @@ def _serve_intraday(pair: str, tf: str, bars, since, to, viewed: bool = True) ->
         _kick_job(key, lambda: _refresh_intraday(pair, tf))
     if not entry:
         with _lock:
-            building = key in _inflight
+            building = key in _inflight or key in _refused
         if building:
             return 503, {**head, "bars": [], "error": "warming"}
         entry = _ientry(pair, tf)
@@ -1995,7 +2015,8 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None, viewed: bool = Tru
                           contract's identity fields;
       200 no_data         a timeframe not served for a pair (`timeframe_not_carried`), or
                           nothing stored and the newest read got nothing (`no_provider_data`);
-      503 error: warming  nothing stored yet and the one background build is running: ask again.
+      503 error: warming  nothing stored yet and the one background build is running, or the vendor refused it
+                          (`_refused`): ask again.
 
     `viewed` False: the server reads them for itself (`held_candles`), so the pair does not join the one-second feed.
     """
@@ -2015,7 +2036,7 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None, viewed: bool = Tru
         _kick(pair)
     if not entry:
         with _lock:
-            building = pair in _inflight
+            building = pair in _inflight or pair in _refused
         if building:
             return 503, {**head, "bars": [], "error": "warming"}
         entry = _entry(pair)                      # the build may have landed just now
@@ -2422,10 +2443,12 @@ def _read_quote(pair: str, now: float) -> Optional[dict]:
         from api.services import crypto_gecko
         return crypto_gecko.read_now(pair)
     from api.services import fmp_client
+    _note_read(pair + "?")
     try:
         res = fmp_client.get_crypto_quote(_info(pair)["fmp"], timeout=QUOTE_TIMEOUT_S)
     except Exception as e:                        # noqa: BLE001 - recorded by the caller
         logger.warning("[crypto_bars] FMP quote %s failed: %s", pair, type(e).__name__)
+        _note_read(pair + "?", e)
         return None
     rows = res.value
     q = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
@@ -2722,7 +2745,8 @@ def _fmp_quote(pair: str, wait: bool = True, kick: bool = True) -> dict:
         held = _quotes.get(pair)
     failed = _quote_failed_at.get(pair)
     age = None if not held else now - float(held.get("fetched_at") or 0)
-    retry_ok = failed is None or now - failed >= RETRY_S
+    refused = held is None and pair + "?" in _refused
+    retry_ok = failed is None or now - failed >= (REFUSED_RETRY_S if refused else RETRY_S)
     if (held is None or age > _quote_ttl(pair)) and retry_ok and kick:
         ev = _kick_quote(pair)
         if wait:
@@ -2735,7 +2759,7 @@ def _fmp_quote(pair: str, wait: bool = True, kick: bool = True) -> dict:
         p = _info(pair)
         return {"symbol": pair, "name": p["name"], "base": p["base"], "quote": p["quote"],
                 "price": None, "as_of": None, "fetched_at": None, **_sourced(pair),
-                "state": "failed" if failed is not None else "warming"}
+                "state": "failed" if failed is not None and pair + "?" not in _refused else "warming"}
     if failed is not None and failed >= float(held.get("fetched_at") or 0):
         state = "failed"
     else:
@@ -2764,6 +2788,7 @@ def _reset_for_tests() -> None:
         _quote_inflight.clear()
     stand_in(False)
     _failed_at.clear()
+    _refused.clear()
     _quote_failed_at.clear()
     _deep_floor.clear()
     _diverge.clear()
