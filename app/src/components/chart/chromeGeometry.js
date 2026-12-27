@@ -262,7 +262,7 @@ export function chromePlan(m) {
 }
 
 /** Clearance between the lookback bar and the volume pane's top border (owner 2026-12-27: "right above the border"). */
-export const LOOKBACK_INSET_PX = 4
+export const LOOKBACK_INSET_PX = 8
 
 /**
  * Is the lookback bar drawn over PRICE's pane (Volume directly under Price, or a single-pane chart)? The events'

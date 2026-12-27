@@ -6,7 +6,7 @@
 // the only symptom was a chart's date axis sitting behind the OS taskbar.
 
 export const FIXED_ROWS = 20   // the board is viewport-locked to this many rows
-export const MARGIN_Y = 6      // px gap between widgets vertically (0 when merged)
+export const MARGIN_Y = 8      // px gap between widgets vertically (0 when merged)
 export const BODY_PAD = 6      // px padding around the grid (0 when merged)
 
 /** Total height react-grid-layout will give the grid container for `rows` rows.
