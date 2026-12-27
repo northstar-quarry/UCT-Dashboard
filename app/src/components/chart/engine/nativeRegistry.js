@@ -1979,7 +1979,7 @@ const NATIVE_COMPUTE = {
   },
 
   // ── Phase C Task 14 ──
-  avwap: (bars, p) => ({ avwap: computeAVWAP(bars, p.anchor) }),
+  avwap: (bars, p, ctx) => ({ avwap: computeAVWAP(bars, p.anchor, isPairShaped(ctx?.sym)) }),
 
   atrBands: (bars, p) => {
     const raw = computeATRBands(bars, p.period, p.multiplier)
@@ -2125,7 +2125,12 @@ const NATIVE_COMPUTE = {
   atrPercent: (bars, p) => ({ atrPct: col(S.atrPercent(barsOf(bars), p.period), bars) }),
   adrPercent: (bars, p) => ({ adrPct: col(S.adrPercent(barsOf(bars), p.period), bars) }),
   // Annualised from the bars' own spacing (`periodsPerYearOf`), never from a ctx.
-  historicalVolatility: (bars, p) => ({ hv: col(S.historicalVolatility(barsOf(bars), p.period), bars) }),
+  // A coin trades every day of the year, so its daily series is annualised by 365.
+  historicalVolatility: (bars, p, ctx) => {
+    const perYear = S.periodsPerYearOf(barsOf(bars))
+    const coinDaily = perYear === S.HV_PERIODS_PER_YEAR.D && isPairShaped(ctx?.sym)
+    return { hv: col(S.historicalVolatility(barsOf(bars), p.period, coinDaily ? 365 : perYear), bars) }
+  },
   squeeze: (bars, p) => {
     const r = S.squeeze(barsOf(bars), p.period, p.bbMult, p.kcMult)
     const state = r.on.map((v) => (Number.isFinite(v) ? 0 : NaN))

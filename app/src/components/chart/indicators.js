@@ -1086,6 +1086,12 @@ function etParts(t) {
   return { y, m, d, wd }
 }
 
+/** The same parts in UTC: a coin's day, week, month and year begin at 00:00 UTC, as its candles do (2026-12-26). */
+function utcParts(t) {
+  const at = new Date(t * 1000)
+  return { y: at.getUTCFullYear(), m: at.getUTCMonth() + 1, d: at.getUTCDate(), wd: at.getUTCDay() }
+}
+
 /**
  * The anchor bucket a bar falls in, as a string key.
  *
@@ -1099,8 +1105,8 @@ function etParts(t) {
  * plain civil arithmetic (`Date.UTC` on the already-resolved y/m/d), so it
  * cannot re-enter a timezone and pick up an offset a second time.
  */
-function etAnchorKey(t, anchor) {
-  const { y, m, d, wd } = etParts(t)
+function etAnchorKey(t, anchor, utcDay = false) {
+  const { y, m, d, wd } = utcDay ? utcParts(t) : etParts(t)
   if (anchor === 'session') return `${y}-${m}-${d}`
   if (anchor === 'month') return `${y}-${m}`
   if (anchor === 'quarter') return `${y}-Q${Math.floor((m - 1) / 3) + 1}`
@@ -1129,9 +1135,10 @@ function etAnchorKey(t, anchor) {
  * @param {Array}  bars   `[{t,o,h,l,c,v}]`, `t` in UNIX SECONDS
  * @param {string|number} anchor one of `AVWAP_ANCHORS`, or a unix-seconds
  *   INSTANT — see the numeric branch below
+ * @param {boolean} utcDay a coin's bars: the calendar anchors are UTC's, as `computeVWAP`'s are
  * @returns {Array} `[{time, value}]`, NaN-padded, aligned to `bars`
  */
-export function computeAVWAP(bars, anchor = 'session') {
+export function computeAVWAP(bars, anchor = 'session', utcDay = false) {
   if (!bars?.length) return []
   // ⭐ A NUMBER IS AN INSTANT, AND IT IS THE ONE ANCHOR A CLOSED-TABLE FORMULA
   // CAN SPELL. `closedTable.json` has exactly two argument kinds, `series` and
@@ -1192,7 +1199,7 @@ export function computeAVWAP(bars, anchor = 'session') {
       if (hour === memoHour) {
         key = memoKey
       } else {
-        key = etAnchorKey(bar.t, anchor)
+        key = etAnchorKey(bar.t, anchor, utcDay)
         memoHour = hour; memoKey = key
       }
     }

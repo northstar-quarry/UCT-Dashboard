@@ -62,3 +62,24 @@ describe('a coin’s session VWAP', () => {
     expect(computeFor(def, bars, {}, { sym: 'NVDA', tf: '60' }).vwap[4]).toBe(30)
   })
 })
+
+describe('indicators that ask what a day or a year is', () => {
+  const defOf = (id) => (Array.isArray(NATIVE_DEFS) ? NATIVE_DEFS : Object.values(NATIVE_DEFS)).find((d) => d.id === id)
+  it('anchored VWAP: a coin’s day and week begin at 00:00 UTC, a stock’s at New York’s midnight', () => {
+    const monday = Date.UTC(2026, 11, 14) / 1000
+    const bars = [[-2, 100], [-1, 100], [0, 10], [1, 20], [6, 30]].map(([h, p]) => ({ t: monday + h * 3600, o: p, h: p, l: p, c: p, v: 5 }))
+    for (const anchor of ['session', 'week']) {
+      expect(computeFor(defOf('avwap'), bars, { anchor }, { sym: 'ETHUSD', tf: '60' }).avwap[4]).toBeCloseTo(20, 9)
+      expect(computeFor(defOf('avwap'), bars, { anchor }, { sym: 'NVDA', tf: '60' }).avwap[4]).toBe(30)
+    }
+  })
+  it('historical volatility: a coin’s daily candles are 365 a year, its weekly ones still 52', () => {
+    const bars = (step) => Array.from({ length: 60 }, (_, i) => {
+      const c = 100 + Math.sin(i) * 5
+      return { t: new Date(Date.UTC(2026, 0, 1) + i * step * 86400000).toISOString().slice(0, 10), o: c, h: c, l: c, c, v: 1 }
+    })
+    const hv = (sym, step) => computeFor(defOf('historicalVolatility'), bars(step), {}, { sym, tf: step === 1 ? 'D' : 'W' }).hv[59]
+    expect(hv('ETHUSD', 1) / hv('NVDA', 1)).toBeCloseTo(Math.sqrt(365 / 252), 9)
+    expect(hv('ETHUSD', 7)).toBe(hv('NVDA', 7))
+  })
+})
