@@ -166,3 +166,38 @@ def facts_for(symbols, fields) -> Dict[str, dict]:
         if row:
             out[s] = {f: row.get(f) for f in fields}
     return out
+
+
+def company(sym) -> Optional[dict]:
+    """The Company panel's facts for a coin (`/api/fundamentals`, `/api/fundamentals-full`), or None for anything else (the
+    caller's own path, unchanged). A coin has no earnings, float or filings: its card says what it does have."""
+    pair = _pair(sym)
+    if pair is None:
+        return None
+    from api import crypto_bars
+    from api.services import crypto_markets
+    row = crypto_markets.held_row(pair) or {}
+    snap = crypto_bars.stock_facts("snapshot", pair)
+    bars = _daily(pair)
+    facts, r = column_facts(pair), returns(pair)
+    year = bars[-YEAR:] if len(bars) >= YEAR else []
+    high, low = (max(b["h"] for b in year), min(b["l"] for b in year)) if year else (None, None)
+    cap, at = row.get("market_cap"), row.get("price")
+    return {"symbol": pair, "asset_class": "crypto", "status": "ready", "name": snap["name"], "rank": row.get("rank"),
+            "market_cap": snap["metrics"].get("market_cap"), "supply": cap / at if cap and at else None,
+            "price": bars[-1]["c"] if bars else None, "fifty_two_week_high": high, "fifty_two_week_low": low,
+            "week52_high": high, "week52_low": low, "avg_dollar_vol": facts.get("dollar_vol_30d"),
+            "changes": {"1w": r["1w"], "1m": r["1m"], "3m": r["3m"], "ytd": r["ytd"], "1y": facts.get("chg_pct_1y")},
+            "rsi14": facts.get("rsi14"), "adr_pct": facts.get("adr_pct"), "pct_vs_sma50": facts.get("pct_vs_sma50"),
+            "pct_vs_sma200": facts.get("pct_vs_sma200")}
+
+
+def peers(sym, n: int) -> Optional[dict]:
+    """The coins beside this one: the biggest others, biggest first. None for anything that is not a coin."""
+    pair = _pair(sym)
+    if pair is None:
+        return None
+    from api.services import crypto_markets
+    crypto_markets.held_row(pair)                  # the list, from this disk when memory holds none
+    return {"seed": pair, "group_id": "crypto", "group_name": "Crypto", "source": "crypto",
+            "peers": [{"sym": p} for p in crypto_markets.top_pairs(n + 1) if p != pair][:n]}

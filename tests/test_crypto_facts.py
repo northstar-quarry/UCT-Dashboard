@@ -94,3 +94,25 @@ def test_with_no_candles_every_number_is_a_dash(coin):
     coin["D"], coin["60"] = [], []
     assert cf.returns(PAIR)["30d"] is None and cf.facts_for([PAIR], ["rsi14"]) == {}
     assert cf.meta(PAIR)["avg_vol_30d"] is None
+
+
+def test_the_company_card_of_a_coin_asks_nothing_of_a_stock_vendor(coin, monkeypatch):
+    from api.routers import fundamentals
+    from api.services import crypto_markets, groups
+    from api.services.stock_brief import service as brief
+    asked = []
+    for mod, name in ((fundamentals, "get_fundamentals"), (fundamentals, "_fundamentals_payload"), (brief, "_gen_async"),
+                      (brief, "_compute_stats"), (brief, "_earnings"), (groups, "resolve_primary_theme")):
+        monkeypatch.setattr(mod, name, lambda *a, _n=name, **k: asked.append(_n) or {})
+    monkeypatch.setattr(crypto_markets, "top_pairs", lambda n: ["BTCUSD", PAIR, "SOLUSD", "XRPUSD"][:n])
+    card = fundamentals.get_fundamentals_full(PAIR)
+    year = coin["D"][-365:]
+    assert card["asset_class"] == "crypto" and card["market_cap"] == "$200.00B" and card["supply"] == 1.0e8
+    assert card["fifty_two_week_high"] == max(b["h"] for b in year) and card["price"] == year[-1]["c"]
+    assert card["changes"]["1m"] == cf.returns(PAIR)["30d"] and card["avg_dollar_vol"] > 0
+    assert fundamentals.get_fundamentals_endpoint(PAIR) == card
+    assert brief.brief(PAIR)["status"] == "ready" and brief.brief(PAIR)["earnings"] == []
+    assert [p["sym"] for p in groups.resolve_peers(PAIR, 3)["peers"]] == ["BTCUSD", "SOLUSD", "XRPUSD"]
+    assert asked == []
+    fundamentals.get_fundamentals_full("NVDA")
+    assert asked == ["get_fundamentals"]
