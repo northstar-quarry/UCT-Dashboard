@@ -40,7 +40,7 @@ def test_the_engine_serves_exactly_b1s_spellings():
     served = _js_object_keys("BREADTH_SPELLINGS")
     assert {f"USI:{t}" for t in served} == set(pb.SPELLINGS)
     aliases = re.search(r"export const BREADTH_ALIASES = Object\.freeze\(\{(.*?)\}\)", JS, re.S).group(1)
-    js_aliases = dict(re.findall(r"(\w+): '([A-Z.]+)'", aliases))
+    js_aliases = dict(re.findall(r"'?([A-Z][A-Z.]*)'?: '([A-Z.]+)'", aliases))
     b1_usi_aliases = {k[4:]: v[4:] for k, v in pb.ALIASES.items() if k.startswith("USI:")}
     assert js_aliases == b1_usi_aliases
     # nothing B1 does not hold is served by the engine
@@ -62,7 +62,7 @@ def test_the_breadth_rows_name_b1s_door_and_are_pending():
 
 def test_new_highs_and_lows_are_our_own_series():
     assert pb.resolve("USI:HIGN")["metric"] == "new_52w_highs" and pb.resolve("USI:LOWQ")["universe"] == "nasdaq"
-    assert set(m for _, m in pb.SPELLINGS.values()) <= set(pb.WHAT)
+    assert all(m in pb.WHAT or m in pb._VOLUME or m.startswith("above_") for _, m in pb.SPELLINGS.values())
     assert all(WITNESSES["rows"][k].get("ruled") for k in ("USI:HIGN", "USI:LOWN", "USI:HIGQ", "USI:LOWQ", "USI:ADV"))
 
 

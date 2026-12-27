@@ -10,8 +10,7 @@
 //     Breadth V1 authority: NYSE from 2009-06-11, Nasdaq from 2008-01-02). Each is a witness row of kind `breadth` in
 //     `requestWitnesses.json` (`breadthWitnessRow`, railed equal), so it is served ONLY once a TradingView capture
 //     witnesses its alignment (Q-T4-B1), exactly as `SP:SPX` was (RS RATING L1b). Until then it is refused by name.
-//   * WHAT IS REFUSED BY NAME, from the spelling alone (`breadthStaticRefusal`): up / down / total volume (UCT holds no
-//     volume breadth: unit B3), another exchange's counts (AMEX, Arca, the US composite, the Dow), TICK / TRIN, any other
+//   * WHAT IS REFUSED BY NAME, from the spelling alone (`breadthStaticRefusal`): another exchange's volume or counts (AMEX, Arca, the US composite, the Dow), TICK / TRIN, any other
 //     `USI:` series, and a spread of several spellings in one string (TradingView's built-in Advance Decline Line).
 //   * WHERE THE ROWS COME FROM: ONE door, `GET /api/pine/breadth/<spelling>` (B1, `breadthSupply.js`), under the chart's
 //     secondary key `USI~<SPELLING>` (`breadthKeyOf`). ⛔ Never `/api/bars`, never the exchange lookup, never the symbol
@@ -94,6 +93,51 @@ export const BREADTH_SPELLINGS = Object.freeze({
   LOWN: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'new_52w_lows', what: 'new 52-week lows' }),
   HIGQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'new_52w_highs', what: 'new 52-week highs' }),
   LOWQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'new_52w_lows', what: 'new 52-week lows' }),
+  // ⭐ (owner 2026-12-26) volume breadth and the shares above a moving average: made by the breadth creation engine
+  // (`api/services/breadth_house.py`) or already stored (`breadth_symbols.py`: `US:A50`, `NASDAQ:A200`, `US:ADV`)
+  'ADVN.US': Object.freeze({ exchange: 'US', universe: 'us', metric: 'advancing', what: 'advancing issues' }),
+  'DECL.US': Object.freeze({ exchange: 'US', universe: 'us', metric: 'declining', what: 'declining issues' }),
+  NYHL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'net_new_highs', what: 'new 52-week highs less new lows', closeOnly: true }),
+  UVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'up_volume', what: 'up volume', closeOnly: true }),
+  DVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'down_volume', what: 'down volume', closeOnly: true }),
+  TVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'total_volume', what: 'total volume', closeOnly: true }),
+  VOLD: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'net_volume', what: 'up volume less down volume', closeOnly: true }),
+  UVOLQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'up_volume', what: 'up volume', closeOnly: true }),
+  DVOLQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'down_volume', what: 'down volume', closeOnly: true }),
+  TVOLQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'total_volume', what: 'total volume', closeOnly: true }),
+  VOLDQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'net_volume', what: 'up volume less down volume', closeOnly: true }),
+  'UPVOL.US': Object.freeze({ exchange: 'US', universe: 'us', metric: 'up_volume', what: 'up volume', closeOnly: true }),
+  'DNVOL.US': Object.freeze({ exchange: 'US', universe: 'us', metric: 'down_volume', what: 'down volume', closeOnly: true }),
+  S5FD: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_5', what: '% above their 5-day average', closeOnly: true }),
+  S5TW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20', what: '% above their 20-day average', closeOnly: true }),
+  S5FI: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_50', what: '% above their 50-day average', closeOnly: true }),
+  S5OH: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_100', what: '% above their 100-day average', closeOnly: true }),
+  S5OF: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_150', what: '% above their 150-day average', closeOnly: true }),
+  S5TH: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_200', what: '% above their 200-day average', closeOnly: true }),
+  NDFD: Object.freeze({ exchange: 'Nasdaq-100', universe: 'ndx', metric: 'above_5', what: '% above their 5-day average', closeOnly: true }),
+  NDTW: Object.freeze({ exchange: 'Nasdaq-100', universe: 'ndx', metric: 'above_20', what: '% above their 20-day average', closeOnly: true }),
+  NDFI: Object.freeze({ exchange: 'Nasdaq-100', universe: 'ndx', metric: 'above_50', what: '% above their 50-day average', closeOnly: true }),
+  NDOH: Object.freeze({ exchange: 'Nasdaq-100', universe: 'ndx', metric: 'above_100', what: '% above their 100-day average', closeOnly: true }),
+  NDOF: Object.freeze({ exchange: 'Nasdaq-100', universe: 'ndx', metric: 'above_150', what: '% above their 150-day average', closeOnly: true }),
+  NDTH: Object.freeze({ exchange: 'Nasdaq-100', universe: 'ndx', metric: 'above_200', what: '% above their 200-day average', closeOnly: true }),
+  DIFD: Object.freeze({ exchange: 'Dow', universe: 'dow', metric: 'above_5', what: '% above their 5-day average', closeOnly: true }),
+  DITW: Object.freeze({ exchange: 'Dow', universe: 'dow', metric: 'above_20', what: '% above their 20-day average', closeOnly: true }),
+  DIFI: Object.freeze({ exchange: 'Dow', universe: 'dow', metric: 'above_50', what: '% above their 50-day average', closeOnly: true }),
+  DIOH: Object.freeze({ exchange: 'Dow', universe: 'dow', metric: 'above_100', what: '% above their 100-day average', closeOnly: true }),
+  DIOF: Object.freeze({ exchange: 'Dow', universe: 'dow', metric: 'above_150', what: '% above their 150-day average', closeOnly: true }),
+  DITH: Object.freeze({ exchange: 'Dow', universe: 'dow', metric: 'above_200', what: '% above their 200-day average', closeOnly: true }),
+  NCFD: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'above_5', what: '% above their 5-day average' }),
+  NCTW: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'above_20', what: '% above their 20-day average', closeOnly: true }),
+  NCFI: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'above_50', what: '% above their 50-day average' }),
+  NCOH: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'above_100', what: '% above their 100-day average' }),
+  NCOF: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'above_150', what: '% above their 150-day average', closeOnly: true }),
+  NCTH: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'above_200', what: '% above their 200-day average' }),
+  MMFD: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_5', what: '% above their 5-day average' }),
+  MMTW: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_20', what: '% above their 20-day average', closeOnly: true }),
+  MMFI: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_50', what: '% above their 50-day average' }),
+  MMOH: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_100', what: '% above their 100-day average' }),
+  MMOF: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_150', what: '% above their 150-day average', closeOnly: true }),
+  MMTH: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_200', what: '% above their 200-day average' }),
 })
 /** The short spellings TradingView may answer as a long one (U05/U06, U09/U10 of the probe): each its own witness row,
  *  reading its long spelling's rows (one fetch), served only once the capture shows TradingView answers them alike. */
@@ -108,6 +152,13 @@ export const BREADTH_NAMES = Object.freeze({
   'UNCH.NQ': 'UNCH.NQ', 'INDEX:UNCQ': 'UNCH.NQ', 'INDEX:ADDQ': 'ADDQ',
   'INDEX:HIGN': 'HIGN', 'INDEX:MAHN': 'HIGN', 'INDEX:LOWN': 'LOWN', 'INDEX:MALN': 'LOWN',
   'INDEX:HIGQ': 'HIGQ', 'INDEX:MAHQ': 'HIGQ', 'INDEX:LOWQ': 'LOWQ', 'INDEX:MALQ': 'LOWQ',
+  // ⛔ a bare `DVOL` is a US listed fund, and is that fund
+  'INDEX:NYHL': 'NYHL', 'UVOL': 'UVOL', 'INDEX:NVLU': 'UVOL', 'INDEX:NVLD': 'DVOL', 'TVOL': 'TVOL', 'VOLD': 'VOLD', 'UVOLQ': 'UVOLQ', 'DVOLQ': 'DVOLQ', 'TVOLQ': 'TVOLQ', 'VOLDQ': 'VOLDQ', 'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ', 'UPVOL.US': 'UPVOL.US', 'DNVOL.US': 'DNVOL.US', 'ADVN.US': 'ADVN.US', 'DECL.US': 'DECL.US',
+  'S5FD': 'S5FD', 'INDEX:S5FD': 'S5FD', 'S5TW': 'S5TW', 'INDEX:S5TW': 'S5TW', 'S5FI': 'S5FI', 'INDEX:S5FI': 'S5FI', 'S5OH': 'S5OH', 'INDEX:S5OH': 'S5OH', 'S5OF': 'S5OF', 'INDEX:S5OF': 'S5OF', 'S5TH': 'S5TH', 'INDEX:S5TH': 'S5TH',
+  'NDFD': 'NDFD', 'INDEX:NDFD': 'NDFD', 'NDTW': 'NDTW', 'INDEX:NDTW': 'NDTW', 'NDFI': 'NDFI', 'INDEX:NDFI': 'NDFI', 'NDOH': 'NDOH', 'INDEX:NDOH': 'NDOH', 'NDOF': 'NDOF', 'INDEX:NDOF': 'NDOF', 'NDTH': 'NDTH', 'INDEX:NDTH': 'NDTH',
+  'DIFD': 'DIFD', 'INDEX:DIFD': 'DIFD', 'DITW': 'DITW', 'INDEX:DITW': 'DITW', 'DIFI': 'DIFI', 'INDEX:DIFI': 'DIFI', 'DIOH': 'DIOH', 'INDEX:DIOH': 'DIOH', 'DIOF': 'DIOF', 'INDEX:DIOF': 'DIOF', 'DITH': 'DITH', 'INDEX:DITH': 'DITH',
+  'NCFD': 'NCFD', 'INDEX:NCFD': 'NCFD', 'NCTW': 'NCTW', 'INDEX:NCTW': 'NCTW', 'NCFI': 'NCFI', 'INDEX:NCFI': 'NCFI', 'NCOH': 'NCOH', 'INDEX:NCOH': 'NCOH', 'NCOF': 'NCOF', 'INDEX:NCOF': 'NCOF', 'NCTH': 'NCTH', 'INDEX:NCTH': 'NCTH',
+  'MMFD': 'MMFD', 'INDEX:MMFD': 'MMFD', 'MMTW': 'MMTW', 'INDEX:MMTW': 'MMTW', 'MMFI': 'MMFI', 'INDEX:MMFI': 'MMFI', 'MMOH': 'MMOH', 'INDEX:MMOH': 'MMOH', 'MMOF': 'MMOF', 'INDEX:MMOF': 'MMOF', 'MMTH': 'MMTH', 'INDEX:MMTH': 'MMTH',
 })
 /** The spellings no capture witnesses that this ruling serves (`requestWitnesses.json`, `ruled`). */
 export const BREADTH_RULING = 'owner 2026-12-26: UCT\'s own series stands in, labelled UCT breadth data'
@@ -117,13 +168,15 @@ export function breadthNamed(venue, ticker) {
   const k = `${v ? `${v}:` : ''}${String(ticker == null ? '' : ticker).trim().toUpperCase()}`
   return Object.hasOwn(BREADTH_NAMES, k) ? BREADTH_NAMES[k] : null
 }
-export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', ADVQ: 'ADVN.NQ', DECLQ: 'DECL.NQ' })
+export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', ADVQ: 'ADVN.NQ', DECLQ: 'DECL.NQ',
+  'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ' })
 /** UCT's first session per exchange (Exchange Breadth V1). A bar before it is withheld by name, per bar. */
-export const BREADTH_COVERAGE_FROM = Object.freeze({ NYSE: '2009-06-11', Nasdaq: '2008-01-02' })
+export const BREADTH_COVERAGE_FROM = Object.freeze({ NYSE: '2009-06-11', Nasdaq: '2008-01-02', US: '2008-01-02',
+  'S&P 500': '2008-01-02', 'Nasdaq-100': '2008-01-02', Dow: '2008-02-19' })
 
 // ─── the refusals, from the spelling alone ───────────────────────────────────────────────────────────────────────
 
-const VOLUME = /^(?:[UDT]VOL[A-Z]{0,2}|VOL[A-Z]{0,3})(?:\.[A-Z]{2})?$|^(?:[UDT]VOL|VOLD)/
+const VOLUME = /^(?:UP|DN|U|D|T)VOL|^VOL/
 const TICK_TRIN = /^(?:TICK|TRIN|TIKI|TICKQ|TRINQ)/
 /** Another exchange's counts: a two-letter suffix other than `.NY` / `.NQ`, or the A-suffixed (AMEX) short forms. */
 const OTHER_EXCHANGE = /^(?:ADVN|DECL|DECN|UNCH|ADV|DEC|ADD)(?:\.(?!NY$|NQ$)[A-Z]{2}|A)$/
@@ -164,9 +217,9 @@ export function breadthStaticRefusal(ticker, codes) {
   if (isBreadthTicker(t)) return null
   const s = `\`USI:${t}\``
   if (VOLUME.test(t)) {
-    return { code: codes.BREADTH_NOT_HELD, reason: `${s} is an exchange's up, down or total VOLUME breadth series, which `
-      + 'UCT does not hold (a formula reads UCT\'s own up and down volume over its breadth universe, `VOL:UVOL` and '
-      + '`VOL:DVOL`, UCT\'s count, not the exchange\'s), so what this indicator draws from it is not computed.' }
+    return { code: codes.BREADTH_NOT_HELD, reason: `${s} is an exchange's up, down or total VOLUME breadth series which `
+      + 'UCT does not count: it counts the up, down and total volume of NYSE and Nasdaq (`USI:UVOL`, `USI:UVOLQ`) and of all US '
+      + 'stocks (`USI:UPVOL.US`), so what this indicator draws from it is not computed.' }
   }
   if (TICK_TRIN.test(t)) {
     return { code: codes.BREADTH_NOT_HELD, reason: `${s} is an exchange's TICK or TRIN series, which UCT does not hold (a `
@@ -179,7 +232,7 @@ export function breadthStaticRefusal(ticker, codes) {
       + 'this indicator draws from it is not computed.' }
   }
   return { code: codes.BREADTH_UNKNOWN, reason: `${s} is not a breadth series UCT serves (UCT serves NYSE and Nasdaq `
-    + 'advancing, declining and unchanged issues, `USI:ADD` and `USI:ADDQ`), so what this indicator draws from it is not '
+    + 'advancing, declining and unchanged issues, new highs and lows, and up and down volume), so what this indicator draws from it is not '
     + 'computed.' }
 }
 
@@ -229,13 +282,31 @@ export const recordLabel = (r) => (recordCode(r) === BREADTH_BEFORE_RECORD_CODE 
 
 /** The member's note for a script that reads a breadth spelling (one per spelling, `symbolSubstitution.js`). */
 const METRIC_SAID = Object.freeze({ add: 'that closed up, less the count that closed down', advancing: 'that closed up', declining: 'that closed down',
-  unchanged: 'that closed unchanged', new_52w_highs: 'that traded above their 52-week high', new_52w_lows: 'that traded below their 52-week low' })
+  unchanged: 'that closed unchanged',
+  net_new_highs: 'that traded above their 52-week high, less the count that traded below their 52-week low', new_52w_highs: 'that traded above their 52-week high', new_52w_lows: 'that traded below their 52-week low' })
+const VOLUME_SAID = Object.freeze({ up_volume: 'that closed up', down_volume: 'that closed down', total_volume: 'in all',
+  net_volume: 'that closed up, less the shares of those that closed down' })
+const ABOVE_WHOSE = Object.freeze({ 'S&P 500': 'the S&P 500\'s members that day', 'Nasdaq-100': 'the Nasdaq-100\'s members that day',
+  Dow: 'the Dow\'s members that day', Nasdaq: 'Nasdaq-listed common stocks and ADRs', US: 'US-listed common stocks and ADRs' })
+const CLOSE_ONLY = (spec, said) => (spec && spec.closeOnly ? ` \`${said}\` holds each session's close only; its open, high and `
+  + 'low read `na`.' : '')
 export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
   const t = String(ticker).trim().toUpperCase()
   const named = venue === BREADTH_VENUE ? null : breadthNamed(venue, t)
   const base = named || breadthBaseOf(t)
   const said = venue ? `${venue}:${t}` : t
   const spec = base ? BREADTH_SPELLINGS[base] : null
+  const above = spec ? /^above_(\d+)$/.exec(spec.metric) : null
+  if (above) {
+    return `This script reads \`${said}\`. It uses UCT breadth data (our own calculation), not TradingView's figures: the share of `
+      + `${ABOVE_WHOSE[spec.exchange]} whose price is above their own ${above[1]}-day simple average, so the values differ a little.`
+      + CLOSE_ONLY(spec, said)
+  }
+  if (spec && VOLUME_SAID[spec.metric]) {
+    return `This script reads \`${said}\`. It uses ${BREADTH_DATA_WORDS}: the shares traded that session in ${spec.exchange}-listed `
+      + `operating companies (common stock and ADRs) ${VOLUME_SAID[spec.metric]}, where the exchange's figure also holds preferreds, `
+      + `funds and other issues, so the values differ from TradingView's on every bar.${CLOSE_ONLY(spec, said)}`
+  }
   const what = spec ? `the session's count of ${spec.exchange}-listed operating companies (common stock and ADRs) `
     + `${METRIC_SAID[spec.metric]}` : 'UCT\'s own breadth count'
   const gap = !named && base && base === t ? BREADTH_DIVERGENCE[base] : null
@@ -249,7 +320,7 @@ export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
       + `${gap.medianIssues.toLocaleString('en-US')} issues (${gap.medianPct}%)${since}.`
   return `This script reads \`${said}\`. It uses ${BREADTH_DATA_WORDS}: ${what}, where the exchange's count also holds `
     + `preferreds, funds and other issues, so the values differ from TradingView's on every bar.${sized}`
-    + `${spec && spec.closeOnly ? ` \`${said}\` holds each session's close only; its open, high and low read \`na\`.` : ''}`
+    + `${CLOSE_ONLY(spec, said)}`
 }
 
 // ─── the witness rows (railed equal to `requestWitnesses.json`) ───────────────────────────────────────────────────

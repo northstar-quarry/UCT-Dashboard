@@ -201,12 +201,12 @@ describe('⭐⭐ review L5 — a spelling the host cannot turn into a listing: O
 })
 
 describe('⭐ review L6 — only a real breadth spelling gets the breadth sentence', () => {
-  it('TICK, TICK.NY and USI:UVOL are breadth; DECKXX, ADDYYX and TSX:ADDYY are not', () => {
+  it('TICK, TICK.NY and USI:UPVOL.AM are breadth; DECKXX, ADDYYX and TSX:ADDYY are not', () => {
     // (owner 2026-12-26: ADVN and USI:ADDQ are served from UCT's own counts, `requestBreadth.test.js`)
     expect(staticallyUnservable('TICK', '').reason).toMatch(/breadth/)
     expect(staticallyUnservable('TICK.NY', '').reason).toMatch(/breadth/)
     // (B2 W-B1, 2026-11-22: USI:ADD is witnessed and served, so it is refused by no sentence; the volume does)
-    expect(spellingUnservable('USI:UVOL').reason).toMatch(/breadth/)
+    expect(spellingUnservable('USI:UPVOL.AM').reason).toMatch(/breadth/)
     expect(spellingUnservable('USI:ADD')).toBeFalsy()
     for (const [t, v] of [['DECKXX', ''], ['ADDYYX', '']]) {
       const why = staticallyUnservable(t, v)

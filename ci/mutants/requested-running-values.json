@@ -550,6 +550,33 @@
       "to": "if (false) unrecorded",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.e55NamedGaps.test.js",
       "expectRed": "mcclellan-indicators-rddt"
+    },
+    {
+      "id": "RV63",
+      "mutant": "a series the breadth engine has not built is kept six hours as an empty one",
+      "file": "api/services/pine_breadth.py",
+      "from": "(TTL_S if rows else EMPTY_TTL_S)",
+      "to": "TTL_S",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k asked_for_again_soon",
+      "expectRed": "asked_for_again_soon"
+    },
+    {
+      "id": "RV64",
+      "mutant": "an unfinished day of a stored breadth series is kept",
+      "file": "api/services/pine_breadth.py",
+      "from": "(b[\"t\"] < today or (b[\"t\"] == today and now.hour >= 17))",
+      "to": "True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k reads_the_series_uct_holds",
+      "expectRed": "reads_the_series_uct_holds"
+    },
+    {
+      "id": "RV65",
+      "mutant": "net volume leaves the down volume out",
+      "file": "api/services/pine_breadth.py",
+      "from": "\"c\": up[r[\"d\"]] - r[\"c\"]} for r in _series_rows(series_of(universe, \"down_volume\")) if r[\"d\"] in up]",
+      "to": "\"c\": up[r[\"d\"]]} for r in _series_rows(series_of(universe, \"down_volume\")) if r[\"d\"] in up]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k reads_the_series_uct_holds",
+      "expectRed": "reads_the_series_uct_holds"
     }
   ]
 }

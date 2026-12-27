@@ -26,7 +26,7 @@ import {
 } from './otherSymbols'
 import {
   BREADTH_SPELLINGS, BREADTH_ALIASES, BREADTH_DAILY_ALIGNMENT, BREADTH_DATA_WORDS, breadthWitnessRow, breadthKeyOf,
-  BREADTH_DAILY_WITNESS, BREADTH_DIVERGENCE, BREADTH_RULING, BREADTH_NAMES, breadthNamed,
+  BREADTH_DAILY_WITNESS, BREADTH_DIVERGENCE, BREADTH_RULING, BREADTH_NAMES, breadthSourceNote, breadthNamed,
   isBreadthKey,
 } from './pineBreadth'
 import { SERIES_UNKNOWN_BEFORE_FIRST, SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE } from './ast/interpret'
@@ -132,12 +132,12 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
   })
 
   it('volume, TICK / TRIN: not held; another exchange; any other USI series; a spread', () => {
-    for (const t of ['UVOL', 'DVOL', 'UVOLQ', 'DVOLQ', 'TVOL', 'TVOLQ']) {
+    for (const t of ['UPVOL.AM', 'DNVOL.AX', 'UPVOL.DJ', 'UVOLA']) {
       expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_NOT_HELD })
       expect(spellingUnservable(`USI:${t}`).reason).toMatch(/VOLUME/)
     }
     expect(spellingUnservable('USI:TICK')).toMatchObject({ code: R.BREADTH_NOT_HELD })
-    for (const t of ['ADVN.AM', 'ADVN.US', 'ADVN.DJ', 'ADVN.AX', 'DECL.AM', 'ADVA', 'DECLA']) {
+    for (const t of ['ADVN.AM', 'ADVN.DJ', 'ADVN.AX', 'DECL.AM', 'ADVA', 'DECLA']) {
       expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_EXCHANGE })
     }
     for (const t of ['PCC', 'PC', 'OVSPX']) expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_UNKNOWN })
@@ -145,6 +145,17 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     expect(spellingUnservable(spread)).toMatchObject({ code: R.BREADTH_SPREAD })
     expect(spellingUnservable(spread).reason).toMatch(/read each with its own `request.security`/)
     expect(spellingUnservable('USI:ADVN.NY-USI:DECL.NY')).toMatchObject({ code: R.BREADTH_SPREAD })
+  })
+
+  it('⭐ (owner 2026-12-26) volume and the shares above an average say what they are, and that only the close is held', () => {
+    const v = breadthSourceNote('UVOL')
+    expect(v).toMatch(/the shares traded that session in NYSE-listed operating companies .* that closed up,/)
+    expect(v).toMatch(/holds each session's close only/)
+    const s = breadthSourceNote('S5FI', 'INDEX')
+    expect(s).toMatch(/`INDEX:S5FI`.*UCT breadth data.*the S&P 500's members that day whose price is above their own 50-day/)
+    expect(breadthSourceNote('MMTH', 'INDEX')).not.toMatch(/close only/) // a stored series holds its own open, high and low
+    expect(breadthNamed('', 'DVOL'), 'a listed fund').toBe(null)
+    expect(breadthNamed('INDEX', 'NVLD')).toBe('DVOL')
   })
 
   it('⭐ (owner 2026-12-26) a name our own series stands in for reads that series: bare, under INDEX, in one string or two', () => {
