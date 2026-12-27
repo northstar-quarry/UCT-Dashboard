@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, bootRows, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted, serverLacks, serverLacksWhy, packReopen, packStallFacts, packGrew } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, typedGap, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, bootRows, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted, serverLacks, serverLacksWhy, packReopen, packStallFacts, packGrew } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -419,11 +419,16 @@ const typeOut = (text, pace = PACE) => typeAt(text, pace, { send: sendKey, enter
 const enter = () => key('Enter', 'Enter', 13, String.fromCharCode(13))
 
 const typedSwitch = async (ctx, sym, held, { extra, at = ctx.typeAt, ids = ctx.ids } = {}) => {
+  // (design 6) THE TYPED GAP (lib.mjs typedGap): in a pair on one clock (--sync, the time box), a ticker the peer stamped first is
+  // typed TYPED_GAP_MS after the peer's stamp at the soonest, so the server's answer to the peer never warms this side's switch. The
+  // wait is before anything is armed: never timed. A stage that ends during it types nothing more.
+  let gap = null
+  if (SYNC && BOX) { gap = await typedGap({ dir: SYNC, slot: SLOT, sym, now: Date.now, sleep, stop: ending }); if (ending()) return null }
   const charts = await chartsNow(ctx, ids)
   const box = at === 'terminal' ? await centre('[data-testid="terminal-command"]') : await centre(ctx.sel(at))
   if (!box) throw new Error('nothing to type into')
   await clickAt(box.x, box.y, 120, 60); await sleep(250)
-  const x = { ...extra }
+  const x = { ...extra, ...(gap ? { typedGap: gap } : {}) }
   return doSwitch({ ctx, sym, held, trigger: 'typed', kind: 'typed', charts, extra: x, fire: async () => { x.typing = await typeOut(at === 'terminal' ? `${sym} GP` : sym) } })
 }
 let tfAt = 0
@@ -1078,6 +1083,9 @@ async function main() {
 // ── (--timebox) the boards by the clock: rounds of BOX_SEC s from one epoch (both sides of a pair hold it, --sync), each surface
 // its window of each round. A stage takes about as many tickers as its window can use (BOX_TICKER_SEC: the fastest seen, a
 // range-board ticker every ~10 s, a /charts switch every ~2.4 s) and gives back the rest; its walk stops at its window's end.
+// (design 6) Counted on the WINDOW's length (to the run's end at most), never the time left when the stage began: both sides take
+// the same tickers every round (design 5 took ceil(left / 2), and a stage begun a second later on one side took one fewer, so every
+// later round of the pair drove different tickers on its two sides).
 const BOX_TICKER_SEC = { charts: 2, range: 6 }, BOX_MIN_WINDOW_MS = 45000
 async function boxedRounds() {
   holding = true   // (the wait for the other side is a wait for its packs: the hard stop gives it --main-wait)
@@ -1100,7 +1108,7 @@ async function boxedRounds() {
     if (left < BOX_MIN_WINDOW_MS || (failed[w.s] || 0) >= 3) { await waitTill(end); continue }
     const before = recs.length
     STAGE_END = end
-    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; windowNow = w.start; await STAGE[w.s](Math.min(320, Math.ceil(left / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
+    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; windowNow = w.start; await STAGE[w.s](Math.min(320, Math.ceil((end - w.start) / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
       failed[w.s] = (failed[w.s] || 0) + 1; say(`   SURFACE ${w.s} stopped: ${e.message}`); notRun.set(w.s, e.message)
     } finally { STAGE_END = Infinity }
     meta.box.stages.push({ s: w.s, round: w.k + 1, from: Math.round((now - met.epoch) / 1000), to: Math.round((Date.now() - met.epoch) / 1000), rows: recs.length - before, failed: !!failed[w.s] })

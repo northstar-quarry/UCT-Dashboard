@@ -122,6 +122,13 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          `--pseudo-ab N [--seed S]` (an A/A folder): N pseudo-A/Bs of the A/A's pairs, each pair's two sides swapped by a coin
          flip, each read as an A/B (the noise of the folder's device, mix and design on file); prints the false-MORE rate overall
          and per tripwire. On a real A/A every MORE is a false one.
+  THE TYPED GAP (design 6, 2026-12-26; printed at design 5): a matched typed ticker (typed and scored on both sides of a pair)
+         whose two switches were under TYPED_CLOSE_S apart was timed with the other build's request warming the server for the
+         side that typed it second (design 5: the second typist painted faster within 4 s of the first, median ln -0.41 / -0.69 /
+         -0.21 under 1 / 1-2 / 2-4 s on normal, -0.21 / -0.16 / -0.05 on slow; nothing past 4 s), and which side was second was
+         whichever ran behind, not the slot. Design 6 spaces them in the rig (lib.mjs typedGap: 8 s from the peer's stamp) and both
+         sides take one /charts ticker sequence every round; past TYPED_CLOSE_MAX of the matched typed steps still under
+         TYPED_CLOSE_S apart, typed is UNRESOLVED (MORE, never an ARM). Design 6 reads only its own A/A (`<device>/all@6`).
   ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
@@ -161,7 +168,13 @@ FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
 #: the rig design of each mix (pair.py MIX_DESIGN, held to this by the self-check): THE RIG DESIGN above
-DESIGN = {"core": 2, "all": 5}
+DESIGN = {"core": 2, "all": 6}
+#: (design >= 6) THE TYPED GAP (lib.mjs typedGap, DESIGN 6): a matched typed step (one ticker typed, scored, on both sides of a pair)
+#: whose two switches are under TYPED_CLOSE_S apart was timed with the peer's request warming the server for the side that typed it
+#: second (design 5: second over first median ln -0.41 / -0.69 / -0.21 under 1 / 1-2 / 2-4 s on normal, nothing past 4 s). Past
+#: TYPED_CLOSE_MAX of a run's matched typed steps so close, typed is UNRESOLVED (never an ARM). Design 5 printed: c-d5w 44%, c-d5n 66%
+TYPED_CLOSE_S = 4.0
+TYPED_CLOSE_MAX = 0.05
 #: (design >= 2) the share of a side's date jumps that may be ALONE (no turn with the other side) before its dates are not graded
 TURN_ALONE_MAX = 0.25
 #: THE TRIPWIRES' ONE BUDGET (design >= 2, round 4): the chance a same-build A/B comes out MORE from any of them, at most ALPHA_TOTAL,
@@ -1681,7 +1694,7 @@ def run_aa(pairs, device, minutes):
     ds = [d for d in (pos_pair(p) for p in good if design_of_pair(p) >= 5) if d is not None] if "date" in ext else []
     if len(ds) >= 2:   # (round 7, R6-3: THE POSITION RULE's A/A, d_p's MEAN (the same build's second-jump penalty is real) and its sd)
         paired["date|pos"] = {"mean": round(sum(ds) / len(ds), 4), "sd": round(sd(ds), 4), "n": len(ds)}
-    if design_of(good) == 5:   # (round 12, review H2) guard (a)'s clean spreads, the same build
+    if design_of(good) >= 5:   # (round 12, review H2) guard (a)'s clean spreads, the same build
         paired.update({f"{t}|{k}": v for (t, k), v in clean_aa_entries(good).items() if t in ext})
     SD = settle_diffs(good)   # (design >= 3: THE SETTLE's noise, cand - base of settle-done p50 / p90 and the capped share)
     for m, v in SD.items():
@@ -1792,6 +1805,37 @@ def tolerance_table(good, ext, other, noise, k, mix, design):
     return T, src, own_ext, floored
 
 
+def typed_close(p):
+    """(design >= 5) (close, matched) of a pair's typed steps: a ticker typed and scored on both sides (each side's first row of it,
+    with its switch time), close = its two switches under TYPED_CLOSE_S apart (THE TYPED GAP)"""
+    def first(s):
+        out = {}
+        for r in p[s]:
+            if r.get("trigger") == "typed" and scored(r) and isinstance(r.get("switchAt"), (int, float)):
+                out.setdefault(r.get("sym"), r)
+        return out
+    B, C = first("base"), first("cand")
+    keys = [k for k in C if k in B]
+    return sum(1 for k in keys if abs(C[k]["switchAt"] - B[k]["switchAt"]) < TYPED_CLOSE_S), len(keys)
+
+
+def typed_gap_reading(pairs):
+    """(design >= 5) THE TYPED GAP over the pairs: ({close, matched, share, cells}, why or None). The why (a gate at design >= 6):
+    more than TYPED_CLOSE_MAX of the matched typed steps typed under TYPED_CLOSE_S apart on the two sides"""
+    close = matched = 0
+    cells = []
+    for p in pairs:
+        c, n = typed_close(p)
+        close, matched = close + c, matched + n
+        cells.append(f"{p['n']} {c}/{n}")
+    share = close / matched if matched else 0.0
+    rd = {"close": close, "matched": matched, "share": round(share, 4), "cells": cells}
+    why = (f"typed: {close} of {matched} matched typed steps ({100 * share:.0f}%, more than {100 * TYPED_CLOSE_MAX:.0f}%) were typed under "
+           f"{TYPED_CLOSE_S:.0f} s apart on the two sides (pair close/matched: {'; '.join(cells)}): the side typing second met the server warmed "
+           "by the other build's request (THE TYPED GAP did not hold)") if matched and share > TYPED_CLOSE_MAX else None
+    return rd, why
+
+
 def run_ab(pairs, device, noise, min_pairs):
     if smoke_pairs(pairs):   # (THE SMOKE: never graded)
         return run_smoke(pairs, device)
@@ -1895,6 +1939,14 @@ def run_ab(pairs, device, noise, min_pairs):
         if gl:
             lines += ["", "WRONG BARS (guard a): date and range read again without the steps where either side drew wrong bars; a class that changes is MORE", *gl]
         unresolved.extend(gu)
+    # (design >= 5) THE TYPED GAP: printed at design 5, a gate from design 6 (outside the tripwires' budget, like the plan's gates)
+    tg, tg_why = typed_gap_reading(good) if design >= 5 else (None, None)
+    if tg and tg["matched"]:
+        lines += ["", f"THE TYPED GAP (design {design}: {'a gate' if design >= 6 else 'printed, not a gate (design 6 spaces them)'}): {tg['close']} of {tg['matched']} matched typed "
+                  f"steps typed under {TYPED_CLOSE_S:.0f} s apart on the two sides ({100 * tg['share']:.0f}%; at most {100 * TYPED_CLOSE_MAX:.0f}% from design 6; "
+                  f"pair close/matched: {'; '.join(tg['cells'])})"]
+    if design >= 6 and tg_why:
+        unresolved.append(tg_why)
     tw = tripwires(good, noise, design, ext, asked)   # (the date turns' tripwires, one budget)
     unresolved.extend(tw["unresolved"])
     lines += tw["lines"]
@@ -2000,7 +2052,7 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
-           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "datePaired": phl, "datePos": tw["pos"], "dateOrder": order, "settle": settle, "crossWarm": tw["warm"], "tripped": tw["tripped"], "vetoOnly": list(own_ext),
+           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "datePaired": phl, "datePos": tw["pos"], "dateOrder": order, "settle": settle, "crossWarm": tw["warm"], "typedGap": tg, "tripped": tw["tripped"], "vetoOnly": list(own_ext),
            "otherCounts": {key: {kk: x[kk] for kk in ("cand", "base", "d", "perPair", "reading", "decidedBy")} for key, x in xcounts.items()}, "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
@@ -2813,6 +2865,40 @@ def extra_self_check() -> int:
         _c, L, o = run_ab(pairs, "slow", noise, 4)
         if o["verdict"] not in want or not check(o, L):
             fails.append(f"{name}: {o['verdict']} ({o.get('why')}; paired {o.get('datePaired')}; not graded {o.get('notGraded')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
+    # DESIGN 6: THE TYPED GAP, a gate (design 5: printed). Each typed row gets a switch time: base at 20 s steps, the candidate `off` s
+    # after it (a matched typed ticker's two switches `off` s apart; design 5's median was 1.3 s on normal)
+    def turns6(off=10.0, close_pairs=None, design=6, **kw):
+        def edit(p):
+            turns5(**kw)(p)
+            p["meta"]["design"] = design
+            for side in SIDES:
+                for r in p[side]:
+                    if r["trigger"] == "date":
+                        r["turn"]["design"] = design
+                for j, r in enumerate(x for x in p[side] if x["trigger"] == "typed"):
+                    near = close_pairs is None or p["n"] in close_pairs
+                    r["switchAt"] = 1798290000.0 + 20.0 * j + ((off if near else 10.0) if side == "cand" else 0.0)
+        return edit
+    aa6 = mk(0.0, k=10, u=U1, edit=turns6(aa_settle=True))
+    _c, _l, aa6o = run_aa(aa6, "slow", 12)
+    n_all6 = noise_of(aa6)
+    if aa6o["noise"].get("design") != 6 or "date|phl" not in aa6o["noise"]["sd"]:
+        fails.append(f"an A/A of design 6 kept no date|phl of design 6: {aa6o['noise'].get('design')} {sorted(aa6o['noise']['sd'])[:4]}")
+    for name, pairs, noise, want, check in (
+        ("design 6, its own A/A, every typed ticker 10 s apart on the two sides: ARM", mk(edit=turns6()), n_all6, ("ARM",),
+         lambda o, L: o["design"] == 6 and o["typedGap"]["close"] == 0 and o["typedGap"]["matched"] > 0 and not any("TYPED GAP" in u for u in o["unresolved"])),
+        ("design 6, every typed ticker 1 s apart: the typed gap did not hold, MORE", mk(edit=turns6(off=1.0)), n_all6, ("MORE",),
+         lambda o, L: any("THE TYPED GAP did not hold" in u for u in o["unresolved"]) and o["typedGap"]["share"] == 1.0),
+        ("design 6, base 1 s AFTER the candidate (either order counts): MORE", mk(edit=turns6(off=-1.0)), n_all6, ("MORE",),
+         lambda o, L: any("THE TYPED GAP did not hold" in u for u in o["unresolved"])),
+        ("design 6, 1 s apart in one pair of 8 (13%, past 5%): MORE", mk(edit=turns6(off=1.0, close_pairs={"1"})), n_all6, ("MORE",),
+         lambda o, L: any("THE TYPED GAP did not hold" in u for u in o["unresolved"]) and 0.1 < o["typedGap"]["share"] < 0.15),
+        ("design 6, 4.5 s apart (past TYPED_CLOSE_S): ARM", mk(edit=turns6(off=4.5)), n_all6, ("ARM",), lambda o, L: o["typedGap"]["close"] == 0),
+        ("design 5, every typed ticker 1 s apart: printed, not a gate (ARM)", mk(edit=turns6(off=1.0, design=5)), n_all5, ("ARM",),
+         lambda o, L: o["typedGap"]["share"] == 1.0 and not any("TYPED GAP" in u for u in o["unresolved"]) and any(x.startswith("THE TYPED GAP (design 5") for x in L))):
+        _c, L, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want or not check(o, L):
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}; typed gap {o.get('typedGap')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
     # noise.json per rig design: an entry is read by an A/B of its own design alone, its key AND its field; a folder of two designs
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "noise.json")

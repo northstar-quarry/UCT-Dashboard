@@ -901,7 +901,70 @@ export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${
 // ledger), shuffled by (seed, pair) alone: the two sides of a pair drive one plan, the pairs of a run different ones. A planned
 // ticker this side cannot click is a MISS (counted by reason) and its turn is skipped, never the end of the stage. Both sides
 // start from ONE member snapshot (isolate.mjs, member-snapshot.json), in every mix.
-export const TURN_DESIGN = 5
+//
+// DESIGN 6 (2026-12-26): THE TYPED GAP and ONE /charts SEQUENCE (lib.mjs typedGap, sweep.mjs typedSwitch and boxedRounds). Design 5
+// timed a typed ticker on both sides seconds apart (the same /charts sequence from one epoch: the two switches of a matched typed
+// ticker 1.3 s apart at the median on normal, 5.4 s on slow), and the side that typed it SECOND found the server warm for it:
+// within 4 s of the peer's switch it painted much faster (second over first, median ln: normal -0.41 under 1 s, -0.69 at 1-2 s,
+// -0.21 at 2-4 s; slow -0.21, -0.16, -0.05), past 4 s no different (-0.01 to +0.03 at 4-16 s), over c-d5n, c-d5w and the 8 PR
+// runs of 2026-12-26. Which side was second was NOT the slot's (slots alternate by pair) but whichever side ran behind, mostly the
+// whole pair long, so one build's typed times were set by the other build's requests: a candidate that runs ahead pays the cold
+// fetch, one that falls behind is warmed. Design 6: before a typed switch each side stamps the ticker in the --sync folder and
+// waits, untimed, until TYPED_GAP_MS after the peer's stamp of the same ticker when the peer stamped it first. And the /charts
+// stage of a box round takes its tickers by the WINDOW's length, not the time left when it began: design 5 took ceil(left / 2),
+// so a stage that began a second later on one side took one ticker fewer and every later round of that pair typed and clicked
+// DIFFERENT tickers on the two sides (c-d5w pairs 2 and 3: 13 and 15 typed tickers of each side unmatched).
+export const TURN_DESIGN = 6
+/** (design 6) THE TYPED GAP's spacing: from the peer's stamp of a ticker to this side's typing of it (past 4 s no warm server was seen) */
+export const TYPED_GAP_MS = 8000
+const typedStamp = (dir, sym, slot) => join(dir, `typed-${String(sym).replace(/[^A-Za-z0-9._-]/g, '_')}-${slot}.json`)
+/**
+ * (design 6) THE TYPED GAP: stamp `sym` for this side, look for the peer's stamp of it, and when the peer stamped it FIRST (an
+ * earlier stamp; the same ms: the lower slot) wait until `gapMs` after that stamp (untimed: the switch is armed after it). A side
+ * that stamped first never waits: the peer sees its stamp (`seeMs` after each stamp is the look) and waits for it. Returns
+ * {second, waitedMs, peerAgoMs}: peerAgoMs = from the peer's stamp to the end of the wait (null: no stamp of the peer's yet).
+ */
+export async function typedGap({ dir, slot, sym, gapMs = TYPED_GAP_MS, now = Date.now, sleep, stop = () => false, seeMs = 40 }) {
+  const at = now()
+  putTurn(typedStamp(dir, sym, slot), { slot, at })
+  await sleep(seeMs)
+  const peer = readTurn(typedStamp(dir, sym, 3 - slot))
+  if (!peer || !Number.isFinite(peer.at)) return { second: false, waitedMs: 0, peerAgoMs: null }
+  const second = peer.at < at || (peer.at === at && (3 - slot) < slot)
+  const t0 = now()
+  if (second) while (!stop() && now() < peer.at + gapMs) await sleep(Math.min(200, peer.at + gapMs - now()))
+  return { second, waitedMs: now() - t0, peerAgoMs: now() - peer.at }
+}
+// node lib.mjs --self-check: the typed gap (two simulated sides on one clock)
+export async function typedGapSelfCheck({ gap = typedGap, tmpDir }) {
+  const fails = []
+  const dir = join(tmpDir, 'typed-gap'); mkdirSync(dir, { recursive: true })
+  let t = 1000
+  const now = () => t, sleep = async (ms) => { t += Math.max(1, ms) }
+  // (a) slot 1 stamps first: it goes at once; slot 2 stamping 1.5 s later waits until 8 s after slot 1's stamp
+  const a1 = await gap({ dir, slot: 1, sym: 'AAPL', now, sleep })
+  t += 1500
+  const a2 = await gap({ dir, slot: 2, sym: 'AAPL', now, sleep })
+  if (a1.second || a1.waitedMs !== 0) fails.push(`typed gap: the first side waited ${JSON.stringify(a1)}`)
+  if (!a2.second || a2.peerAgoMs < TYPED_GAP_MS || a2.waitedMs < TYPED_GAP_MS - 1500 - 100) fails.push(`typed gap: the second side 1.5 s behind did not wait out ${TYPED_GAP_MS} ms: ${JSON.stringify(a2)}`)
+  // (b) the peer typed it long ago: no wait
+  t += 60000
+  const b2 = await gap({ dir, slot: 1, sym: 'MSFT', now, sleep }); t += 20000
+  const b1 = await gap({ dir, slot: 2, sym: 'MSFT', now, sleep })
+  if (b2.waitedMs !== 0 || b1.waitedMs !== 0 || !b1.second) fails.push(`typed gap: a peer 20 s ahead still made a side wait: ${JSON.stringify([b2, b1])}`)
+  // (c) the same ms on both sides (each sees the other): exactly one waits, slot 2
+  putTurn(typedStamp(dir, 'NVDA', 2), { slot: 2, at: 500000 })
+  const c1 = await gap({ dir, slot: 1, sym: 'NVDA', now: () => 500000, sleep: async () => {} })
+  let tt = 500000
+  const c2 = await gap({ dir, slot: 2, sym: 'NVDA', now: () => tt, sleep: async (ms) => { tt += Math.max(1, ms) } })
+  if (c1.second || c1.waitedMs !== 0 || !c2.second || c2.peerAgoMs < TYPED_GAP_MS) fails.push(`typed gap: a tie did not send slot 1 first and make slot 2 wait: ${JSON.stringify([c1, c2])}`)
+  // (d) the stage ends during the wait: it stops waiting
+  t += 60000
+  await gap({ dir, slot: 1, sym: 'TSLA', now, sleep })
+  const d2 = await gap({ dir, slot: 2, sym: 'TSLA', now, sleep, stop: () => true })
+  if (d2.waitedMs !== 0) fails.push(`typed gap: a stopped side kept waiting ${d2.waitedMs} ms`)
+  return fails
+}
 export const RANGE_BLOCK = 60
 /** the range plan: `src` in order, once each, RANGE_BLOCK for each of `rounds` box rounds (src is already the seed's shuffle) */
 export function rangePlan(src, rounds) {
@@ -1258,8 +1321,8 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
   const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os')
   const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
   let fails
-  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck(), ...packWaitSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
+  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...await typedGapSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck(), ...packWaitSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport; the pack wait: a jitter wait never reopened before the longest jitter, any other stall after 3 minutes, the device facts named')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the typed gap (design 6): the second side waits out 8 s from the first side stamp, a peer long ahead costs nothing, a tie goes to slot 1, a stopped side stops; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport; the pack wait: a jitter wait never reopened before the longest jitter, any other stall after 3 minutes, the device facts named')
   process.exit(fails.length ? 1 : 0)
 }

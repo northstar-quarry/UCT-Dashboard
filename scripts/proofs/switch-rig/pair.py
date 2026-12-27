@@ -77,8 +77,11 @@ MIX_TRIGGERS = {"core": ["tf"], "all": ["tf", "date", "range"]}
 #: Design 5 (2026-12-26, review R5): the plan is drawn from the rig's own range-universe.json by (seed, pair) alone, a miss skips
 #: its step; and BOTH MIXES start both sides from ONE synthetic member snapshot (member-snapshot.json, answered in the browser as
 #: the account's preferences: a saved layout, groups, a drawings doc), so core is design 2: its sides no longer start from the two
-#: bench accounts' own boards. Each design reads only its own A/A noise (`<device>/core@2`, `<device>/all@5`).
-MIX_DESIGN = {"core": 2, "all": 5}
+#: bench accounts' own boards. Design 6 (2026-12-26, all only: it needs --sync): THE TYPED GAP, a ticker the peer typed first is
+#: typed 8 s after the peer's stamp at the soonest (design 5's second typist found the server warm for it: lib.mjs DESIGN 6), and
+#: the /charts stage takes its tickers by its window's length, so both sides drive one /charts sequence every round. Each design
+#: reads only its own A/A noise (`<device>/core@2`, `<device>/all@6`).
+MIX_DESIGN = {"core": 2, "all": 6}
 SIDES = ("base", "cand")
 
 
