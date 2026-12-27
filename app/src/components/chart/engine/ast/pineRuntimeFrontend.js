@@ -10842,7 +10842,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             return t ? t.value : null
           }
           const parts = !(opts && opts.multi) ? 1 : key === 'if' || key === 'switch' ? countOf(all) : 0
-          const chain = (key === 'if' || key === 'switch') && parts > 0 ? all.splice(from) : null
+          // (`hist-check-947` b15, b16: a loop at the end hands back what its last pass ended on, as the line `x = for …` does)
+          const chain = (key === 'if' || key === 'switch' || (!(opts && opts.multi) && (key === 'for' || key === 'while'))) && parts > 0 ? all.splice(from) : null
           if (chain) {
             const tok = chain[0].header[0]
             const sign = (value) => ({ ...tok, kind: 'punct', value })

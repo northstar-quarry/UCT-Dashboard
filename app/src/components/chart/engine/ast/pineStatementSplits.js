@@ -220,7 +220,25 @@ function armOnItsLines(st) {
   return { ...st, header: h.slice(0, to + 1), sub: parts.map((header) => ({ ...st, header, sub: [] })) }
 }
 
-export function withSplitLines(given0) {
+/** ⭐ (2026-12-27) A function whose last line gives names to several values, `[a, b, c] = ta.macd(…)`, hands those values back (`hist-check-947`): said on a
+ *  line of its own, `[a, b, c]`, which every reader of a body knows. A `_` there gets a name to be read by. So does one that ends on `var x = …` or
+ *  `x += …`: `x` (b14, b17). */
+function endsInItsValues(st) {
+  if (!isDefinition(st) || !st.sub || !st.sub.length) return st
+  const last = st.sub[st.sub.length - 1]
+  const h = last.header || []
+  const kept = word(h[0]) === 'var' || word(h[0]) === 'varip' ? h.findIndex((t) => isP(t, '=')) - 1 : ['+=', '-=', '*=', '/=', '%='].some((op) => isP(h[1], op)) ? 0 : -1
+  if (kept >= 0 && h[kept].kind === 'ident' && !(last.sub && last.sub.length)) return { ...st, sub: [...st.sub, { ...last, header: [h[kept]] }] }
+  const shut = h.findIndex((t) => isP(t, ']'))
+  if (!isP(h[0], '[') || shut < 3 || !isP(h[shut + 1], '=') || (last.sub && last.sub.length)) return st
+  const inside = h.slice(1, shut)
+  if (!inside.every((t, i) => (i % 2 ? isP(t, ',') : t.kind === 'ident'))) return st
+  const named = [h[0], ...inside.map((t, i) => (word(t) === '_' ? { ...t, value: `__left_${i}` } : t)), h[shut]]
+  return { ...st, sub: [...st.sub.slice(0, -1), { ...last, header: [...named, ...h.slice(shut + 1)] }, { ...last, header: named }] }
+}
+export function withSplitLines(given00) {
+  const said = (given00 || []).map(endsInItsValues)
+  const given0 = said.some((st, i) => st !== given00[i]) ? said : given00
   let passes = 0
   const looped = (given0 || []).map((st) => { const v = valuesOfALoop(st, passes); if (v) passes += 1; return v || st })
   const stmts = withoutUnreadValues(passes ? looped : given0, false)

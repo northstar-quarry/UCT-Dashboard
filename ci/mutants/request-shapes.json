@@ -136,6 +136,42 @@
       "to": "const whole = false && placed.length === args.length",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
       "expectRed": "reads as its arguments in their places"
+    },
+    {
+      "id": "RQ16",
+      "mutant": "a helper ending on the names it unpacks hands back nothing to a request",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "if (!isP(h[0], '[') || shut < 3",
+      "to": "if (true || !isP(h[0], '[') || shut < 3",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b2:"
+    },
+    {
+      "id": "RQ17",
+      "mutant": "a value left out by `_` is lost",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "word(t) === '_' ? { ...t, value: `__left_${i}` } : t",
+      "to": "t",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "a helper may leave out a value it names"
+    },
+    {
+      "id": "RQ18",
+      "mutant": "a helper ending on `var x = …` hands back nothing to a request",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "word(h[0]) === 'var' || word(h[0]) === 'varip' ?",
+      "to": "false ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b17:"
+    },
+    {
+      "id": "RQ19",
+      "mutant": "a helper ending on a loop is refused in a request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(!(opts && opts.multi) && (key === 'for' || key === 'while'))",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b15:"
     }
   ]
 }

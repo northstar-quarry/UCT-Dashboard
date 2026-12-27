@@ -1,0 +1,79 @@
+//@version=6
+indicator("Hist Check 947", overlay=false, max_bars_back=500)
+w(e) => request.security(syminfo.tickerid, "W", e)
+f1(n) =>
+    [a, b, c] = ta.macd(close, n, 9, 4)
+f2(n) =>
+    [_, b, c] = ta.bb(close, n, 2)
+f4(n) =>
+    if close > open
+        [high, float(n)]
+    else
+        [low, ta.barssince(close > open) + 0.0]
+f3(n) =>
+    [a, b] = f4(n)
+    [b, a]
+f5(n) =>
+    switch
+        close > open => [high, open]
+        close < open => [low, close]
+        => [close, close]
+f6(n) =>
+    if close > open
+        [high, low]
+f7() =>
+    var float s = 0
+    s := s + close
+f8() =>
+    var int k = 0
+    if close > open
+        k := k + 1
+f9() =>
+    x = 0
+    x += 3
+f10() =>
+    s = 0.0
+    for i = 0 to 3
+        s += close[i]
+f11() =>
+    int i = 0
+    while i < 4
+        i += 1
+        i * 2
+f12() =>
+    var float last = close
+f13(n) =>
+    float x = na
+    if close > open
+        x := high
+    else if close < open
+        x := low
+    x
+[m1, m2, m3] = f1(3)
+[_, u2, u3] = f2(5)
+[r1, r2] = f3(4)
+[s1, s2] = f5(1)
+[t1, t2] = f6(1)
+[v1, v2, v3] = request.security(syminfo.tickerid, "W", f1(3))
+[x1, x2] = request.security(syminfo.tickerid, "W", f3(4))
+[y1, y2] = request.security(syminfo.tickerid, "W", f6(1))
+plot(m1, "b1")
+plot(w(m2), "b2")
+plot(w(u3), "b3")
+plot(w(r1), "b4")
+plot(w(r2), "b5")
+plot(w(s1 - s2), "b6")
+plot(w(t1), "b7")
+plot(v3, "b8")
+plot(x1, "b9")
+plot(x2, "b10")
+plot(y2, "b11")
+plot(w(f7()), "b12")
+plot(w(f8()), "b13")
+plot(w(f9()), "b14")
+plot(w(f10()), "b15")
+plot(w(f11()), "b16")
+plot(w(f12()), "b17")
+plot(w(f13(1)), "b18")
+plot(f8(), "b19")
+plot(f10(), "b20")

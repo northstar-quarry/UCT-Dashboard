@@ -1,5 +1,5 @@
 // Shapes people write inside `request.security`, against TradingView (`hist-check-942`, Pine 6, and `-943`, Pine 5: NYSE:RDDT, 1D, 694 days; `-945`, the
-// first of them on requested hours; `-946`, the clock there), and
+// first of them on requested hours; `-946`, the clock there; `-947`, the ways a helper can end), and
 // readings whose two roads, a formula column and the run, have to give one answer. (2026-12-27)
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -17,7 +17,7 @@ const RDDT = { ticker: 'RDDT', exchange: 'NYSE', tickerid: 'NYSE:RDDT', security
 const hours = barsOf(read('hist-check-253-rddt-60-2026-12-23.json'))
 const ask = (src, bars) => paste(src, { bars, lowerTf: new Map([['code:60', { bars: hours, status: 'available', sourceCode: '60' }]]), symbol: RDDT, exchangeOf: () => 'NYSE' })
 
-describe.each([942, 943, 945, 946])('hist-check-%i, as TradingView drew it', (no) => {
+describe.each([942, 943, 945, 946, 947])('hist-check-%i, as TradingView drew it', (no) => {
   const drawn = read(`hist-check-${no}-rddt-1d-2026-12-27.json`)
   const days = barsOf(drawn)
   const at = new Map(days.map((b, i) => [b.t, i]))
@@ -26,7 +26,8 @@ describe.each([942, 943, 945, 946])('hist-check-%i, as TradingView drew it', (no
   const asked = lines.filter((l) => l.startsWith('plot(')).map((l, k) => [`b${k + 1}`, l, k])
   // (943 b1 is refused by name: an average whose length is a loop's counter. ⛔ 946 b16, `barstate.islastconfirmedhistory` in a monthly request, is 1 from
   // the 1st of a month still running: these bars do not say it is, so November is never the last confirmed one here)
-  const LEFT = { 943: ['b1'], 946: ['b16'] }
+  // (947 b14, a helper that hands back 3 whatever the bar: TradingView draws it before the first week has closed too, one bar of 692)
+  const LEFT = { 943: ['b1'], 946: ['b16'], 947: ['b14'] }
   it.each(asked.filter(([n]) => !(LEFT[no] || []).includes(n)))('%s: %s', (name, line, k) => {
     const p = ask(`${head}\n${line}\n`, days)
     expect(p.ok, p.reason).toBe(true)
@@ -62,6 +63,12 @@ describe('one answer, whichever road reads it', () => {
       expect(new Set(got).size).toBeGreaterThan(5)
       expect(got).toEqual(seen(ask(src('"0930-1000", "America/New_York"'), hours.slice(0, 200))))
     })
+  it('a helper may leave out a value it names, and still hand it on', () => {
+    const src = (left) => `${HEAD}M(n) =>\n    [${left}, b, ${left === '_' ? '_' : 'c'}] = ta.macd(close, n, 26, 9)\n[x, y, z] = M(12)\nplot(request.security(syminfo.tickerid, "W", x + z))`
+    const got = seen(ask(src('_'), days))
+    expect(new Set(got).size).toBeGreaterThan(50)
+    expect(got).toEqual(seen(ask(src('a'), days)))
+  })
   it('an hourly average price runs through the day', () => {
     const day = (t) => new Date(t * 1000).toISOString().slice(0, 10)
     const want = days.map((d) => { let pv = 0; let v = 0; for (const h of hours) if (day(h.t) === day(d.t)) { pv += h.v * (h.h + h.l + h.c) / 3; v += h.v } return Number((pv / v).toPrecision(9)) })
