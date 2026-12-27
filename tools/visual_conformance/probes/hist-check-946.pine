@@ -1,0 +1,32 @@
+//@version=6
+indicator("Hist Check 946", overlay=false, max_bars_back=500)
+q(t, e) => request.security(syminfo.tickerid, t, e)
+dayT = 86400000
+g1() =>
+    var int n = 0
+    if session.islastbar
+        n += 1
+    n
+g2(sess) =>
+    t = time("D", sess, timezone = "America/New_York")
+    na(t[1]) and not na(t) or t[1] < t
+plot(q("60", session.islastbar ? 1 : 0), "b1")
+plot(q("60", session.isfirstbar ? 1 : 0), "b2")
+plot(q("60", g1()), "b3")
+plot(q("60", (time_close("D") - time) / 3600000), "b4")
+plot(q("W", (time_close("D") - time) / 3600000), "b5")
+plot(q("W", (time_close("W") - time) / 3600000), "b6")
+plot(q("W", (time_close("M") - time) / 3600000), "b7")
+plot(q("M", (time_close("W") - time) / 3600000), "b8")
+plot(q("M", (time("W") - time) / 3600000), "b9")
+plot(q("M", (time("D") - time) / 3600000), "b10")
+plot(q("W", (time("D") - time) / 3600000), "b11")
+plot(q("60", session.ismarket ? 1 : 0), "b12")
+plot(q("W", session.ismarket ? 1 : 0), "b13")
+plot(q("60", (time_tradingday - time) / 3600000), "b14")
+plot(q("W", (time_tradingday - time) / 3600000), "b15")
+plot(q("M", barstate.islastconfirmedhistory ? 1 : 0), "b16")
+plot(q("W", barstate.islastconfirmedhistory ? 1 : 0), "b17")
+plot(q("60", barstate.isnew ? 1 : 0), "b18")
+plot(q("60", g2("0930-1100") ? 1 : 0), "b19")
+plot(q("60", na(time("D", "0930-1100", "America/New_York")) ? 0 : 1), "b20")

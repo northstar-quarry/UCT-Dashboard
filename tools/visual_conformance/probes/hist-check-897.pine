@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 897")
+t = time(timeframe.period, "24x7")
+plot(t == time ? 1 : 0, "a1")
+plot(na(t) ? 1 : 0, "a2")
+u = time("60", "24x7")
+plot(na(u) ? 1 : u == time ? 2 : 3, "a3")
+w = time("W", "24x7")
+plot(na(w) ? 0 : (time - w) / 86400000, "a4")

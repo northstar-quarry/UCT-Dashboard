@@ -20,7 +20,7 @@ vi.mock('lightweight-charts', () => {
     const o = { ...(opts || {}) }
     const s = {
       kind, paneIndex: paneIndex || 0, removed: false,
-      setData: (d) => { s.rows = d }, update: () => {},
+      setData: (d) => { s.rows = d; s.valued ||= d.some((r) => 'value' in r) }, update: () => {},
       applyOptions: (x) => { Object.assign(o, x || {}) },
       options: () => o,
       getPane: () => ({ getSeries: () => seriesLog.filter(t => !t.removed && t.paneIndex === s.paneIndex) }),
@@ -144,12 +144,15 @@ describe("a pair's price scale has the decimals its price needs", () => {
 describe('a coin whose candles carry no volume', () => {
   const listedAs = (source) => vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(
     String(url).includes('/api/crypto/pairs') ? { source, pairs: [{ symbol: new URL(url, 'http://x').searchParams.get('symbol'), name: 'A coin' }] } : {}) })))
-  const volume = () => seriesLog.filter((s) => !s.removed && s.kind === 'hist' && s.rows?.length === XRP.length).at(-1)?.rows
+  const series = () => seriesLog.filter((s) => !s.removed && s.kind === 'hist' && s.rows?.length === XRP.length).at(-1)
+  const volume = () => series()?.rows
 
   it("CoinGecko's coin: the pane is there with no bar in it, not a row of zeros", async () => {
     listedAs('CoinGecko')
     render(<StockChart sym="ASTERUSD" tf="D" barsOverride={XRP.map((b) => ({ ...b, v: 0 }))} settingsOverride={CANDLES} volumePaneByDefault />)
     await vi.waitFor(() => expect(volume()?.every((r) => r.time && !('value' in r))).toBe(true), { timeout: 4000 })
+    expect(series().valued).toBe(false)      // a new series: the old one's axis would keep the numbers of the zeros it held
+    expect(seriesLog.filter((s) => !s.removed && s.kind === 'hist').length).toBe(1)
     await vi.waitFor(() => expect(document.body.textContent).toContain('Volume: none. Data provided by CoinGecko'), { timeout: 4000 })
   })
 

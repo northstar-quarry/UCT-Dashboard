@@ -26,7 +26,9 @@ const read = (source, known = {}, sixth = true) => {
   const SECONDS = { 1: 60, 5: 300, 60: 3600, D: 86400, W: 604800, M: 2628003 }
   const leaf = (n) => (n.type === 'call' && n.name === 'timeframe.in_seconds' && n.args.length && n.args[0].value.type === 'string' ? SECONDS[n.args[0].value.value]
     : n.type === 'call' || n.type === 'name' ? facts[n.name] : undefined)
-  return linesBeforeBars({ stmts, parse: parseWholeExpression, split: (l) => l, leaf, sixth })({ type: 'name', name: at.value, tok: at }, at.index, inside ? inside.sub : null)
+  // (`Unit.day`: a member of the one enum these lines may name)
+  const memberOf = (name) => (/^Unit\.(day|month)$/.test(name) ? name.split('.') : null)
+  return linesBeforeBars({ stmts, parse: parseWholeExpression, split: (l) => l, leaf, sixth, memberOf })({ type: 'name', name: at.value, tok: at }, at.index, inside ? inside.sub : null)
 }
 
 describe('what lines work out before the first bar', () => {
@@ -34,6 +36,10 @@ describe('what lines work out before the first bar', () => {
     ['an `if` chain, the last that holds', 's = timeframe.in_seconds()\nt = "D"\nif s >= 86400\n    t := "W"\nif s >= 604800\n    t := "M"\nask(t)', 'W'],
     ['`else`, and an `else if`', 't = ""\nif timeframe.in_seconds() < 60\n    t := "1"\nelse if timeframe.isdaily\n    t := "5"\nelse\n    t := "60"\nask(t)', '5'],
     ['a list walked until one fits', 'l = array.from("1", "5", "60")\nr = "M"\nfor x in l\n    if timeframe.in_seconds(x) >= 300\n        r := x\n        break\nask(r)', '5'],
+    ['a member of an enum chosen, then switched over', 'f(x) =>\n    u = switch str.length(x)\n        9 => Unit.month\n        => Unit.day\n    switch u\n        Unit.month => "48M"\n        Unit.day => "3M"\n        => runtime.error("no"), na\nt = f("D")\nask(t)', '3M'],
+    ['two values handed back', 'f(x) =>\n    u = x == "D" ? Unit.day : Unit.month\n    [2, u]\n[q, u] = f("D")\nt = u == Unit.day and q == 2 ? "W" : "M"\nask(t)', 'W'],
+    ['a period taken apart', 's = "240"\nu = str.substring(s, str.length(s) - 1)\nn = str.tonumber(u)\nt = na(n) ? "D" : str.endswith(s, "0") ? str.replace_all(s, "4", "6") : "W"\nask(t)', '260'],
+    ['an error not reached', 's = 3\nif s > 5\n    runtime.error("too many")\nt = s == 3 ? "W" : "D"\nask(t)', 'W'],
     ['`continue`, and a counted loop', 'n = 0\nfor i = 1 to 5\n    if i == 3\n        continue\n    n += i\nask(n)', 12],
     ['a loop counting down, by two', 'n = ""\nfor i = 5 to 1 by 2\n    n := n + str.tostring(i)\nask(n)', '531'],
     ['`while`', 'n = 1\nwhile n < 50\n    n := n * 3\nask(n)', 81],
@@ -68,6 +74,11 @@ describe('what lines work out before the first bar', () => {
     ['a kept list the script goes on filling', 'var l = array.from("1")\nt = l.get(0)\nask(t)\nl.set(0, "5")'],
     ['asked in a function, given a new value further down', 't = "1"\nf() =>\n    ask(t)\nt := "5"'],
     ['asked inside a loop that changes it', 't = "1"\nfor i = 1 to 3\n    ask(t)\n    t := "5"'],
+    ['a member itself', 't = Unit.day\nask(t)'],
+    ['members of an enum, ordered', 't = Unit.day > Unit.month ? "1" : "5"\nask(t)'],
+    ['two values, asked as one', 't = [1, 2]\nask(t)'],
+    ['a place outside the text', 't = str.substring("D", 3)\nask(t)'],
+    ['after an error', 'f() =>\n    runtime.error("no")\n    "1"\nt = f()\nask(t)'],
     ['a study', 'n = ta.highest(close, 5)\nask(n)'],
     ['nothing at all', 'ask(t)'],
     ['missing', 'string t = na\nask(t)'],

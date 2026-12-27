@@ -310,7 +310,7 @@ describe('what no reading shows is refused by name', () => {
     for (const more of [', ignore_invalid_symbol = true', ', currency = currency.USD', ', currency = syminfo.currency', ', currency = currency.NONE', ', currency = "USD"']) expect(g(LTF('60', 'close', more)), more).toBe(null)
   })
   it('an expression that reads the bar\'s state, another request or a clock field', () => {
-    for (const expr of ['timenow', 'last_bar_time', 'syminfo.session == session.regular ? 1 : 0', 'session.islastbar ? 1 : 0']) expect(g(LTF('60', expr)), expr).toBe('lower-tf:expression')
+    for (const expr of ['timenow', 'last_bar_time', 'syminfo.session == session.regular ? 1 : 0']) expect(g(LTF('60', expr)), expr).toBe('lower-tf:expression')
     // (another request of this symbol's bars: `hist-check-642`, read since, `requestInsideRequest.test.js`)
     expect(g(LTF('60', 'request.security(syminfo.tickerid, "D", close)'))).toBe(null)
     expect(g(LTF('60', 'k()'), 'D', 'k() => request.security(syminfo.tickerid, "D", close)\n')).toBe(null)

@@ -1,0 +1,18 @@
+//@version=4
+study("Hist Check 935")
+f(n) =>
+    var p = n + 1
+    a = ema(close, p)
+    b = rma(close, p)
+    c = rsi(close, p)
+    d = atr(p)
+    e = stoch(close, high, low, p)
+    g = dev(close, p)
+    [a, b, c, d, e, g]
+[a1, a2, a3, a4, a5, a6] = f(19)
+plot(a1, "a1")
+plot(a2, "a2")
+plot(a3, "a3")
+plot(a4, "a4")
+plot(a5, "a5")
+plot(a6, "a6")

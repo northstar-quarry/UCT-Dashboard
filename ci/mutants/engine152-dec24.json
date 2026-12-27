@@ -240,10 +240,10 @@
       "id": "CT-2",
       "mutant": "a built-in over a request is not the run's",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": " || readsARequest(node) ||",
+      "from": " || readsARequest(node, scope) ||",
       "to": " ||",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
-      "expectRed": "ta.mom(@, 3)"
+      "expectRed": "ta.percentrank(@, 10)"
     },
     {
       "id": "RQ-1",

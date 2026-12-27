@@ -1,0 +1,90 @@
+//@version=5
+indicator("Hist Check 943", overlay=false, max_bars_back=500)
+W(e) => request.security(syminfo.tickerid, "W", e)
+g0(x, n) => ta.sma(x, n)
+g1() =>
+    float s = 0.0
+    for i = 1 to 3
+        s := s + (close > open ? g0(close, i) : 0)
+    s
+g2() =>
+    var float st = na
+    st := na(st[1]) ? close : close > st[1] ? math.max(st[1], close - 3) : math.min(st[1], close + 3)
+    st
+g3() =>
+    var int dir = 1
+    var float ext = high
+    if dir == 1
+        ext := math.max(ext, high)
+        if close < ext * 0.9
+            dir := -1
+            ext := low
+    else
+        ext := math.min(ext, low)
+        if close > ext * 1.1
+            dir := 1
+            ext := high
+    dir * ext
+g4() =>
+    ph = ta.pivothigh(high, 2, 2)
+    var float last = na
+    if not na(ph)
+        last := ph
+    last
+g5() =>
+    t = close > open ? "up" : close < open ? "down" : "flat"
+    switch t
+        "up" => close - open
+        "down" => ta.rsi(close, 5)
+        => 0.0
+g6() =>
+    var float cumv = 0.0
+    var float cumpv = 0.0
+    if ta.change(time("M")) != 0
+        cumv := 0.0
+        cumpv := 0.0
+    cumv += volume
+    cumpv += volume * hlc3
+    cumpv / cumv
+g7() =>
+    [m, s, h] = ta.macd(close, 3, 8, 4)
+    m > s ? h : -h
+g8() =>
+    var a = array.new_float(5, 0.0)
+    array.set(a, bar_index % 5, close)
+    array.max(a) - array.min(a)
+g9(n) =>
+    float r = 0.0
+    for i = n to 1
+        r := r * 0.5 + close[i]
+    r
+g10() =>
+    x = close > open
+    y = x and not x[1]
+    ta.barssince(y)
+g11() =>
+    f = ta.atr(4)
+    u = hl2 + 2 * f
+    d = hl2 - 2 * f
+    [u, d]
+[u11, d11] = request.security(syminfo.tickerid, "M", g11())
+plot(W(g1()), "b1")
+plot(W(g2()), "b2")
+plot(W(g3()), "b3")
+plot(W(g4()), "b4")
+plot(W(g5()), "b5")
+plot(W(g6()), "b6")
+plot(W(g7()), "b7")
+plot(W(g8()), "b8")
+plot(W(g9(3)), "b9")
+plot(W(g10()), "b10")
+plot(u11 - d11, "b11")
+plot(request.security(syminfo.tickerid, "W", g2()[1], lookahead=barmerge.lookahead_on), "b12")
+plot(request.security(syminfo.tickerid, "W", g3(), gaps=barmerge.gaps_on), "b13")
+plot(W(ta.cum(volume) / (bar_index + 1)), "b14")
+plot(W(ta.highestbars(high, 6)), "b15")
+plot(W(ta.linreg(close, 5, 1)), "b16")
+plot(W(ta.change(time("M")) != 0 ? 1 : 0), "b17")
+plot(W(ta.percentrank(close, 6)), "b18")
+plot(W(math.sum(volume, 3) / volume[1]), "b19")
+plot(W(close)[1] + W(close[1]), "b20")

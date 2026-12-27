@@ -809,6 +809,34 @@
       },
       "liftWhen": "a runtime-on re-grade to MATCH",
       "addedBy": "engine 154 (2026-12-25): the request-other rule, a newly graded script that reads another symbol"
+    },
+    {
+      "slug": "hist-check-928",
+      "sha256": "9316369e63c427965ceb8a74aa2d17d01b13f6bb7f466832dc7cba75cc0d758e",
+      "source": "tools/visual_conformance/probes/hist-check-928.pine",
+      "reason": "a check script of our own: helpers called on some bars only inside weekly requests, three of them asked of another symbol. On the newest bar TradingView has that symbol's day and this engine, which does not hold it yet in the capture, answers nothing; every earlier bar agrees",
+      "evidence": {
+        "capture": "hist-check-928-rddt-1d-2026-12-27",
+        "verdict": "DIVERGE",
+        "production": "INCONCLUSIVE",
+        "lanes": "the member's runtime lane DIVERGE on bar 693 alone (rows b1, b2, b3, d2)"
+      },
+      "liftWhen": "a runtime-on re-grade to MATCH",
+      "addedBy": "engine 161 (2026-12-27): the REACH stop rule, drawn by the runtime lane under admission"
+    },
+    {
+      "slug": "hist-check-947",
+      "sha256": "aa3a9ebf6d062ddeb7756cefd729492e45fcf12e8f5ef0de3e64d5094ae45721",
+      "source": "tools/visual_conformance/probes/hist-check-947.pine",
+      "reason": "a check script of our own: a helper that hands back 3 whatever the bar, asked of the week. TradingView draws it before the first week has closed too, and this engine from the first close on (one bar of NYSE:RDDT daily); the script's 20 other columns agree",
+      "evidence": {
+        "capture": "hist-check-947-rddt-1d-2026-12-27",
+        "verdict": "DIVERGE",
+        "production": "INCONCLUSIVE",
+        "lanes": "the member's runtime lane DIVERGE on bar 0 alone (row b14)"
+      },
+      "liftWhen": "a runtime-on re-grade to MATCH",
+      "addedBy": "engine 161 (2026-12-27): the REACH stop rule, drawn by the runtime lane under admission"
     }
   ]
 }

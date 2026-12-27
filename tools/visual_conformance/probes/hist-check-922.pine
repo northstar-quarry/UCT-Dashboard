@@ -1,0 +1,15 @@
+//@version=6
+indicator("Hist Check 922")
+a = input.int(14)
+b = input.int(6)
+l = a / int(b * 0.6)
+k = 11 / 2
+plot(l, "l")
+plot(k, "k")
+plot(ta.change(close, l), "ch")
+plot(ta.mom(close, l), "mom")
+plot(ta.roc(close, l), "roc")
+plot(ta.linreg(close, l, 0), "lr")
+plot(ta.cci(close, l), "cci")
+plot(ta.stoch(close, high, low, l), "st")
+plot(math.sum(close, l), "sum")

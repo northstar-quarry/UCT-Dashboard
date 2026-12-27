@@ -1,0 +1,69 @@
+//@version=5
+indicator("Hist Check 933")
+mode = input.string("Month", options = ["Length", "Month"])
+own = request.security(syminfo.tickerid, timeframe.period, close, gaps = barmerge.gaps_on)
+wk = request.security(syminfo.tickerid, "W", close, gaps = barmerge.gaps_on)
+wn = request.security(syminfo.tickerid, "W", close)
+c1 = ta.cci(own, 20)
+c2 = ta.percentrank(own, 20)
+c3 = ta.correlation(own, open, 20)
+c4 = ta.cci(wn, 20)
+c5 = ta.percentrank(wn, 20)
+c6 = ta.cci(wk, 5)
+c7 = ta.percentrank(wk, 5)
+n1 = 0
+if c1 > 0
+    n1 := 1
+n2 = 0
+if c2 > 50
+    n2 := 1
+n4 = 0
+if c4 > 0
+    n4 := 1
+v(scr, tf) =>
+    var float s = scr * volume
+    var float w = volume
+    if mode == "Length"
+        s := math.sum(scr * volume, 10)
+        w := math.sum(volume, 10)
+    else
+        if timeframe.change(tf)
+            s := scr * volume
+            w := volume
+        else if bar_index > 0
+            s := scr * volume + s[1]
+            w := volume + w[1]
+    s / w
+g(scr) =>
+    var float s = 0.0
+    if mode == "Month"
+        d = ta.change(scr * 2)
+        e = (scr + open)[2]
+        if close > open
+            s := nz(d) + nz(e)
+        else
+            s := nz((scr + s)[1])
+    s
+h(scr) =>
+    float q = 0.0
+    if mode == "Length"
+        q := 1.0
+    else
+        for i = 0 to 1
+            q += nz((scr * 2)[i]) 
+    q
+plot(c1, "a1")
+plot(c2, "a2")
+plot(c3, "a3")
+plot(c4, "a4")
+plot(c5, "a5")
+plot(c6, "a6")
+plot(c7, "a7")
+plot(n1, "b1")
+plot(n2, "b2")
+plot(n4, "b4")
+plot(v(hlc3, "M"), "d1")
+plot(v(close, "W"), "d2")
+plot(g(close), "e1")
+plot(g(high), "e2")
+plot(h(close), "e3")

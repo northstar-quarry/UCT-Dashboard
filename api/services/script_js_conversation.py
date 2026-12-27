@@ -2839,7 +2839,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if moved and moved not in said:
                 trace["js"]["kept_said"] = True
                 said = f"{said} {moved}".strip()
-            said = door_table_blanks.said_with(said, getattr(verdict, "record", None))   # (2026-12-22) still mostly n/a
+            said = door_table_blanks.said_with(said, getattr(verdict, "record", None), trace["js"])   # (2026-12-22) still mostly n/a
             # (2026-12-22, class 7) a rule over every earlier line still leaves out the line this edit added: said
             # plainly, unless the reply already says the rule was kept (`door_edit_propagation`)
             unreached = door_edit_propagation.findings((prior or {}).get("source"), source, message) if prior else []

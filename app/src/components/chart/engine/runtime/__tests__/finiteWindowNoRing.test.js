@@ -31,8 +31,9 @@ function run(src) {
   return { out: Array.from(r.outputs[0], (v) => (Number.isNaN(v) ? null : v === 0 ? 0 : v)), program }
 }
 const HEAD = '//@version=6\nindicator("t")\nshow = input.bool(true)\nvar int k = 0\nk := k % 4 + 1\n'
-// (engine 153 keeps a history for a call in a block of the main program; inside a function it is still in place, with none)
-const inFunction = (call) => `${HEAD}f(s, k) =>\n    r = 0.0\n    if show\n        r := ${call}\n    r\nplot(f(low, k))\n`
+// (engine 153 keeps a history for a call in a block of the main program, engine 161 for one in a block of a function; in a loop's pass it is still
+// in place, with none)
+const inFunction = (call) => `${HEAD}f(s, k) =>\n    r = 0.0\n    for i = 0 to 0\n        r := ${call}\n    r\nplot(f(low, k))\n`
 const inPlace = (call) => `${HEAD}float x = na\nif show\n    x := ${call}\nplot(x)\n`
 const atRoot = (call) => `${HEAD}x = ${call}\nplot(x)\n`
 const VAR_LOW = 'var float y = 0.0\ny := low\n'
@@ -40,7 +41,7 @@ const VAR_HIGH = 'var float y = 0.0\ny := high\n'
 const K = Array.from({ length: N }, (_, i) => (i % 4) + 1)
 
 describe('the in-place window holds no ring, so these programs have none at all (the shape this rail is about)', () => {
-  it('ta.lowest(s * 1, k) in the `if` arm of a function: no history slot, one per-bar window', () => {
+  it('ta.lowest(s * 1, k) in a loop of a function: no history slot, one per-bar window', () => {
     const { program, out } = run(inFunction('ta.lowest(s * 1, k)'))
     expect(program.history.length).toBe(0)
     expect(program.windows.map((w) => w.dynamic === true)).toEqual([true])

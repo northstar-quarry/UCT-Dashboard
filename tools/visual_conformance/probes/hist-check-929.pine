@@ -1,0 +1,11 @@
+//@version=6
+indicator("Hist Check 929", overlay = false)
+f() => timeframe.change() ? 1 : 0
+plot(timeframe.change() ? 1 : 0, "a1")
+plot(timeframe.change(timeframe.period) ? 1 : 0, "a2")
+plot(request.security(syminfo.tickerid, "W", timeframe.change() ? 1 : 0), "a3")
+plot(request.security(syminfo.tickerid, "W", f()), "a4")
+var n = 0
+if timeframe.change()
+    n += 1
+plot(n, "a5")

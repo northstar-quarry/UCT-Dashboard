@@ -27,11 +27,18 @@ export const ECONOMY_SPELLINGS = Object.freeze(Object.fromEntries([
   S('NFCI', 'the Chicago Fed\'s financial conditions index', 'week'), S('STLFSI4', 'the St. Louis Fed\'s financial stress index', 'week'),
   S('MORTGAGE30US', 'the 30-year mortgage rate', 'week'), S('DCOILWTICO', 'the WTI crude oil spot price', 'day'),
 ]))
+/**
+ * ⭐ (hist-check-944) The market's own quotes of three Treasury yields, read as the Treasury's daily yield of the same maturity. MEASURED over 694
+ * sessions of NYSE:RDDT: apart by 0.010 (10-year), 0.014 (2-year) and 0.055 (3-month, quoted on another basis) of a percentage point on average for the
+ * same day; UCT draws the figure from the session after it was published. The note says it is not the quote.
+ */
+const YIELD_QUOTES = Object.freeze({ 'TVC:US10Y': 'FRED.DGS10', US10Y: 'FRED.DGS10', 'TVC:US02Y': 'FRED.DGS2', US02Y: 'FRED.DGS2', 'TVC:US03MY': 'FRED.DGS3MO' })
+const YIELD_APART = Object.freeze({ 'FRED.DGS10': '0.01', 'FRED.DGS2': '0.014', 'FRED.DGS3MO': '0.055' })
 /** TradingView's names for them: `FRED:<id>`, its own economic names, and the two it opens written bare (hist-check-916). */
 export const ECONOMY_NAMES = Object.freeze({
   ...Object.fromEntries(Object.keys(ECONOMY_SPELLINGS).map((k) => [k.replace('.', ':'), k])),
   'ECONOMICS:USCBBS': 'FRED.WALCL', 'ECONOMICS:USM2': 'FRED.M2SL', 'ECONOMICS:USUR': 'FRED.UNRATE', 'ECONOMICS:USINTR': 'FRED.DFEDTARU',
-  USCBBS: 'FRED.WALCL', WALCL: 'FRED.WALCL',
+  USCBBS: 'FRED.WALCL', WALCL: 'FRED.WALCL', ...YIELD_QUOTES,
 })
 /** Why their rows are served (`requestWitnesses.json`, `ruled`). */
 export const ECONOMY_RULING = 'measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published'
@@ -41,6 +48,12 @@ export const FRED_NOTICE = 'This product uses the FRED® API but is not endorsed
 /** The member's note for a script that reads one. */
 export function economySourceNote(said, base) {
   const spec = ECONOMY_SPELLINGS[base]
+  if (Object.hasOwn(YIELD_QUOTES, said)) {
+    return `This script reads \`${said}\`, the market's own quote of that yield, which UCT does not hold. It uses ${spec.what} the Treasury publishes once a `
+      + `day, from the St. Louis Fed (FRED), each value from the session after it was published. For the same day the two were ${YIELD_APART[base]} of a percentage `
+      + `point apart on average over the 694 sessions measured, so the values differ a little. \`${said}\` holds one value for each session, its close; its open, `
+      + `high and low read \`na\`. ${FRED_NOTICE}`
+  }
   const early = spec.every === 'day' ? '' : ` TradingView draws a ${spec.every}'s figure from the ${spec.every} it measures, before it was published, so a `
     + 'signal there can look earlier than anyone could have acted on it.'
   return `This script reads \`${said}\`. It uses the same series, ${spec.what}, from the St. Louis Fed (FRED): each value from the session after it was `

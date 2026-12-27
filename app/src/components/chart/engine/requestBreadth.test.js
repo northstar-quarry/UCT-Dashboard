@@ -114,6 +114,17 @@ describe('⭐ (2026-12-27) economic series by TradingView\'s names', () => {
     expect(breadthSourceNote('DGS10', 'FRED')).not.toMatch(/it measures/)
     expect(week).not.toMatch(/breadth/)
   })
+  it('⭐ (hist-check-944) a Treasury yield by the market\'s name reads the Treasury\'s own daily yield, and the member is told it is not the quote', () => {
+    expect([['TVC', 'US10Y'], ['', 'US10Y'], ['TVC', 'US02Y'], ['', 'US02Y'], ['TVC', 'US03MY']].map(([v, t]) => breadthNamed(v, t)))
+      .toEqual(['FRED.DGS10', 'FRED.DGS10', 'FRED.DGS2', 'FRED.DGS2', 'FRED.DGS3MO'])
+    // a price of the note, a maturity UCT does not hold and another country's yield stay refused
+    expect([breadthNamed('TVC', 'US10'), breadthNamed('TVC', 'US30Y'), breadthNamed('TVC', 'DE10Y'), breadthNamed('', 'US03MY')]).toEqual([null, null, null, null])
+    const note = breadthSourceNote('US10Y', 'TVC')
+    expect(note).toMatch(/`TVC:US10Y`, the market's own quote of that yield, which UCT does not hold\. It uses the 10-year Treasury yield the Treasury publishes once a day/)
+    expect(note).toMatch(/0\.01 of a percentage point apart/)
+    expect(note).toContain(FRED_NOTICE)
+    expect(note).not.toMatch(/the same series/)
+  })
   it('the words for a chart it cannot be read on name it, not the exchange\'s breadth', () => {
     expect(breadthIntradayReason('WALCL', '5', 'FRED.WALCL')).toMatch(/^`FRED:WALCL` on a `5` chart/)
     expect(breadthNotAvailableReason('WALCL', '', 'FRED.WALCL')).toMatch(/^`FRED:WALCL` is not available/)

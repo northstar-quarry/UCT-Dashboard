@@ -22,6 +22,20 @@ const isI = (t, v) => !!t && t.kind === 'ident' && t.value === v
 const known = (v) => v !== NOT_KNOWN
 const num = (v) => (typeof v === 'boolean' ? Number(v) : v)
 class Stop { constructor(kind) { this.kind = kind } }
+/** a member of an enum (`Unit.days`): itself and nothing else */
+class Member { constructor(of, name) { this.of = of; this.name = name } }
+/** the values a bracket list hands back (`[q, unit]`) */
+class Several { constructor(values) { this.values = values } }
+/** Pine's own text functions, of texts and whole numbers in hand. ⛔ A place outside the text is not known, not cut to it. */
+const TEXTS = {
+  length: (s) => s.length, upper: (s) => s.toUpperCase(), lower: (s) => s.toLowerCase(), trim: (s) => s.trim(),
+  contains: (s, x) => s.includes(x), startswith: (s, x) => s.startsWith(x), endswith: (s, x) => s.endsWith(x),
+  substring: (s, a, b = s.length) => (a >= 0 && a <= b && b <= s.length ? s.slice(a, b) : NOT_KNOWN),
+  replace_all: (s, x, y) => (x === '' ? NOT_KNOWN : s.split(x).join(y)),
+  pos: (s, x) => (x === '' ? NOT_KNOWN : s.includes(x) ? s.indexOf(x) : NA),
+  tonumber: (s) => (/^\d+(\.\d+)?$/.test(s) ? Number(s) : /^[A-Za-z]+$/.test(s) ? NA : NOT_KNOWN),
+}
+const TEXT_ARGS = { length: 's', upper: 's', lower: 's', trim: 's', contains: 'ss', startswith: 'ss', endswith: 'ss', substring: 'snn', replace_all: 'sss', tonumber: 's', pos: 'ss' }
 
 /** the first place outside brackets where `test` holds, or -1 */
 const topAt = (toks, test) => {
@@ -54,8 +68,15 @@ const givenBy = (h) => {
  * @param split a list of statements → the same with `a = 1, b = 2` as two
  * @param leaf  (node) → a number, a text or a yes/no fixed before the first bar, or undefined
  * @param sixth whole numbers divide as decimals (Pine v6)
+ * @param memberOf (name) → `[enum, field]` where the name is a member of one of the script's enums, or null
  */
-export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
+export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = () => null }) {
+  const members = new Map()
+  const member = (name) => {
+    if (!name.includes('.')) return null
+    if (!members.has(name)) { const m = memberOf(name); members.set(name, m ? new Member(m[0], m[1]) : null) }
+    return members.get(name)
+  }
   const all = split(stmts || [])
   const defs = new Map()
   for (const st of all) {
@@ -66,15 +87,17 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
   const methods = new Set(all.flatMap((st) => { const h = (st.header || []).filter((t) => !isI(t, 'export')); return isI(h[0], 'method') && h[1] ? [String(h[1].value)] : [] }))
   const isDef = (st) => topAt(st.header || [], (t) => isP(t, '=>')) > 0 && (isP((st.header || [])[1], '(') || isP((st.header || [])[2], '(') || isP((st.header || [])[3], '('))
   // the names some line goes on changing: one kept from bar to bar is not one value then
+  // (2026-12-27: a function's own names are its own. ⚰️ `var float c` of one function made another's plain `c` a name that goes on changing)
   const changed = new Set()
   const kept = new Set()
   const listsIn = new Set()   // (names a list of the script's is changed through)
-  const look = (list, inDef) => {
+  const look = (list, inDef, mine = { kept, changed }) => {
     for (const st of list || []) {
       const h = st.header || []
       const g = givenBy(h)
-      if (g && g.kept) g.names.forEach((n) => kept.add(n))
-      if (g && WRITES.has(g.op)) g.names.forEach((n) => changed.add(n.split('.')[0]))
+      if (!inDef && isDef(st)) { look([st], true, { kept: new Set(), changed: new Set() }); continue }
+      if (g && g.kept) g.names.forEach((n) => mine.kept.add(n))
+      if (g && WRITES.has(g.op)) g.names.forEach((n) => mine.changed.add(n.split('.')[0]))
       h.forEach((t, k) => {
         if (t.kind !== 'ident' || !isP(h[k + 1], '(')) return
         const m = splitMethodName(String(t.value))
@@ -85,11 +108,23 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
           if (inDef) kept.add(on)
         }
       })
-      look(st.sub, inDef || isDef(st))
+      look(st.sub, inDef, mine)
     }
   }
   look(all, false)
-  const goesOn = (n) => kept.has(n) && changed.has(n) && !(settling && settling.name === n)
+  const ownOf = new Map()
+  /** what the lines of one function keep and change */
+  const ownNames = (lines) => {
+    if (!ownOf.has(lines)) { const mine = { kept: new Set(), changed: new Set() }; look(lines, true, mine); ownOf.set(lines, mine) }
+    return ownOf.get(lines)
+  }
+  const goesOn = (n, scope = null) => {
+    if (listsIn.has(n) && kept.has(n)) return !(settling && settling.name === n)
+    let s = scope
+    while (s && !s.fn) s = s.up
+    const mine = s ? s.fn : { kept, changed }
+    return mine.kept.has(n) && mine.changed.has(n) && !(settling && settling.name === n)
+  }
   /** ⭐⭐ ENGINE 159 — a kept name the lines write the same way on every bar (`var int n = 0`, `if pick == "5"`, `n := 5`) is one value: what
    *  bar 0 leaves here and what the next bar leaves here agree. ⛔ Written by the script's own
    *  top-level lines alone, and no list (its places change under every name that holds it). */
@@ -179,7 +214,8 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
   }
   const both = (v, f) => { if (v && typeof v === 'object' && 'cut' in v) { const a = f(v.cut); return a === f(v.whole) ? a : NOT_KNOWN } return f(v) }
   const binary = (op, a, b) => {
-    if (!known(a) || !known(b)) return NOT_KNOWN
+    if (!known(a) || !known(b) || a instanceof Several || b instanceof Several) return NOT_KNOWN
+    if (a instanceof Member || b instanceof Member) return a.of === b.of && a.of !== undefined && (op === '==' || op === '!=') ? (a === b) === (op === '==') : NOT_KNOWN
     if (a === NA || b === NA) return ['+', '-', '*', '/', '%'].includes(op) ? NA : NOT_KNOWN
     if (typeof a === 'string' || typeof b === 'string') {
       if (typeof a !== typeof b) return NOT_KNOWN
@@ -241,7 +277,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         const t = truth(value(node.test, scope))
         return known(t) ? value(t ? node.yes : node.no, scope) : NOT_KNOWN
       }
-      case 'collection': return NOT_KNOWN
+      case 'collection': return Array.isArray(node.elements) && node.elements.length > 1 ? new Several(node.elements.map((n) => value(n, scope))) : NOT_KNOWN
       case 'name': {
         if (node.name === 'na') return NA
         if (node.name === 'true' || node.name === 'false') return node.name === 'true'
@@ -249,6 +285,8 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         if (node.name === 'barstate.isfirst' && settling) return settling.first
         const at = find(scope, node.name)
         if (at) return at.names.get(node.name)
+        const one = member(node.name)
+        if (one) return one
         const mine = node.name.includes('.') ? undefined : topValue(node.name)
         if (mine !== undefined) return mine
         const v = leaf(node)
@@ -277,6 +315,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       return v === undefined || v === null || (held !== null && typeof held !== 'string') ? NOT_KNOWN : v
     }
     const m = splitMethodName(name)
+    if (name === 'runtime.error') throw new Stop('stopped')   // (the script ends there: nothing after it is worked out)
     if (m && methods.has(m.method)) return NOT_KNOWN
     if (name === 'array.from') { const l = args.map((a) => value(a, scope)); return l.every(known) ? l : NOT_KNOWN }
     if (/^array\.new(_\w+)?$/.test(name)) {
@@ -289,8 +328,13 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       return listCall(on, m.method, args.map((a) => value(a, scope)))
     }
     const got = args.map((a) => value(a, scope))
-    if (got.some((v) => !known(v)) || (node.args || []).some((a) => a && a.name)) return NOT_KNOWN
+    if (got.some((v) => !known(v) || v instanceof Several) || (node.args || []).some((a) => a && a.name)) return NOT_KNOWN
     const fn = m && m.recv === 'math' ? m.method : m ? '' : name
+    if (m && m.recv === 'str' && Object.prototype.hasOwnProperty.call(TEXTS, m.method)) {
+      const takes = TEXT_ARGS[m.method]
+      const fits = got.length <= takes.length && got.length >= (m.method === 'substring' ? 2 : takes.length)
+      return fits && got.every((v, i) => (takes[i] === 's' ? typeof v === 'string' : Number.isInteger(v))) ? TEXTS[m.method](...got) : NOT_KNOWN
+    }
     if (name === 'na') return got[0] === NA
     if (name === 'nz') return got[0] === NA ? (got.length > 1 ? got[1] : 0) : got[0]
     if (name === 'str.tostring' || name === 'tostring') {
@@ -306,7 +350,9 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     deep += 1
     try {
       const { h, arrow, st } = def
-      const own = { names: new Map(), up: null }
+      const line = h.slice(arrow + 1)
+      if (!def.body) def.body = line.length ? [{ header: line, sub: [] }] : st.sub || []
+      const own = { names: new Map(), up: null, fn: ownNames(def.body) }
       const params = []
       let depth = 0
       for (const t of h.slice(2, arrow - 1)) {
@@ -324,8 +370,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         const a = given.find((x) => x && x.name === name.value) || (given[i] && !given[i].name ? given[i] : null)
         own.names.set(String(name.value), a ? value(a.value, scope) : eq > 0 ? value(parse(p.slice(eq + 1)), own) : NOT_KNOWN)
       })
-      const line = h.slice(arrow + 1)
-      return run(line.length ? [{ header: line, sub: [] }] : st.sub || [], own)
+      return run(def.body, own)
     } finally { deep -= 1 }
   }
 
@@ -421,15 +466,22 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         }
       }
       if (!g) { last = of(h); continue }
+      if (g.several && g.op === '=') {
+        const v = of(g.rhs)
+        const each = v instanceof Several && v.values.length === g.names.length ? v.values : null
+        g.names.forEach((n, i) => scope.names.set(n, each && !goesOn(n, scope) ? each[i] : NOT_KNOWN))
+        last = NOT_KNOWN
+        continue
+      }
       if (g.several || g.names[0].includes('.')) { of(g.rhs); g.names.forEach((n) => scope.names.set(n.split('.')[0], NOT_KNOWN)); last = NOT_KNOWN; continue }
       const n = g.names[0]
       let v = of(g.rhs, n)
       if (WRITES.has(g.op)) {
         const at = find(scope, n) || scope
         if (g.op !== ':=') v = binary(g.op[0], at.names.has(n) ? at.names.get(n) : NOT_KNOWN, v)
-        if (goesOn(n)) v = NOT_KNOWN
+        if (goesOn(n, scope)) v = NOT_KNOWN
         at.names.set(n, v)
-      } else scope.names.set(n, goesOn(n) ? NOT_KNOWN : v)
+      } else scope.names.set(n, goesOn(n, scope) ? NOT_KNOWN : v)
       last = v
     }
     return last
@@ -465,7 +517,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     asked = at
     inDef = !!lines
     try {
-      const scope = { names: new Map(), up: null }
+      const scope = { names: new Map(), up: null, fn: lines ? ownNames(lines) : null }
       for (const p of params) { const v = leaf({ type: 'name', name: p, tok: node.tok }); scope.names.set(p, v === undefined || v === null ? NOT_KNOWN : v) }
       if (lines) upTo(lines, scope)
       else { const f = facts.find((x) => x.at <= at && at <= x.to); if (f) { place = f.at; upTo(f.g, scope) } }
