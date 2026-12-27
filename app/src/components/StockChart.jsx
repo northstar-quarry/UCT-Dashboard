@@ -2122,7 +2122,7 @@ import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { originDrawn, rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -2132,6 +2132,8 @@ import { isPairShaped } from '../lib/cryptoPairs'
 import { COIN_LOGO_VERSION, looksLikeCoin } from '../lib/logoVersion'
 import { sessionBarsOf, viewRowsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
+// (a line of its own: #6607 adds to the rangeNav import above, and one shared line would conflict)
+import { originDrawn } from './chart/rangeNav'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
@@ -22033,7 +22035,10 @@ function StockChartBody({
       nav.first = st.first
       if (!ours()) return
       nav.older = nav.first != null && _originRows()[0]?.t < nav.first
-      nav.target = _originTarget()   // (fixed here: the effect waits for these rows, never for a later read's)
+      // (fixed here: the effect waits for these rows, never for a later read's. ⛔ The race this leaves, an older read landing
+      // after the target is captured, is the whole-history-proof (DD) case: the store proved whole while older rows could still
+      // come. That is fixed at the proof, by #6617, not here)
+      nav.target = _originTarget()
       nav.ready = true
       setOriginReady((n) => n + 1)
     }

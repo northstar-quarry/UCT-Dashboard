@@ -57,6 +57,20 @@ export function wholeAsDrawn({ storeComplete = false, storeFirstMs = null, chart
 }
 
 /**
+ * ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m, Origin framed in the click on the 19,639 rows the chart had drawn while
+ * the store held 48,212, every one of which the chart then drew: a 2019 bar centred with a blank left half, the 28,573 older
+ * rows drawn into it at +825 ms, the view left off the origin) DO THE ROWS DRAWN REACH THE STORE'S FIRST ROW AS THIS VIEW
+ * DRAWS IT (StockChart startIntradayOrigin)? `firstMs`: that row (chartDerived.viewRowsOf: ⛔ never the raw first row, which on
+ * a regular-hours view of a key holding pre-market rows is one the view never draws: review of #6613, a 6 s wait). Its first
+ * drawn row at or before it. No such row (the view draws none of the store's): nothing to wait for. Rows drawn unmeasurable: no.
+ */
+export function originDrawn({ drawnFirstMs = NaN, firstMs = NaN } = {}) {
+  if (!Number.isFinite(firstMs)) return true
+  if (!Number.isFinite(drawnFirstMs)) return false
+  return drawnFirstMs <= firstMs
+}
+
+/**
  * ⭐ (2026-12-19, the sweep's Origin rows 12-10..12-18: 13 weekly and 2 daily presses moved nothing in 5 s, the view already
  * holding every bar) IS THE STORE'S HISTORY WHOLE, by any of its own proofs? `complete`: barStore historyComplete (a sealed
  * deep join, or a lake load that took every older piece). `wholeSeries`: holdsWholeSeries (the server's stated series start,
@@ -95,17 +109,3 @@ export function rangeFrame({ lastIdx, windowBars, plotWidthPx, gapBars = null, u
  *  before rangeFrame clamped it, and opens the chart blank: its time half is not restored (StockChart's view lock). */
 export const MAX_LOCK_BARS = 6000 / MIN_BAR_SPACING
 export const lockWidthOk = (width) => typeof width === 'number' && width > 0 && width <= MAX_LOCK_BARS
-
-/**
- * ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m, Origin framed in the click on the 19,639 rows the chart had drawn while
- * the store held 48,212, every one of which the chart then drew: a 2019 bar centred with a blank left half, the 28,573 older
- * rows drawn into it at +825 ms, the view left off the origin) DO THE ROWS DRAWN REACH THE STORE'S FIRST ROW AS THIS VIEW
- * DRAWS IT (StockChart startIntradayOrigin)? `firstMs`: that row (chartDerived.viewRowsOf: ⛔ never the raw first row, which on
- * a regular-hours view of a key holding pre-market rows is one the view never draws: review of #6613, a 6 s wait). Its first
- * drawn row at or before it. No such row (the view draws none of the store's): nothing to wait for. Rows drawn unmeasurable: no.
- */
-export function originDrawn({ drawnFirstMs = NaN, firstMs = NaN } = {}) {
-  if (!Number.isFinite(firstMs)) return true
-  if (!Number.isFinite(drawnFirstMs)) return false
-  return drawnFirstMs <= firstMs
-}
