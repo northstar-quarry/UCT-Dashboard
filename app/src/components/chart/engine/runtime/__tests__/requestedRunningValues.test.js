@@ -255,8 +255,15 @@ describe('helpers and names a request goes through', () => {
       ['a name of the function that asks, given from what it is handed', 'g(simple int n) =>\n    tf = str.tostring(n) + "W"\n    request.security(syminfo.tickerid, tf, close)\nplot(g(1))'],
       ['kept there, by a helper, through `timeframe.from_seconds`', 'ts(simple int n) =>\n    var int s = math.max(60, timeframe.in_seconds(timeframe.period) * n)\n    timeframe.from_seconds(s)\ng(simple int n) =>\n    var string tf = ts(n)\n    request.security(syminfo.tickerid, tf, close)\nplot(g(7))'],
       ['a kept name, given on the first bar', 'rl = input.bool(false)\ng(t) =>\n    request.security(syminfo.tickerid, t, close)\nvar string tf = na\nif barstate.isfirst or rl\n    tf := "W"\nplot(g(tf))'],
-      ['a loop over lengths, two hours among them', 'f(n) =>\n    r = "M"\n    for t in array.from("60", "120", "D")\n        if timeframe.in_seconds(t) / 3600 == n\n            r := "W"\n            break\n    r\nplot(request.security(syminfo.tickerid, f(2), close))'],
-    ])('%s', (_, src) => sameAs(src, W))
+      ['a loop over lengths, two hours among them', 'f(n) =>\n    r = "M"\n    for t in array.from("30", "120", "D")\n        if timeframe.in_seconds(t) / 3600 == n\n            r := "W"\n            break\n    r\nplot(request.security(syminfo.tickerid, f(2), close))'],
+    ])('%s', (_, src) => {
+      sameAs(src, W)
+      // (and a LIST at a timeframe worked out so, an hour as no list is read above the chart: the bar-by-bar run has to know it before the first bar)
+      const list = src.replace('request.security(', 'request.security_lower_tf(').replace(/plot\((.*)\)$/, 'v = $1\nplot(v.size())').replaceAll('"W"', '"60"').replace('timeframe.in_seconds(timeframe.period) * n', '3600')
+      vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
+      const built = buildRuntimeIr(`//@version=6\nindicator("a")\n${list}`, { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' } })
+      expect(built.ok, JSON.stringify(built.refusal || null)).toBe(true)
+    })
     it('a kept name the bars go on changing is not one', () => {
       const src = 'var string tf = na\nif barstate.isfirst\n    tf := "W"\nif close > open\n    tf := "M"\nplot(request.security_lower_tf(syminfo.tickerid, tf, close).size())'
       expect(buildRuntimeIr(`//@version=5\nindicator("a")\n${src}`, { bars: BARS, inputs: {} }).ok).toBe(false)
