@@ -41,6 +41,17 @@
       "release": "week"
     },
     {
+      "ticker": "CBOE:PCC",
+      "family": "mi_sentiment",
+      "field": "CBOE:PCC",
+      "period": null,
+      "venue": "bars",
+      "words": "Cboe Total Put/Call Ratio (the survey as of its publication)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "CBOE:RVX",
       "family": "mi_volatility",
       "field": "CBOE:RVX",

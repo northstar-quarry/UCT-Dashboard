@@ -839,6 +839,30 @@ _ROWS += [
 ]
 
 
+# ── Cboe's total put/call ratio (2026-12-27) ────────────────────────────────────────────────
+#
+# ⛔ NOT `UCTPC`, which is the stock-options ratio (owner 2026-11-19) and stays its own series.
+
+_ROWS += [Series(
+    id="CBOE:PCC", family=FAM_SENTIMENT, source_type=SRC_VOLATILITY, status=ST_PUBLISHED,
+    frequency=FREQ_DAILY, unit=UNIT_RATIO, domain=DOMAIN_RATIO,
+    display="Cboe Total Put/Call Ratio", short="Total P/C",
+    metric_name="Cboe Total Put/Call Ratio", metric_short="Total P/C",
+    synonyms=naming.search_tokens("PUT CALL", "PUT/CALL", "PUTCALL", "PCC", "OPTIONS", "SENTIMENT"),
+    presentation=PRES_LINE, reference_lines=(1.0,),
+    methodology="Put volume over call volume in every option traded on Cboe that session: index, fund and stock options "
+                "together. Cboe's own published figure; UCT does not compute it. The stock-options ratio is UCTPC.",
+    methodology_version="cboe-total-pc-v1", history_start="1995-09-27",
+    observation_semantics=_SAME_SESSION,
+    knowledge_semantics="Cboe publishes a session's ratio that evening.",
+    provenance="Cboe's put/call archive files (cdn.cboe.com, 1995-09-27 to 2019-10-04) and its file for each session since, "
+               "held by `cboe_store.fill_put_call`. The serve path never calls Cboe.",
+    source_owner="Cboe Global Markets",
+    licensing="⚠️ Published on Cboe's public site for site visitors and subject to Cboe website terms, as the volatility "
+              "indices above are. Commercial redisplay should be confirmed with Cboe.",
+    reproduces_reference=True, has_ohlc=False)]
+
+
 # ── Positioning — CFTC Commitments of Traders ───────────────────────────────
 #
 # ⭐⭐ THE COT STORE ALREADY EXISTS AND THIS ADDS NOTHING TO IT. `cot_service` owns the
@@ -1070,7 +1094,7 @@ def cot_symbols_payload() -> dict:
 # ⛔ PUT/CALL is absent because the legacy `UCTPC` breadth symbol is QUARANTINED: a
 # published symbol with a dead feed since 2026-08-07 and a six-year hole
 # (2019-10-05 .. 2026-01-01). It is untouched, unmigrated, and must not be given
-# continuity from a different semantic source.
+# continuity from a different semantic source. (2026-12-27: Cboe's TOTAL ratio is a series of its own, `CBOE:PCC` above.)
 
 # ── Indexes ──────────────────────────────────────────────────────────────────
 
