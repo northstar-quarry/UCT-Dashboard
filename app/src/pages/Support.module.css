@@ -103,7 +103,9 @@ button.statusPill:active { background: var(--set-soft-hi); color: var(--set-brig
 /* ── Layout: answers and tickets in the main column; how to reach us and what to learn beside it ── */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
 .main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.aside { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 18px; min-width: 0; }
+/* The side column goes with the page. It was sticky when it held one short card; it now holds several, and a sticky
+   column taller than the window can never show its own foot until the page ends. */
+.aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .narrow { max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 
 /* ── Cards ── */
@@ -162,6 +164,23 @@ button.statusPill:active { background: var(--set-soft-hi); color: var(--set-brig
 .capabilityRow { padding: 6px 0; font-size: 12.5px; line-height: 1.5; color: var(--set-faint); border-top: 1px solid var(--set-line); }
 .capabilityRow:first-child { border-top: 0; }
 .capabilityRow strong { color: var(--set-text); font-weight: 600; }
+/* A long list beside the page: its first rows, then "Show all N" (FoldedRows in Support.jsx). */
+.sideMore { margin: 0; }
+.sideMoreBtn {
+  display: inline-flex; align-items: center; min-height: 28px; margin-top: 6px; padding: 4px 10px; border-radius: 7px;
+  list-style: none; cursor: pointer; background: var(--set-soft);
+  font-size: 12px; font-weight: 600; color: var(--set-bright); transition: background .14s;
+}
+.sideMoreBtn::-webkit-details-marker { display: none; }
+.sideMoreBtn::marker { content: ""; }
+.sideMoreBtn:hover { background: var(--set-soft-hi); }
+.sideMoreBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+.sideMore[open] > .sideMoreBtn { display: none; }
+.sideMoreList:focus { outline: none; }
+/* a list with nothing to press takes the focus itself when it opens: a keyboard sees where it went */
+.sideMoreList:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; border-radius: 6px; }
+/* the rows it shows carry on from the rows above them: the first keeps its line */
+.sideMoreList > .walkthroughRow:first-child, .sideMoreList > .capabilityRow:first-child { border-top: 1px solid var(--set-line); }
 
 /* ── Search ── */
 .searchWrap { position: relative; display: flex; align-items: center; }
@@ -377,6 +396,9 @@ button.statusPill:active { background: var(--set-soft-hi); color: var(--set-brig
 .messages:focus-visible, .stuck:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 9px; }
 /* "New reply" scrolls to a message: it lands clear of the edge (and, on touch, of the app's fixed top bar: below) */
 .msg { max-width: 86%; padding: 11px 14px; border-radius: 12px; scroll-margin-top: 12px; }
+/* a message takes focus by script only (after one of its pictures is deleted) */
+.msg:focus { outline: none; }
+.msg:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 /* "New reply": shown to a member reading further up when a reply arrives. It rides the bottom edge of what is on
    screen and takes no room of its own, so the conversation does not move when it appears. */
 .jumpWrap { position: sticky; bottom: 14px; z-index: 2; display: flex; justify-content: center; height: 0; pointer-events: none; }
@@ -483,7 +505,7 @@ button.statusPill:active { background: var(--set-soft-hi); color: var(--set-brig
   /* a message "New reply" scrolls to lands below the app's fixed top bar, not under it */
   .msg { scroll-margin-top: calc(var(--mobile-topbar-h, 0px) + env(safe-area-inset-top, 0px) + 12px); }
   .iconBtn, .searchClear, .attachRemove { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
-  .faqQ, .diagToggle { min-height: var(--tap-min, 44px); }
+  .faqQ, .diagToggle, .sideMoreBtn { min-height: var(--tap-min, 44px); }
   /* QA L8: the Topic and "Show tickets" dropdown buttons (the house ChoiceMenu, 28px tall) sat under the floor.
      The class rides the menu's own `btnClassName`; min-height wins over its fixed height. */
   .choiceBtn { min-height: var(--tap-min, 44px); }
@@ -506,7 +528,7 @@ button.statusPill:active { background: var(--set-soft-hi); color: var(--set-brig
 /* Less motion: nothing eases and nothing settles. A press still shows, as a plain change of fill. */
 @media (prefers-reduced-motion: reduce) {
   .btn, .btnPrimary, .btnQuiet, .iconBtn, .statusPill, .backLink, .ticketRow, .faqQ, .voteBtn, .rateBtn,
-  .attachDrop, .searchInput, .input, .textarea { transition: none; }
+  .attachDrop, .searchInput, .input, .textarea, .sideMoreBtn { transition: none; }
   .btn:active:not(:disabled):not([aria-disabled='true']),
   .btnPrimary:active:not(:disabled):not([aria-disabled='true']) { transform: none; }
 }

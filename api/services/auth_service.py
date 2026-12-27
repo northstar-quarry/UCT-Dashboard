@@ -1641,7 +1641,14 @@ def member_status_word(status, outcome, seen_at, last_sender, has_admin_reply) -
 MEMBER_LIST_FIELDS = ("id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at",
                       "unread", "last_sender", "last_message", "fix_confirmed")
 MEMBER_TICKET_FIELDS = ("id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note",
-                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed")
+                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed",
+                        # 2026-12-27: how many pictures the conversation holds. The open conversation looks for
+                        # something new every few seconds by message count and status; a picture we attach to a
+                        # reply arrives a moment AFTER the reply, and changed neither. The count is what tells
+                        # the page to read the pictures again. (Named for the route the page reads them from,
+                        # /attachments: a member's thread never says "picture", the name of what the team is
+                        # told about a report's own picture. tests/test_support_pictures.py holds that.)
+                        "attachment_count")
 MEMBER_MESSAGE_FIELDS = ("id", "message", "sender_role", "display_name", "created_at")
 
 
@@ -1718,7 +1725,8 @@ def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
     conn = get_connection()
     try:
         ticket = conn.execute(
-            "SELECT t.*, u.email, u.display_name as user_display_name "
+            "SELECT t.*, u.email, u.display_name as user_display_name, "
+            "(SELECT COUNT(*) FROM ticket_attachments pa WHERE pa.ticket_id = t.id) AS attachment_count "
             "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id WHERE t.id = ?",
             (ticket_id,),
         ).fetchone()
@@ -1913,7 +1921,11 @@ def _parse_ts(v):
 
 def response_time_summary(days: int = 30, now: datetime | None = None) -> dict:
     """Median time from a member writing in to our first reply, over conversations opened in the last `days` days that
-    we have answered. This is what a member is told to expect, so it is measured, never typed."""
+    we have answered. This is what a member is told to expect, so it is measured, never typed.
+
+    Left out, as answered_within_business_day below leaves them out (2026-12-27: the owner's own test conversation,
+    answered by himself in a minute, was the inbox's "Typical first reply"): a conversation an admin account
+    opened, and one our reply to feedback opened (it is born answered: its first reply is seconds after it)."""
     now = now or datetime.now(timezone.utc)
     since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
@@ -1921,7 +1933,11 @@ def response_time_summary(days: int = 30, now: datetime | None = None) -> dict:
         rows = conn.execute(
             "SELECT t.created_at, (SELECT MIN(a.created_at) FROM ticket_messages a"
             "  WHERE a.ticket_id = t.id AND a.sender_role = 'admin') AS first_reply "
-            "FROM support_tickets t WHERE t.created_at >= ?",
+            "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id "
+            "WHERE t.created_at >= ? AND COALESCE(u.role, '') != 'admin' "
+            # (the list is read once for the whole question: feedback has no index on ticket_id, and this runs
+            # on every load of a member's Support page)
+            "AND t.id NOT IN (SELECT f.ticket_id FROM feedback f WHERE f.ticket_id IS NOT NULL)",
             (since,),
         ).fetchall()
     finally:
@@ -2083,9 +2099,11 @@ def add_ticket_message(ticket_id: str, sender_id: str, message: str, sender_role
 
 # What happened to the email one of our replies was to send (ticket_messages.email_state): it went out, the
 # provider refused it or was not there, or it was held back because the member had been emailed within the last
-# ten minutes. "pending": the wait for the provider ran out with the send still going, so it is neither yet;
-# the true result replaces it when the send ends (api/routers/auth.py, _late_reply_email). NULL: nothing was
-# owed (an internal note, a member's message, a member with no address) or the send has not finished its wait.
+# ten minutes. "pending": the send has started and has not ended, so it is neither yet. It is written the moment
+# the reply is stored (api/routers/auth.py, _reply_email_on_its_way: the owner's screen reads the conversation
+# at once, and says the email is on its way), and it stays while a send outlives the wait for the provider; the
+# true result replaces it when the send ends (_send_reply_email_owed, _late_reply_email). NULL: nothing was
+# owed (an internal note, a member's message, a member with no address).
 # ⛔ For the team only: a member's JSON is a whitelist and never carries it.
 EMAIL_STATES = ("sent", "failed", "quiet", "pending")
 
@@ -2244,7 +2262,8 @@ def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int 
     words are bound, never written into the statement.
 
     Each row says `new_from_member` (_NEW_FROM_MEMBER_SQL), as a bool: the member wrote last and the team has
-    not opened the conversation since."""
+    not opened the conversation since. And `picture_count`: how many pictures the conversation holds (the
+    member's, the team's, a report's own), counted in the same statement by the index on ticket_id."""
     if public_no is not None and not (isinstance(public_no, int) and not isinstance(public_no, bool)
                                       and 0 < public_no < 2 ** 53):
         return []                     # no conversation has it (and SQLite cannot take an integer past 64 bits)
@@ -2256,7 +2275,8 @@ def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int 
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note') as message_count, "
             "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender, "
             "CASE WHEN t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN + " THEN " + _WAITING_SINCE_SQL + " END as waiting_since, "
-            + _NEW_FROM_MEMBER_SQL + " as new_from_member "
+            + _NEW_FROM_MEMBER_SQL + " as new_from_member, "
+            "(SELECT COUNT(*) FROM ticket_attachments pa WHERE pa.ticket_id = t.id) as picture_count "
             # LEFT JOIN (not INNER) so a ticket whose user row is missing — e.g. a
             # deleted account that left an orphaned row — still surfaces in the admin
             # list instead of silently vanishing. Matches get_ticket_thread/get_user_tickets.
