@@ -10,7 +10,7 @@
 //
 // ⛔ No bars, no drawings, no effects: a line that does not write a name asked for is not run.
 import { splitMethodName } from './ufcs.js'
-import { timeframeText, timeframeTextSeconds } from '../runtime/text.js'
+import { timeframeText } from '../runtime/text.js'
 
 export const NOT_KNOWN = Symbol('not known before the first bar')
 const NA = Symbol('na')
@@ -273,8 +273,6 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       }
       const onChart = !args.length || (args[0] && args[0].type === 'name' && args[0].name === 'timeframe.period')
       const held = name === 'timeframe.in_seconds' && !onChart ? value(args[0], scope) : null
-      // (engine 159: any text the run reads a length for, "120" with them)
-      if (typeof held === 'string' && held !== '') { try { return timeframeTextSeconds(held.trim().toUpperCase()) } catch { return NOT_KNOWN } }
       const v = leaf(typeof held === 'string' ? { ...node, args: [{ ...node.args[0], value: { type: 'string', value: held, tok: node.tok } }] } : node)
       return v === undefined || v === null || (held !== null && typeof held !== 'string') ? NOT_KNOWN : v
     }

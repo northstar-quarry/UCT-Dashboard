@@ -268,6 +268,9 @@ describe('helpers and names a request goes through', () => {
   ])('a helper that ends in %s is run on the requested bars through another function', (_, body) => {
     const at = (p) => `pick(string p) =>\n${body}\ntick(simple string p) =>\n    request.security(syminfo.tickerid, "W", pick(p))\npt = input.string("${p}")\nplot(tick(pt))`
     sameAs(at('V'), 'plot(request.security(syminfo.tickerid, "W", volume))')
+    // ⛔ the page reaches those numbers by a road of its own: the bar-by-bar run, which a script that keeps anything needs, is asked too
+    const built = buildRuntimeIr(`//@version=6\nindicator("a")\n${at('V')}`, { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' } })
+    expect(built.ok, JSON.stringify(built.refusal || null)).toBe(true)
     sameAs(at('C'), body.includes('high') ? 'plot(request.security(syminfo.tickerid, "W", close > open ? high * 2 : close))' : 'plot(request.security(syminfo.tickerid, "W", close))')
   })
   it('an enum\'s member is fixed for a call, in the value of a list too', () => {

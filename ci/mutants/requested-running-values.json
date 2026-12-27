@@ -662,9 +662,9 @@
     {
       "id": "RV75",
       "mutant": "the length of two hours is not known before the bars",
-      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
-      "from": "if (typeof held === 'string' && held !== '') { try { return timeframeTextSeconds(held.trim().toUpperCase()) } catch { return NOT_KNOWN } }",
-      "to": "",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "          const read = this.requestSettledFunctions.secondsOf(lit)",
+      "to": "          const read = null",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "a loop over lengths, two hours among them"
     },
