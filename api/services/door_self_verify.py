@@ -3572,6 +3572,8 @@ def unread(v: "Verdict", empty: set) -> None:
     if empty:
         v.findings = [f for f in v.findings if f.code not in SILENCE_CODES]
         v.facts = {**{k: x for k, x in v.facts.items() if k != "quiet"}, "events": [], "unread": sorted(empty)}
+        from api.services import door_table_blanks     # (2026-12-27) a table's cells on those reads are not counted
+        v.record = door_table_blanks.with_unread(v.record, empty)
 
 
 def unsupplied_data(meta: Any, given: Any) -> List[str]:
