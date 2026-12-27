@@ -14901,7 +14901,8 @@ function StockChartBody({
       // priceScaleId / paneIndex / series TYPE are fixed at creation, so recreate
       // when the target scale OR the bar style changes. The ref stores a composite
       // key (was just the scale id) — only ever compared for equality.
-      const volSeriesKey = `${volScaleId}|${volBarStyle}|${_tvVolOverlay ? 'tv' : ''}`
+      // (`blank`, 2026-12-27: a scale keeps its last numbers when its bars go, so a coin's empty pane read "4 0 -4")
+      const volSeriesKey = `${volScaleId}|${volBarStyle}|${_tvVolOverlay ? 'tv' : ''}|${blankVolume ? 'blank' : ''}`
       if (volumeSeriesRef.current && volumeSeparatePaneRef.current !== volSeriesKey) {
         try { chart.removeSeries(volumeSeriesRef.current) } catch {}
         volumeSeriesRef.current = null
