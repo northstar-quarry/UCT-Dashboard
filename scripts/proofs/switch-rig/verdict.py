@@ -49,10 +49,11 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
              is the pairs' own spread and a gain on it is printed, never counted, so it can make NO-ARM or MORE, never an ARM;
            * a tolerance floor of FLOOR (3 ms of p50 and p90, 2 points of <=60), so a 1-2 ms rounding move can neither veto
              nor gain (the same floor holds the core three whenever their tolerance is the pairs' own spread, no A/A on file);
-             THE SHARE FLOOR (2026-12-27): FLOOR's 2 points of <=60 hold EVERY trigger's <=60 tolerance, the core three's under an
-             A/A too: a share near 0% gives an A/A whose pairs all differ by 0 (slow/all@6 typed: 0 of 209 vs 0 of 205, sd_d 0.0),
-             i.e. no information, and a zero tolerance made ONE switch a WORSE (#6571 slow: typed 3 of 219 vs 2 of 218 read
-             '<=60 worse'). It binds only where the A/A's own tolerance is under 2 points; a loss past 2 points still vetoes;
+             THE SHARE FLOOR (2026-12-27): the core three's <=60 tolerance under an A/A is at least share_floor, the binomial noise
+             of the pooled share difference (both sides' share, clamped by a rule of three), never above FLOOR's 2 points. A share
+             near 0% gives an A/A whose pairs all differ by 0 (slow/all@6 typed: 0 of 209 vs 0 of 205, sd_d 0.0), i.e. no
+             information, and a zero tolerance let ONE switch decide, both ways: a WORSE (#6571 slow: typed 3 of 219 vs 2 of 218)
+             and a GAIN, which is enough for an ARM (#6571 normal counted typed <=60 better at +1 point against 0.59);
            * a trigger the run ASKED for (pair.json `triggers`, which pair.py writes from the mix) that cannot be graded, or
              whose p50 / <=60 tolerance is wider than the goal (too coarse to rule a loss out), is UNRESOLVED: never an ARM.
              Cannot be graded = too few switches, or (date, range) a side whose run.json says its dated rows are unreliable
@@ -171,7 +172,7 @@ MIN_EXTRA = 8
 SIDES = ("base", "cand")
 #: the smallest tolerance (ms of p50 and p90, points of <=60) of an other trigger, and of a core trigger read on the pairs' own
 #: spread: below it a 1-2 ms rounding move would decide (c-r3n's tf p50 tolerance was 0.73 ms). A real move of 4-5 ms is past it.
-#: FLOOR['le60'] holds every trigger's <=60 share, A/A or not (THE SHARE FLOOR: an A/A of a ~0% share measures sd_d 0)
+#: FLOOR['le60'] also caps THE SHARE FLOOR (share_floor) of the core three's <=60 under an A/A (an A/A of a ~0% share measures sd_d 0)
 FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
@@ -1778,6 +1779,29 @@ def run_aa(pairs, device, minutes):
     return (2 if refused else 0), lines, out
 
 
+def share_floor(b, c):
+    """THE SHARE FLOOR of a trigger's <=60 tolerance (points), from its pooled metrics on the two sides (None without switches):
+    min(FLOOR['le60'], Z95 * 100 * sqrt(p (1 - p) (1/n_base + 1/n_cand))), p the POOLED share of both sides (so a worse candidate
+    cannot widen its own tolerance) clamped to [3/(2n), 1 - 3/(2n)] (n the smaller side: a rule of three, never p = 0 or 1).
+    The one-sided 95% noise of the pooled difference were the switches independent; the A/A's paired spread is the authority above
+    it, this only keeps an A/A that saw no event (sd_d 0) from making one switch decide. It tightens near 0% and 100% (99% at
+    300 a side: 1.34 points) where a flat 2 points would hide a 99.5 -> 97.5% loss half the time"""
+    if not b or not c or not b.get("n") or not c.get("n"):
+        return None
+    nb, nc = b["n"], c["n"]
+    n = min(nb, nc)
+    p = (b["le60"] * nb + c["le60"] * nc) / 100.0 / (nb + nc)
+    p = min(max(p, 1.5 / n), 1 - 1.5 / n)
+    return min(FLOOR["le60"], Z95 * 100 * math.sqrt(p * (1 - p) * (1 / nb + 1 / nc)))
+
+
+def compare_metric(m, b, c, tol):
+    """ONE comparison of a pooled metric (run_ab and grade_reads): "worse" when the candidate is worse than base by more than tol
+    (p50 / p90 higher, <=60 share lower), "better" when better by more than tol, else None"""
+    d = (b[m] - c[m]) if m == "le60" else (c[m] - b[m])
+    return "worse" if d > tol else "better" if -d > tol else None
+
+
 def tolerance_table(good, ext, other, noise, k, mix, design):
     """THE GRADE'S TOLERANCES (one authority: run_ab and guard_run read them): {(trigger, metric): one-sided 95% tolerance}, from the
     A/A noise when one is on file for this device, mix and design, else the pairs' own spread, floored (FLOOR) for the other
@@ -1824,18 +1848,22 @@ def tolerance_table(good, ext, other, noise, k, mix, design):
 
         src += f"; {', '.join(own_ext)} VETO-ONLY (no A/A of them for this device and mix)"
 
-    # (2026-12-27) THE SHARE FLOOR: the <=60 share of EVERY trigger, the core three's under an A/A too, is never read against a
-    # tolerance under FLOOR['le60']. A share near 0% or 100% gives an A/A whose pairs all differ by 0 (slow/all@6 typed: 1% a side, sd_d
-    # 0.0), and a zero tolerance makes ONE switch a WORSE or a GAIN: #6571 slow read typed <=60 worse at 1% vs 1%. Floored only
-    # where the A/A's own tolerance is below 2 points; a loss of 2 points or more still vetoes (self-check: THE SHARE FLOOR)
-    share_floored = [t for t in (*TRIGGERS, *ext) if t not in floored and T.get((t, "le60"), float("inf")) < FLOOR["le60"]]
-    for t in share_floored:
-        T[(t, "le60")] = FLOOR["le60"]
+    # (2026-12-27) THE SHARE FLOOR: the core three's <=60 tolerance under an A/A is never under share_floor (the binomial noise of
+    # the pooled share difference, at most FLOOR['le60']). A share near 0% gives an A/A whose pairs all differ by 0 (slow/all@6
+    # typed: 0 of 209 vs 0 of 205, sd_d 0.0), and a zero tolerance made ONE switch a WORSE or a GAIN (#6571 slow read typed <=60
+    # worse at 3 of 219 vs 2 of 218; #6571 normal counted typed <=60 better at +1 point against 0.59: a one-switch ARM path)
+    B0, C0 = pooled_diff(good, ext, other)
+    share_floored = []
+    for t in (*TRIGGERS, *ext):
+        f = share_floor((B0 or {}).get(t), (C0 or {}).get(t))
+        if t not in floored and f is not None and T.get((t, "le60"), float("inf")) < f:
+            T[(t, "le60")] = f
+            share_floored.append(f"{t} {f:.1f}")
     if floored:
 
         src += f"; {', '.join(floored)}: tolerance at least {FLOOR['p50']:.0f} ms p50 and p90, {FLOOR['le60']:.0f} points <=60"
     if share_floored:
-        src += f"; {', '.join(share_floored)}: <=60 tolerance raised to the share floor {FLOOR['le60']:.0f} points (the A/A's was under it)"
+        src += f"; <=60 tolerance raised to the share floor (binomial of the pooled share, at most {FLOOR['le60']:.0f} points; the A/A's was under it): {', '.join(share_floored)}"
 
     return T, src, own_ext, floored
 
@@ -1935,7 +1963,7 @@ def run_ab(pairs, device, noise, min_pairs):
             unresolved += pd["unresolved"]
             if phl is not None:   # its tolerance in ms of base's quiet-date median stands for the p50's in the coarseness rule
                 tp50 = (math.exp(phl["tol"]) - 1) * b["p50"] if phl["tol"] is not None and b.get("n") else float("inf")
-        elif c["p50"] - b["p50"] > tp50:
+        elif compare_metric("p50", b, c, tp50) == "worse":
             r.append("p50 worse")
         sw = swap_test(good, t) if k >= 2 else None
         tail = {"d": c["p90"] - b["p90"], "tol": None if math.isinf(tp90) else tp90, "swap": sw, "reading": "within noise", "decidedBy": "tolerance"}
@@ -1951,13 +1979,13 @@ def run_ab(pairs, device, noise, min_pairs):
                 unresolved.append(f"{t} p90 {c['p90'] - b['p90']:+.0f} ms past its tolerance {tp90:.0f} but not across pairs (swap p {sw['p']:.2f}; chance reaches {sw['null95']:+.0f} ms in this run)")
                 tail.update(reading="unresolved", decidedBy="swap test")
         tails[t] = tail
-        if b["le60"] - c["le60"] > tle:
+        if compare_metric("le60", b, c, tle) == "worse":
             r.append("<=60 worse")
         if paired:
             g += pd["gain"]
-        elif b["p50"] - c["p50"] > tp50:
+        elif compare_metric("p50", b, c, tp50) == "better":
             g.append("p50 better")
-        if c["le60"] - b["le60"] > tle:
+        if compare_metric("le60", b, c, tle) == "better":
             g.append("<=60 better")
         if r:
             worse.append(f"{t} {'+'.join(r)}")
@@ -2215,15 +2243,12 @@ def grade_reads(pairs, noise):
         b, c = (B or {}).get(t) or {}, (C or {}).get(t) or {}
         if not b.get("n") or not c.get("n"):
             continue
-        for m, sign in (("p50", 1), ("le60", -1)):
+        for m in ("p50", "le60"):
             if m == "p50" and t == "date" and design >= 5:
                 continue
-            d = sign * (c[m] - b[m])   # > 0: the candidate is worse
-            tol = T.get((t, m), float("inf"))
-            if d > tol:
-                out.append(f"{t} {m} worse")
-            elif -d > tol:
-                out.append(f"{t} {m} better")
+            rd = compare_metric(m, b, c, T.get((t, m), float("inf")))
+            if rd:
+                out.append(f"{t} {m} {rd}")
     return out
 
 
@@ -2605,29 +2630,39 @@ def self_check() -> int:
     if o["tail"]["click"]["reading"] != "worse" or o["verdict"] != "NO-ARM":
         fails.append(f"slow switches in every pair: tail {o['tail']['click']['reading']}, {o['verdict']}, wanted worse, NO-ARM")
     # THE SHARE FLOOR (2026-12-27): a typed <=60 share near 0% whose A/A spread is 0 (slow/all@6: 0 of 209 vs 0 of 205 in every
-    # pair, sd_d 0.0) must not let ONE switch read "<=60 worse" (#6571 slow: 3 of 219 vs 2 of 218); a real loss still vetoes
+    # pair, sd_d 0.0) must not let ONE switch read "<=60 worse" (#6571 slow: 3 of 219 vs 2 of 218); a real loss still vetoes, and near
+    # 100% the floor is the binomial noise, tighter than 2 points. Typed medians stay put (70 ms): only <=60 can carry these cases
     def typed_ms(p, side, fast):   # the typed rows of a pair's side: `fast` of them at 50 ms (<=60), the rest at 70 ms
         rows = [r for r in p[side] if r["trigger"] == "typed"]
         for i, r in enumerate(rows):
             r["ms"] = 50 if i < fast else 70
+    for (bs, cs, n), want in (((0.0, 0.0, 207), 1.37), ((99.5, 99.5, 300), 0.95), ((100.0, 98.0, 300), 1.34), ((50.0, 50.0, 300), 2.0)):
+        got = round(share_floor({"n": n, "le60": bs}, {"n": n, "le60": cs}), 2)   # (0%: the rule of three; 100 vs 98: the POOLED 99%)
+        if got != want:
+            fails.append(f"the share floor of {bs}% vs {cs}% at {n} a side: {got}, wanted {want}")
     nz = {**noise, "sd": {**noise["sd"], ("typed", "le60"): 0.0}}
     near0 = mk(0.0)   # same build, typed share 0-2%: base one fast switch more in two pairs (-0.4 points pooled)
     for i, p in enumerate(near0):
         typed_ms(p, "base", 1 if i in (0, 4) else 0)
         typed_ms(p, "cand", 0)
     _c, _l, o = run_ab(near0, "slow", nz, 4)
-    if any(w.startswith("typed ") and "<=60" in w for w in o["worse"]) or o["tol"].get("typed|le60") != FLOOR["le60"]:
-        fails.append(f"the share floor: a 1-switch move of a near-0% typed share read {o['worse']} (tol {o['tol'].get('typed|le60')}), wanted no <=60 worse at tol {FLOOR['le60']}")
-    tight = {**noise, "sd": {**noise["sd"], ("typed", "le60"): 0.5}}   # an A/A tolerance of 0.29 points: floored to 2
-    for lost, want in ((2, True), (1, False)):   # 30 of 60 fast on base; the candidate 2 fewer a pair (3.3 points: vetoes), 1 fewer (1.7: under the floor)
+    B0, C0 = pooled_diff(near0)
+    want_f = round(share_floor(B0["typed"], C0["typed"]), 2)
+    if any(w.startswith("typed ") and "<=60" in w for w in o["worse"]) or o["tol"].get("typed|le60") != want_f or not 0 < want_f < FLOOR["le60"]:
+        fails.append(f"the share floor: a 1-switch move of a near-0% typed share read {o['worse']} (tol {o['tol'].get('typed|le60')}), wanted no <=60 worse at the binomial floor {want_f}")
+    tight = {**noise, "sd": {**noise["sd"], ("typed", "le60"): 0.5}}   # an A/A tolerance of 0.29 points: floored
+    for base_fast, lost, want in ((20, 2, True), (20, 1, False), (60, 1, True)):
+        # 20 of 60 fast on base (33%: floor 2): the candidate 2 fewer a pair (3.3 points) vetoes, 1 fewer (1.7) is under the floor;
+        # 60 of 60 on base, 59 on the candidate (100% vs 98.3%: floor ~1.2): 1.7 points vetoes, where a flat 2 points would not
         loss = mk(0.0)
         for p in loss:
-            typed_ms(p, "base", 30)
-            typed_ms(p, "cand", 30 - lost)
+            typed_ms(p, "base", base_fast)
+            typed_ms(p, "cand", base_fast - lost)
         _c, _l, o = run_ab(loss, "slow", tight, 4)
-        got = any(w.startswith("typed ") and "<=60 worse" in w for w in o["worse"])
-        if got != want or (want and o["verdict"] != "NO-ARM"):
-            fails.append(f"the share floor: a {100 * lost / 60:.1f}-point loss of a 50% typed share read {o['verdict']} {o['worse']}, wanted {'<=60 worse, NO-ARM' if want else 'no <=60 worse (under the floor)'}")
+        tw = [w for w in o["worse"] if w.startswith("typed ")]
+        if (tw == ["typed <=60 worse"]) != want or (want and o["verdict"] != "NO-ARM") or (not want and tw):
+            fails.append(f"the share floor: a {100 * lost / 60:.1f}-point loss of a {100 * base_fast / 60:.0f}% typed share read {o['verdict']} {o['worse']} (tol {o['tol'].get('typed|le60')}), "
+                         f"wanted {'typed <=60 worse alone, NO-ARM' if want else 'no typed worse (under the floor)'}")
     wb = mk(-30.0)  # a faster build that paints ONE more wrong bar in EVERY pair: the swap test confirms it => NO-ARM
     for p in wb:
         p["cand"][0]["checks"] = {"c": False}
@@ -2655,7 +2690,7 @@ def self_check() -> int:
         fails.append("a pair that is not valid was counted")
     for f in fails:
         print("self-check FAILED:", f)
-    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, the share floor (a ~0% share, a 3-point loss vetoes), no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
+    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, the share floor (a ~0% share moved by one switch, a 3.3-point loss vetoes, 100% -> 98.3% vetoes), no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
