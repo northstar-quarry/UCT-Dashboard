@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_results_table (2026-12-27): a strategy traded on the lane's trade tools that reads no results off its trade book (no stats(), no trades()) on a conversation that asks a trade test and never turns a table away gets one self-check repair asking for the standard results table, started whenever a repair call fits the turn; nothing for a build that reads its results, no trade tools, no trade test asked, a table turned away, or the switch off.",
+ "mutants": [
+  {
+   "id": "RT-1",
+   "mutant": "a program that reads its results counts as reading none",
+   "file": "api/services/door_results_table.py",
+   "from": "        if re.search(r\"\\.\\s*(?:stats|trades)\\s*\\(\", compute):\n            return False\n",
+   "to": "        if False:\n            return False\n",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_program_that_reads_its_results_says_nothing"
+  },
+  {
+   "id": "RT-2",
+   "mutant": "any conversation counts as asking a trade test",
+   "file": "api/services/door_results_table.py",
+   "from": "        return bool(_ASKED.search(words)) and not _REFUSED.search(words)\n",
+   "to": "        return not _REFUSED.search(words)\n",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_trade_test_asked_or_a_table_turned_away_says_nothing"
+  },
+  {
+   "id": "RT-3",
+   "mutant": "a table the member turned away is asked for anyway",
+   "file": "api/services/door_results_table.py",
+   "from": "        return bool(_ASKED.search(words)) and not _REFUSED.search(words)\n",
+   "to": "        return bool(_ASKED.search(words))\n",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_trade_test_asked_or_a_table_turned_away_says_nothing"
+  },
+  {
+   "id": "RT-4",
+   "mutant": "the earlier turns are not read",
+   "file": "api/services/door_results_table.py",
+   "from": "[message, *(asked_before or ())]",
+   "to": "[message]",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_CASE_a_follow_up_about_the_table_that_draws_one_hand_kept_row"
+  },
+  {
+   "id": "RT-5",
+   "mutant": "a results read inside a comment or a string counts",
+   "file": "api/services/door_results_table.py",
+   "from": "        compute = _compute(_plain(source))\n",
+   "to": "        compute = _compute(source)\n",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_CASE_a_results_read_only_in_a_comment_or_a_string_is_no_read"
+  },
+  {
+   "id": "RT-6",
+   "mutant": "the finding never reaches the repair round",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                found += door_results_table.findings(source, message, asked_before)\n",
+   "to": "                found += []\n",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_build_with_no_results_table_gets_one_repair_and_the_table_ships"
+  },
+  {
+   "id": "RT-7",
+   "mutant": "the repair waits on the hint budget",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                         or door_results_table.whenever_fits(found))   # (2026-12-27)\n",
+   "to": "                         or False)   # (2026-12-27)\n",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_the_repair_runs_past_the_hint_budget_while_a_call_fits"
+  },
+  {
+   "id": "RT-8",
+   "mutant": "the route is not a closed step name",
+   "file": "api/services/definition_conversation.py",
+   "from": "    \"results_table_repaired\",                          # (2026-12-27) `door_results_table`\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_results_table.py -q -x -p no:cacheprovider",
+   "expectRed": "test_the_route_is_a_closed_js_step_name"
+  }
+ ]
+}

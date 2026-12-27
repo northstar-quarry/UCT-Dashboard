@@ -3310,10 +3310,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # (2026-12-25, set x X079 / X036) a share size from risk that no trade is entered with (`door_trade_sizing`)
                 from api.services import door_trade_sizing   # noqa: PLC0415
                 found += door_trade_sizing.findings(source)
+                # (2026-12-27, set x X036) a trade test that reads no results off its trades (`door_results_table`)
+                from api.services import door_results_table   # noqa: PLC0415
+                found += door_results_table.findings(source, message, asked_before)
                 # ⭐⭐ (2026-12-21, rig P5712 rep 2) a finding that leaves the build wrong at its core
                 # (`door_self_verify.MUST_REPAIR`: a backtest that stops trading) is repaired whenever the call fits the
                 # turn, not only inside the hint budget: its first call took 35 s and it shipped with the finding said
-                must = ((door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))   # (2026-12-22)
+                must = (((door_self_verify.must_repair(found) or door_table_blanks.whenever_fits(found))   # (2026-12-22)
+                         or door_results_table.whenever_fits(found))   # (2026-12-27)
                         and dconv.another_call_fits("js_repair"))
                 # ⭐⭐ (2026-12-22, rig P6034p: each unrepaired picture finding had a first call of 19.8-25.9 s) a
                 # picture finding too, by the turn's ceiling; the repair's own bound is what is left of the turn
@@ -3339,6 +3343,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         trace["js"]["picture_repair_late"] = True
                     if any(f.code in (door_trade_sizing.CODE, door_trade_sizing.SCALE_CODE) for f in found):
                         trace["js"]["sizing_repaired"] = True
+                    if door_results_table.whenever_fits(found):
+                        trace["js"]["results_table_repaired"] = True
                     if threw_must:
                         trace["js"]["threw_repair"] = True
                     note = door_threw.with_repair_hint(door_self_verify.repair_note(verdict.facts, found), found)
