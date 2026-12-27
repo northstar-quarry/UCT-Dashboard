@@ -21,6 +21,7 @@ import Input from '../../../components/ui/Input'
 import Select from '../../../components/ui/Select'
 import * as library from '../../../lib/tradeExchangeNewsLibrary'
 import { Hl, InlineExplanation, withOffsets } from './TradeExchangeNewsParts'
+import { copyText } from './tradeExchangeNewsCopy'
 import { ManageCollections, NoteEditor } from './TradeExchangeNewsCollections'
 import { explainable, fmtReceivedFull, fmtStamp, hitRanges, searchNeedles, tickerTitle, tokenize } from './tradeExchangeNewsModel'
 import news from './TradeExchangeNewsWidget.module.css'
@@ -31,15 +32,6 @@ import ListPicker from './TradeExchangeNewsListPicker'
 const SEARCH_DEBOUNCE_MS = 200
 const PAGE = 60
 const COPY_FEEDBACK_MS = 1400
-
-async function copy(text) {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    return false
-  }
-}
 
 //: A saved headline longer than this shows 3 lines and "Show more" (the feed's default clamp).
 const LONG_CHARS = 200
@@ -98,7 +90,7 @@ const SavedRow = memo(function SavedRow({ item, collections, linkedSym, onSym, o
             aria-label="Remove bookmark" aria-pressed="true" title="Remove bookmark">
             <UIcon name="bookmark-fill" size={11} gold={false} /></button>
           <button type="button" className={`${news.rowBtn}${copied ? ' ' + news.rowBtnOn + ' ' + news.rowBtnOk : ''}`}
-            onClick={async () => setCopied(await copy(item.content || ''))}
+            onClick={async (e) => setCopied(await copyText(item.content || '', e.currentTarget))}
             aria-label={copied ? 'Headline copied' : 'Copy headline'} title="Copy headline">
             <UIcon name={copied ? 'check' : 'copy'} size={11} gold={false} /></button>
           <button type="button" className={`${news.rowBtn} ${news.rowMenuBtn}${actionsOpen ? ' ' + news.rowBtnOn : ''}`}
