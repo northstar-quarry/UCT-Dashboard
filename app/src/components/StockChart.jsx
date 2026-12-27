@@ -2130,7 +2130,7 @@ import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { readoutIsUp } from './chart/readoutIsUp'
 import { isPairShaped } from '../lib/cryptoPairs'
 import { COIN_LOGO_VERSION, looksLikeCoin } from '../lib/logoVersion'
-import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
+import { sessionBarsOf, viewRowsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
@@ -21958,6 +21958,9 @@ function StockChartBody({
   // of `st.first` and the averages' lookback behind them are held, or the store proves the history whole. `st.alive()`: still
   // wanted. `st.first` is the first row held once the lake's depth is in (the bar the press will centre).
   const _originRows = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
+  // (chartDerived.viewRowsOf) the store's rows of this chart as its view draws them: { n, first }. ⛔ (2026-12-27, reviews of
+  // #6607 / #6613) never the raw rows against the rows drawn: a regular-hours view of a key holding pre-market rows never draws them
+  const _originRowsAsDrawn = () => { try { return viewRowsOf(_originRows(), _nfSessionP) } catch { return { n: 0, first: null } } }
   const _originDepthHeld = (first, half) => _storeWholeNow() || _originRows().findIndex((b) => b.t >= first) >= half + VIEW_LOOKBACK_ROWS
   const _originDepth = async (st) => {
     if (st.due) { try { await storeLakeForView(st.key, { showExtended }) } catch { /* as far as it got */ } }
@@ -22170,11 +22173,34 @@ function StockChartBody({
    * backfill's read, in flight or begun at the press). At most RANGE_WINDOW_HOLD_MS, then framed on what is drawn, as
    * before. The decision and the readiness are rangeNav.rangeWindowHold / rangeWindowReady, pure. true: held.
    */
+  // ⛔ (2026-12-27, review of #6607) the store counted AS THIS VIEW DRAWS IT (_originRowsAsDrawn): counted raw, a regular-hours
+  // view of a key holding pre- and post-market rows (~41% drawn) read "rows not drawn yet" forever and held every press 1.2 s
   const _rangeWindowRows = (nav, rows) => {
-    const held = _originRows()
+    const held = _originRowsAsDrawn()
     return { need: nav.need, settled: nav.settled,
       drawnRows: rows?.length || 0, drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
-      storeRows: held.length, storeFirstMs: held.length ? _dateToMs(held[0].t ?? held[0].time) : NaN }
+      storeRows: held.n, storeFirstMs: held.first ? _dateToMs(held.first.t ?? held.first.time) : NaN }
+  }
+  // (2026-12-27, review of #6607) A MEMBER WHO MOVES THE VIEW DURING THE HOLD KEEPS WHAT THEY DID: a wheel, or a drag past 8 px
+  // (a click's jitter is less), drops the held press, never framed over them later. Watched for the hold's life only.
+  const _watchMemberMove = (onMove) => {
+    const el = containerRef.current
+    if (!el) return () => {}
+    let down = null
+    const wheel = () => onMove()
+    const pdown = (e) => { down = { x: e.clientX, y: e.clientY } }
+    const pmove = (e) => { if (down && (Math.abs(e.clientX - down.x) > 8 || Math.abs(e.clientY - down.y) > 8)) { down = null; onMove() } }
+    const pup = () => { down = null }
+    el.addEventListener('wheel', wheel, { passive: true })
+    el.addEventListener('pointerdown', pdown)
+    el.addEventListener('pointermove', pmove)
+    el.addEventListener('pointerup', pup)
+    return () => {
+      el.removeEventListener('wheel', wheel)
+      el.removeEventListener('pointerdown', pdown)
+      el.removeEventListener('pointermove', pmove)
+      el.removeEventListener('pointerup', pup)
+    }
   }
   const holdRangeForWindow = (val, { from, lastIdx }) => {
     if (!BARSTORE || !isIntraday || replayCutoffRef.current || anchorCfgRef.current?.anchorWidth > 0) return false
@@ -22191,7 +22217,8 @@ function StockChartBody({
       const settle = () => { if (!stallStillOurs(pendingNavRef.current, nav)) return; nav.settled = true; setOriginReady((n) => n + 1) }
       Promise.resolve().then(() => _olderNow()).then(settle, settle)
     }
-    setTimeout(() => { if (stallStillOurs(pendingNavRef.current, nav)) { applyPendingNav(); dropPendingNav() } }, RANGE_WINDOW_HOLD_MS)
+    const unwatch = _watchMemberMove(() => { if (stallStillOurs(pendingNavRef.current, nav)) dropPendingNav() })
+    setTimeout(() => { unwatch(); if (stallStillOurs(pendingNavRef.current, nav)) { applyPendingNav(); dropPendingNav() } }, RANGE_WINDOW_HOLD_MS)
     return true
   }
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)

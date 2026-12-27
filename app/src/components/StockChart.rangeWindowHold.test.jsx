@@ -9,6 +9,9 @@
 //   W4 (control) a frame the drawn rows already fill: framed in the click, nothing asked
 //   W6 the window answers "nothing older": framed at once, not at the hold's end
 //   W5 a re-render while held (a new candle from the tail) does not end the hold
+//   X1/X2 (the review's) X3: a regular-hours view of a key that also holds pre- and post-market rows: the store counted as
+//      the view draws it (chartDerived.viewRowsOf); X1 and X3 red on the raw count (each waited the whole hold)
+//   W7 (red first) a wheel during the hold drops it; W8 (control) a click does not
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -146,7 +149,9 @@ const clock = pinWallClock(NOW_ISO)
 afterAll(() => clock.restore())
 
 let StockChart, BARSTORE_ON, RANGE_WINDOW_HOLD_MS
-const et = (m, d, h, mi) => Math.floor(Date.UTC(2026, m - 1, d, h + 5, mi) / 1000)
+// (New York wall clock: EDT, UTC-4, until 2026-11-01; EST after. On a flat +5 the EDT sessions' last hour read as post-market,
+// rows a regular-hours view never draws, and the store counted as the view draws it (viewRowsOf) came up short of the frame)
+const et = (m, d, h, mi) => Math.floor(Date.UTC(2026, m - 1, d, h + (m < 11 || (m === 11 && d < 1) ? 4 : 5), mi) / 1000)
 const NOW = Math.floor(Date.parse(NOW_ISO) / 1000)
 /** one regular session's 5-minute bars of 2026-`m`-`d` (`until`: a cut, in seconds) */
 const session = (m, d, until = Infinity) => {
@@ -164,7 +169,9 @@ function days(m0, d0, m1, d1) {
 }
 // the rows a fresh 5m chart holds: Fri 11-06, Mon 11-09, Tue 11-10 and today so far (a weekend inside: ~1,600 s a bar, so
 // 3M frames ~4,900 bars, inside the axis's room, on 273 rows: a blank left edge of ~4,600 slots)
-const held = () => [...session(11, 6), ...session(11, 9), ...session(11, 10), ...session(11, 11, NOW - 300)]
+const ethSession = (m, d, until = Infinity) => { const out = []; for (let i = 0; i < 192; i++) { const t = et(m, d, 4, 0) + i * 300; if (t <= until) out.push({ t, o: 50, h: 50.2, l: 49.8, c: 50.1, v: 100 }) } return out }
+const heldEth = () => [...ethSession(11, 6), ...ethSession(11, 9), ...ethSession(11, 10), ...ethSession(11, 11, NOW - 300)]
+const held = () => T.eth ? heldEth() : [...session(11, 6), ...session(11, 9), ...session(11, 10), ...session(11, 11, NOW - 300)]
 // the older window: every session from 08-03 to 11-05 (enough for the 3M frame)
 const olderRows = () => days(8, 3, 11, 5).flatMap(([m, d]) => session(m, d))
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
@@ -205,7 +212,7 @@ const press = (label = '3M') => act(() => { fireEvent.click(screen.getByText(lab
 beforeEach(async () => {
   clock.retarget(NOW_ISO)
   cleanup()
-  T.older = null; T.olderAsks = 0
+  T.older = null; T.olderAsks = 0; T.eth = false
   T.series.length = 0; T.empties.length = 0; T.push = null; T.onBar = null
   _real = await vi.importActual('lightweight-charts')
   try { localStorage.setItem('barspack.version', '2026-11-10'); localStorage.setItem('uct.barsHistory.enabled', '1') } catch { /* */ }
@@ -220,7 +227,7 @@ async function mount() {
   expect(await until(() => realCandles().length > 0 && !!screen.queryByText('3M'), 8000), 'the 5m chart painted, with its range bar').not.toBeNull()
   expect(BARSTORE_ON).toBe(true)
   await wait(300)
-  expect(realCandles().length, 'NON-VACUITY: the held rows only').toBe(held().length)
+  if (!T.eth) expect(realCandles().length, 'NON-VACUITY: the held rows only').toBe(held().length)
   expect(isRange(frame()), 'NON-VACUITY: not framed yet').toBe(false)
 }
 
@@ -319,5 +326,73 @@ describe('an intraday range press reaching past the rows drawn (real StockChart)
     expect(frame().from).toBeGreaterThanOrEqual(-1)
     await wait(200)
     expect(T.olderAsks, 'a covered frame asked a window').toBe(0)
+  }, 30_000)
+  // ⛔ (2026-12-27, review of #6607: X1/X2 are the reviewer's) A REGULAR-HOURS VIEW OF A KEY THAT ALSO HOLDS PRE- AND POST-MARKET
+  // ROWS (data/barStore/prefetch `_viewRows`: 5m / 15m / the 1h 'session' grid, ~41% drawn): the store is counted as the view
+  // draws it (chartDerived.viewRowsOf), so the rows it never draws are never waited for. On the raw count every such press
+  // waited the whole hold (1195-1202 ms measured).
+  it('X1 (review) the key holds extended rows, the window answers "nothing older": framed at once, not at the hold\'s end', async () => {
+    T.eth = true
+    T.older = Promise.resolve([])
+    await mount()
+    const { getBarStore } = await import('../data/barStore')
+    expect(getBarStore().registry.peek('SYN_5')?.bars?.length, 'NON-VACUITY: the key holds rows the view does not draw').toBeGreaterThan(realCandles().length * 2)
+    await press()
+    const ms = await until(() => isRange(frame()), 3000)
+    expect(ms, 'waited out the hold for rows that will never be drawn').not.toBeNull()
+    expect(ms).toBeLessThan(RANGE_WINDOW_HOLD_MS - 500)
+    expect(T.olderAsks, 'NON-VACUITY: the window was asked (the rows drawn do not fill the frame)').toBe(1)
+  }, 30_000)
+  it('X2 (review) the key holds extended rows, the window never answers: the same as W3 on a regular-hours key (the bound)', async () => {
+    T.eth = true
+    await mount()
+    await press()
+    await wait(RANGE_WINDOW_HOLD_MS - 300)
+    expect(isRange(frame()), 'NON-VACUITY: held for the window asked, as W3').toBe(false)
+    expect(await until(() => isRange(frame()), 1500), 'the hold never ended').not.toBeNull()
+    expect(T.olderAsks).toBe(1)
+  }, 30_000)
+  it('X3 the key holds extended rows and a window short of the frame lands: framed once, as soon as it is drawn (never the hold\'s end)', async () => {
+    T.eth = true
+    let land
+    // (four weeks: short of the 3M frame, so only "everything the store holds is drawn" can end the hold before its bound)
+    T.older = new Promise((r) => { land = () => r(days(10, 5, 11, 5).flatMap(([m, d]) => ethSession(m, d))) })
+    await mount()
+    const w = watch()
+    await press()
+    await wait(150)
+    expect(w.seen.filter(isRange), 'framed before the window it frames was drawn').toEqual([])
+    const t0 = Date.now()
+    await act(async () => { land() })
+    const ms = await until(() => isRange(frame()), 2000)
+    expect(ms, 'not framed once the window was drawn').not.toBeNull()
+    expect(Date.now() - t0 + 150, 'waited out the hold although the window was drawn').toBeLessThan(RANGE_WINDOW_HOLD_MS - 300)
+    await wait(300)
+    w.stop()
+    const framed = w.seen.filter(isRange)
+    expect(realCandles().length, 'NON-VACUITY: the window is drawn').toBeGreaterThan(held().length / 2 + 1500)
+    expect(framed.length, 'the press drew more than one frame').toBe(1)
+    expect(framed[0].from, 'NON-VACUITY: short of the frame (the honest blank of the history held)').toBeLessThan(-1000)
+  }, 30_000)
+  // (2026-12-27, review of #6607) a member who moves the view during the hold keeps what they did
+  it('W7 a wheel during the hold drops it: never framed over the member later', async () => {
+    T.older = new Promise(() => {})
+    await mount()
+    await press()
+    await wait(100)
+    const plot = document.querySelector('[data-guide="chart.plot"]')
+    expect(plot, 'NON-VACUITY: the plot').not.toBeNull()
+    act(() => { fireEvent.wheel(plot, { deltaY: 100 }) })
+    await wait(RANGE_WINDOW_HOLD_MS + 400)
+    expect(isRange(frame()), 'the held press framed over the member\'s own move').toBe(false)
+  }, 30_000)
+  it('W8 (control for W7) a plain click during the hold (under 8 px) does not drop it', async () => {
+    T.older = new Promise(() => {})
+    await mount()
+    await press()
+    await wait(100)
+    const plot = document.querySelector('[data-guide="chart.plot"]')
+    act(() => { fireEvent.pointerDown(plot, { clientX: 100, clientY: 100 }); fireEvent.pointerMove(plot, { clientX: 103, clientY: 101 }); fireEvent.pointerUp(plot) })
+    expect(await until(() => isRange(frame()), RANGE_WINDOW_HOLD_MS + 1000), 'a click dropped the press').not.toBeNull()
   }, 30_000)
 })
