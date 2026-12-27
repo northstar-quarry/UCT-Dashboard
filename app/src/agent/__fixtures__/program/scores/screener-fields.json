@@ -472,6 +472,15 @@
    "category": "pattern"
   },
   {
+   "key": "base_pivot_dist_pct",
+   "label": "Distance from Buy Point",
+   "type": "range",
+   "unit": "%",
+   "category": "pattern",
+   "description": "How far the price is from the pivot of the stock's own base: -3% is 3% below the buy point, 2% is 2% above it. Blank when its base has no pivot.",
+   "agent_omit": true
+  },
+  {
    "key": "premarket_price",
    "label": "Ext-hrs price",
    "type": "range",

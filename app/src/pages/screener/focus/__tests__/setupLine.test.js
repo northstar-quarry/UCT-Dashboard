@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { setupLine, pivotDetail, activeStructures, structureLabels } from '../setupLine'
+import { buyPointWords, setupLine, pivotDetail, activeStructures, structureLabels } from '../setupLine'
 
 test('head of base_render, +N stripped, said plainly with the textbook name in the tooltip', () => {
   expect(setupLine({ base_render: 'Three Weeks Tight (Stage 2 Breakout) +2', vol_ratio: 1.2 }))
@@ -227,4 +227,15 @@ test('every plain structure name keys a REAL library label (a typo would never m
     expect(PLAIN_STRUCTURE_NAMES[k], k).toBeTruthy()
     expect(PLAIN_STRUCTURE_NAMES[k], k).not.toBe(k)
   }
+})
+
+// ── the distance from the buy point, in a row (2026-12-27) ──
+test('buyPointWords: which side of the buy point the price is on, and nothing when that cannot be said', () => {
+  const at = (price, more = {}) => buyPointWords({ price, base_pivot_px: 100, bars_asof: '20261013', ...more }, WED_10AM)
+  expect(at(97.9)).toBe('2.1% below')
+  expect(at(102.2)).toBe('2.2% above')
+  expect(at(99.8)).toBe('At buy point')
+  expect(at(97, { base_pivot_px: null })).toBeNull()
+  expect(at(null)).toBeNull()
+  expect(at(97, { bars_asof: '20261008' })).toBeNull() // the pivot is from bars more than two sessions old
 })

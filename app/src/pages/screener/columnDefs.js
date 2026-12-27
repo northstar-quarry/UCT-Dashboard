@@ -574,6 +574,8 @@ export const COLUMN_DEFS = {
     desc: 'How many NAMED structures fired on this symbol beyond its shape — a Darvas box, a Green Line Breakout, a Pocket Pivot, a Power Play. Zero is a real answer (we looked and none fired); a blank means the row was not classified at all.' },
   base_pivot_px: { label: 'Pivot', fmt: usd,
     desc: "The entry price of the structure shown in Base Structure, taken from that structure's own detection. Blank when the leading structure has no pivot of its own; a pivot is never estimated." },
+  base_pivot_dist_pct: { label: 'vs Buy Pt', fmt: pct, heat: heatPos,
+    desc: "How far the price is from the Pivot, in percent: -3% is 3% below the buy point, +2% is 2% above it. Live during the session. Blank when the leading structure has no pivot." },
   // ── Wave 6: per-pattern engine flags ──
   // `tri`, not `bool`, the `optionable`/`shortable` precedent: ✓ the engine
   // detected this pattern, ✗ the engine has active detections on this symbol

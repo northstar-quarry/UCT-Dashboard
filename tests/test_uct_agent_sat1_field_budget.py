@@ -85,6 +85,8 @@ def test_the_agent_lists_the_two_rs_exit_fields_and_not_the_three_member_only_ag
     # the post-earnings drift, factor loadings, up / down capture) are member controls kept out of the Agent's list the
     # same way, each in its own family (`row_columns.CATEGORY`); the recorded requests did not move.
     held.update(row_columns.CATEGORY)
+    # 2026-12-27: the distance from the base's buy point, UCT's own base detector, kept out the same way.
+    held["base_pivot_dist_pct"] = "pattern"
     assert omitted == ({"rs_quick_break_bars_ago", "rs_quicksand_bars_ago", "rs_dead_break_bars_ago"}
                        | set(filters.RS_SCREENS_KEYS) | trends | vv | bif | set(held))
     full = [s["fields"] for s in sections if isinstance(s.get("fields"), str) and ":" in s["fields"]]

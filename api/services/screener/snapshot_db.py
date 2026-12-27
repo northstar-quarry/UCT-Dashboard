@@ -107,6 +107,9 @@ COLUMNS = [
     "base_render",
     # pivot of the HEAD structure, from its own detection (REAL; see bases.py)
     "base_pivot_px",
+    # how far the price is from that pivot, percent (REAL, signed: negative = below it). Worked out by the builder from
+    # the two columns above it and `price`; live during the session (live_tier).
+    "base_pivot_dist_pct",
     # levels the LIVE tier reuses to classify the forming bar (see live_tier)
     "avg_body", "avg_range",
     # the WEEKLY bar's structure, resampled from the daily series
@@ -1319,6 +1322,28 @@ def record_build_run(stats: dict) -> None:
     except Exception as e:                                  # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning("[screener] build receipt not written: %s", e)
+
+
+#: How many builds running a column must have been filled for its emptying to be news. A column filled only on some
+#: nights (`implied_move_pct`, the night before a report) never reaches it often enough to cry wolf.
+FILLED_BEFORE = 3
+
+
+def newly_empty_columns() -> list[str]:
+    """Columns empty in the newest build that the FILLED_BEFORE builds before it all filled; [] when that cannot be
+    told. A capped run (the resume job, the boot warm) writes a receipt too and its empties say nothing about a night, so
+    only builds that reached at least half of the largest one's stocks are compared, and the newest has to be one."""
+    try:
+        with connect() as conn:
+            _ensure_build_runs(conn)
+            runs = conn.execute("SELECT built, empty_columns FROM screener_build_runs ORDER BY id DESC").fetchall()
+    except Exception:                                       # noqa: BLE001
+        return []
+    most = max((r["built"] or 0 for r in runs), default=0)
+    full = [set((r["empty_columns"] or "").split(",")) - {""} for r in runs if (r["built"] or 0) * 2 >= most > 0]
+    if len(full) <= FILLED_BEFORE or (runs[0]["built"] or 0) * 2 < most:
+        return []
+    return sorted(full[0] - set().union(*full[1:FILLED_BEFORE + 1]))
 
 
 def last_build_run() -> dict | None:

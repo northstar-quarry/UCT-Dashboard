@@ -422,8 +422,14 @@ PATTERN_DESCRIPTIONS = {
 
 
 def pattern_starters():
+    # ⛔ HIDDEN SINCE 2026-12-27, all of them. Drawn and looked at one by one on that day's data, the stocks these list
+    # mostly do not show the pattern in the name: Double Bottom 1,303 stocks and Head & Shoulders 895, one stock in five
+    # opposite patterns at once, and the engine's confidence reads 100 on every stock, so nothing ranks them. A trend
+    # and strength rule surfaced good stocks under labels that were still not true. The same names are served from the
+    # base library now (`setup_starters`). Hidden, never removed: a pinned or saved id still resolves, and the Pattern
+    # Engine filter still takes every one of them.
     return [
-        {"id": f"starter_pattern_{pid}", "name": label, "group": "Chart Patterns",
+        {"id": f"starter_pattern_{pid}", "name": label, "group": "Chart Patterns", "hidden": True,
          "description": PATTERN_DESCRIPTIONS[pid],
          "spec": {"filters": [{"key": "pattern_engine_id", "op": "contains",
                                "value": f",{pid},"}],
@@ -447,10 +453,64 @@ def archive_starters():
     return [{
         "id": "starter_team_called", "name": "Names the team has called",
         "group": "Team archive",
-        "description": "Stocks the trading team has called in the trader archive, most-called first",
-        "spec": {"filters": [{"key": "archive_calls_n", "op": "gte", "min": 1}],
+        "description": "Stocks the trading team has called in the trader archive, $10M+ traded, price $5+, most-called first",
+        "spec": {"filters": [{"key": "archive_calls_n", "op": "gte", "min": 1},
+                             {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
+                             {"key": "price", "op": "gte", "min": 5}],
                  "view": "team",
                  "sort": {"key": "archive_calls_n", "dir": "desc"}}}]
+
+
+# ── setups from the base library (2026-12-27) ──
+# Every structure below comes from `base_catalog`, whose rules quote their published source and which gives the
+# structure's own buy point. Each was drawn on production's data (12 strongest stocks, buy point marked) and looked at
+# before it was listed; Darvas Box and Wyckoff Spring were looked at and left out, Low Cheat and Ascending Base found
+# nothing under these rules. The floors are the same for all of them: RS 70+, above the 50 day, $20M+ traded, $5+.
+# Stocks found on production, session 2026-12-24: 45 near a buy point, 2 through one that day, then 20, 31, 49, 25, 8,
+# 3, 19, 9, 45 and 39 in the order of `BASE_SETUPS`.
+#: (structure key, name, group, what the stock is in or did)
+BASE_SETUPS = (
+    ("cup-with-handle", "Cup with Handle", "Bases & chart patterns", "in a cup with handle"),
+    ("flat-base", "Flat Base", "Bases & chart patterns", "in a flat base"),
+    ("double-bottom", "Double Bottom", "Bases & chart patterns", "in a double bottom"),
+    ("vcp", "Volatility Contraction (VCP)", "Bases & chart patterns", "in a volatility contraction"),
+    ("base-on-base", "Base on Base", "Bases & chart patterns", "in a second base built on the first"),
+    ("high-tight-flag", "High Tight Flag", "Bases & chart patterns", "in a high tight flag"),
+    ("cheat-3c", "3-C Cheat", "Bases & chart patterns", "with an early entry inside the cup"),
+    ("buyable-gap-up", "Buyable Gap-Up", "Breakouts & entries", "holding a recent gap up on heavy volume"),
+    ("green-line-breakout", "Green Line Breakout", "Breakouts & entries",
+     "through an all-time high that had held for months"),
+    ("ema-crossback", "EMA Crossback", "Breakouts & entries", "back above a short moving average after a pullback"),
+)
+_SETUP_LIQUID = ({"key": "above_50sma", "op": "eq", "value": 1},
+                 {"key": "dollar_vol_30d", "op": "gte", "min": 20_000_000},
+                 {"key": "price", "op": "gte", "min": 5})
+_SETUP_COPY = "above 50 day, $20M+ traded, price $5+"
+
+
+def _setup(sid, name, group, description, rules, rs_min):
+    return {"id": sid, "name": name, "group": group, "description": description,
+            "spec": {"filters": [*[dict(r) for r in rules], {"key": "rs_rank", "op": "gte", "min": rs_min},
+                                 *[dict(r) for r in _SETUP_LIQUID]],
+                     "view": "bases", "sort": {"key": "rs_rank", "dir": "desc"}}}
+
+
+def setup_starters():
+    from . import base_catalog  # noqa: PLC0415 - lazy
+    near = _setup("starter_near_buy_point", "Near a buy point", "Breakouts & entries",
+                  f"RS 90+ stocks within 5% below the buy point of their base, {_SETUP_COPY}",
+                  [{"key": "base_pivot_dist_pct", "op": "between", "min": -5, "max": 0}], 90)
+    # Yesterday's close was at or under the pivot exactly when today's change is at least the distance past it. Written
+    # on the change, not as a second rule on the distance: the page holds one rule per column.
+    # Up to 5% past: the published chase limit of the bases these pivots come from.
+    through = _setup("starter_through_buy_point", "Through a buy point today", "Breakouts & entries",
+                     f"RS 70+ stocks that crossed the buy point of their base today, up to 5% past it, {_SETUP_COPY}",
+                     [{"key": "base_pivot_dist_pct", "op": "between", "min": 0, "max": 5},
+                      {"key": "chg_pct_1d", "op": "gte_col", "other": "base_pivot_dist_pct"}], 70)
+    return [near, through] + [
+        _setup(f"starter_setup_{key.replace('-', '_')}", name, group, f"RS 70+ stocks {what}, {_SETUP_COPY}",
+               [{"key": "base_structure", "op": "contains", "value": base_catalog.match_value(key)}], 70)
+        for key, name, group, what in BASE_SETUPS]
 
 
 #: Every starter screen is STOCKS ONLY (owner decision 3, 2026-10-14): the
@@ -767,8 +827,10 @@ def _starter_defs(rs_screens_on=None):
         # UCT 50 — top 50 by composite rating (rank owns ordering; top_n caps).
         {"id": "starter_uct_50", "name": "UCT 50",
          "group": "Momentum leaders",
-         "description": "The 50 stocks with the highest UCT composite rating",
-         "spec": {"filters": [], "view": "uct_ratings",
+         # The floor (2026-12-27): with none, the list opened on a $1.96 stock trading $0.5M a day.
+         "description": "The 50 stocks with the highest UCT composite rating, $10M+ traded, price $5+",
+         "spec": {"filters": [{"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
+                              {"key": "price", "op": "gte", "min": 5}], "view": "uct_ratings",
                   "rank": {"criteria": [{"key": "uct_composite"}], "top_n": 50}}},
         # ── momentum / trend setups ──
         # Measured on production 2026-10-15 (stocks only): 103 before, 42 with the
@@ -791,13 +853,14 @@ def _starter_defs(rs_screens_on=None):
         # rising 20 EMA is a 3% dip to a 1% hold above it: 42 names.
         {"id": "starter_pullback_20ema", "name": "Momentum pullbacks (20EMA)",
          "group": "Momentum leaders",
-         "description": "RS 80+ stocks 3% below to 1% above a rising 20 day EMA, above 50 day, $20M+ traded",
+         "description": "RS 80+ stocks 3% below to 1% above a rising 20 day EMA, above 50 day, $20M+ traded, price $5+",
          "spec": {"filters": [
              {"key": "rs_rank", "op": "gte", "min": 80},
              {"key": "pct_vs_ema20", "op": "between", "min": -3, "max": 1},
              {"key": "ema20_rising", "op": "eq", "value": 1},
              {"key": "above_50sma", "op": "eq", "value": 1},
-             {"key": "dollar_vol_30d", "op": "gte", "min": 20_000_000}],
+             {"key": "dollar_vol_30d", "op": "gte", "min": 20_000_000},
+             {"key": "price", "op": "gte", "min": 5}],
           "view": "technical", "sort": {"key": "rs_rank", "dir": "desc"}}},
         # Measured on production 2026-10-15: close CV <= 2.5 passed 61% of liquid
         # stocks, so the old screen was not tight (126 names). CV <= 1.5 plus this
@@ -827,8 +890,10 @@ def _starter_defs(rs_screens_on=None):
                   "view": "bases", "sort": {"key": "rs_rank", "dir": "desc"}}},
         {"id": "starter_power_play", "name": "Power Plays",
          "group": "Momentum leaders",
-         "description": "Stocks that doubled in eight weeks, then held within 20% of the high",
-         "spec": {"filters": [{"key": "base_structure", "op": "contains", "value": ",power-play,"}],
+         "description": "Stocks that doubled in eight weeks, then held within 20% of the high, $10M+ traded, price $5+",
+         "spec": {"filters": [{"key": "base_structure", "op": "contains", "value": ",power-play,"},
+                              {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
+                              {"key": "price", "op": "gte", "min": 5}],
                   "view": "bases", "sort": {"key": "rs_rank", "dir": "desc"}}},
         # ── Anticipation: the firm's TC2000 column (Pradeep Bonde / Stockbee), row for row ──
         #   Price History > 3                                        -> price > 3
@@ -858,18 +923,22 @@ def _starter_defs(rs_screens_on=None):
           "view": "performance", "sort": {"key": "chg_pct_1w", "dir": "desc"}}},
         {"id": "starter_stage2_breakout", "name": "Stage-2 breakouts",
          "group": "Breakouts & entries",
-         "description": "Stocks that broke the last swing high above a flat or rising 30 week average",
-         "spec": {"filters": [{"key": "base_structure", "op": "contains", "value": ",stage-2-breakout,"}],
+         # Production, session 2026-12-24: 13 found, not one of them tradeable (blank-check shells and microcaps).
+         "description": "Stocks that broke the last swing high above a flat or rising 30 week average, $10M+ traded, price $5+",
+         "spec": {"filters": [{"key": "base_structure", "op": "contains", "value": ",stage-2-breakout,"},
+                              {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
+                              {"key": "price", "op": "gte", "min": 5}],
                   "view": "bases", "sort": {"key": "rs_rank", "dir": "desc"}}},
         # Production 2026-10-15: the bare structure matched 904 names, most of them
         # illiquid or falling; with RS 70+, above the 50 day and $10M+ it is 59.
         {"id": "starter_three_weeks_tight", "name": "Three weeks tight",
          "group": "Bases & chart patterns",
-         "description": "Stocks with three weekly closes within 1.5% of each other, RS 70+, above 50 day, $10M+ traded",
+         "description": "Stocks with three weekly closes within 1.5% of each other, RS 70+, above 50 day, $10M+ traded, price $5+",
          "spec": {"filters": [{"key": "base_structure", "op": "contains", "value": ",three-weeks-tight,"},
                               {"key": "rs_rank", "op": "gte", "min": 70},
                               {"key": "above_50sma", "op": "eq", "value": 1},
-                              {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000}],
+                              {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
+                              {"key": "price", "op": "gte", "min": 5}],
                   "view": "bases", "sort": {"key": "rs_rank", "dir": "desc"}}},
         # ── gaps / breakouts / events / value ──
         # Was P/E <= 20, ROE 15%+, EPS growth 15%+: 386 names on production
@@ -911,18 +980,20 @@ def _starter_defs(rs_screens_on=None):
         # 18, the same as the old specs, as they must be when no live value exists.
         {"id": "starter_gap_movers", "name": "Gap Movers",
          "group": "Momentum leaders",
-         "description": "Stocks that gapped up 8%+ on 3x volume, live during the session, $300M+ market cap",
+         "description": "Stocks that gapped up 8%+ on 3x volume, live during the session, $300M+ market cap, price $5+",
          "spec": {"filters": [
              {"key": "gap_pct", "op": "gte", "min": 8},
-             {"key": "market_cap", "op": "gte", "min": 300_000_000}],
+             {"key": "market_cap", "op": "gte", "min": 300_000_000},
+             {"key": "price", "op": "gte", "min": 5}],
           "logic": _live_volume_or_nightly(3),
           "view": "momentum", "sort": {"key": "gap_pct", "dir": "desc"}}},
         {"id": "starter_52w_breakout", "name": "52-Week Breakout on Volume",
          "group": "Breakouts & entries",
-         "description": "Stocks at a new 52 week high on 1.5x volume, live during the session, $10M+ traded daily",
+         "description": "Stocks at a new 52 week high on 1.5x volume, live during the session, $10M+ traded daily, price $5+",
          "spec": {"filters": [
              {"key": "new_52w_high", "op": "eq", "value": 1},
-             {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000}],
+             {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
+             {"key": "price", "op": "gte", "min": 5}],
           "logic": _live_volume_or_nightly(1.5),
           "view": "technical", "sort": {"key": "vol_ratio", "dir": "desc"}}},
         # ── live-volume starters (rvol_live: volume vs usual BY NOW) ──
@@ -958,11 +1029,12 @@ def _starter_defs(rs_screens_on=None):
           "view": "technical", "sort": {"key": "gap_pct", "dir": "desc"}}},
         {"id": "starter_near_20d_high_volume", "name": "Near the 20-day high on volume",
          "group": "Breakouts & entries",
-         "description": "Stocks within 3% of the 20 day high on 1.5x volume (live during the session, else prior day), above 50 day, $20M+ traded",
+         "description": "Stocks within 3% of the 20 day high on 1.5x volume (live during the session), above 50 day, $20M+ traded, price $5+",
          "spec": {"filters": [
              {"key": "dist_20d_high_pct", "op": "gte", "min": -3},
              {"key": "above_50sma", "op": "eq", "value": 1},
-             {"key": "dollar_vol_30d", "op": "gte", "min": 20_000_000}],
+             {"key": "dollar_vol_30d", "op": "gte", "min": 20_000_000},
+             {"key": "price", "op": "gte", "min": 5}],
           "logic": _live_volume_or_nightly(1.5),
           "view": "technical", "sort": {"key": "rvol_live", "dir": "desc"}}},
         # Minervini's trend template, tightened to fit a working list: the textbook
@@ -1000,11 +1072,13 @@ def _starter_defs(rs_screens_on=None):
         # parity pull and populated on its first night.
         {"id": "starter_earnings_momentum", "name": "Earnings Momentum",
          "group": "Earnings",
-         "description": "Stocks that report within 7 days, have options, RS 70 or higher",
+         "description": "Stocks that report within 7 days, have options, RS 70 or higher, $10M+ traded, price $5+",
          "spec": {"filters": [
              {"key": "days_to_earnings", "op": "between", "min": 0, "max": 7},
              {"key": "optionable", "op": "eq", "value": 1},
-             {"key": "rs_rank", "op": "gte", "min": 70}],
+             {"key": "rs_rank", "op": "gte", "min": 70},
+             {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
+             {"key": "price", "op": "gte", "min": 5}],
           "view": "events", "sort": {"key": "days_to_earnings", "dir": "asc"}}},
     ]
     rs = rs_starters(rs_screens_on)
@@ -1014,4 +1088,6 @@ def _starter_defs(rs_screens_on=None):
         # resolves. Only while the five are really there (`rs` is empty without RS_V2).
         from . import rs_screens  # noqa: PLC0415 - lazy
         core = [rs_screens.retire(s) for s in core]
-    return core + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()
+    # The two buy point screens lead their group: they are the ones to open first.
+    first, setups = setup_starters()[:2], setup_starters()[2:]
+    return first + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()

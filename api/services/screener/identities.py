@@ -963,6 +963,17 @@ def build_identities(*, percent_cols: Sequence[str] | None = None
         _TOL_2DP_PCT,
         gate=lambda r: r["price"] > 0,
         gate_why="no percentage against a zero price"))
+    out.append(equals(
+        "pivot_distance_matches_pivot", "structure",
+        ("base_pivot_dist_pct", "base_pivot_px", "price"),
+        lambda r: r["base_pivot_dist_pct"],
+        lambda r: (r["price"] - r["base_pivot_px"]) / r["base_pivot_px"] * 100.0,
+        "the distance from the buy point equals the price over the pivot",
+        "definitional, and both operands are in the row, so a divergence means the distance was worked out against "
+        "another price or another structure's pivot than the ones published beside it",
+        _TOL_2DP_PCT,
+        gate=lambda r: r["base_pivot_px"] > 0,
+        gate_why="no percentage against a zero pivot"))
     out.append(Identity(
         name="days_to_earnings_matches_date",
         family="events",

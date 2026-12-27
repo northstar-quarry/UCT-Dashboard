@@ -75,7 +75,7 @@ export function evaluateRules({ filters = {}, logic = null, metaFilters = [], ro
     }
     const raw = defs[key] || { key, label: key, presets: [] }
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
-    if (!isCheckable(key, spec)) { items.push({ kind: 'unknown', label: noteLabel(key, def, spec), value: NOT_CHECKED }); continue }
+    if (!isCheckable(key, spec)) { items.push({ kind: 'unknown', label: noteLabel(key, def, spec, k => defs[k]?.label || k), value: NOT_CHECKED }); continue }
     const label = checkLabel(def, spec)
     const v = row?.[key]
     if (isMissing(v)) {

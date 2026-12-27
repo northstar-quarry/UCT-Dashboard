@@ -224,6 +224,16 @@ def _first_weekday(d: date) -> date:
     return d
 
 
+def _window_end(session: date, today: Optional[date]) -> date:
+    """The day the 30 days are counted back from: the build's day, but never past the next trading session (a build runs
+    before it closes), so a clock far from the session cannot move the window. The session itself without a day."""
+    from api.services import session_calendar as cal              # noqa: PLC0415
+    end = session
+    while today is not None and end < today and (end == session or not cal.is_trading_day(end)):
+        end += timedelta(days=1)
+    return end
+
+
 def insider_counts(purchases, targets, lo: str, hi: str) -> tuple[dict, int]:
     """Pure: `({TICKER: {insider_buys_30d, insider_buy_value_30d?}} for EVERY target, unmatched)` over the filings
     filed from `lo` to `hi` (YYYY-MM-DD, inclusive)."""
@@ -252,13 +262,17 @@ def insider_counts(purchases, targets, lo: str, hi: str) -> tuple[dict, int]:
     return out, unmatched
 
 
-def read_insider_fields(targets, failures=None, *, session: Optional[date] = None,
+def read_insider_fields(targets, failures=None, *, session: Optional[date] = None, today: Optional[date] = None,
                         receipt: Optional[dict] = None) -> dict:
     """{TICKER: {insider_buys_30d, insider_buy_value_30d?}} for every target while the store covers the window, else
     {}. ONE read of the held store (`held_purchases`, read only: never the SEC, never a run). `receipt`: state
     ('served' | 'no_session' | 'not_held' | 'window_not_held' | 'stale'), the window, the store's first held day and
     newest read day, its lag in sessions, whether every day of the window was read in full, filings counted and
-    filings whose symbol matched no target."""
+    filings whose symbol matched no target.
+
+    `today` is the build's day. The 30 days are counted back from it (`_window_end`), as the store counts the days it keeps: counted
+    back from the session, the window of a Sunday, Monday or post-holiday build began before the store's first kept
+    day, and the columns were blank for every stock (2026-12-26). Nothing filed after the session is counted."""
     from api.services.screener import fund_trends as FT            # noqa: PLC0415 -- the shared session-lag rule
     said = {"state": None, "window_from": None, "window_to": session.isoformat() if session else None,
             "store_from": None, "newest_read": None, "lag_sessions": None, "complete": None,
@@ -269,7 +283,7 @@ def read_insider_fields(targets, failures=None, *, session: Optional[date] = Non
     ans, how = ics.held_purchases()
     if how != "held" or not isinstance(ans, dict):
         return _done(receipt, said, "not_held", {})
-    lo = session - timedelta(days=INSIDER_DAYS - 1)
+    lo = _window_end(session, today) - timedelta(days=INSIDER_DAYS - 1)
     said["window_from"] = lo.isoformat()
     days = [r for r in ((ans.get("coverage") or {}).get("days") or ()) if isinstance(r, dict) and _iso(r.get("date"))]
     held = sorted(_iso(r["date"]) for r in days)
