@@ -11,6 +11,8 @@ The rules, each held by `tests/test_screener_layout_gallery.py`:
   * TWO KINDS IN ONE GALLERY. Above is the scan board's layout (v1). The boards that follow it (v2) are read and
     checked by `screener/shared_boards.py`: which widgets, where, and their settings, never a screen or a filter.
     A page asks for them by name (`list_for(boards=True)`); the scan board's page cannot draw one and never sees one.
+  * THE TERMINAL'S BOARDS (v3) ride the same store, review and limits, checked by `terminal_shared_board.py`, and are listed
+    only to the Terminal (`list_for(kind="terminal")`): neither Screener page is ever sent one.
   * THE SERVER REFUSES, IT NEVER REPAIRS. The client (`boardModel.js`) repairs what it reads
     from its own preferences; what one member publishes for every other member to load is
     refused whole when any part of it is not a real board. The grid and the widget minimums
@@ -39,7 +41,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from api.services import auth_db
+from api.services import auth_db, terminal_shared_board
 from api.services.screener import shared_boards
 
 # ── the board's facts (mirrors app/src/pages/screener/focus/board/boardModel.js) ─────────
@@ -216,6 +218,11 @@ def validate_layout(raw: Any) -> dict[str, Any]:
     board's `{"widgets": [...]}` every widget is
     `{id: type, type, x, y, w, h}` (+ `opts: {rows}` on the results widget); any other key the
     caller sent is dropped, and anything that is not a real board is refused."""
+    if terminal_shared_board.is_terminal_board(raw):
+        try:
+            return terminal_shared_board.validate(raw)
+        except terminal_shared_board.TerminalBoardRefused as e:
+            raise LayoutError(str(e)) from e
     if shared_boards.is_shared_board(raw):
         try:
             return shared_boards.validate(raw)
@@ -319,16 +326,17 @@ def _one(conn: sqlite3.Connection, gallery_id: str, viewer_id: str) -> sqlite3.R
 
 #: A stored board, by how its text starts (`publish` writes the canonical shape, `v` first).
 _IS_BOARD = f"g.layout_json LIKE '{{\"v\":{shared_boards.VERSION},%'"
+_IS_TERMINAL = f"g.layout_json LIKE '{{\"v\":{terminal_shared_board.VERSION},%'"
 
 
-def list_for(user_id: str, *, is_admin: bool = False, boards: bool = False,
+def list_for(user_id: str, *, is_admin: bool = False, boards: bool = False, kind: str | None = None,
              conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     """`{items, mine, limits}` and, for an admin only, `queue`. `boards`: the caller can draw both kinds; without it only
-    the scan board's layouts are listed."""
+    the scan board's layouts are listed. `kind="terminal"`: the Terminal's boards and nothing else."""
     conn, owned = _open(conn)
     try:
         def rows(where: str, order: str, limit: int, *params: Any) -> list[dict[str, Any]]:
-            kinds = "" if boards else f" AND NOT ({_IS_BOARD})"
+            kinds = f" AND ({_IS_TERMINAL})" if kind == "terminal" else f" AND NOT ({_IS_TERMINAL})" + ("" if boards else f" AND NOT ({_IS_BOARD})")
             sql = f"{_SELECT} WHERE {where}{kinds} ORDER BY {order} LIMIT {int(limit)}"
             return [_item(r, user_id, is_admin) for r in conn.execute(sql, (user_id, *params)).fetchall()]
 
