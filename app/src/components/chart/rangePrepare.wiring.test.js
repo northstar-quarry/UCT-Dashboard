@@ -33,6 +33,20 @@ describe('the range bar prepares its range before the click', () => {
     expect(body).toMatch(/if \(w\) chartRef\.current\.window\?\.ensureFrom\?\.\(w\.from, w\.span\)/)
     expect(body).not.toMatch(/setVisibleLogicalRange|fetch\(|startNavLoad|applyRange/)
   })
+  // (2026-12-26) Origin's preparation is the window Origin's press frames: the first bar at the centre at the view's width W
+  // (both read W the same way). On the real library the prepared press hands it nothing: windowedChart.rangePrepared R4.
+  it('Origin prepares the frame its press draws: the first bar, half a view to its left, at the same width', () => {
+    const p = src.indexOf('const prepareOriginRange = () => {')
+    const prep = src.slice(p, src.indexOf('\n  }\n', p))
+    const c = src.indexOf('const centerFirstBar = (at = null) => {')
+    const press = src.slice(c, src.indexOf('\n  }\n', c))
+    const W = /const W = \(cur && Number\.isFinite\(cur\.from\) && Number\.isFinite\(cur\.to\) && cur\.to > cur\.from\) \? \(cur\.to - cur\.from\) : 200/
+    expect(prep).toMatch(W)
+    expect(press).toMatch(W)
+    expect(prep).toMatch(/chartRef\.current\.window\?\.ensureFrom\?\.\(-W \/ 2, W\)/)
+    expect(press).toMatch(/ts\.setVisibleLogicalRange\(\{ from: i - W \/ 2, to: i \+ W \/ 2 \}\)/)
+    expect(prep).not.toMatch(/setVisibleLogicalRange|startNavLoad|applyRange/)
+  })
   it('control: the stripper leaves real code and drops a commented call', () => {
     expect(strip("a() // ensureFrom(\nb('http://x')")).toBe("a() \nb('http://x')")
   })

@@ -295,6 +295,12 @@ def brief(sym: str) -> dict:
         return {"symbol": sym, "status": "ready", "stats": {}, "earnings": [],
                 "profile": {}, "generated_at": now}
 
+    from api.services import crypto_facts
+    coin = crypto_facts.company(sym)
+    if coin is not None:                          # a coin is no company: nothing is written about it, nothing is asked
+        return {"symbol": sym, "company": coin["name"], "sector": None, "industry": None, "status": "ready", "stats": {},
+                "earnings": [], "profile": {}, "generated_at": now}
+
     year = _year()
     period = _period(year)
     status = "ready"

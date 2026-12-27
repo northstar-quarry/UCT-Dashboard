@@ -361,6 +361,14 @@ def info(pair: str) -> Optional[dict]:
     return {k: r[k] for k in ("rank", "id", "market_cap", "volume_24h", "change_24h_pct", "image")}
 
 
+def held_row(pair: str) -> Optional[dict]:
+    """`info` with the price its market cap was read at, for a reader on ANY web process: the list from memory or this disk,
+    never a vendor read (`ensure` is the leader's)."""
+    _load_once(_top, _top_path(), "rows")
+    _load_once(_act, _act_path(), "rows")
+    return mapping()["by_pair"].get(pair)
+
+
 def images() -> Dict[str, str]:
     return {p: r["image"] for p, r in mapping()["by_pair"].items() if r.get("image")}
 

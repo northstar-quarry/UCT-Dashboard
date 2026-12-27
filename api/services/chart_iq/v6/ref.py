@@ -165,7 +165,7 @@ def high_anchor(S, ctx) -> Optional[int]:
     """The 52-week high's session (the latest of equal highs), suspect sessions left out; None when it is too recent."""
     k = ctx.k
     sus = _suspects(S)
-    look = [j for j in range(max(0, k - HI_LOOK + 1), k + 1) if j not in sus]
+    look = [j for j in range(max(0, k - C.year_len() + 1), k + 1) if j not in sus]
     if not look:
         return None
     j = max(look, key=lambda i: (S.h[i], i))
@@ -282,7 +282,7 @@ def weekly_levels(S, ctx) -> list:
     if f is None:
         return []
     k = ctx.k
-    j0 = max(0, k - 5 * (W_LOOK_WEEKS + 2 * W_F + 2))
+    j0 = max(0, k - C.week_len() * (W_LOOK_WEEKS + 2 * W_F + 2))
     try:
         wk = f(S.bars[j0:k + 1], ctx.ticker)
     except Exception:  # noqa: BLE001
@@ -291,7 +291,7 @@ def weekly_levels(S, ctx) -> list:
     if not wk:
         return []
     # the running week is never judged: a Friday as-of completes it
-    if _iso(wk[-1]["t"]) == _iso(ctx.asof) and _dt.date.fromisoformat(ctx.asof).weekday() != 4:
+    if _iso(wk[-1]["t"]) == _iso(ctx.asof) and not C.week_over(ctx.asof):
         done = wk[:-1]
     else:
         done = wk

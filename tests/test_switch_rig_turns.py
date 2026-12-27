@@ -45,7 +45,7 @@ def _pair(n, design=None, quiet=None, n_date=20):
 
 
 def test_pair_records_the_design_of_its_mix_and_it_is_the_verdicts():
-    assert P.MIX_DESIGN == V.DESIGN == {"core": 2, "all": 5}
+    assert P.MIX_DESIGN == V.DESIGN == {"core": 2, "all": 6}
     src = (RIG / "pair.py").read_text(encoding="utf-8")
     assert '"design": MIX_DESIGN[a.mix]' in src, "pair.json must record the design"
     assert '"box", "turns", "rangePlan", "bootCheck",' in src, "pair.json must carry the sweep's turn facts (rig-meta turns) and its range plan"
@@ -336,7 +336,7 @@ def test_design_five_drives_one_sequence_from_the_range_plan():
     and dates are the plan's, keyed by (round, step), never the build's packs, the ledger or the account's list as shown"""
     src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
     lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
-    assert "export const TURN_DESIGN = 5" in lib
+    assert "export const TURN_DESIGN = 6" in lib   # (design 6 keeps design 5's plan: THE TYPED GAP below)
     i = src.index("THE RANGE PLAN (rig design 5): drawn once")
     plan = src[i:src.index("\n  universe = queue.map", i)]
     assert "const src = shuffle([...RANGE_UNIVERSE], rng(planSeed(SEED, PAIR_N)))" in plan, "the plan's source: the rig's universe, (seed, pair) only"
@@ -1026,6 +1026,73 @@ def test_a_pack_held_open_by_the_worker_grows_by_the_stores_usage():
     lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
     assert "if (x?.open && Number.isFinite(x.usage) && Number.isFinite(was?.[slot]?.usage) && x.usage > was[slot].usage) return true" in lib
     assert "packGrew: a pack held open whose store grew must read as moving" in lib and "partial D held open (store 90 MB) of 147 MB" in lib
+
+
+def test_design_six_spaces_the_typed_tickers_and_drives_one_charts_sequence():
+    """(design 6) THE TYPED GAP: a paired, boxed side waits out lib.mjs typedGap BEFORE anything of the typed switch is read or armed,
+    and the /charts stage takes its tickers by its window's length (design 5's ceil(left / 2) split the two sides' sequences)"""
+    src = (RIG / "sweep.mjs").read_text(encoding="utf-8")
+    lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
+    assert "export const TYPED_GAP_MS = 8000" in lib and "export async function typedGap(" in lib
+    i = src.index("const typedSwitch = async")
+    body = src[i:src.index("let tfAt = 0", i)]
+    assert "if (SYNC && BOX) { gap = await typedGap({ dir: SYNC, slot: SLOT, sym, now: Date.now, sleep, stop: ending }); if (ending()) return null }" in body
+    assert body.index("typedGap(") < body.index("chartsNow(") < body.index("doSwitch("), "the wait comes before the switch is read or armed"
+    assert "typedGap: gap" in body, "the row says what the gap did"
+    assert "Math.ceil((end - w.start) / 1000 / BOX_TICKER_SEC[w.s])" in src and "Math.ceil(left / 1000" not in src
+
+
+def _typed_pair(n, design, gaps):
+    """one pair whose typed tickers T0.. were switched at base 20 s apart and the candidate gaps[j] s after base"""
+    meta = {"mix": "all", "triggers": ["tf", "date", "range"], "design": design}
+    row = lambda j, at: {"surface": "charts", "trigger": "typed", "sym": f"T{j}", "status": "shown", "ms": 300, "charts": [], "switchAt": at}
+    return {"n": str(n), "base": [row(j, 1e9 + 20 * j) for j in range(len(gaps))], "cand": [row(j, 1e9 + 20 * j + g) for j, g in enumerate(gaps)],
+            "meta": meta, "ok": True, "why": []}
+
+
+@pytest.mark.parametrize("gaps,fires", [
+    ([10.0] * 20, False),                    # the gap held: every typed ticker 10 s apart
+    ([1.0] * 20, True),                      # design 5's normal median
+    ([-1.0] * 20, True),                     # base second: either order counts
+    ([1.0] + [10.0] * 19, False),            # 1 of 20 = 5%: not past TYPED_CLOSE_MAX
+    ([1.0, 3.9] + [10.0] * 18, True),        # 2 of 20 = 10%
+    ([4.0] * 20, False),                     # at TYPED_CLOSE_S: not close
+    ([-10.0] * 20, False),                   # (review F4) the candidate 10 s BEFORE base: |gap|, not cand - base
+    ([1.0] + [10.0] * 14, False),            # (review F5) 1 close of 15 (7%): under TYPED_CLOSE_MIN, a race
+    ([1.0, 1.0] + [10.0] * 13, True),        # 2 of 15
+])
+def test_the_typed_gap_reading_counts_the_close_matched_steps(gaps, fires):
+    rd, why = V.typed_gap_reading([_typed_pair(1, 6, gaps)])
+    assert rd["matched"] == len(gaps) and rd["matchedShare"] == 1.0 and (why is not None) == fires, (rd, why)
+
+
+def test_the_typed_gap_prints_the_matched_share_so_a_re_split_shows():
+    p = _typed_pair(1, 6, [10.0] * 10)
+    p["cand"] = p["cand"][:5] + [{**r, "sym": "X" + r["sym"]} for r in p["cand"][5:]]   # half the candidate's tickers are others
+    rd, _why = V.typed_gap_reading([p])
+    assert rd["matched"] == 5 and rd["typedRows"] == 20 and rd["matchedShare"] == 0.5
+    assert "matched typed / typed rows 50% (10 of 20)" in V.typed_gap_line(rd, 6)
+
+
+def test_an_aa_whose_typed_gap_failed_refuses_its_noise_and_reads_the_waits():
+    """(review F1, F2) run_aa reads THE TYPED GAP at design 6: failed = NOISE-REFUSED (exit 2) and main writes nothing"""
+    src = (RIG / "verdict.py").read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert 'and out.get("noise") and not out.get("noiseRefused"):' in src, "--write-noise never writes a refused entry"
+    i = src.index("def run_aa(")
+    aa = src[i:src.index("\ndef tolerance_table(", i)]
+    assert "typed_gap_reading(good)" in aa and "return (2 if refused else 0), lines, out" in aa
+    p = _typed_pair(1, 6, [10.0] * 4)
+    for j, r in enumerate(p["base"]):
+        r["typedGap"] = {"waitedMs": 7000 if j < 2 else 0}
+        r["ms"] = 400 if j < 2 else 300
+    w = V.typed_wait_cells([p])
+    assert w["base"] == (2, 400, 2, 300) and w["cand"] == (0, None, 4, 300)
+
+
+def test_the_typed_gap_is_a_gate_from_design_six_and_printed_at_five():
+    src = (RIG / "verdict.py").read_text(encoding="utf-8")
+    assert "if design >= 6 and tg_why:\n        unresolved.append(tg_why)" in src.replace("\r\n", "\n")
+    assert "typed_gap_reading(good) if design >= 5 else (None, None)" in src
 
 
 def test_the_design_5_noise_is_on_file_for_both_devices():

@@ -97,7 +97,7 @@ def test_the_refusal_names_what_to_use_instead(client, vendor, sym, alt):
 
 
 @pytest.mark.parametrize("tf", ["D", "5"])
-@pytest.mark.parametrize("sym", ["SPX", "VIX", "NDX", "RUT", "UCTA50", "US:A50", "BTCUSD"] + OTHERS)
+@pytest.mark.parametrize("sym", ["SPX", "VIX", "NDX", "RUT", "UCTA50", "US:A50"] + OTHERS)
 def test_an_indicator_alert_with_no_bars_ever_is_refused(client, vendor, sym, tf):
     r = _ind(client, sym, tf)
     assert r.status_code == 400 and "keeps no bars for alerts" in r.json()["detail"]
