@@ -1,0 +1,15 @@
+//@version=6
+indicator("Hist Check 919")
+a = input.int(14)
+b = input.int(6)
+l = a / int(b * 0.6)
+k = 11 / 2
+plot(l, "l")
+plot(k, "k")
+plot(ta.highestbars(a / int(b * 0.6)), "hb")
+plot(ta.lowestbars(l), "lb")
+plot(ta.highestbars(high, 4), "hb4")
+plot(ta.highestbars(high, 5), "hb5")
+plot(ta.highest(l), "hi")
+plot(ta.lowest(close, l), "lo")
+plot(ta.highest(11 / 2), "hk")

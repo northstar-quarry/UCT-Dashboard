@@ -7687,8 +7687,11 @@ const divisionShaped = (n, depth = 0) => {
   if (!n || depth > 12) return false
   if (n.type === 'number' || n.type === 'name') return true
   if (n.type === 'binary') return ['+', '-', '*', '/'].includes(n.op) && divisionShaped(n.left, depth + 1) && divisionShaped(n.right, depth + 1)
-  return n.type === 'call' && /^(math\.)?(max|min)$/.test(n.name) && n.args.every((a) => divisionShaped(a.value, depth + 1))
+  return n.type === 'call' && (MAX_OR_MIN.test(n.name) || makesWhole(n)) && n.args.every((a) => divisionShaped(a.value, depth + 1))
 }
+const MAX_OR_MIN = /^(math\.)?(max|min)$/
+/** ⭐ (2026-12-27) A WHOLE NUMBER MADE OF A FRACTION IS ONE: `len / int(n * 0.6)` (`hist-check-919` to `-922`, v5 and v6, twenty built-ins of 694 days). */
+const makesWhole = (n) => /^(int|(math\.)?(round|floor|ceil))$/.test(n.name) && n.args.length === 1
 
 /** The whole number such a length is cut to, as a literal node, or null where nothing here proves it.
  *  ⛔ THE FORMS CAPTURED: `+ - * /` and `max` / `min` over whole numbers fixed before the first bar, with a division among
@@ -18877,7 +18880,9 @@ export class Resolver {
     }
     if (node.type === 'binary') return ['+', '-', '*', '/'].includes(node.op) ? all([node.left, node.right], node.op === '/' ? 2 : 1) : 0
     if (node.type === 'call') {
-      if (/^(math\.)?(max|min)$/.test(node.name)) return all((node.args || []).map((a) => a.value), 1)
+      if (MAX_OR_MIN.test(node.name)) return all((node.args || []).map((a) => a.value), 1)
+      // (a division inside it is over by then: 1, a whole number)
+      if (makesWhole(node)) return Math.min(1, all(node.args.map((a) => a.value), 1))
       return /^input(\.int|\.float)?$/.test(node.name) ? 1 : 0
     }
     if (node.type !== 'name') return 0

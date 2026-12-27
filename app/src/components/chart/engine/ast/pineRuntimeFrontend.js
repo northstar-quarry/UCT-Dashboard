@@ -11910,6 +11910,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     + 'CRYPTOCOM WHITEBIT HYPERLIQUID BINANCEUS GEMINI POLONIEX BITTREX DYDX BLOFIN CRYPTO INDEX BITFLYER').split(' '))
   const listedNowhere = (text) => {
     if (text === null) return false
+    // ⭐ (2026-12-27) nor is a name that starts with a dollar sign, another vendor's spelling of its breadth series (`hist-check-923` p0-p2, 694 days)
+    if (/^([A-Z]+:)?\$[A-Z]+$/.test(text)) return true
     const pair = /^([A-Z]+):\u0003(USDT|USDC|USD|BUSD)?(\.PM?|PERP)?(_[A-Z]+)?$/.exec(text)
     return pair ? COIN_VENUES.has(pair[1]) : /^\u0002:\u0001(\.P|\.P_OI|_OI|_PREMIUM|_FUNDINGRATE|_LSR|_TBV)$/.test(text)
   }

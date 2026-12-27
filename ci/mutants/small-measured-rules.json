@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Small rules read on TradingView one by one (`hist-check-894`, `-895`, `-897`).",
+  "about": "Small rules read on TradingView one by one (`hist-check-894`, `-895`, `-897`, `-919` to `-924`).",
   "mutants": [
     {
       "id": "SM1",
@@ -28,6 +28,24 @@
       "to": "String(text).trim() === '24x7' ? '0930-0000:1234567'",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
       "expectRed": "hist-check-897"
+    },
+    {
+      "id": "SM4",
+      "mutant": "a division by a whole number made of a fraction is refused as a length",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "(MAX_OR_MIN.test(n.name) || makesWhole(n))",
+      "to": "MAX_OR_MIN.test(n.name)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-919"
+    },
+    {
+      "id": "SM5",
+      "mutant": "a name with a dollar sign stops the script",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (/^([A-Z]+:)?\\$[A-Z]+$/.test(text)) return true",
+      "to": "if (/^([A-Z]+:)\\$$/.test(text)) return true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-923"
     }
   ]
 }
