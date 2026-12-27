@@ -72,7 +72,7 @@ import { parseServerTime } from '../../lib/serverTime'
 import { exactTime, stampDate } from '../../lib/supportTime'
 import {
   ACCEPTED_IMAGE_TYPES, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, isAcceptedPicture, recordingHolder, recordingOf, releaseAll,
-  uploadEach,
+  pictureRefusal, uploadEach,
 } from '../../lib/supportThread'
 import {
   ADD_PICTURES, ADD_PICTURES_NAME, PICTURE_KIND_REFUSED, PICTURE_ONLY_WORDS, SIGNED_OUT_SEND, isSignedOut,
@@ -428,6 +428,8 @@ export const STUCK_PICTURES = 'Pictures that didn’t upload'
 export const REPLY_WENT = 'Your reply was sent.'
 const TRIED_AGAIN = ' It didn’t work this time either.'
 export const PICTURES_ADDED = 'Added to your reply.'
+/** He tried to close the drawer, or open another conversation, while pictures were going up. */
+export const PICTURES_GOING = 'Your pictures are still going up. One moment.'
 /** The server stored the words and named no message to put the pictures under: they stay in the box. */
 export const PICTURES_LEFT = 'Your reply was sent without its pictures. They are still here, for your next reply.'
 /** How many pictures a conversation holds, as its row says it: "1 picture", "2 pictures". */
@@ -488,6 +490,14 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
   const addPicsBtnRef = useRef(null)
   const retryRef = useRef(null)
   const retryBusy = useRef(false)                 // two presses of "Try again" are one try
+  // Pictures are going up (after a reply was stored, or on "Try again"). Until they have, the drawer stays: closed
+  // in between, or left for another conversation, the ones that failed were dropped with nothing said, and no
+  // "Try again" (2026-12-27 review). A few seconds, and the line under the box says why.
+  const picsGoing = useRef(false)
+  const leave = (go) => {
+    if (picsGoing.current) { setPicsSaid(PICTURES_GOING); return }
+    go?.()
+  }
   // The previews are object URLs: let go when the drawer closes.
   useEffect(() => () => { releaseAll(picsRef.current); releaseAll(stuckRef.current) }, [])
   // The one-time "Meet Compass" card waits while this drawer is open: it would sit on the reply box. Holding the
@@ -554,7 +564,9 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
           // The hand-off moves without a message: a coding session picks it up, records the fix, marks it live.
           || handoffStamp(d.handoff) !== handoffStamp(prev.handoff)
           // A reply's email goes out a moment after the reply: what happened to it arrives here.
-          || emailStamp(d) !== emailStamp(prev))) load(true)
+          || emailStamp(d) !== emailStamp(prev)
+          // A picture the member deleted, or one that arrived late, with no new message (the count is the server's).
+          || (d.ticket?.attachment_count ?? null) !== (prev.ticket?.attachment_count ?? null))) load(true)
       }).catch(() => {})
     }, 4000)
     return () => clearInterval(iv)
@@ -631,7 +643,10 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
     onOver: (on) => setDropping(on),
   }), [addPics])
   // Focus never falls to the page behind when the button that held it goes (Escape and Tab are the drawer's).
+  // (not while a reply is being sent: the pictures going with it were read off at the press, so one taken out
+  // now would leave the strip and be sent to the member all the same)
   const removePic = (id) => {
+    if (sending) return
     const gone = picsRef.current.find(p => p.id === id)
     if (!gone) return
     releaseAll([gone])
@@ -644,15 +659,18 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
     const mine = stuckRef.current
     if (retryBusy.current || mine.length === 0) return
     retryBusy.current = true
+    picsGoing.current = true
     setRetrying(true)
     setPicsSaid('')
     try {
       const still = []
-      for (const p of mine) still.push(...await uploadEach(ticketId, p.messageId, [p]))
+      const why = new Map()
+      for (const p of mine) still.push(...await uploadEach(ticketId, p.messageId, [p], (entry, r) => why.set(entry, pictureRefusal(r))))
       if (!aliveRef.current) return
       const done = mine.filter(p => !still.includes(p))
       releaseAll(done)
-      setStuck(stuckRef.current.filter(p => !done.includes(p)))
+      // (each one still here says what the server said this time, or nothing when it was the connection)
+      setStuck(stuckRef.current.filter(p => !done.includes(p)).map(p => (still.includes(p) ? { ...p, why: why.get(p) || '' } : p)))
       setTriedAgain(still.length > 0)
       if (done.length) {
         await load(true)
@@ -664,10 +682,13 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
       }
     } finally {
       retryBusy.current = false
+      picsGoing.current = false
       setRetrying(false)
+      setPicsSaid(said => (said === PICTURES_GOING ? '' : said))
     }
   }
   const removeStuck = (id) => {
+    if (retryBusy.current) return     // it is going up right now: taken out here, it would arrive all the same
     const gone = stuckRef.current.find(p => p.id === id)
     if (!gone) return
     releaseAll([gone])
@@ -750,13 +771,24 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
         // beside the box with "Try again", which uploads it to this same reply: the words are never sent again.
         const under = answer?.id
         if (under) {
-          const failed = await uploadEach(ticketId, under, sentPics)
+          const why = new Map()
+          let failed = sentPics
+          picsGoing.current = true
+          setSendingWord('Sending pictures…')
+          try {
+            failed = await uploadEach(ticketId, under, sentPics, (entry, r) => why.set(entry, pictureRefusal(r)))
+          } finally {
+            picsGoing.current = false
+            setPicsSaid(said => (said === PICTURES_GOING ? '' : said))
+          }
           releaseAll(sentPics.filter(p => !failed.includes(p)))
           // (a picture added while these went up is the next reply's)
           setPics(picsRef.current.filter(p => !sentPics.includes(p)))
           if (failed.length) {
             setTriedAgain(false)
-            setStuck([...stuckRef.current, ...failed.map(p => ({ ...p, messageId: under }))])
+            // `why`: the server's own sentence when it refused one for good (too big, not an image it reads,
+            // the reply is full), so "Try again" is not the only thing he is told
+            setStuck([...stuckRef.current, ...failed.map(p => ({ ...p, messageId: under, why: why.get(p) || '' }))])
           }
         } else {
           setPicsError(PICTURES_LEFT)
@@ -819,10 +851,10 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
 
   return (
     <>
-      <div className={s.backdrop} onClick={onClose} />
+      <div className={s.backdrop} onClick={() => leave(onClose)} />
       <aside ref={drawerRef} tabIndex={-1} className={`uct-sig ${s.drawer}`} role="dialog" aria-modal="true" aria-label="Conversation"
         onKeyDown={e => {
-          if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+          if (e.key === 'Escape') { e.stopPropagation(); leave(onClose); return }
           // It says it is modal, so Tab stays in it: past the last control it comes round to the first.
           keepTabInside(e, drawerRef.current)
         }}>
@@ -831,7 +863,7 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
         {dropping && <div className={s.dropVeil} aria-hidden="true" data-picture-drop="">{DROP_PICTURES}</div>}
         <div className={s.drawerHead}>
           <span className={s.drawerKicker}>Conversation</span>
-          <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Close"><UIcon name="x" size={14} gold={false} /></button>
+          <button type="button" className={s.iconBtn} onClick={() => leave(onClose)} aria-label="Close"><UIcon name="x" size={14} gold={false} /></button>
         </div>
         {state === 'loading' && !thread ? (
           <p className={s.drawerNote}>Loading the conversation…</p>
@@ -862,7 +894,7 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
                 <ul>
                   {member.other_tickets.map(o => (
                     <li key={o.id}>
-                      <button type="button" className={s.linkBtn} onClick={() => onOpenTicket?.(o.id)}>
+                      <button type="button" className={s.linkBtn} onClick={() => leave(() => onOpenTicket?.(o.id))}>
                         {refNo(o.public_no) && <span className={s.no}>{refNo(o.public_no)}</span>}{o.subject}
                       </button>
                       <span className={s.faint}>{STATUS_LABEL[o.status] || o.status}{stampDate(o.created_at) ? ' · ' : ''}<SupportTime value={o.created_at} /></span>
@@ -980,7 +1012,9 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
                       <li key={p.id} className={s.pick}>
                         <img src={p.previewUrl} alt="" />
                         <span className={s.pickName}>{p.file.name}</span>
-                        <button type="button" className={s.pickRemove} onClick={() => removeStuck(p.id)} aria-label={`Remove ${p.file.name}`}>
+                        {p.why ? <span className={s.pickWhy} data-picture-why="">{p.why}</span> : null}
+                        <button type="button" className={s.pickRemove} onClick={() => removeStuck(p.id)} aria-label={`Remove ${p.file.name}`}
+                          aria-disabled={retrying ? 'true' : undefined}>
                           <UIcon name="x" size={12} gold={false} />
                         </button>
                       </li>
@@ -1025,7 +1059,8 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
                     <li key={p.id} className={s.pick}>
                       <img src={p.previewUrl} alt="" />
                       <span className={s.pickName}>{p.file.name}</span>
-                      <button type="button" className={s.pickRemove} onClick={() => removePic(p.id)} aria-label={`Remove ${p.file.name}`}>
+                      <button type="button" className={s.pickRemove} onClick={() => removePic(p.id)} aria-label={`Remove ${p.file.name}`}
+                        aria-disabled={sending ? 'true' : undefined}>
                         <UIcon name="x" size={12} gold={false} />
                       </button>
                     </li>

@@ -6,8 +6,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import SupportInbox, {
-  CHOOSE_PICTURES, DROP_PICTURES, EMAIL_LOOK_AGAIN_MS, PICTURES_ADDED, PICTURES_FOR_REPLY, PICTURES_LEFT, REPLY_WENT,
-  STUCK_PICTURES, pictureCount,
+  CHOOSE_PICTURES, DROP_PICTURES, EMAIL_LOOK_AGAIN_MS, PICTURES_ADDED, PICTURES_FOR_REPLY, PICTURES_GOING, PICTURES_LEFT,
+  REPLY_WENT, STUCK_PICTURES, pictureCount,
 } from './SupportInbox'
 import { EMAILED, EMAIL_PENDING } from './ReplyEmailLine'
 import { tabStops } from './inboxKeys'
@@ -15,7 +15,7 @@ import { DRAFTS_KEY } from './supportDrafts'
 import { AuthContext } from '../../context/AuthContext'
 import { isFirstRunStageHeld } from '../firstRun/firstRunStage'
 import { __resetDeskVisibility } from '../../lib/deskVisibility'
-import { ACCEPTED_IMAGE_TYPES, MAX_ATTACHMENT_BYTES } from '../../lib/supportThread'
+import { ACCEPTED_IMAGE_TYPES, MAX_ATTACHMENT_BYTES, TOO_MANY_UPLOADS, pictureRefusal } from '../../lib/supportThread'
 import { ADD_PICTURES, ADD_PICTURES_NAME, PICTURE_KIND_REFUSED, PICTURE_ONLY_WORDS } from '../../lib/supportWords'
 
 /** A server-style stamp (UTC, no zone) this many hours ago. */
@@ -528,5 +528,138 @@ describe('5. the line about a reply’s email is there as soon as the reply is',
     const reads = threadReads()
     await act(async () => { vi.advanceTimersByTime(EMAIL_LOOK_AGAIN_MS) })
     expect(threadReads()).toBe(reads)
+  })
+})
+
+
+// ── 6 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe('6. while a reply and its pictures are going (found by a second reader of the code, 2026-12-27)', () => {
+  /** An answer the test lets go of: the server holds it until then. */
+  const held = () => { let go; const wait = new Promise((resolve) => { go = resolve }); return { wait, go } }
+  const said = (d) => d.querySelector('[data-pictures-said]')?.textContent ?? null
+
+  it('⛔ a picture taken out while the reply is being sent is not sent behind his back: Remove waits', async () => {
+    const d = await openOne()
+    write(d, 'Here is where')
+    choose(d, png('a.png'), png('b.png'))
+    // CONTROL: before the press, Remove takes one out
+    choose(d, png('c.png'))
+    fireEvent.click(within(d).getByRole('button', { name: 'Remove c.png' }))
+    expect(chosen(d)).toEqual(['a.png', 'b.png'])
+    const gate = held()
+    replyAnswer = async (u, body) => { await gate.wait; return storesIt(u, body) }
+    fireEvent.click(sendButton(d))
+    const remove = within(d).getByRole('button', { name: 'Remove b.png' })
+    await waitFor(() => expect(remove).toHaveAttribute('aria-disabled', 'true'))
+    fireEvent.click(remove)
+    expect(chosen(d)).toEqual(['a.png', 'b.png'])          // what the strip shows is what goes
+    await act(async () => { gate.go() })
+    await waitFor(() => expect(uploads.map(u => u.name)).toEqual(['a.png', 'b.png']))
+    await waitFor(() => expect(chosen(d)).toEqual([]))
+    expect(under(d, 'Here is where')).toHaveLength(2)
+  })
+
+  it('⛔ the drawer stays while pictures go up: Escape, the X and the dimmed page wait, and a line says why', async () => {
+    const d = await openOne()
+    write(d, 'Here is where')
+    choose(d, png('a.png'))
+    const gate = held()
+    uploadAnswer = async (u, file) => { await gate.wait; return storesPicture(u, file) }
+    fireEvent.click(sendButton(d))
+    await waitFor(() => expect(uploads).toHaveLength(1))
+    expect(within(d).getByRole('button', { name: 'Sending pictures…' })).toBeInTheDocument()
+    fireEvent.keyDown(d, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Conversation' })).toBe(d)
+    expect(said(d)).toBe(PICTURES_GOING)
+    fireEvent.click(closeX(d))
+    fireEvent.click(d.previousElementSibling)             // the dimmed page behind the drawer
+    expect(screen.getByRole('dialog', { name: 'Conversation' })).toBe(d)
+    await act(async () => { gate.go() })
+    await waitFor(() => expect(under(d, 'Here is where')).toHaveLength(1))
+    expect(said(d)).toBeNull()                             // the line leaves with the wait
+    fireEvent.click(closeX(d))
+    await gone()
+  })
+
+  it('CONTROL: with no picture going, Escape closes the drawer at once, also while the words are being sent', async () => {
+    const d = await openOne()
+    write(d, 'Here is where')
+    const gate = held()
+    replyAnswer = async (u, body) => { await gate.wait; return storesIt(u, body) }
+    fireEvent.click(sendButton(d))
+    fireEvent.keyDown(d, { key: 'Escape' })
+    await gone()
+    await act(async () => { gate.go() })
+  })
+
+  it('a picture the server will not take says why beside its name, in the server’s words', async () => {
+    const d = await openOne()
+    write(d, 'Here is where')
+    choose(d, png('big.png'), png('fine.png'))
+    uploadAnswer = (u, file) => (file.name === 'big.png' ? fail(400, 'Image must be under 5 MB') : storesPicture(u, file))
+    fireEvent.click(sendButton(d))
+    await waitFor(() => expect(stuckBlock(d)).toBeTruthy())
+    const why = () => stuckBlock(d)?.querySelector('[data-picture-why]')?.textContent ?? null
+    expect(why()).toBe('Image must be under 5 MB')
+    expect(within(stuckBlock(d)).getByText('big.png')).toBeInTheDocument()
+    expect(under(d, 'Here is where')).toHaveLength(1)      // the other one went
+    // the hourly limit, in our words (the server's own are a rate, not a sentence)
+    uploadAnswer = () => fail(429, 'Rate limit exceeded: 60 per 1 hour')
+    fireEvent.click(within(stuckBlock(d)).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(why()).toBe(TOO_MANY_UPLOADS))
+    // a try the connection lost has no reason to give: the line goes, the picture stays
+    uploadAnswer = () => { throw new TypeError('Failed to fetch') }
+    fireEvent.click(within(stuckBlock(d)).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(why()).toBeNull())
+    expect(within(stuckBlock(d)).getByText('big.png')).toBeInTheDocument()
+  })
+
+  it('which refusals are said: the server’s sentence for a 400 or 413, ours for the limit, nothing for the rest', () => {
+    expect(pictureRefusal({ status: 400, detail: 'Image must be under 5 MB' })).toBe('Image must be under 5 MB')
+    expect(pictureRefusal({ status: 413, detail: ' Too large ' })).toBe('Too large')
+    expect(pictureRefusal({ status: 429, detail: 'Rate limit exceeded: 60 per 1 hour' })).toBe(TOO_MANY_UPLOADS)
+    expect(pictureRefusal({ status: 400, detail: [{ msg: 'field required' }] })).toBe('')
+    expect(pictureRefusal({ status: 401, detail: 'Not authenticated' })).toBe('')
+    expect(pictureRefusal({ status: 500, detail: 'Internal Server Error' })).toBe('')
+    expect(pictureRefusal()).toBe('')
+  })
+
+  it('a picture stuck beside the box cannot be taken out while it is being tried again', async () => {
+    const d = await openOne()
+    write(d, 'Here is where')
+    choose(d, png('a.png'))
+    uploadAnswer = () => fail(500, 'boom')
+    fireEvent.click(sendButton(d))
+    await waitFor(() => expect(stuckBlock(d)).toBeTruthy())
+    const gate = held()
+    uploadAnswer = async (u, file) => { await gate.wait; return storesPicture(u, file) }
+    fireEvent.click(within(stuckBlock(d)).getByRole('button', { name: 'Try again' }))
+    const remove = within(stuckBlock(d)).getByRole('button', { name: 'Remove a.png' })
+    await waitFor(() => expect(remove).toHaveAttribute('aria-disabled', 'true'))
+    fireEvent.click(remove)
+    expect(within(stuckBlock(d)).getByText('a.png')).toBeInTheDocument()
+    fireEvent.keyDown(d, { key: 'Escape' })                // ...and the drawer waits for it here too
+    expect(said(d)).toBe(PICTURES_GOING)
+    await act(async () => { gate.go() })
+    await waitFor(() => expect(stuckBlock(d)).toBeNull())
+    expect(said(d)).toBe(PICTURES_ADDED)
+    expect(under(d, 'Here is where')).toHaveLength(1)
+  })
+
+  it('a picture the member deleted, or one that came late, is read again at the next look (the count is the server’s)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    threads = { t1: { ...threadOf(), ticket: { ...threadOf().ticket, attachment_count: 1 } } }
+    shots = [{ id: 'a1', message_id: 'm1', filename: 'a1.webp', url: '/api/auth/tickets/t1/attachments/a1.webp' }]
+    const d = await openOne()
+    await waitFor(() => expect(under(d, 'It froze')).toHaveLength(1))
+    const reads = () => gets.filter(u => u === '/api/auth/tickets/t1/attachments').length
+    const before = reads()
+    await act(async () => { vi.advanceTimersByTime(4000) })
+    expect(reads()).toBe(before)                           // CONTROL: the same count, nothing is read again
+    shots = []
+    threads = { t1: { ...threads.t1, ticket: { ...threads.t1.ticket, attachment_count: 0 } } }
+    await act(async () => { vi.advanceTimersByTime(4000) })
+    await waitFor(() => expect(under(d, 'It froze')).toHaveLength(0))
+    expect(reads()).toBe(before + 1)
   })
 })

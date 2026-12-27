@@ -139,6 +139,7 @@ def env(tmp_path, tmp_path_factory, monkeypatch):
                           tmp=tmp_path)
     app.dependency_overrides.clear()
     auth_router._REPLY_EMAILS_SENDING.clear()
+    auth_router._REPLY_EMAIL_MARKED_AT.clear()
 
 
 def _png(width=40, height=30, colour=(200, 30, 30)):
@@ -343,6 +344,42 @@ def test_the_members_conversation_says_how_many_pictures_it_holds(env):
     assert "picture" not in sent.text and sent.json()["ticket"]["attachment_count"] == 0
     env.who.as_("other")
     assert env.client.get(f"/api/auth/tickets/{t['id']}").status_code == 404
+
+
+def test_two_replies_that_are_only_pictures_are_two_replies_and_the_second_can_close(env):
+    """A reply that is only pictures says the same words every time. The guard against a press that arrived twice
+    answered the second one with the first: its pictures landed under the first reply (past five they were refused
+    for good), and a "Close as" sent with it closed nothing."""
+    t = _open(env)
+    first = _reply(env, t["id"], message=auth_router.PICTURE_ONLY_WORDS)
+    second = _reply(env, t["id"], message=auth_router.PICTURE_ONLY_WORDS, outcome="answered")
+    assert second["id"] != first["id"]
+    assert _count("ticket_messages", "ticket_id = ? AND sender_role = 'admin'", (t["id"],)) == 2
+    assert _one("SELECT status, outcome FROM support_tickets WHERE id = ?", (t["id"],)) == {"status": "resolved", "outcome": "answered"}
+    # each takes its own pictures
+    for reply in (first, second):
+        assert _upload(env, t["id"], reply["id"], as_="admin").status_code == 200
+    assert sorted(a["message_id"] for a in _listed(env, t["id"], "admin")["attachments"]) == sorted([first["id"], second["id"]])
+    # CONTROL: the same WORDS twice in a moment are still one reply, and a note is held to it as before
+    other = _open(env, subject="Alert late")
+    a, b = _reply(env, other["id"], message="On it"), _reply(env, other["id"], message="On it")
+    assert a["id"] == b["id"]
+    assert _count("ticket_messages", "ticket_id = ? AND sender_role = 'admin'", (other["id"],)) == 1
+    n1 = _reply(env, other["id"], message=auth_router.PICTURE_ONLY_WORDS, note=True)
+    n2 = _reply(env, other["id"], message=auth_router.PICTURE_ONLY_WORDS, note=True)
+    assert n1["id"] == n2["id"]
+
+
+def test_the_teams_read_of_a_conversation_counts_its_pictures_too(env):
+    """The owner's open drawer looks every few seconds and reads the pictures again when the count moved: a member
+    who deletes one, or one that arrives late, changes no message."""
+    t = _open(env)
+    assert _admin_view(env, t["id"])["ticket"]["attachment_count"] == 0
+    mine = _upload(env, t["id"], t["message_id"], as_="member").json()
+    assert _admin_view(env, t["id"])["ticket"]["attachment_count"] == 1
+    env.who.as_("member")
+    assert env.client.delete(f"/api/auth/attachments/{mine['id']}").status_code == 200
+    assert _admin_view(env, t["id"])["ticket"]["attachment_count"] == 0
 
 
 def test_where_the_teams_picture_may_not_go(env, monkeypatch):
@@ -689,3 +726,52 @@ def test_a_send_that_never_reports_back_leaves_nothing_counting_as_sending(env, 
     assert _email_state(reply["id"]) == "pending" and not auth_router._REPLY_EMAILS_SENDING
     assert _again(env, t["id"], reply["id"]).json() == {"email": "sent"}
     assert _emails(_admin_view(env, t["id"])) == ["sent"] and len(env.sent) == 1
+
+
+def test_a_reply_marked_as_sending_whose_send_never_started_can_be_sent_again_after_three_minutes(env, monkeypatch):
+    """The mark is made when the reply is stored; the send is a task run after the answer has left. A route that
+    failed in between dropped the task with the answer, and the reply counted as sending until the next restart:
+    "Send the email again" answered "still sending" for good."""
+    t = _open(env)
+    reply = add_ticket_message(t["id"], env.who.admin["id"], "Looking into it", sender_role="admin")
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(auth_router, "_monotonic", lambda: clock["now"])
+    auth_router._reply_email_on_its_way(reply["id"])                  # ...and the task that sends it never runs
+    refused = _again(env, t["id"], reply["id"])
+    assert (refused.status_code, refused.json()) == (409, {"detail": auth_router.EMAIL_STILL_SENDING})
+    clock["now"] += auth_router.REPLY_EMAIL_MARK_LOST_S - 1
+    assert _again(env, t["id"], reply["id"]).status_code == 409 and len(env.sent) == 0
+    clock["now"] += 2
+    assert _again(env, t["id"], reply["id"]).json() == {"email": "sent"}
+    assert len(env.sent) == 1 and _email_state(reply["id"]) == "sent"
+    assert not auth_router._REPLY_EMAILS_SENDING and not auth_router._REPLY_EMAIL_MARKED_AT
+
+    # CONTROL: once the task has STARTED the stamp is gone, and only the send ends the mark, however long it takes.
+    other = add_ticket_message(t["id"], env.who.admin["id"], "One more thing", sender_role="admin")
+    auth_router._reply_email_on_its_way(other["id"])
+    seen = {}
+
+    def look():
+        clock["now"] += 10 * auth_router.REPLY_EMAIL_MARK_LOST_S      # a send that takes half an hour
+        seen["sending"] = auth_router._reply_email_is_sending(other["id"])
+        seen["stamped"] = other["id"] in auth_router._REPLY_EMAIL_MARKED_AT
+
+    env.mail["during"] = look
+    auth_router._send_reply_email_owed("m@local.dev", "Sam Member", "Chart froze", "One more thing", t["id"],
+                                       "Report 1001", False, other["id"])
+    assert seen == {"sending": True, "stamped": False}
+    assert not auth_router._REPLY_EMAILS_SENDING and _email_state(other["id"]) == "sent"
+
+
+def test_the_typical_first_reply_reads_the_feedback_list_once(env, monkeypatch):
+    """It runs on every load of a member's Support page, and feedback has no index on ticket_id: the conversations
+    born from a feedback reply are listed once for the question, never looked up once per conversation."""
+    plan = _sql("EXPLAIN QUERY PLAN SELECT t.id FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id "
+                "WHERE t.created_at >= ? AND COALESCE(u.role, '') != 'admin' "
+                "AND t.id NOT IN (SELECT f.ticket_id FROM feedback f WHERE f.ticket_id IS NOT NULL)", ("2026-01-01",))
+    words = " ".join(str(row[-1]) for row in plan)
+    assert "CORRELATED" not in words.upper(), words
+    import inspect
+    source = inspect.getsource(auth_service.response_time_summary)
+    assert "NOT IN (SELECT f.ticket_id FROM feedback f WHERE f.ticket_id IS NOT NULL)" in source
+    assert "NOT EXISTS" not in source

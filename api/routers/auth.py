@@ -13,6 +13,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 import functools
 import threading
+from time import monotonic as _monotonic
 from typing import Annotated, Any, Literal, Optional, Union
 import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
@@ -4008,6 +4009,11 @@ def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bo
 # The set is one process's memory, which is what the web service is. After a restart nothing is sending: a
 # reply left "pending" by a send that died with the old process can be sent again.
 _REPLY_EMAILS_SENDING: set[str] = set()
+# When _reply_email_on_its_way marked a reply, until its background task starts (_reply_email_is_sending).
+_REPLY_EMAIL_MARKED_AT: dict[str, float] = {}
+# The owner's screen offers "Send the email again" on a reply that has said "on its way" this long
+# (ReplyEmailLine.jsx, PENDING_IS_LOST_MS): the same three minutes.
+REPLY_EMAIL_MARK_LOST_S = 180
 _REPLY_EMAIL_SENDING_LOCK = threading.Lock()     # the set and the stored state change together, under this
 
 def _note_reply_email(message_id: str | None, state: str | None) -> None:
@@ -4031,7 +4037,24 @@ def _reply_email_on_its_way(message_id: str | None) -> None:
         return
     with _REPLY_EMAIL_SENDING_LOCK:
         _REPLY_EMAILS_SENDING.add(message_id)
+        _REPLY_EMAIL_MARKED_AT[message_id] = _monotonic()
         _note_reply_email(message_id, "pending")
+
+
+def _reply_email_is_sending(message_id: str) -> bool:
+    """Whether a send of this reply's email is going. Call it under _REPLY_EMAIL_SENDING_LOCK.
+    A reply marked by _reply_email_on_its_way whose background task never STARTED (the route failed after the
+    mark, so the task was dropped with the answer) stops counting after REPLY_EMAIL_MARK_LOST_S: nothing is
+    going, and without this "Send the email again" would answer "still sending" until the next restart. Once
+    the task starts it takes the stamp away, and the send itself ends the mark as before."""
+    if message_id not in _REPLY_EMAILS_SENDING:
+        return False
+    marked = _REPLY_EMAIL_MARKED_AT.get(message_id)
+    if marked is not None and _monotonic() - marked > REPLY_EMAIL_MARK_LOST_S:
+        _REPLY_EMAILS_SENDING.discard(message_id)
+        _REPLY_EMAIL_MARKED_AT.pop(message_id, None)
+        return False
+    return True
 
 
 def _send_reply_email_owed(email: str | None, display_name: str | None, subject: str | None, text: str,
@@ -4043,6 +4066,9 @@ def _send_reply_email_owed(email: str | None, display_name: str | None, subject:
     reports back (the server restarted under it) leaves the reply "pending" with nothing going, which is the
     case "Send the email again" already allows."""
     state = None
+    if message_id:
+        with _REPLY_EMAIL_SENDING_LOCK:
+            _REPLY_EMAIL_MARKED_AT.pop(message_id, None)      # the task started: the send ends the mark from here
     try:
         state = _email_support_reply(email, display_name, subject, text, ticket_id, label, fixed, message_id)
     finally:
@@ -4298,7 +4324,13 @@ def _store_admin_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
         raise HTTPException(404, "Ticket not found")
     t = thread["ticket"]
     messages = thread.get("messages") or []
-    again = _same_reply_again(messages, user["id"], text, "note" if req.note else "admin") if text else None
+    # A reply that is only pictures says the same words every time and has pictures of its own, so two in a row
+    # are two replies (the member's side has the same rule: _may_be_a_double_press). Until 2026-12-27 the second
+    # one inside REPLY_REPEAT_S was answered with the first: its pictures landed under the first reply, and a
+    # "Close as" sent with it closed nothing.
+    can_be_a_repeat = bool(text) and (req.note or support_notices.clean_typed(text) != PICTURE_ONLY_WORDS)
+    again = (_same_reply_again(messages, user["id"], text, "note" if req.note else "admin")
+             if can_be_a_repeat else None)
     if again:
         return again            # the same words from the same admin a moment ago: nothing is stored or sent
     if req.note:
@@ -4393,7 +4425,7 @@ def admin_send_reply_email_again(request: Request, ticket_id: str, message_id: s
         # still going, and the conversation as stored. Read apart, a send ending in between could leave this
         # press with "not sending" beside a stored "pending", and it would send a second copy.
         with _REPLY_EMAIL_SENDING_LOCK:
-            sending = message_id in _REPLY_EMAILS_SENDING
+            sending = _reply_email_is_sending(message_id)
             thread = get_ticket_thread(ticket_id)
         if not thread:
             raise HTTPException(404, "Ticket not found")

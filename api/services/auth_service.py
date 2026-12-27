@@ -1935,7 +1935,9 @@ def response_time_summary(days: int = 30, now: datetime | None = None) -> dict:
             "  WHERE a.ticket_id = t.id AND a.sender_role = 'admin') AS first_reply "
             "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id "
             "WHERE t.created_at >= ? AND COALESCE(u.role, '') != 'admin' "
-            "AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.ticket_id = t.id)",
+            # (the list is read once for the whole question: feedback has no index on ticket_id, and this runs
+            # on every load of a member's Support page)
+            "AND t.id NOT IN (SELECT f.ticket_id FROM feedback f WHERE f.ticket_id IS NOT NULL)",
             (since,),
         ).fetchall()
     finally:

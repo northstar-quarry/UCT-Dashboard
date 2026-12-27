@@ -177,6 +177,8 @@ button.statusPill:active { background: var(--set-soft-hi); color: var(--set-brig
 .sideMoreBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .sideMore[open] > .sideMoreBtn { display: none; }
 .sideMoreList:focus { outline: none; }
+/* a list with nothing to press takes the focus itself when it opens: a keyboard sees where it went */
+.sideMoreList:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; border-radius: 6px; }
 /* the rows it shows carry on from the rows above them: the first keeps its line */
 .sideMoreList > .walkthroughRow:first-child, .sideMoreList > .capabilityRow:first-child { border-top: 1px solid var(--set-line); }
 

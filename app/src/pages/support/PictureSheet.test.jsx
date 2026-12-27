@@ -101,7 +101,7 @@ describe('deleting it', () => {
 
   it('the words: what is lost, and that it cannot come back', () => {
     expect(PICTURE_DELETE).toBe('Delete picture')
-    expect(PICTURE_DELETE_ASK).toBe('Delete this picture? We lose it too, and it can’t be brought back.')
+    expect(PICTURE_DELETE_ASK).toBe('Delete this picture? Support loses it too, and it can’t be brought back.')
     expect(PICTURE_DELETE_YES).toBe('Delete it')
     expect(PICTURE_DELETE_NO).toBe('Keep it')
   })
@@ -116,6 +116,32 @@ describe('deleting it', () => {
     await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: PICTURE_DELETE_NO })))
     // the picture is still there to look at while deciding
     expect(within(dialog).getByRole('img', { name: 'chart.png' })).toBeInTheDocument()
+  })
+
+  it('the question describes both buttons: a screen reader says it when focus lands on "Keep it"', () => {
+    const dialog = openIt({ onDelete: vi.fn(async () => true) })
+    fireEvent.click(del(dialog))
+    const ask = within(dialog).getByText(PICTURE_DELETE_ASK)
+    expect(ask.id).toBeTruthy()
+    for (const name of [PICTURE_DELETE_NO, PICTURE_DELETE_YES]) {
+      expect(within(dialog).getByRole('button', { name }).getAttribute('aria-describedby')).toBe(ask.id)
+    }
+  })
+
+  it('⛔ while it is being deleted the sheet stays: Escape and Close wait for the answer, and a failure is said in it', async () => {
+    let finish
+    const onDelete = vi.fn(() => new Promise((resolve) => { finish = resolve }))
+    const dialog = openIt({ onDelete })
+    fireEvent.click(del(dialog))
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE_YES }))
+    fireEvent.keyDown(dialog.contains(document.activeElement) ? document.activeElement : dialog, { key: 'Escape' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('dialog', { name: PICTURE_TITLE })).toBe(dialog)
+    finish(false)
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(PICTURE_DELETE_FAILED)
+    // CONTROL: it is not working any more, so Close closes it
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await closed()
   })
 
   it('"Keep it" goes back to the picture, with focus on Delete picture', async () => {
