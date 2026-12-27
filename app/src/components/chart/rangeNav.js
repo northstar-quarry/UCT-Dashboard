@@ -95,3 +95,15 @@ export function rangeFrame({ lastIdx, windowBars, plotWidthPx, gapBars = null, u
  *  before rangeFrame clamped it, and opens the chart blank: its time half is not restored (StockChart's view lock). */
 export const MAX_LOCK_BARS = 6000 / MIN_BAR_SPACING
 export const lockWidthOk = (width) => typeof width === 'number' && width > 0 && width <= MAX_LOCK_BARS
+
+/**
+ * ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m, Origin framed in the click on 19,639 drawn rows while the store held
+ * 48,212: a 2015 bar centred with a blank left half, then the older rows drawn into it and the view left off the origin) DO THE
+ * ROWS DRAWN REACH THE BAR AN INTRADAY ORIGIN CENTRES (StockChart startIntradayOrigin)? `firstMs`: that bar (the store's first
+ * row once its depth is in). `older`: rows older than it are held too and must be drawn (the left half of the view): the
+ * first drawn row strictly before it. Else the first drawn row at or before it. Unmeasurable: no.
+ */
+export function originDrawn({ drawnFirstMs = NaN, firstMs = NaN, older = false } = {}) {
+  if (!Number.isFinite(drawnFirstMs) || !Number.isFinite(firstMs)) return false
+  return older ? drawnFirstMs < firstMs : drawnFirstMs <= firstMs
+}

@@ -2122,7 +2122,7 @@ import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { originDrawn, rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -21998,6 +21998,9 @@ function StockChartBody({
    * ⚡ (2026-12-19) A PREPARED PRESS (prepareOrigin: the same reads, begun on the pointer's rest or its press) takes them: done
    * and drawn, it is framed in the click itself; else it waits for the preparation's reads, never asking them twice.
    */
+  // (rangeNav.originDrawn) do the rows drawn reach the bar an intraday Origin centres? `older`: rows older than it are wanted too
+  const _drawnReachesOrigin = (rows, first, older) => originDrawn({ drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
+    firstMs: first != null ? _dateToMs(first) : NaN, older: !!older })
   const startIntradayOrigin = () => {
     const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
     // (from a past date: the rows on screen are that date's window, and the press has just handed the date back)
@@ -22009,7 +22012,11 @@ function StockChartBody({
       // the preparation is in and DRAWN (its older rows are on the chart): framed now, in the click
       const drawn = __heavy.committed.filteredBars
       const older = _originRows()[0]?.t < prep.first
-      if (drawn?.length > 1 && (!older || _dateToMs(drawn[0].t) < _dateToMs(prep.first)) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
+      // ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m, the store holding 48,212 rows, the chart drawing 19,639) THE BAR
+      // IT CENTRES MUST BE DRAWN. With nothing older than `prep.first` it centred the chart's own first row: a 2015 bar with a
+      // blank left half, then the 28,000 older rows were drawn into that half and the view stayed off the origin. Framed in
+      // the click only when the first drawn row is at or before `prep.first`; else it waits for them (the effect below).
+      if (drawn?.length > 1 && _drawnReachesOrigin(drawn, prep.first, older) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
     }
     const nav = { kind: 'origin', intraday: true, ready: false, first: null, older: false, stale }
     const ours = () => stallStillOurs(pendingNavRef.current, nav)
@@ -22087,7 +22094,9 @@ function StockChartBody({
       // and the rows drawn are the present's, the older ones it waited for among them
       const rows = __heavy.filteredBars
       if (!nav.ready || anchorCfgRef.current?.anchorWidth > 0 || rows === nav.stale || !(rows?.length > 1)) return
-      if (nav.older && !(_dateToMs(rows[0].t) < _dateToMs(nav.first))) return
+      // (the bar it centres, and the older rows it waited for, drawn: never a first bar that is not the first; the 6 s stall timer
+      // is the bound)
+      if (nav.first != null && !_drawnReachesOrigin(rows, nav.first, nav.older)) return
       if (applyPendingNav()) dropPendingNav()
       return
     }
