@@ -5692,13 +5692,24 @@ function StockChartBody({
   // it computes from the rows (chart/historyLookback, an allow-list: null for anything it cannot say). The member's switch
   // and this chart's own view-short rules (paintLog viewNeedOfSpan `relax`) lift the 600-row floor of a narrow intraday view
   // only on a number no larger than VIEW_LOOKBACK_ROWS. Unknown for a host's bars, a replay, a comparison or an index pane.
+  // The timeframe and session size a session AVWAP's reach (one whole session of this chart's rows).
   const historyLookback = useMemo(
     () => (replayCutoff || barsOverrideProp != null ? null
-      : historyLookbackOf({ cs, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null })),
-    [cs, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp],
+      : historyLookbackOf({
+        cs, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null,
+        tf: resolvedTf, extended: resolveShowExtended(cs, forceExtendedHours),
+      })),
+    [cs, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp, resolvedTf, forceExtendedHours],
   )
   const historyLookbackRef = useRef(historyLookback)
   historyLookbackRef.current = historyLookback
+  // ⛔ (review of #6576, F1) THE MEMBER'S LOOKBACK FOLLOWS THE SETTINGS, NOT ONLY THE VIEW. noteChartView writes it on a range
+  // change or a layer show; a member who adds a study that reads further (or one this module cannot bound) without moving
+  // the view would leave the old, smaller number behind, and the next switch would ask too few rows. So a change of the
+  // number writes it again, from the shown chart only (noteChartView's rule: a hidden layer's number is not the member's).
+  useEffect(() => {
+    if (!boardHiddenNow(boardVisibilityRef.current)) noteMemberLookback(paintMemberRef.current, historyLookback)
+  }, [historyLookback])
 
   const containerRef = useRef(null)
   /** The OUTER wrapper — the element that holds the chart container AND the

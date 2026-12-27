@@ -11,6 +11,7 @@ import { createContext } from 'react'
 import { COVER_ROWS } from '../../data/barStore/coverRows'
 import { memberViewDate } from './viewDate'
 import { normTf } from '../../data/barStore/types'
+import { sessionRows } from './historyLookback'
 
 /** The identity a chart paints under (an opaque token), or null: this chart is no group's member. */
 export const PaintMemberContext = createContext(null)
@@ -110,6 +111,9 @@ export function viewNeed(member, tf = null, nowMs = Date.now()) {
  *  larger than VIEW_LOOKBACK_ROWS), the rows asked are the view's width plus VIEW_LOOKBACK_ROWS, the same 400 rows left of
  *  the edge the default 200-bar view is given, and at least NEWEST_SESSIONS whole sessions back of the newest row (the
  *  marks anchored there: the previous day's high / low / close, the pre-market levels). Never more than without it.
+ *  (review of #6576, F5) the sessions are counted the widest way (extended hours), so a 1m view never relaxes: two
+ *  extended 1m sessions are 1,920 rows, over the 600 floor, and `Math.min` keeps the floor. 5m asks 465 at 65 bars across
+ *  (two sessions are 384), 15m / 30m / 60m their width plus 400.
  *  Everything else (no `relax`, D/W/M, a custom code, no width, a lookback unknown or over 400) is the rule above,
  *  unchanged: the floor is the default view's for a chart that cannot say what it reads. */
 export function viewNeedOfSpan(span, relax = null) {
@@ -121,9 +125,9 @@ export function viewNeedOfSpan(span, relax = null) {
 }
 /** (viewNeedOfSpan `relax`) the native intraday timeframes whose floor a known lookback may lift. */
 const RELAX_TFS = new Set(['1', '5', '15', '30', '60'])
-/** The rows of one whole session at each of them, counted the widest way (extended hours: 04:00-20:00, 960 minutes),
- *  so a regular-hours view, which counts fewer, is asked at least as many. */
-const SESSION_ROWS_MAX = { 1: 960, 5: 192, 15: 64, 30: 32, 60: 16 }
+/** The rows of one whole session at each of them, counted the widest way (extended hours: historyLookback sessionRows,
+ *  04:00-20:00), so a regular-hours view, which counts fewer, is asked at least as many. */
+const SESSION_ROWS_MAX = Object.freeze(Object.fromEntries([...RELAX_TFS].map((t) => [t, sessionRows(t, true)])))
 /** The whole sessions back of the newest row a first paint holds (the previous day's marks need it and today's). */
 export const NEWEST_SESSIONS = 2
 /** (re-review of #3081) THE ROWS A DATED FRAME DRAWS AT AND BEFORE ITS DATE (the date is the right edge): the frame's width and

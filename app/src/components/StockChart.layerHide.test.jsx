@@ -313,6 +313,44 @@ describe('StockChart on a layer keep-alive board', () => {
     __resetPageViewForTests()
   })
 
+  // (review of #6576, F1) the member's lookback is written when the chart's settings change, not only at a range change or a
+  // layer show: a member who adds a study the lookback module cannot bound, with the view left where it was, must have
+  // the next switch ask the 600-row floor again (viewNeed is what useSymbolHandoff hands the prepare)
+  it('S9d a settings change with no range change: the shown chart writes its new lookback; a hidden one does not', async () => {
+    const { PaintMemberContext, viewNeed, noteMemberView, memberLookback, __resetPageViewForTests } = await import('./chart/paintLog')
+    const { mergeChartSettings } = await import('./chart/chartDefaults')
+    __resetPageViewForTests()
+    const member = { m: 'lookback' }
+    const vis = createBoardVisibility({ layer: true })
+    const plain = mergeChartSettings({})
+    const pine = { ...plain, indicatorInstances: [...plain.indicatorInstances, { instanceId: 'p', defId: 'pine:myScript', inputs: {} }] }
+    const noHvc = { ...plain, volume: { ...plain.volume, hvcEnabled: false } }
+    const Pane = ({ over }) => (
+      <PaintMemberContext.Provider value={member}>
+        <BoardVisibilityContext.Provider value={vis}>
+          <StockChart sym="AAPL" tf="60" chartId="lookback-member" settingsOverride={over} />
+        </BoardVisibilityContext.Provider>
+      </PaintMemberContext.Provider>
+    )
+    const view = render(<Pane over={plain} />)   // (no bars needed: the lookback is the settings')
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+    noteMemberView(member, 65, { tf: '60' })   // the member's 60m view, 65 bars across (no range change follows)
+    expect(memberLookback(member), 'NON-VACUITY: the default chart reads 252 rows back').toBe(252)
+    expect(viewNeed(member, '60'), 'NON-VACUITY: a known lookback asks the width plus 400').toBe(465)
+    view.rerender(<Pane over={pine} />)        // a Pine script added; the view never moves
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(memberLookback(member), 'the old number was left behind').toBeNull()
+    expect(viewNeed(member, '60'), 'the next switch asks the floor again').toBe(600)
+    act(() => { vis.set('hidden') })           // a hidden layer's settings are not the member's
+    view.rerender(<Pane over={noHvc} />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(memberLookback(member), 'a hidden chart wrote its lookback as the member').toBeNull()
+    act(() => { vis.set('visible') })
+    view.rerender(<Pane over={noHvc} />)
+    view.unmount()
+    __resetPageViewForTests()
+  })
+
   it("S9 (red first) a pass on a hidden layer is no group member's paint; on a shown one it is", async () => {
     const { PaintMemberContext, onChartPaint } = await import('./chart/paintLog')
     const seen = []

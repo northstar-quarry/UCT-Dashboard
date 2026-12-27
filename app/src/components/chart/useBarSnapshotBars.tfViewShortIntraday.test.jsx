@@ -35,7 +35,8 @@ vi.mock('../../data/barStore/index', async (orig) => {
   const m = await orig()
   return { ...m, getBarStore: () => S.store }
 })
-const { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS } = await import('./useBarSnapshotBars')
+const { useBarSnapshotBars, TF_SWITCH_EMPTY_HOLD_MS, viewNeedRelaxOf } = await import('./useBarSnapshotBars')
+const { viewNeedOfSpan } = await import('./paintLog')
 
 const SYM = 'SIMH'
 // the lake: the ten weekdays of November before the press day (EST throughout) and its closed buckets: ~800 5m rows
@@ -488,6 +489,16 @@ describe('an intraday timeframe press never paints a page short of the view it w
   it('LB3 CONTROL a lookback over VIEW_LOOKBACK_ROWS (401): the floor stands', async () => {
     const { seen } = await relaxPaint(401)
     expect(seen).toEqual(['blank', 'first'])
+  })
+  // (review of #6576, F3) the relax is never taken at a date or in a replay: the hook hands viewNeedOfSpan no `relax` there,
+  // so the same 78-bar 5m view with the same known lookback asks the 600-row floor
+  it('LB4 a dated view or a replay: no relax, the 600-row floor stands for the same known lookback', () => {
+    const live = viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252 })
+    expect(viewNeedOfSpan(78, live), 'NON-VACUITY: live, the known lookback relaxes the floor').toBe(478)
+    expect(viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252, viewWindow: { to: SWITCH / 1000 } })).toBeNull()
+    expect(viewNeedOfSpan(78, viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252, viewWindow: { to: SWITCH / 1000 } }))).toBe(600)
+    expect(viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252, replayCutoff: '2026-03-10' })).toBeNull()
+    expect(viewNeedOfSpan(78, viewNeedRelaxOf({ resolvedTf: '5', historyLookback: 252, replayCutoff: '2026-03-10' }))).toBe(600)
   })
   it('F9 the lake rejects (600 ms): the unavailable note at once, never the loading note', async () => {
     const { seen, states } = await firstPaint(600, { lakeFail: true })
