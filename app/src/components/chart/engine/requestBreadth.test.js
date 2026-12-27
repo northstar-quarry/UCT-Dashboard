@@ -26,7 +26,7 @@ import {
 } from './otherSymbols'
 import {
   BREADTH_SPELLINGS, BREADTH_ALIASES, BREADTH_DAILY_ALIGNMENT, BREADTH_DATA_WORDS, breadthWitnessRow, breadthKeyOf,
-  BREADTH_DAILY_WITNESS, BREADTH_DIVERGENCE,
+  BREADTH_DAILY_WITNESS, BREADTH_DIVERGENCE, BREADTH_RULING, BREADTH_NAMES, breadthNamed,
   isBreadthKey,
 } from './pineBreadth'
 import { SERIES_UNKNOWN_BEFORE_FIRST, SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE } from './ast/interpret'
@@ -94,6 +94,7 @@ describe('B2 R1 — the witness rows: one per served spelling and alias, each th
       const landed = BREADTH_DAILY_WITNESS.spellings.includes(k.slice(4))
       expect(v.witness, k).toBe(landed ? BREADTH_DAILY_WITNESS.witness : '')
       expect(v.captured, k).toBe(landed ? '2026-11-22' : '')
+      expect(v.ruled, k).toBe(landed ? undefined : BREADTH_RULING) // (owner 2026-12-26)
     }
     expect([...BREADTH_DAILY_WITNESS.spellings].sort()).toEqual(['ADD', 'ADVN.NQ', 'ADVN.NY', 'DECL.NQ', 'DECL.NY', 'UNCH.NY'])
     // ⛔ an alias is never witnessed by W-B1: TradingView answers it as another series
@@ -115,12 +116,17 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
       .toEqual([{ ticker: 'ADVN.NY', spellings: ['USI'] }])
   })
 
-  it('a served spelling whose capture has not landed is refused by its capture row (Q-T4-B1)', () => {
-    for (const t of ['UNCH.NQ', 'ADDQ', 'ADV', 'DECL', 'ADVQ', 'DECLQ']) {
+  it('a spelling no capture witnesses is served by the owner\'s ruling of 2026-12-26; with neither it is refused by its capture row (Q-T4-B1)', () => {
+    const unwitnessed = ['UNCH.NQ', 'ADDQ', 'ADV', 'DECL', 'ADVQ', 'DECLQ', 'HIGN', 'LOWN', 'HIGQ', 'LOWQ']
+    for (const t of unwitnessed) expect(staticallyUnservable(t, 'USI'), t).toBeFalsy()
+    // CONTROL: the row without its ruling
+    setRequestWitnessRows(Object.fromEntries(Object.entries(WITNESSES.rows).map(([k, v]) => [k, v && v.kind === 'breadth' ? { ...v, ruled: undefined } : v])))
+    for (const t of unwitnessed) {
       const why = staticallyUnservable(t, 'USI')
       expect(why, t).toMatchObject({ code: R.WITNESS_PENDING })
       expect(why.reason).toMatch(/Q-T4-B1/)
     }
+    setRequestWitnessRows(null)
     // ⭐ W-B1 landed: the six it witnessed are not refused from the spelling
     for (const t of BREADTH_DAILY_WITNESS.spellings) expect(staticallyUnservable(t, 'USI'), t).toBeFalsy()
   })
@@ -141,13 +147,36 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     expect(spellingUnservable('USI:ADVN.NY-USI:DECL.NY')).toMatchObject({ code: R.BREADTH_SPREAD })
   })
 
-  it('the bare legacy spellings keep the bare refusal (whether TradingView maps them waits on U17/U18)', () => {
-    expect(staticallyUnservable('ADVN', '')).toMatchObject({ code: R.BARE })
-    expect(staticallyUnservable('DECN', '')).toMatchObject({ code: R.BARE })
+  it('⭐ (owner 2026-12-26) a name our own series stands in for reads that series: bare, under INDEX, in one string or two', () => {
+    for (const [name, base] of Object.entries(BREADTH_NAMES)) {
+      const [v, t] = name.includes(':') ? name.split(':') : ['', name]
+      expect(breadthNamed(v, t), name).toBe(base)
+      expect(Object.hasOwn(BREADTH_SPELLINGS, base), name).toBe(true)
+      expect(spellingUnservable(name), name).toBeFalsy()
+      const { def } = docOf(pine([`plot(request.security("${name}", "D", close))`]))
+      expect(fetchableOtherSymbols(def), name).toEqual([`USI~${base}`])
+      expect(breadthReadsOf(def), name).toEqual({ spellings: [name], words: BREADTH_DATA_WORDS })
+    }
+    expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVN"), "D", close))'])).def)).toEqual(['USI~ADVN.NY'])
+    expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("USI", "DECL.NQ"), "D", close))'])).def)).toEqual(['USI~DECL.NQ'])
+    // ⛔ CONTROLS: the listings ADV and ADD keep their own bars; TradingView's combined count and an unheld name are not read
+    for (const t of ['ADV', 'ADD']) expect(breadthNamed('', t), t).toBe(null)
+    expect(spellingUnservable('INDEX:ADVT')).toBeTruthy()
+    expect(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVT"), "D", close))'])).t.otherSymbols || []).toEqual([])
+  })
+
+  it('⭐ the member is told whose count it is, by the name the script wrote', () => {
+    const [{ name, note }] = otherSymbolSourceNotesFor([{ ticker: 'ADVN', spellings: ['INDEX'] }])
+    expect(name).toBe('INDEX:ADVN')
+    expect(note).toContain('This script reads `INDEX:ADVN`')
+    expect(note).toContain(BREADTH_DATA_WORDS)
+    expect(otherSymbolSourceNotesFor([{ ticker: 'ADVN', spellings: [''] }])[0].note).toContain('This script reads `ADVN`')
+    expect(otherSymbolSourceNotesFor([{ ticker: 'HIGN', spellings: ['INDEX'] }])[0].note).toContain('traded above their 52-week high')
   })
 
   it('a pending read is never fetched', () => {
-    // (UNCH.NQ: not in W-B1's probe, still pending; ADVN.NY is witnessed since 2026-11-22)
+    // (a row with neither a capture nor the ruling)
+    setRequestWitnessRows({ ...WITNESSES.rows, 'USI:UNCH.NQ': { ...WITNESSES.rows['USI:UNCH.NQ'], ruled: undefined } })
     const { def } = docOf(pine(['plot(request.security("USI:UNCH.NQ", "D", close))']))
     expect(fetchableOtherSymbols(def)).toEqual([])
     // CONTROL: the witnessed spelling is fetched, under its breadth key

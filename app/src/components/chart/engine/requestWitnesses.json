@@ -499,6 +499,7 @@
       "fetch": "/api/pine/breadth/USI:UNCH.NQ (api/routers/pine_breadth.py, B1)",
       "witness": "",
       "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
       "periods": {
         "W": {
           "held": "D",
@@ -579,6 +580,171 @@
       "fetch": "/api/pine/breadth/USI:ADDQ (api/routers/pine_breadth.py, B1)",
       "witness": "",
       "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks."
+    },
+    "USI:HIGN": {
+      "kind": "breadth",
+      "store": "USI~HIGN",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:HIGN (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks."
+    },
+    "USI:LOWN": {
+      "kind": "breadth",
+      "store": "USI~LOWN",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:LOWN (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks."
+    },
+    "USI:HIGQ": {
+      "kind": "breadth",
+      "store": "USI~HIGQ",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:HIGQ (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks."
+    },
+    "USI:LOWQ": {
+      "kind": "breadth",
+      "store": "USI~LOWQ",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:LOWQ (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
       "periods": {
         "W": {
           "held": "D",
@@ -620,6 +786,7 @@
       "fetch": "/api/pine/breadth/USI:ADVN.NY (api/routers/pine_breadth.py, B1)",
       "witness": "",
       "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
       "periods": {
         "W": {
           "held": "D",
@@ -661,6 +828,7 @@
       "fetch": "/api/pine/breadth/USI:DECL.NY (api/routers/pine_breadth.py, B1)",
       "witness": "",
       "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
       "periods": {
         "W": {
           "held": "D",
@@ -702,6 +870,7 @@
       "fetch": "/api/pine/breadth/USI:ADVN.NQ (api/routers/pine_breadth.py, B1)",
       "witness": "",
       "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
       "periods": {
         "W": {
           "held": "D",
@@ -743,6 +912,7 @@
       "fetch": "/api/pine/breadth/USI:DECL.NQ (api/routers/pine_breadth.py, B1)",
       "witness": "",
       "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
       "periods": {
         "W": {
           "held": "D",

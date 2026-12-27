@@ -496,6 +496,60 @@
       "to": "return null",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "leaves out keeps nothing"
+    },
+    {
+      "id": "RV57",
+      "mutant": "the owner ruling serves no breadth row",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "return !!row && (ruled || (typeof",
+      "to": "return !!row && ((typeof",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "a name our own series stands in for"
+    },
+    {
+      "id": "RV58",
+      "mutant": "a breadth name under INDEX is another symbol",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "  if (stand) return _witnessRows",
+      "to": "  if (false) return _witnessRows",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "a name our own series stands in for"
+    },
+    {
+      "id": "RV59",
+      "mutant": "a breadth name in two parts is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": " && !this.breadthTickerCall(node)) return null",
+      "to": ") return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "a name our own series stands in for"
+    },
+    {
+      "id": "RV60",
+      "mutant": "the member is told of the USI name, not the one written",
+      "file": "app/src/components/chart/engine/pineBreadth.js",
+      "from": "const said = venue ? `${venue}:${t}` : t",
+      "to": "const said = `USI:${t}`",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "told whose count it is"
+    },
+    {
+      "id": "RV61",
+      "mutant": "an old symbol setting is no text",
+      "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+      "from": "session: 'session', symbol: 'symbol',\n})",
+      "to": "session: 'session',\n})",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "an old study names its symbol by a setting"
+    },
+    {
+      "id": "RV62",
+      "mutant": "a breadth reading with none of our rows is graded all the same",
+      "file": "app/src/components/chart/engine/__tests__/vendorHarness/ourSide.js",
+      "from": "if (row && row.kind === 'breadth') unrecorded",
+      "to": "if (false) unrecorded",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.e55NamedGaps.test.js",
+      "expectRed": "mcclellan-indicators-rddt"
     }
   ]
 }

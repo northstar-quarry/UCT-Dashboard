@@ -53,7 +53,8 @@ DEFINITION = ("UCT breadth: the session's count of {exchange}-listed operating e
               "in time) that {what}, from 1-minute composites. Not the exchange's official count, which also holds "
               "preferreds, funds and other issues.")
 WHAT = {"advancing": "closed up", "declining": "closed down", "unchanged": "closed unchanged",
-        "add": "closed up, less the count that closed down"}
+        "add": "closed up, less the count that closed down",
+        "new_52w_highs": "traded above their 52-week high", "new_52w_lows": "traded below their 52-week low"}
 
 #: spelling -> (universe, metric). `add` is derived: advancing - declining of the same session.
 SPELLINGS = {
@@ -61,6 +62,9 @@ SPELLINGS = {
     "USI:ADVN.NQ": ("nasdaq", "advancing"), "USI:DECL.NQ": ("nasdaq", "declining"),
     "USI:UNCH.NQ": ("nasdaq", "unchanged"),
     "USI:ADD": ("nyse", "add"), "USI:ADDQ": ("nasdaq", "add"),
+    # (owner 2026-12-26) UCT's own new highs / lows, for `INDEX:HIGN` / `MAHN` and their kin (`pineBreadth.js::BREADTH_NAMES`)
+    "USI:HIGN": ("nyse", "new_52w_highs"), "USI:LOWN": ("nyse", "new_52w_lows"),
+    "USI:HIGQ": ("nasdaq", "new_52w_highs"), "USI:LOWQ": ("nasdaq", "new_52w_lows"),
 }
 #: spellings TradingView may answer as one of the above: served only once Q-T4-B1 witnesses it
 ALIASES = {"USI:ADV": "USI:ADVN.NY", "USI:DECL": "USI:DECL.NY", "USI:ADVQ": "USI:ADVN.NQ",

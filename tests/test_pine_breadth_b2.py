@@ -60,6 +60,12 @@ def test_the_breadth_rows_name_b1s_door_and_are_pending():
         assert v["queue_row"] == "Q-T4-B1" and set(v["periods"]) == {"W", "M"}, k
 
 
+def test_new_highs_and_lows_are_our_own_series():
+    assert pb.resolve("USI:HIGN")["metric"] == "new_52w_highs" and pb.resolve("USI:LOWQ")["universe"] == "nasdaq"
+    assert set(m for _, m in pb.SPELLINGS.values()) <= set(pb.WHAT)
+    assert all(WITNESSES["rows"][k].get("ruled") for k in ("USI:HIGN", "USI:LOWN", "USI:HIGQ", "USI:LOWQ", "USI:ADV"))
+
+
 def test_request_breadth_is_declared_pending_and_history_only():
     assert "request-breadth" in pc.CAPABILITY_IDS
     assert pc.capabilities_of('x = request.security("USI:ADD", "D", close)\nplot(x)\n') >= {"request-breadth", "request-other"}
@@ -85,10 +91,18 @@ def witnessed(tmp_path):
 W_B1_WITNESSED = {"USI:ADVN.NY", "USI:DECL.NY", "USI:UNCH.NY", "USI:ADVN.NQ", "USI:DECL.NQ", "USI:ADD"}
 
 
-def test_the_six_w_b1_witnessed_are_served_and_handed_only_at_all(monkeypatch):
+def test_the_witnessed_and_the_ruled_are_served_and_handed_only_at_all(monkeypatch, tmp_path):
     monkeypatch.setenv("PINE_BREADTH_SUPPLY_ENABLED", "all")
-    assert pa.breadth_spellings_served() == sorted(W_B1_WITNESSED)
-    assert pa.breadth_handed() == sorted(W_B1_WITNESSED)
+    every = sorted(set(pb.SPELLINGS) | {k for k in pb.ALIASES if k.startswith("USI:")})
+    assert pa.breadth_spellings_served() == every
+    assert pa.breadth_handed() == every
+    # CONTROL: without the owner's ruling (2026-12-26) only the six W-B1 witnessed
+    doc = json.loads(json.dumps(WITNESSES))
+    for v in doc["rows"].values():
+        v.pop("ruled", None)
+    p = tmp_path / "unruled.json"
+    p.write_text(json.dumps(doc), encoding="utf-8")
+    assert pa.breadth_spellings_served(p) == sorted(W_B1_WITNESSED)
     assert "MARKET BREADTH" in pa.document()
     # below `all` (dark today): none handed, the gap stays a gap
     monkeypatch.setenv("PINE_BREADTH_SUPPLY_ENABLED", "admins")

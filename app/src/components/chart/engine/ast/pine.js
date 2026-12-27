@@ -17205,6 +17205,19 @@ export class Resolver {
     return null
   }
 
+  /** (owner 2026-12-26) `ticker.new("INDEX", "ADVN")` / `tickerid("USI", "ADVN.NY")`: a breadth name UCT's own series stands in for or serves, spelled in
+   *  two parts, is the one-string spelling's row (`witnessRowOf`). ⛔ Both parts settled, or it is not read. */
+  breadthTickerCall(node) {
+    const args = node.args || []
+    const at = (name, i) => { const a = args.find((x) => x && x.name === name) || (args[i] && !args[i].name ? args[i] : null); return a ? a.value : null }
+    const venue = at('prefix', 0)
+    const name = at('ticker', 1)
+    if (!venue || venue.type !== 'string' || !name) return false
+    const t = this.otherSymbolOf(name)
+    const row = t ? witnessRowOf(venue.value, t.ticker) : null
+    return !!row && row.kind === 'breadth'
+  }
+
   tickerCallArg(node) {
     if (!node || node.type !== 'call' || !TICKER_CALLS.has(node.name)) return null
     const args = node.args || []
@@ -17241,7 +17254,7 @@ export class Resolver {
       const a = args[i]
       if (!a) continue
       const isPrefix = a.name === 'prefix' || (!a.name && i === 0)
-      if (isPrefix && !venueArgIsServable(a.value)) return null
+      if (isPrefix && !venueArgIsServable(a.value) && !this.breadthTickerCall(node)) return null
     }
     for (let i = 0; i < args.length; i += 1) {
       const a = args[i]

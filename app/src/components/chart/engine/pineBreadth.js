@@ -90,9 +90,33 @@ export const BREADTH_SPELLINGS = Object.freeze({
   'UNCH.NQ': Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'unchanged', what: 'unchanged issues' }),
   ADD: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'add', what: 'advancing less declining issues', closeOnly: true }),
   ADDQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'add', what: 'advancing less declining issues', closeOnly: true }),
+  HIGN: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'new_52w_highs', what: 'new 52-week highs' }),
+  LOWN: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'new_52w_lows', what: 'new 52-week lows' }),
+  HIGQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'new_52w_highs', what: 'new 52-week highs' }),
+  LOWQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'new_52w_lows', what: 'new 52-week lows' }),
 })
 /** The short spellings TradingView may answer as a long one (U05/U06, U09/U10 of the probe): each its own witness row,
  *  reading its long spelling's rows (one fetch), served only once the capture shows TradingView answers them alike. */
+/** ⭐⭐ OWNER RULING 2026-12-26 ("find its reciprocal that we already have for UCT"): THE NAMES UCT'S OWN SERIES STANDS IN FOR, written under another
+ *  venue or none. TradingView's count under each is another count (`vw-index-names`: `INDEX:ADVN` differs from ours on every day, as `USI:ADVN.NY` does),
+ *  so what is drawn is UCT breadth data and says so (`breadthSourceNote`), and never grades MATCH. ⛔ A name that is also a US listing (`ADV`, `ADD`) is that
+ *  listing when written bare, and is not here. */
+export const BREADTH_NAMES = Object.freeze({
+  'ADVN': 'ADVN.NY', 'INDEX:ADVN': 'ADVN.NY', 'ADVN.NY': 'ADVN.NY', 'DECN': 'DECL.NY', 'INDEX:DECN': 'DECL.NY', 'DECL.NY': 'DECL.NY',
+  'UNCH.NY': 'UNCH.NY', 'INDEX:UNCN': 'UNCH.NY', 'INDEX:ADDN': 'ADD',
+  'ADVQ': 'ADVN.NQ', 'INDEX:ADVQ': 'ADVN.NQ', 'ADVN.NQ': 'ADVN.NQ', 'DECQ': 'DECL.NQ', 'DECLQ': 'DECL.NQ', 'INDEX:DECQ': 'DECL.NQ', 'DECL.NQ': 'DECL.NQ',
+  'UNCH.NQ': 'UNCH.NQ', 'INDEX:UNCQ': 'UNCH.NQ', 'INDEX:ADDQ': 'ADDQ',
+  'INDEX:HIGN': 'HIGN', 'INDEX:MAHN': 'HIGN', 'INDEX:LOWN': 'LOWN', 'INDEX:MALN': 'LOWN',
+  'INDEX:HIGQ': 'HIGQ', 'INDEX:MAHQ': 'HIGQ', 'INDEX:LOWQ': 'LOWQ', 'INDEX:MALQ': 'LOWQ',
+})
+/** The spellings no capture witnesses that this ruling serves (`requestWitnesses.json`, `ruled`). */
+export const BREADTH_RULING = 'owner 2026-12-26: UCT\'s own series stands in, labelled UCT breadth data'
+/** The long spelling a name reads (`INDEX:ADVN` -> `ADVN.NY`; no venue: `ADVN`), or null. */
+export function breadthNamed(venue, ticker) {
+  const v = String(venue == null ? '' : venue).trim().toUpperCase()
+  const k = `${v ? `${v}:` : ''}${String(ticker == null ? '' : ticker).trim().toUpperCase()}`
+  return Object.hasOwn(BREADTH_NAMES, k) ? BREADTH_NAMES[k] : null
+}
 export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', ADVQ: 'ADVN.NQ', DECLQ: 'DECL.NQ' })
 /** UCT's first session per exchange (Exchange Breadth V1). A bar before it is withheld by name, per bar. */
 export const BREADTH_COVERAGE_FROM = Object.freeze({ NYSE: '2009-06-11', Nasdaq: '2008-01-02' })
@@ -204,13 +228,17 @@ export const recordLabel = (r) => (recordCode(r) === BREADTH_BEFORE_RECORD_CODE 
   : eventLabel(r.ticker))
 
 /** The member's note for a script that reads a breadth spelling (one per spelling, `symbolSubstitution.js`). */
-export function breadthSourceNote(ticker) {
+const METRIC_SAID = Object.freeze({ add: 'that closed up, less the count that closed down', advancing: 'that closed up', declining: 'that closed down',
+  unchanged: 'that closed unchanged', new_52w_highs: 'that traded above their 52-week high', new_52w_lows: 'that traded below their 52-week low' })
+export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
   const t = String(ticker).trim().toUpperCase()
-  const base = breadthBaseOf(t)
+  const named = venue === BREADTH_VENUE ? null : breadthNamed(venue, t)
+  const base = named || breadthBaseOf(t)
+  const said = venue ? `${venue}:${t}` : t
   const spec = base ? BREADTH_SPELLINGS[base] : null
   const what = spec ? `the session's count of ${spec.exchange}-listed operating companies (common stock and ADRs) `
-    + `${spec.metric === 'add' ? 'that closed up, less the count that closed down' : `that closed ${spec.metric === 'advancing' ? 'up' : spec.metric === 'declining' ? 'down' : 'unchanged'}`}` : 'UCT\'s own breadth count'
-  const gap = base && base === t ? BREADTH_DIVERGENCE[base] : null
+    + `${METRIC_SAID[spec.metric]}` : 'UCT\'s own breadth count'
+  const gap = !named && base && base === t ? BREADTH_DIVERGENCE[base] : null
   // ⭐ (coordinator, 2026-11-22) the size in plain words: operating companies only, against every listed issue
   const since = gap ? ` (the median over ${gap.sessions.toLocaleString('en-US')} sessions since ${gap.from}, measured against `
     + `TradingView's \`USI:${t}\`)` : ''
@@ -219,9 +247,9 @@ export function breadthSourceNote(ticker) {
       + `figures run about ${gap.medianPct}% lower${since}.`
     : ' UCT counts operating companies only; the exchange counts every listed issue, so this figure differs by about '
       + `${gap.medianIssues.toLocaleString('en-US')} issues (${gap.medianPct}%)${since}.`
-  return `This script reads \`USI:${t}\`. It uses ${BREADTH_DATA_WORDS}: ${what}, where the exchange's count also holds `
+  return `This script reads \`${said}\`. It uses ${BREADTH_DATA_WORDS}: ${what}, where the exchange's count also holds `
     + `preferreds, funds and other issues, so the values differ from TradingView's on every bar.${sized}`
-    + `${spec && spec.closeOnly ? ` \`USI:${t}\` holds each session's close only; its open, high and low read \`na\`.` : ''}`
+    + `${spec && spec.closeOnly ? ` \`${said}\` holds each session's close only; its open, high and low read \`na\`.` : ''}`
 }
 
 // ─── the witness rows (railed equal to `requestWitnesses.json`) ───────────────────────────────────────────────────
@@ -243,6 +271,7 @@ export function breadthWitnessRow(ticker, alignment = BREADTH_DAILY_ALIGNMENT) {
     timeframes: ['D', 'W', 'M'], alignment, queue_row: BREADTH_QUEUE.daily, probe: BREADTH_PROBE,
     fetch: `/api/pine/breadth/USI:${base} (api/routers/pine_breadth.py, B1)`,
     witness: landed ? BREADTH_DAILY_WITNESS.witness : '', captured: landed ? BREADTH_DAILY_WITNESS.captured : '',
+    ...(landed ? {} : { ruled: BREADTH_RULING }),
     periods: { W: block('W'), M: block('M') },
   }
 }

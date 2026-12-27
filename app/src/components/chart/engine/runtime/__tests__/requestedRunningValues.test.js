@@ -261,6 +261,13 @@ describe('helpers and names a request goes through', () => {
   it('a colour setting compared with a colour', () => {
     sameAs('c = input.color(#D1D4DC, "t")\nplot(c == #D1D4DC ? close : open, color = c)', 'plot(close)')
   })
+  it('an old study names its symbol by a setting', () => {
+    for (const head of ['', '//@version=2\n', '//@version=3\n']) {
+      const src = `${head}study("a")\ns = input(defval="SPY", title="Symbol", type=symbol)\nplot(security(s, period, close))`
+      const r = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+      expect(r.ok, r.refusal && r.refusal.message).toBe(true)
+    }
+  })
   it('an arm the symbol\'s type leaves out keeps nothing', () => {
     const src = '//@version=6\nindicator("a")\ns = syminfo.type == "futures" ? close > open and na(close)[1] : open > close\nplot(s ? 1 : 0)'
     const r = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })

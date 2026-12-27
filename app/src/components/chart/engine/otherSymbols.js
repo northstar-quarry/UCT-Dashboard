@@ -59,7 +59,7 @@ import REQUEST_WITNESSES from './requestWitnesses.json'
 // ⭐⭐ e98 (the 4h grid follows the chart's spec) — the ONE authority for where a custom intraday chart's bars start
 import { resampleSpec } from '../timeframes'
 // ⭐⭐ T4 B2 — TradingView's `USI:` breadth spellings, served from UCT's own breadth (`pineBreadth.js`)
-import { BREADTH_VENUE, BREADTH_SPELLINGS, BREADTH_COVERAGE_FROM, BREADTH_DATA_WORDS, breadthBaseOf, breadthStaticRefusal, isBreadthSpread,
+import { BREADTH_VENUE, BREADTH_SPELLINGS, BREADTH_COVERAGE_FROM, BREADTH_DATA_WORDS, breadthBaseOf, breadthNamed, breadthStaticRefusal, isBreadthSpread,
   breadthSpreadRefusal, breadthIntradayReason, breadthNotAvailableReason } from './pineBreadth.js'
 // ⭐⭐ T4 E2 — the chart's own corporate events (`request.earnings` / `request.dividends` / `request.splits`)
 import { EVENT_VENUE, EVENTS_KEY, EVENT_TICKER, eventReadOf, eventStaticRefusal, eventSpellingReason, eventLabel,
@@ -402,6 +402,9 @@ export function setRequestWitnessRows(rows) {
 export function witnessRowOf(venue, ticker) {
   const v = String(venue == null ? '' : venue).trim().toUpperCase()
   const t = String(ticker || '').trim().toUpperCase()
+  // ⭐ (owner 2026-12-26) a name UCT's own breadth series stands in for (`INDEX:ADVN`, a bare `ADVN`) is that series' row
+  const stand = t ? breadthNamed(v, t) : null
+  if (stand) return _witnessRows[`${BREADTH_VENUE}:${stand}`] || null
   if (!v || v === '?' || v.startsWith('@') || !t) return null
   return _witnessRows[`${v}:${t}`] || _witnessAliases[`${v}:${t}`] || null
 }
@@ -411,8 +414,10 @@ export const SEED_SPELLING = /^(SEED_[A-Z0-9_]+):([A-Z0-9_.]+)$/
 
 /** Is this row's capture in, and does this module know how to place its bars? */
 export function witnessRowServes(row) {
-  return !!row && typeof row.witness === 'string' && row.witness.trim() !== ''
-    && typeof row.captured === 'string' && row.captured.trim() !== ''
+  // (owner 2026-12-26: a breadth row is served by the ruling too, always as UCT's own count)
+  const ruled = !!row && row.kind === 'breadth' && typeof row.ruled === 'string' && row.ruled.trim() !== ''
+  return !!row && (ruled || (typeof row.witness === 'string' && row.witness.trim() !== ''
+    && typeof row.captured === 'string' && row.captured.trim() !== ''))
     && Object.values(WITNESS_ALIGNMENTS).includes(row.alignment)
 }
 
@@ -1865,8 +1870,8 @@ export function fetchableOtherSymbols(def) {
 export function breadthReadsOf(def) {
   if (!def || !isPineOriginDoc(def)) return null
   const spellings = otherSymbolRequestsOf(def)
-    .filter(({ ticker, spellings }) => spellings.includes(BREADTH_VENUE) && breadthBaseOf(ticker))
-    .map(({ ticker }) => `${BREADTH_VENUE}:${ticker}`)
+    .flatMap(({ ticker, spellings }) => spellings.filter((v) => (v === BREADTH_VENUE ? breadthBaseOf(ticker) : breadthNamed(v, ticker)))
+      .map((v) => (v ? `${v}:${ticker}` : ticker)))
   return spellings.length ? { spellings: [...new Set(spellings)].sort(), words: BREADTH_DATA_WORDS } : null
 }
 
@@ -1923,9 +1928,9 @@ export function financialSymbolsNeeded(def) {
  *  chart bars before its first row are withheld (`SERIES_UNKNOWN_BEFORE_FIRST`) and NAMED per bar (`interpret.js::
  *  recordBeforeMask`), in the words `pineBreadth.js::breadthBeforeRecordSentence` says. `knownFrom` is the door's own
  *  (B1: the first session UCT counts), else the exchange's coverage start. */
-export function markBreadthSeries(series, ticker, entry) {
+export function markBreadthSeries(series, ticker, entry, row = null) {
   if (!Array.isArray(series)) return series
-  const base = breadthBaseOf(ticker) || String(ticker).trim().toUpperCase()
+  const base = breadthBaseOf(row ? String(row.store).slice(BREADTH_VENUE.length + 1) : ticker) || String(ticker).trim().toUpperCase()
   const spec = BREADTH_SPELLINGS[base] || null
   const exchange = spec ? spec.exchange : null
   const knownFrom = (entry && typeof entry.knownFrom === 'string' && entry.knownFrom)
@@ -2336,7 +2341,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
       if (page) Object.defineProperty(symbols[ticker], SERIES_PAGE_FILLED, { value: page, enumerable: false })
       if (read.sample) samples[ticker] = read.sample
       // ⭐⭐ T4 B2 — a breadth series carries its record: the bars before UCT's counts begin are withheld BY NAME, per bar
-      if (row.kind === 'breadth') markBreadthSeries(symbols[ticker], ticker, entry)
+      if (row.kind === 'breadth') markBreadthSeries(symbols[ticker], ticker, entry, row)
       served.push(ticker)
       continue
     }
