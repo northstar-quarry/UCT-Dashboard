@@ -49,6 +49,10 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
              is the pairs' own spread and a gain on it is printed, never counted, so it can make NO-ARM or MORE, never an ARM;
            * a tolerance floor of FLOOR (3 ms of p50 and p90, 2 points of <=60), so a 1-2 ms rounding move can neither veto
              nor gain (the same floor holds the core three whenever their tolerance is the pairs' own spread, no A/A on file);
+             THE SHARE FLOOR (2026-12-27): FLOOR's 2 points of <=60 hold EVERY trigger's <=60 tolerance, the core three's under an
+             A/A too: a share near 0% gives an A/A whose pairs all differ by 0 (slow/all@6 typed: 0 of 209 vs 0 of 205, sd_d 0.0),
+             i.e. no information, and a zero tolerance made ONE switch a WORSE (#6571 slow: typed 3 of 219 vs 2 of 218 read
+             '<=60 worse'). It binds only where the A/A's own tolerance is under 2 points; a loss past 2 points still vetoes;
            * a trigger the run ASKED for (pair.json `triggers`, which pair.py writes from the mix) that cannot be graded, or
              whose p50 / <=60 tolerance is wider than the goal (too coarse to rule a loss out), is UNRESOLVED: never an ARM.
              Cannot be graded = too few switches, or (date, range) a side whose run.json says its dated rows are unreliable
@@ -121,7 +125,7 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          turn facts (settleSec, settleCapped, waitSec); THE TRIPWIRES' BUDGET line names the split and what tripped.
          `--pseudo-ab N [--seed S]` (an A/A folder): N pseudo-A/Bs of the A/A's pairs, each pair's two sides swapped by a coin
          flip, each read as an A/B (the noise of the folder's device, mix and design on file); prints the false-MORE rate overall
-         and per tripwire. On a real A/A every MORE is a false one.
+         and per tripwire, and (2026-12-27) the grade's own p50 / <=60 readings (grade_reads). On a real A/A every MORE is a false one.
   THE TYPED GAP (design 6, 2026-12-26; printed at design 5): a matched typed ticker (typed and scored on both sides of a pair)
          whose two switches were under TYPED_CLOSE_S apart was timed with the other build's request warming the server for the
          side that typed it second (design 5: the second typist painted faster within 4 s of the first, median ln -0.41 / -0.69 /
@@ -167,6 +171,7 @@ MIN_EXTRA = 8
 SIDES = ("base", "cand")
 #: the smallest tolerance (ms of p50 and p90, points of <=60) of an other trigger, and of a core trigger read on the pairs' own
 #: spread: below it a 1-2 ms rounding move would decide (c-r3n's tf p50 tolerance was 0.73 ms). A real move of 4-5 ms is past it.
+#: FLOOR['le60'] holds every trigger's <=60 share, A/A or not (THE SHARE FLOOR: an A/A of a ~0% share measures sd_d 0)
 FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
@@ -1819,9 +1824,18 @@ def tolerance_table(good, ext, other, noise, k, mix, design):
 
         src += f"; {', '.join(own_ext)} VETO-ONLY (no A/A of them for this device and mix)"
 
+    # (2026-12-27) THE SHARE FLOOR: the <=60 share of EVERY trigger, the core three's under an A/A too, is never read against a
+    # tolerance under FLOOR['le60']. A share near 0% or 100% gives an A/A whose pairs all differ by 0 (slow/all@6 typed: 1% a side, sd_d
+    # 0.0), and a zero tolerance makes ONE switch a WORSE or a GAIN: #6571 slow read typed <=60 worse at 1% vs 1%. Floored only
+    # where the A/A's own tolerance is below 2 points; a loss of 2 points or more still vetoes (self-check: THE SHARE FLOOR)
+    share_floored = [t for t in (*TRIGGERS, *ext) if t not in floored and T.get((t, "le60"), float("inf")) < FLOOR["le60"]]
+    for t in share_floored:
+        T[(t, "le60")] = FLOOR["le60"]
     if floored:
 
         src += f"; {', '.join(floored)}: tolerance at least {FLOOR['p50']:.0f} ms p50 and p90, {FLOOR['le60']:.0f} points <=60"
+    if share_floored:
+        src += f"; {', '.join(share_floored)}: <=60 tolerance raised to the share floor {FLOOR['le60']:.0f} points (the A/A's was under it)"
 
     return T, src, own_ext, floored
 
@@ -2181,17 +2195,53 @@ def guard_run(pairs, noise):
     return wrong_bar_guard(good, noise, phl, T, ext, bm)[1]
 
 
+def grade_reads(pairs, noise):
+    """(2026-12-27) the tolerance-decided readings of one run read as an A/B, with the grade's own tolerances (tolerance_table):
+    ["<trigger> <metric> worse|better", ...] for p50 and the <=60 share (the date p50 at design >= 5 is the paired reading's, apart).
+    --pseudo-ab counts them: on an A/A every one is a false WORSE or GAIN (one-sided 95% each)"""
+    good = [p for p in pairs if p["ok"]]
+    if not good:
+        return []
+    mark_quiet(good)
+    design = design_of(good) or 1
+    ext = tuple(t for t in EXTRA if gradable(good).get(t) is None)
+    mix = mix_of(good)
+    if noise and (noise.get("mix", "core") != mix or int(noise.get("design") or 1) != design):
+        noise = None
+    T = tolerance_table(good, ext, mix == "all", noise, len(good), mix, design)[0]
+    B, C = pooled_diff(good, ext, mix == "all")
+    out = []
+    for t in (*TRIGGERS, *ext):
+        b, c = (B or {}).get(t) or {}, (C or {}).get(t) or {}
+        if not b.get("n") or not c.get("n"):
+            continue
+        for m, sign in (("p50", 1), ("le60", -1)):
+            if m == "p50" and t == "date" and design >= 5:
+                continue
+            d = sign * (c[m] - b[m])   # > 0: the candidate is worse
+            tol = T.get((t, m), float("inf"))
+            if d > tol:
+                out.append(f"{t} {m} worse")
+            elif -d > tol:
+                out.append(f"{t} {m} better")
+    return out
+
+
 def pseudo_ab(pairs, noise, n=200, seed=1):
     """`--pseudo-ab N`: N pseudo-A/Bs of an A/A's pairs (each pair's sides swapped by a coin flip), their tripwires read; every MORE
-    from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget"}"""
+    from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget", "grade" {"<trigger> <metric> worse|better":
+    rate} (grade_reads: the p50 / <=60 readings, outside the tripwires' budget, one-sided 95% each)}"""
     rnd = random.Random(seed)
     hit, per, ph, gh, both = 0, {}, {"worse": 0, "better": 0, "read": 0}, 0, 0
+    gr = {}
     for _ in range(n):
         run = [swap_pair(p) if rnd.random() < 0.5 else p for p in pairs]
         got = tripwire_run(run, noise)
         hit += bool(got)
         for r in set(got):
             per[r] = per.get(r, 0) + 1
+        for r in grade_reads(run, noise):
+            gr[r] = gr.get(r, 0) + 1
         g = guard_run(run, noise)
         gh += bool(g)
         both += bool(g or got)
@@ -2202,7 +2252,8 @@ def pseudo_ab(pairs, noise, n=200, seed=1):
                 ph[rd["reading"]] += 1
     return {"runs": n, "falseMore": hit / n if n else None, "perRule": {r: c / n for r, c in sorted(per.items())}, "budget": ALPHA_TOTAL, "split": dict(ALPHA),
             "datePaired": {"read": ph["read"], "falseWorse": ph["worse"] / n if n else None, "falseBetter": ph["better"] / n if n else None, "level": 1 - PHL_Q},
-            "guardA": gh / n if n else None, "falseMoreWithGuard": both / n if n else None}
+            "guardA": gh / n if n else None, "falseMoreWithGuard": both / n if n else None,
+            "grade": {r: c / n for r, c in sorted(gr.items())}}
 
 
 RANGES_SIM = ("3M", "1Y", "6M", "5Y", "YTD")
@@ -2553,6 +2604,30 @@ def self_check() -> int:
     _c, _l, o = run_ab(every, "slow", noise, 4)
     if o["tail"]["click"]["reading"] != "worse" or o["verdict"] != "NO-ARM":
         fails.append(f"slow switches in every pair: tail {o['tail']['click']['reading']}, {o['verdict']}, wanted worse, NO-ARM")
+    # THE SHARE FLOOR (2026-12-27): a typed <=60 share near 0% whose A/A spread is 0 (slow/all@6: 0 of 209 vs 0 of 205 in every
+    # pair, sd_d 0.0) must not let ONE switch read "<=60 worse" (#6571 slow: 3 of 219 vs 2 of 218); a real loss still vetoes
+    def typed_ms(p, side, fast):   # the typed rows of a pair's side: `fast` of them at 50 ms (<=60), the rest at 70 ms
+        rows = [r for r in p[side] if r["trigger"] == "typed"]
+        for i, r in enumerate(rows):
+            r["ms"] = 50 if i < fast else 70
+    nz = {**noise, "sd": {**noise["sd"], ("typed", "le60"): 0.0}}
+    near0 = mk(0.0)   # same build, typed share 0-2%: base one fast switch more in two pairs (-0.4 points pooled)
+    for i, p in enumerate(near0):
+        typed_ms(p, "base", 1 if i in (0, 4) else 0)
+        typed_ms(p, "cand", 0)
+    _c, _l, o = run_ab(near0, "slow", nz, 4)
+    if any(w.startswith("typed ") and "<=60" in w for w in o["worse"]) or o["tol"].get("typed|le60") != FLOOR["le60"]:
+        fails.append(f"the share floor: a 1-switch move of a near-0% typed share read {o['worse']} (tol {o['tol'].get('typed|le60')}), wanted no <=60 worse at tol {FLOOR['le60']}")
+    tight = {**noise, "sd": {**noise["sd"], ("typed", "le60"): 0.5}}   # an A/A tolerance of 0.29 points: floored to 2
+    for lost, want in ((2, True), (1, False)):   # 30 of 60 fast on base; the candidate 2 fewer a pair (3.3 points: vetoes), 1 fewer (1.7: under the floor)
+        loss = mk(0.0)
+        for p in loss:
+            typed_ms(p, "base", 30)
+            typed_ms(p, "cand", 30 - lost)
+        _c, _l, o = run_ab(loss, "slow", tight, 4)
+        got = any(w.startswith("typed ") and "<=60 worse" in w for w in o["worse"])
+        if got != want or (want and o["verdict"] != "NO-ARM"):
+            fails.append(f"the share floor: a {100 * lost / 60:.1f}-point loss of a 50% typed share read {o['verdict']} {o['worse']}, wanted {'<=60 worse, NO-ARM' if want else 'no <=60 worse (under the floor)'}")
     wb = mk(-30.0)  # a faster build that paints ONE more wrong bar in EVERY pair: the swap test confirms it => NO-ARM
     for p in wb:
         p["cand"][0]["checks"] = {"c": False}
@@ -2580,7 +2655,7 @@ def self_check() -> int:
         fails.append("a pair that is not valid was counted")
     for f in fails:
         print("self-check FAILED:", f)
-    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
+    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, the share floor (a ~0% share, a 3-point loss vetoes), no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
@@ -3007,7 +3082,9 @@ def main() -> int:
               + (", ".join(f"{r} {v:.1%}" for r, v in res["perRule"].items()) or "none") + f"; split {res['split']}; "
               f"guard (a) (wrong bars, outside the budget) same-build MORE {res['guardA']:.1%}, tripwires or guard {res['falseMoreWithGuard']:.1%}"
               + ("" if not (res.get("datePaired") or {}).get("read") else f"; date paired (its own level {res['datePaired']['level']:.0%}) false worse "
-                 f"{res['datePaired']['falseWorse']:.1%}, false better {res['datePaired']['falseBetter']:.1%} of {res['datePaired']['read']} read"))
+                 f"{res['datePaired']['falseWorse']:.1%}, false better {res['datePaired']['falseBetter']:.1%} of {res['datePaired']['read']} read")
+              + "; the grade's own readings (p50 and <=60, one-sided 95% each, every one false): "
+              + (", ".join(f"{r} {v:.1%}" for r, v in res["grade"].items()) or "none"))
         if opt("--json"):
             with open(opt("--json"), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(res, f, indent=1)
