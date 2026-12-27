@@ -265,11 +265,13 @@ def test_u14_rule_vocabulary_is_read_off_brokerRules():
     # B-PART-COST; 89 with B-ENTER-CLOSE and B-CLOSE-PCT, of the same captures; 90 with B-ORDER-TURN, 96 with B-PLACED-ORDER, B-CLOSE-FIFO,
     # B-FUNDS-TURN and the three B-MARGIN-CALL-ONE / -LAST / -LONG (engine 150); 107 with the eleven of engine 153, 108 with B-ENTRY-NAME (engine 155)
     # (Hist Check 531 to 549: a trade's extremes, averages, results per trade, exits of several trades, the liquidation price)
-    assert len(BROKER_RULE_IDS) == 108 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
+    # 150 since 2026-12-26 (engine 158, Hist Check 691 to 884: strategies as TradingView runs them; docs/pine/strategy-broker-spec.md names each)
+    assert len(BROKER_RULE_IDS) == 150 and "B-MARKET" in RULE_IDS and "MK-LOOK" in RULE_IDS
     assert {"B-CLOSE-ENTER", "B-IMMEDIATE-MISS", "B-LEVEL-TICK", "B-LIMIT-ENTRY", "B-PAST-AT-ENTRY", "B-QTY-COMM",
             "B-QTY-LEVEL", "B-QTY-OPEN", "B-QTY-SLIP", "B-ROUND-ENTRY", "B-ROUND-LIMIT", "B-ROUND-LONG", "B-ROUND-QTY",
             "B-SLIP-PRICE", "B-TICK-PRICES"} <= set(RULE_IDS)
-    assert "B-ROUND" in RULE_IDS and "B-TXT-CLOSE-ID" in RULE_IDS and "B-PYR-PRICE" in RULE_IDS
+    assert "B-ROUND" in RULE_IDS and "B-TXT-CLOSE-ID" in RULE_IDS
+    assert "B-PYR-PRICE" not in RULE_IDS   # (engine 158 states what it stood for in the rules its readings settled)
     assert "B-FUNDS" in RULE_IDS
     assert {"B-ROUND-TRAIL", "B-TRAIL-PLACED", "B-EXIT-GAP-ORDER", "B-EXIT-QTY-BASE"} <= set(RULE_IDS)
     assert "B-FUNDS-SHORT" in RULE_IDS and "B-MARGIN-CALL" in RULE_IDS

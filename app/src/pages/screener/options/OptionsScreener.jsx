@@ -10,6 +10,7 @@ import { formatNumber, formatPercent } from '../../../lib/presentation/presentat
 import Input from '../../../components/ui/Input'
 import Select from '../../../components/ui/Select'
 import { num } from '../../optionsAnalytics/optionsFormat'
+import { contractLabel, typeLabel } from './contractLabel'
 // lazy: the IV rank list (OSCR RICH / CHEAP) and the Terminal's table kit stay off every page that only opens the screener
 const IvRankPanel = lazy(() => import('../../terminal/panels/IvRankPanel'))
 import { normOscrView } from '../../terminal/panels/ivRankModel'
@@ -41,26 +42,6 @@ const FIELDS = [
   ['oi_min', 'OI min', 'number'], ['volume_min', 'Volume min', 'number'],
   ['iv_min', 'IV % min', 'number'], ['iv_max', 'IV % max', 'number'],
 ]
-
-// Audit 2026-10-08 (OSCR, point 20): a member reads "AAA Nov 20 '26 $90 Put", not the OCC code
-// "AAA261120P00090000". Built from the row's own fields; the raw code stays as the title. A row
-// missing any field falls back to the code, never to a half-built label.
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-export const typeLabel = (t) => {
-  const s = String(t || '').toLowerCase()
-  return s === 'call' ? 'Call' : s === 'put' ? 'Put' : (t || '—')
-}
-export function contractLabel(r) {
-  const raw = String(r?.contract || '').replace(/^O:/, '')
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(r?.expiration || ''))
-  const strike = Number(r?.strike)
-  const type = String(r?.type || '').toLowerCase()
-  if (!r?.underlying || !m || !Number.isFinite(strike) || !['call', 'put'].includes(type)) return raw || '—'
-  const mon = MONTHS[Number(m[2]) - 1]
-  if (!mon) return raw || '—'
-  const k = Number.isInteger(strike) ? String(strike) : strike.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
-  return `${r.underlying} ${mon} ${Number(m[3])} '${m[1].slice(2)} $${k} ${typeLabel(type)}`
-}
 
 // A fraction rendered as a percent through the shared formatter (em dash when absent).
 const pct = (v, d = 1) => formatPercent(v == null ? NaN : Number(v) * 100, { decimals: d })

@@ -188,7 +188,7 @@ describe('[B-PART-COST] a part closed under both costs', () => {
     expect(parts('strategy.close("L", qty_percent = 50)', [102, 103, 101, 102], FEE).trades[0].exit.price).toBe(102)
     expect(parts('strategy.close("L", qty_percent = 50)', [102, 103, 101, 102], SLIP).trades[0].exit.price).toBe(101.9)
   })
-  it('a stated quantity as a percentage, a short as a long (engine 158: hist-check-849, -826, -827); refused still: a trailing stop, a per-contract fee under a slippage', () => {
+  it('a stated quantity as a percentage, a short as a long (engine 158: hist-check-849, -826, -827); a fee per contract with a slippage (-855); refused still: a trailing stop', () => {
     const half = EXITS('strategy.exit("A", "L", qty_percent = 50, limit = 104)')
     for (const costs of [FEE, SLIP, BOTH]) {
       const by = (side, cmd) => tradesOf(decl(N(10), costs) + side + EXITS(cmd) + SIZE, { bars: B() })
@@ -200,7 +200,8 @@ describe('[B-PART-COST] a part closed under both costs', () => {
     expect(short(SLIP)).toEqual([[5, 99.9, 100.1, 0], [5, 99.9, null, 0]])
     expect(short(BOTH)).toEqual([[5, 99.9, 100.1, 10], [5, 99.9, null, 4.995]])
     stops(decl(N(10), BOTH) + LONG + EXITS('strategy.exit("A", "L", qty_percent = 50, trail_points = 200, trail_offset = 100)') + SIZE, { bars: B() }, 'W9-K4', /trailing stop with a slippage/)
-    stops(decl(N(10), 'commission_type = strategy.commission.cash_per_contract, commission_value = 1, slippage = 10') + LONG + half + SIZE, { bars: B() }, 'W9-K4')
+    // 1 a unit each way: the half taken off at its limit, which does not slip, pays 5 + 5; the entry slipped 0.1
+    expect(tradesOf(decl(N(10), 'commission_type = strategy.commission.cash_per_contract, commission_value = 1, slippage = 10') + LONG + half + SIZE, { bars: B([100, 105, 99.5, 104]) })[0]).toEqual([5, 100.1, 104, 10])
   })
 })
 

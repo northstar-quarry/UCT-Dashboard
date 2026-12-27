@@ -95,6 +95,7 @@ export const FOLD_LABELS = Object.freeze({
   failed: 'Failed requests',
   crash: 'Error screen',
   picture: 'Picture',
+  recording: 'Recording',
 })
 /** The server reads these two from the request itself (api/services/report_context.py server_context). */
 export const BROWSER_VALUE = 'Name and version'
@@ -175,6 +176,66 @@ export const PICTURE_FAILED = 'Your report was sent. The picture didn’t upload
 export const PICTURE_RETRY = 'Try the picture again'
 /** The server's switch is off (403): said beside PICTURE_FAILED, with no second try on offer. */
 export const PICTURES_OFF = 'Pictures are turned off for now.'
+
+// ── a short recording of this tab (2026-12-26) ──────────────────────────────────────────────────────────────────
+/** "0:07", "0:30": how long a recording is, or has run. */
+export function clipLength(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+// The row in the panel (recording/RecordingRow.jsx).
+export const RECORD_ADD = 'Record this tab'
+export const RECORD_ABOUT = 'Up to 30 seconds of this tab, with no sound. It shows what you see, and you watch it before anything is sent.'
+/** Under "Hide my amounts": what the switch does to a recording, on and off. */
+export const RECORD_HIDE_NOTE = 'Your amounts are covered while it records.'
+export const RECORD_SHOW_NOTE = 'Your amounts will be readable in the recording.'
+export const RECORD_START = 'Start recording'
+export const RECORD_CANCEL = 'Cancel'
+/** On Start, while the browser asks its own question. */
+export const RECORD_ASKING = 'Waiting for your browser…'
+export const RECORD_LABEL = 'Your recording'
+export const RECORD_WATCH = 'Watch'
+export const RECORD_WATCH_NAME = 'Watch the recording'
+export const RECORD_REMOVE = 'Remove'
+export const RECORD_REMOVE_NAME = 'Remove the recording'
+export const RECORD_AMOUNTS_HIDDEN = 'Amounts hidden'
+export const RECORD_AMOUNTS_SHOWING = 'Amounts showing'
+/** Quiet lines in the row: said politely (role="status"), never as an alert. The first is for screen readers only. */
+export const RECORD_ADDED = 'Your recording was added. You can watch it or remove it.'
+export const RECORD_DECLINED = 'Nothing was recorded.'
+export const RECORD_TAB_ONLY = 'Only this tab can be recorded. Choose this tab when your browser asks.'
+export const RECORD_UNAVAILABLE = 'Recording isn’t available in this browser.'
+export const RECORD_FAILED = 'The recording couldn’t be made. Try again.'
+export const RECORD_TOO_SHORT = 'That was too short to keep. Try again.'
+export const RECORD_TOO_BIG = 'That recording came out too large to send. Try a shorter one.'
+// Watching it back before it is sent.
+export const RECORD_WATCH_TITLE = 'Your recording'
+export const RECORD_WATCH_HINT = 'This is what goes with your report.'
+export const RECORD_DONE = 'Done'
+/** A browser that cannot play this kind of file (said in the player, instead of a dead player). */
+export const RECORD_CANT_PLAY = 'This browser can’t play the recording. Chrome or Edge on a computer can.'
+// Once it has gone with a report: in the member's own conversation (recording/ClipChip.jsx).
+export const RECORD_SENT_LABEL = 'Your recording'
+export const RECORD_SENT_HINT = 'This went with your report.'
+// The bar that is on screen while the tab records (recording/RecordingBar.jsx).
+export const BAR_NAME = 'Recording this tab'
+export const BAR_RECORDING = 'Recording'
+export const BAR_SAVING = 'Saving your recording…'
+export const BAR_STOP = 'Stop'
+export const BAR_CANCEL = 'Cancel'
+export const barStarts = (left) => `Recording starts in ${Math.max(1, Math.round(Number(left) || 0))}`
+/** The fold's Recording row: "This tab, 0:18, amounts hidden". */
+export const recordingValue = (seconds, hidden = true) => `This tab, ${clipLength(seconds)}, amounts ${hidden ? 'hidden' : 'showing'}`
+/** The fold's last line while a recording is attached, alone and beside a picture. */
+export const NEVER_SENT_WITH_RECORDING = 'The recording shows this tab as you saw it, so watch it first. Apart from the recording, nothing from your notes, amounts, watchlist names or passwords is sent.'
+export const NEVER_SENT_WITH_BOTH = 'The picture and the recording show the app as you saw it, so look at both first. Apart from them, nothing from your notes, amounts, watchlist names or passwords is sent.'
+// The receipt.
+export const RECORDING_SENDING = 'Adding your recording…'
+export const RECORDING_SENT = 'Your recording went with it.'
+export const RECORDING_FAILED = 'Your report was sent. The recording didn’t upload.'
+export const RECORDING_RETRY = 'Try the recording again'
+/** The server's switch is off (403): said beside RECORDING_FAILED, with no second try on offer. */
+export const RECORDINGS_OFF = 'Recordings are turned off for now.'
 
 // Offline (B7).
 export const OFFLINE_LINE = 'You’re offline. We’ll send it when you’re back online.'

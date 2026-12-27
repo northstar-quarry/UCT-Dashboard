@@ -206,6 +206,8 @@ function resolveWrapperModules(trees) {
 // false` to keep applying — and then this row, with your reason on the line.
 const CENSUS_DATE = '2026-08-09'
 const BARE_POLL_SITES = {
+  // Only while the server is still comparing the two newest closes (`computing`); it stops with the answer.
+  'app/src/pages/screener/workspace/options/useOptions.js': 1,
   'app/src/components/AlertBell.jsx': 2,
   'app/src/components/NavBar.jsx': 3,
   'app/src/components/RsBadge.jsx': 1,

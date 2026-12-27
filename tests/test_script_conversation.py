@@ -672,10 +672,19 @@ TRAIL_STRATEGY = ("//@version=5\nstrategy(\"Trail\", overlay=true)\nif ta.crosso
                   "    strategy.entry(\"L\", strategy.long)\nstrategy.exit(\"X\", \"L\", trail_points=50, trail_offset=10)\n")
 
 
-@pytest.mark.parametrize("rule", ["B-CLOSE-QTY", "B-STOP-LIMIT"])   # B-TRAIL, B-EXIT-QTY pinned by engine 99 (87862ca05b); B-POC by 111
-def test_a_strategy_walled_on_an_unpinned_rule_is_converted_to_the_simulation(conv, clean_env, model, lane, rule):
+def unpin(monkeypatch, rule):
+    """Engine 158 pins every broker rule, so no name is an unpinned rule by itself: take one rule's pin away. The
+    rule is one the broker has and the ledger pins, or the wall below would be about nothing."""
     sa = sc.strategy_authoring      # (read through the door: the census rail counts direct imports)
-    assert rule not in sa.pinned_rules()
+    pinned = sa.pinned_rules()
+    assert rule in pinned and rule in sa.broker_rules()
+    monkeypatch.setattr(sa, "pinned_rules", lambda: pinned - {rule})
+    return sa
+
+
+@pytest.mark.parametrize("rule", ["B-CLOSE-QTY", "B-STOP-LIMIT"])
+def test_a_strategy_walled_on_an_unpinned_rule_is_converted_to_the_simulation(conv, clean_env, model, lane, monkeypatch, rule):
+    sa = unpin(monkeypatch, rule)
     client = model([writes(GOOD, reply="Simulated.")])
     err = f"strategy-wall run:runtime:strategy-unpinned:{rule}: the broker rule {rule} is not pinned"
     r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
@@ -694,9 +703,10 @@ def test_a_pinned_rule_wall_still_refuses_by_name(conv, clean_env, model, lane):
     assert r["ok"] is False and r["gate"] == sc.STRATEGY_WALL_GATE and client.calls == []
 
 
-def test_a_conversion_that_still_declares_a_strategy_is_repaired(conv, clean_env, model, lane):
+def test_a_conversion_that_still_declares_a_strategy_is_repaired(conv, clean_env, model, lane, monkeypatch):
+    unpin(monkeypatch, "B-STOP-LIMIT")
     client = model([writes(TRAIL_STRATEGY, reply="x"), writes(GOOD, reply="Simulated.")])
-    err = "strategy-wall run:runtime:strategy-unpinned:B-STOP-LIMIT: the broker rule B-STOP-LIMIT is not pinned"   # B-POC pinned by 111
+    err = "strategy-wall run:runtime:strategy-unpinned:B-STOP-LIMIT: the broker rule B-STOP-LIMIT is not pinned"
     r = sc.script_turn("check this", user_id="u1", chart=CHART, cap_usd=5.0, calls=[], revision=0,
                        contract=conv.PATCH_CONTRACT, refused={"pine": TRAIL_STRATEGY, "errors": [err], "round": 1},
                        strategy=True)

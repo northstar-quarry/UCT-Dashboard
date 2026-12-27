@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as m from '../boardModel'
-import { PRESETS, TABLET_PRESETS } from '../presets'
+import { PRESETS, TABLET_PRESETS, redrawn } from '../presets'
 import { TYPES, RESULTS, SCREENER_WIDGETS, MENU_TYPES, typeName } from '../widgetTypes'
 import { WIDGET_REGISTRY } from '../../../../widgets/registry'
 import { planPlacement } from '../../../charts/placement/place'
@@ -293,5 +293,16 @@ describe('boards handed in whole (UCT Agent)', () => {
     expect(take(full, { open: 'b-new', set: { 'b-new': { id: 'b-new', name: 'More', widgets: [] } } })).toBe(full)
     const odd = take(two(), { open: 'b-1', set: { 'b-1': { id: 'b-1', name: 'One', widgets: [one(), one({ x: 7 })] } } })
     expect(odd.boards[0].widgets.map(w => w.id)).toEqual(['w-1'])
+  })
+})
+
+describe('a ready-made board that was rearranged since', () => {
+  const OLD = { inside: [[0, 0, 6, 20], [6, 0, 18, 4], [6, 4, 8, 8], [14, 4, 10, 8], [6, 12, 8, 8], [14, 12, 10, 8]], board: [[0, 0, 17, 20], [17, 0, 7, 12], [17, 12, 7, 8]] }
+  const at = b => b.widgets.map(({ x, y, w, h }) => [x, y, w, h])
+  const stored = (id, changed) => ({ id, name: id, preset: id, changed, widgets: PRESETS.find(p => p.id === id).widgets.map((w, i) => ({ ...w, id: `w-${i + 1}`, x: OLD[id][i][0], y: OLD[id][i][1], w: OLD[id][i][2], h: OLD[id][i][3] })) })
+  it.each(Object.keys(OLD))('%s: a member who never touched it is on the new arrangement, one who did keeps theirs', id => {
+    expect(OLD[id]).not.toEqual(at(PRESETS.find(p => p.id === id))) // CONTROL: it has moved
+    expect(at(redrawn(stored(id, false)))).toEqual(at(PRESETS.find(p => p.id === id)))
+    expect(at(redrawn(stored(id, true)))).toEqual(OLD[id])
   })
 })

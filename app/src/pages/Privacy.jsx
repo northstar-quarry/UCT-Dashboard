@@ -10,7 +10,7 @@ export default function Privacy() {
     <div className={styles.page}>
       <Link to="/" className={styles.backLink}>&larr; Back to home</Link>
       <h1 className={styles.heading}>Privacy Policy</h1>
-      <p className={styles.subheading}>Last updated: December 22, 2026</p>
+      <p className={styles.subheading}>Last updated: December 26, 2026</p>
 
       <div className={styles.prose}>
         <h2>Who we are</h2>
@@ -44,6 +44,29 @@ export default function Privacy() {
           local storage on your device, so your words survive a lost connection until they
           reach our servers. That copy stays on your device; you can remove it by clearing
           this site's data in your browser.
+        </p>
+
+        <h3>Reports You Send</h3>
+        <p>
+          A report sent from the Help menu (a problem, an idea or a question) includes what its "What we send"
+          list shows before you send it: the page, symbol and timeframe, your app version and browser, your
+          account, the last few pages you opened and any requests that failed. Apart from a picture or a
+          recording you choose to add, nothing from your notes, amounts, watchlist names or passwords is sent.
+        </p>
+        <p>
+          A picture of the page is included only if you add one. With "Hide my amounts" on, your amounts are
+          covered in it. Email addresses, account numbers and password fields are always covered.
+        </p>
+        <p>
+          A screen recording is included only if you add one. It records the browser tab you are on for up to
+          30 seconds, with no sound. Nothing is recorded until you press Start and your browser asks you to
+          share the tab, and you watch it before it is sent. With "Hide my amounts" on, your amounts are covered
+          while it records. Everything else on the page, such as text and email addresses, is recorded as you
+          see it.
+        </p>
+        <p>
+          When a report is passed to our developers, they see its number, type and page details, not your
+          name, email address, picture, recording or the words you wrote.
         </p>
 
         <h3>Browser Capture Extension</h3>
@@ -151,7 +174,7 @@ export default function Privacy() {
             journal are not.
           </li>
           <li><strong>SnapTrade</strong> — brokerage connections, only if you connect a broker</li>
-          <li><strong>Discord</strong> — our private staff channel: a short notice with your email address is posted there when you create an account or your plan changes. If you use our chart command in a Discord server, Discord also sends us your Discord ID and the command</li>
+          <li><strong>Discord</strong> — our private staff channel: a short notice with your email address is posted there when you create an account or your plan changes. When you send a report or a support message, a short notice with your first name and the first line of your message is posted there; your email address is not included. If you use our chart command or our report command in a Discord server, Discord also sends us your Discord ID and what you typed. A report sent through Discord is not linked to an app account</li>
           {pc.platform !== 'android' && <li><strong>Apple</strong> — delivers push notifications to {pc.platform === 'ios' ? 'this app' : 'the iPhone and iPad app'} (Apple Push Notification service), only if you allow notifications</li>}
           {pc.platform !== 'ios' && <li><strong>Google</strong> — delivers push notifications to {pc.platform === 'android' ? 'this app' : 'the Android app'} (Firebase Cloud Messaging), only if you allow notifications; it receives a device token and the notification itself</li>}
           <li><strong>Sentry</strong> — error monitoring: crash reports from {pc.apps} and the desktop app, and error reports from the website with personal details removed first (no account, email, IP address or page content); set not to store IP addresses</li>
@@ -272,6 +295,7 @@ export default function Privacy() {
             recent encrypted copies. Something you delete can remain in those copies for up to 14
             days before it is overwritten.
           </li>
+          <li><strong>Report pictures and recordings</strong> — deleted 180 days after the conversation they belong to is closed. Reports sent through Discord are deleted 180 days after we handle them and are never kept longer than 545 days</li>
           <li><strong>Data sent to AI providers</strong> — kept by the provider only as their terms allow (see Section 3)</li>
           <li><strong>Deleted accounts</strong> — when you ask us to delete your account, your account and its data are deleted within 30 days of the request (a request made in Settings is carried out on day 30, and you can cancel it until then); copies in our backups are overwritten within 14 days after that, and a backup that is restored deletes deleted accounts again before it is used. Every part of our service that stores data under your account is erased by this deletion. What is deleted, and the few things that are kept, are listed on the <Link to="/delete-account">Delete your account</Link> page</li>
         </ul>

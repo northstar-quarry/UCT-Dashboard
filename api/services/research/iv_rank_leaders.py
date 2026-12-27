@@ -17,8 +17,8 @@ THE RULES ARE THE SERVICE'S, NEVER RETYPED
   The read rule of a day (`iv_history.summary_rule`), the number parse (`iv_history._num`), the
   minimum and the window (`RANK_MIN_SESSIONS`, `RANK_WINDOW`), the rank and percentile
   (`iv_history.rank_of`) and the rank's word (`vol.rank_label`) are the ones the IVH panel and the
-  option chain's header use, so a symbol reads the same here as in `NVDA IVH`. A first-run day (the
-  20-45 day rule) is left out of every rank, as there.
+  option chain's header use, so a symbol reads the same here as in `NVDA IVH`. A day read under an
+  older rule (`iv_history.OLD_RULES`) is left out of every rank, as there.
 
 WHEN (never on a member's request)
   The scheduler calls `run_scheduled` daily at `RUN_AT_ET` (20:45 New York time): after the 16:30
@@ -81,11 +81,13 @@ CATCHUP_AT_ET = (23, 20)             # and its daily retry, inside the quiet spa
 #: A span of days that always holds an NYSE session (no closure this century ran past four sessions).
 SESSION_LOOKBACK_DAYS = 14
 DISK_DIR = "iv_rank_leaders"
-DISK_FILE = "leaders_v1.json"
-DISK_VERSION = 1
+#: 2 (2026-12-26): the first list whose every reading is the fair pair's (`iv_history.CURRENT_RULE`). A new version is a
+#: new file, so the list of the old readings is not served and the catch-up builds this one after the deploy.
+DISK_FILE = "leaders_v2.json"
+DISK_VERSION = 2
 #: The full per-symbol map, beside the held answer (the Screener reads it; the panel never does).
-MAP_FILE = "rank_map_v1.json"
-MAP_VERSION = 1
+MAP_FILE = "rank_map_v2.json"
+MAP_VERSION = 2
 #: At most this many symbols in the map, most open interest first (the real log is about 6,000 underlyings).
 MAP_MAX = 15000
 #: A map file larger than this is not read (a ranked symbol is about 30 bytes, so MAP_MAX fits well inside).
@@ -255,7 +257,7 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
             unread.append(d)
             continue
         if day is None:
-            (legacy if rule == iv_history.LEGACY_RULE else unread).append(d)
+            (legacy if rule in iv_history.OLD_RULES else unread).append(d)
             continue
         day_extra, day_rows, day_no_iv, seen = {}, 0, 0, set()
         for sym, iv, odd, dte, oi in day:

@@ -157,7 +157,9 @@ def test_two_must_say_facts_are_joined_into_one_sentence_and_nothing_else_is_sai
 def test_an_offer_is_said_alone_and_never_beside_the_writers_own_offer_or_a_known_fact():
     advice = dsv.advice_line(_verdict(FACTS, advice=[dsv.Finding("marks-crowded", "b", "`Breakout` marks 90 of 260 bars")]))
     alone = _compose(WRITER, [("check", advice)])
-    assert alone == WRITER + " A choice for you: Breakout marks 90 of 260 bars."
+    # (2026-12-24) the crowded-marks offer in the member's words (`door_finding_words.marks_crowded`)
+    assert alone == WRITER + (" A choice for you: Breakout marks 90 of 260 bars, often several in a row; if that looks "
+                              "crowded, ask me to mark only the first bar of each run.")
     assert _compose(ASKS, [("check", advice)]) == ASKS
     with_fact = _compose(WRITER, [("check", dsv.verified_line(SILENT) + " " + advice)])
     assert "A choice for you" not in with_fact and "Exit has not fired" in with_fact
@@ -233,7 +235,8 @@ def test_THE_DRIVE_the_members_level_on_every_bar_wins_over_the_writers_closing_
 
 def test_a_level_out_of_view_is_said_without_the_checks_own_range_or_a_choice():
     out = _compose(ASKS, [("check", dsv.advice_line(OFF_VIEW))], OFF_VIEW)
-    assert "UCT's check: Target at 150 sits above the bars in view, so it is off the chart;" in out
+    # (2026-12-24) the off-screen level in the member's words (`door_finding_words.level_off_view`)
+    assert "UCT's check: Target at 150 is above the candles on screen, so it is off the chart: zoom out" in out
     assert "(94 to 106)" not in out and "A choice for you" not in out
 
 
@@ -253,8 +256,9 @@ def test_two_findings_are_both_said_in_one_sentence():
     finding = dsv.off_line(FACTS, [dsv.Finding("never-fires", "x", "`Exit` never fired")])
     out = _compose(WRITER, [("check", finding + " " + dsv.advice_line(OFF_VIEW))], OFF_VIEW)
     added = out[len(WRITER):].strip()
-    assert added == ("UCT's check on the AAPL daily chart: Exit never fired; Target at 150 sits above the bars in view, "
-                     "so it is off the chart; turn off Scale price chart only in Chart Settings, or zoom out, to see it.")
+    assert added == ("UCT's check on the AAPL daily chart: Exit never fired; Target at 150 is above the candles on screen, "
+                     "so it is off the chart: zoom out, or turn off \"Scale price chart only\" in Chart Settings, which makes "
+                     "the price scale fit this indicator as well as the candles.")
 
 
 #: a writer's reply with a definition, what was preloaded and where the member enters their own (never this step's)

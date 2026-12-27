@@ -2,7 +2,7 @@
 
 `api/services/research/options_screener.py` + `api/routers/options_screener.py`, over a
 SEEDED local copy of the options log's layout, written with the logger's own column
-lists (`options_universe_log.CONTRACT_FIELDS` / `UNDERLYING_FIELDS`) and turned into the
+lists (`options_universe_log.CONTRACT_FIELDS` / `READING_FIELDS`) and turned into the
 derived files by the SAME `build_session` the monitor job runs. No network.
 """
 from __future__ import annotations
@@ -79,11 +79,12 @@ class Seed:
                 w.writerow(r)
         return p
 
-    def summary(self, session, rows, *, legacy=False, complete=True):
-        fields = log.UNDERLYING_FIELDS if not legacy else (
+    def summary(self, session, rows, *, legacy=False, first=False, complete=True):
+        kind = "underlyings" if legacy or first else "readings"
+        fields = (log.UNDERLYING_FIELDS if first else log.READING_FIELDS) if not legacy else (
             "underlying", "contracts", "call_oi", "put_oi", "underlying_price", "atm_iv",
             "atm_expiration", "atm_strike")
-        with gzip.open(os.path.join(self._ydir(session), f"{session}.underlyings.csv.gz"), "wt",
+        with gzip.open(os.path.join(self._ydir(session), f"{session}.{kind}.csv.gz"), "wt",
                        newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
             w.writeheader()
@@ -237,6 +238,13 @@ def test_a_bad_parameter_is_refused_in_words(seed):
 def test_no_screen_file_yet_says_so(seed):
     out = svc.screen({})
     assert out["status"] == "no_screen" and out["rows"] == [] and out["coverage"] is None
+
+
+def test_a_stock_without_volume_has_no_share_of_calls_and_goes_last_either_way():
+    row = lambda name, c, p: {"underlying": name, "call_volume": c, "put_volume": p}      # noqa: E731
+    rows = [row("QUIET", 0, 0), row("PUTS", 1, 9), row("CALLS", 9, 1)]
+    assert [r["underlying"] for r in svc._by_share(rows, True)] == ["CALLS", "PUTS", "QUIET"]
+    assert [r["underlying"] for r in svc._by_share(rows, False)] == ["PUTS", "CALLS", "QUIET"]
 
 
 # ── COV-03a: unusual option volume ─────────────────────────────────────────────
@@ -452,7 +460,24 @@ def test_a_legacy_rule_session_is_not_counted(seed):
     seed.summary("2026-10-02", [srow("AAA", 0.3)])
     out = svc.iv_percentile(now=NOW)
     assert out["rankable_sessions"] == 1 and out["legacy_sessions"] == ["2026-09-30"]
-    assert "2026-09-30 was read under the first run's 20-45 day rule" in out["note"]
+    assert "2026-09-30 was read under an older rule and is not counted." in out["note"]
+
+
+def test_a_session_read_the_first_way_is_not_counted_until_its_readings_arrive(seed):
+    days = trading_days("2026-09-01", 21)
+    for i, d in enumerate(days):
+        seed.summary(d, [srow("AAA", 5.0 if i == 0 else 0.3)], first=i == 0)
+    out = svc.iv_percentile(now=NOW)
+    assert out["legacy_sessions"] == [days[0]] and out["ranked"][0]["n_sessions"] == 20 and out["ranked"][0]["high"] == 0.3
+    seed.summary(days[0], [srow("AAA", 0.3)])
+    out = svc.iv_percentile(now=NOW)
+    assert out["legacy_sessions"] == [] and out["ranked"][0]["n_sessions"] == 21
+
+
+def test_the_screeners_mirror_lists_the_readings_too():
+    key = "options_log/2026/2026-12-24.{}.csv.gz".format
+    assert svc._VOL_KEY_RE.search(key("readings")).group(1) == "2026-12-24"
+    assert svc._VOL_KEY_RE.search(key("underlyings")) and not svc._VOL_KEY_RE.search(key("contracts"))
 
 
 def test_rankings_are_computed_once_per_set_of_sessions(seed, monkeypatch):
@@ -465,6 +490,73 @@ def test_rankings_are_computed_once_per_set_of_sessions(seed, monkeypatch):
     assert svc.cached("t", fn) == svc.cached("t", fn) == {"n": 1}
     _vol_day(seed, "2026-10-05", 100)                    # a new session lands
     assert svc.cached("t", fn) == {"n": 2}
+
+
+# ── the rankings, narrowed (the Screener's option boards) ───────────────
+
+def _three_volumes(seed):
+    """AAA: a fund that trades 3 a day and 300 today. BBB: 1,000 a day and 5,000 today. CCC: 9,000 and 9,000."""
+    days = trading_days("2026-09-01", 11)
+    for i, d in enumerate(days):
+        last = i == len(days) - 1
+        _tape_day(seed, d, [("AAA", 300 if last else 3), ("BBB", 5000 if last else 1000), ("CCC", 9000)])
+        seed.summary(d, [srow("AAA", 0.3)])
+    return days
+
+
+def test_the_volume_ranking_asked_nothing_is_the_one_it_always_was(seed):
+    _three_volumes(seed)
+    dated = lambda a: {k: v for k, v in a.items() if k != "missing_sessions"}      # noqa: E731 -- counted up to today
+    assert dated(svc.volume_list({})) == dated(svc.unusual_volume(now=NOW))
+    assert [r["underlying"] for r in svc.volume_list({})["ranked"]] == ["AAA", "BBB", "CCC"]
+
+
+def test_a_floor_under_the_volume_takes_the_tiny_fund_off_the_top(seed):
+    _three_volumes(seed)
+    out = svc.volume_list({"min_volume": "1000"})
+    assert [r["underlying"] for r in out["ranked"]] == ["BBB", "CCC"]
+    assert out["matched"] == 2 and out["ranked_total"] == 3
+
+
+def test_the_volume_ranking_by_another_number_and_for_a_list_of_stocks(seed):
+    _three_volumes(seed)
+    names = lambda **q: [r["underlying"] for r in svc.volume_list(q)["ranked"]]      # noqa: E731
+    assert names(sort="volume") == ["CCC", "BBB", "AAA"]
+    assert names(sort="volume", order="asc") == ["AAA", "BBB", "CCC"]
+    assert names(symbols="ccc, aaa") == ["AAA", "CCC"]
+    assert names(symbols="ZZZ") == []
+
+
+def test_narrowing_never_changes_the_ranking_that_is_kept(seed):
+    _three_volumes(seed)
+    share = {r["underlying"]: r["call_volume"] / (r["call_volume"] + r["put_volume"]) for r in svc.volume_list({})["ranked"]}
+    for order in ("asc", "desc"):
+        assert [r["underlying"] for r in svc.volume_list({"sort": "call_share", "order": order})["ranked"]] == sorted(share, key=share.get, reverse=order == "desc")
+    before = [dict(r) for r in svc.volume_list({})["ranked"]]
+    svc.volume_list({"sort": "volume", "min_volume": "1000"})
+    assert svc.volume_list({})["ranked"] == before
+
+
+@pytest.mark.parametrize("asked, words", [
+    ({"min_volume": "many"}, "min_volume must be a number"), ({"min_volume": "inf"}, "min_volume must be a number"),
+    ({"sort": "name"}, "sort must be one of"), ({"order": "up"}, "order must be"),
+    ({"symbols": "NVDA;DROP"}, "not a ticker symbol"), ({"floor": "5"}, "unknown parameter")])
+def test_a_volume_ranking_it_cannot_read_is_refused_in_words(seed, asked, words):
+    _three_volumes(seed)
+    with pytest.raises(svc.BadQuery, match=words):
+        svc.volume_list(asked)
+
+
+def test_the_iv_of_a_list_of_stocks_is_found_past_the_first_rows(seed, monkeypatch):
+    monkeypatch.setattr(svc, "MAX_ROWS", 1)
+    for i, d in enumerate(trading_days("2026-09-01", 20)):
+        seed.summary(d, [srow("AAA", 0.2 + i / 100), srow("BBB", 0.6 - i / 100)])
+    assert [r["underlying"] for r in svc.iv_list({})["ranked"]] == ["AAA"]          # the first row only
+    out = svc.iv_list({"symbols": "BBB"})
+    assert [r["underlying"] for r in out["ranked"]] == ["BBB"] and out["matched"] == 1
+    assert out["ranked"][0]["iv_rank"] == 0
+    with pytest.raises(svc.BadQuery, match="unknown parameter"):
+        svc.iv_list({"sort": "x"})
 
 
 # ── the doors ───────────────────────────────────────────────────────────────────
@@ -505,6 +597,8 @@ def test_armed_it_is_paid_only_and_read_per_request(client, monkeypatch, seed):
         r = client.get(URLS[0] + "?preset=tight_spread_liquid")
         assert r.json()["rows"][0]["underlying"] == "BBB"
         assert client.get(URLS[0] + "?delta_min=abc").status_code == 422
+        assert client.get(URLS[1] + "?min_volume=abc").status_code == 422
+        assert client.get(URLS[2] + "?symbols=A;B").status_code == 422
         monkeypatch.setenv(FLAG, "0")
         assert client.get(URLS[0]).status_code == 404
 

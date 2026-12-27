@@ -30,7 +30,7 @@ export function Picture({ about, got, box, size, notes, legend, always = false, 
   const failed = error && (!a || late)
   const ready = a && !failed && size !== null
   const some = ready && a.n !== 0 // past days have no such number
-  const said = some ? [lastClose(a, about.fields, [asked?.field, ...(asked?.fields || [])])?.text, ...(notes?.(a, asked) || [])].filter(Boolean) : []
+  const said = some ? [lastClose(a, about.fields, [asked?.field, asked?.tint, ...(asked?.fields || [])])?.text, ...(notes?.(a, asked) || [])].filter(Boolean) : []
   const key = some ? legend?.(a, asked) : null
   return (
     <>
