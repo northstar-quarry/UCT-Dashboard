@@ -62,6 +62,37 @@ INDEX = {"sp500": {"now": ["AAA", "BBB", "CCC"], "changes": [[_sessions(900)[650
                                                             ["2007-01-02", "AAA", "OLD"]]}}
 
 
+def test_every_price_of_a_past_day_is_on_one_basis_after_dividends(root):
+    """A later dividend scales a past day's high, low and open with its close: that day's own shape, and which stocks
+    stood at a new high, are what they were that day."""
+    path, days, px, split_day = root
+    near = bc.validate({"measure": "count", "when": {"cmp": [{"field": "day_high"}, ">=", {"field": "high_52w"}]}})
+    top = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"field": "day_open"}]}})
+    before = [dict(cbf.history(r, cbf.Source(str(path), ref_map=REF))) for r in (near, top)]
+    # a dividend a quarter, 3% each, on every stock, all after day 600: nothing before it changes against itself
+    (path / "div.json").write_text(json.dumps({"applied": {t: [[d, 0.97] for d in days[700::60]] for t in TICKERS}}))
+    after = [dict(cbf.history(r, cbf.Source(str(path), ref_map=REF))) for r in (near, top)]
+    old = [d for d in days[:700] if d in before[0]]
+    assert old and any(before[0][d] == 0 for d in old)
+    for b4, aft in zip(before, after):
+        assert [aft[d] for d in old] == [b4[d] for d in old]
+    assert after[1] == before[1]                              # the close against the open: every day, either side
+
+
+def test_a_history_built_before_the_restatement_is_built_once_more(root):
+    r = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 5}]}})
+    k = bc.rule_key(r)
+    bcd.set_status(k, r, "done", None, "2008-01-02", "2026-12-24")
+    with bc._conn() as c:
+        c.execute("UPDATE metric_history SET updated_at=?", (bcd.RESTATED_AT - 60,))
+        c.commit()
+    from api.routers import breadth_monitor
+    breadth_monitor.get_breadth_custom_internal_house()                     # what a runner with the correction asks
+    assert bcd.queued()[0][0] == k
+    bcd.set_status(k, r, "done", None, "2008-01-02", "2026-12-24")
+    assert bcd.requeue_restated() == 0 and bcd.status(k)["state"] == "done"
+
+
 def test_a_history_follows_point_in_time_membership_and_survives_a_split(root):
     path, days, px, split_day = root
     src = cbf.Source(str(path), ref_map=REF)

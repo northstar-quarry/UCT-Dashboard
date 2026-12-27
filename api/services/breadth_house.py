@@ -17,9 +17,10 @@ from typing import Optional
 _UP = {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}
 _DOWN = {"cmp": [{"field": "price"}, "<", {"field": "prev_close"}]}
 _VOLUME = {"UVOL": _UP, "DVOL": _DOWN, "TVOL": None}
-_AVERAGES = {"A20": 20, "A50": 50, "A100": 100, "A150": 150, "A200": 200}
-_EXCHANGES = {"NYSE": "nyse", "NASDAQ": "nasdaq"}
+_AVERAGES = {f"A{n}": n for n in (5, 20, 50, 100, 150, 200)}
+_EXCHANGES = {"NYSE": "nyse", "NASDAQ": "nasdaq", "US": "us"}
 _INDEXES = {"SP500": "sp500", "NDX": "ndx", "DOW": "dow"}
+#: (the same shares over NYSE, Nasdaq and every US stock are already stored: `NYSE:A50`, `US:A20` … in `breadth_symbols`)
 
 
 def _volume_rule(universe: str, when: Optional[dict]) -> dict:

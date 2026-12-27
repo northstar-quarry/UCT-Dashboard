@@ -531,6 +531,23 @@ def request_history(rule: dict) -> dict:
     return status(key)
 
 
+#: every price of a past day is on one basis from this moment (`breadth_custom_backfill._adjust`, 2026-12-26), and a
+#: volume weight counts the shares traded that day: a history built before it is built once more
+RESTATED_AT = 1798342210.0
+
+
+def requeue_restated() -> int:
+    """Queue again each finished history built before RESTATED_AT (its stored values stay until the new ones replace
+    them). Asked for by a runner that has the correction, never by an older one. Returns how many."""
+    import time
+    with bc._lock, bc._conn() as c:
+        _schema(c)
+        n = c.execute("UPDATE metric_history SET state='queued', updated_at=? WHERE state='done' AND updated_at < ?",
+                      (max(time.time(), RESTATED_AT), RESTATED_AT)).rowcount
+        c.commit()
+    return n
+
+
 def saved_keys() -> set:
     """The rule keys some member keeps as a column (a history the builder queued early may be one nobody kept)."""
     import json

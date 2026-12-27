@@ -2450,6 +2450,17 @@
       ]
     },
     {
+      "ticker": "DOW:A5",
+      "family": "mi_breadth",
+      "field": "DOW:A5",
+      "period": null,
+      "venue": "bars",
+      "words": "Dow · % of Stocks Above 5-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "DOW:A50",
       "family": "mi_breadth",
       "field": "DOW:A50",
@@ -4769,6 +4780,17 @@
       ]
     },
     {
+      "ticker": "NDX:A5",
+      "family": "mi_breadth",
+      "field": "NDX:A5",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 · % of Stocks Above 5-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NDX:A50",
       "family": "mi_breadth",
       "field": "NDX:A50",
@@ -5992,6 +6014,17 @@
       ]
     },
     {
+      "ticker": "SP500:A5",
+      "family": "mi_breadth",
+      "field": "SP500:A5",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Stocks Above 5-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "SP500:A50",
       "family": "mi_breadth",
       "field": "SP500:A50",
@@ -6752,6 +6785,17 @@
       ]
     },
     {
+      "ticker": "US:DVOL",
+      "family": "mi_breadth",
+      "field": "US:DVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Down Volume (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:HLI",
       "family": "mi_breadth",
       "field": "US:HLI",
@@ -6972,6 +7016,17 @@
       ]
     },
     {
+      "ticker": "US:TVOL",
+      "family": "mi_breadth",
+      "field": "US:TVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Total Volume (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "US:U20W",
       "family": "breadth_library",
       "field": "up_20pct_5d",
@@ -7055,6 +7110,17 @@
       "period": null,
       "venue": "bars",
       "words": "Up/Down Volume Ratio over US (US: all US-listed operating equity (common stock + ADRs), point-in-time membership every session (US Breadth V2). Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-volume issues ÷ down-volume issues for the session)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "US:UVOL",
+      "family": "mi_breadth",
+      "field": "US:UVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "US · Up Volume (UCT's own exchange breadth calculation)",
       "charts": [
         "D"
       ]

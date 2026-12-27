@@ -454,13 +454,18 @@ _HOUSE_VOLUME = {
     "TVOL": ("Total Volume", "Total Vol", ("TOTAL VOLUME", "EXCHANGE VOLUME"),
              "The shares traded today in every %s stock of the census."),
 }
-HOUSE_AVERAGES = (20, 50, 100, 150, 200)
+HOUSE_AVERAGES = (5, 20, 50, 100, 150, 200)
+_HOUSE_X = {"nyse": ("NYSE", "NYSE"), "nasdaq": ("NASDAQ", "Nasdaq"), "us": ("US", "US")}
 _HOUSE_INDEX = {"sp500": ("SP500", "S&P 500"), "ndx": ("NDX", "Nasdaq-100"), "dow": ("DOW", "Dow")}
+
+
+_HOUSE_MEMBERS = ("Past members come from the index's recorded changes; a day on which fewer than 97% of them can be found "
+                  "has no value.")
 
 
 def _house_volume_row(universe: str, kind: str) -> "Series":
     name, short, syn, method = _HOUSE_VOLUME[kind]
-    X, label = ("NYSE", "NYSE") if universe == "nyse" else ("NASDAQ", "Nasdaq")
+    X, label = _HOUSE_X[universe]
     return Series(
         id=f"{X}:{kind}", family=FAM_BREADTH, source_type=SRC_BREADTH_DERIVED, status=ST_DORMANT,
         frequency=FREQ_DAILY, unit=UNIT_COUNT, domain=DOMAIN_NONNEG, universe=universe,
@@ -468,7 +473,7 @@ def _house_volume_row(universe: str, kind: str) -> "Series":
         presentation=PRES_LINE,
         methodology=(method % label) + f" Consolidated volume (every venue) of {label}-listed common stocks and ADRs, "
                     "as traded that day; the exchange's own figure counts every listed issue, so values differ.",
-        methodology_version=f"breadth-creation-v1/{kind.lower()}", history_start=EXCHANGE_START[universe],
+        methodology_version=f"breadth-creation-v1/{kind.lower()}", history_start=EXCHANGE_START.get(universe, "2008-01-02"),
         observation_semantics=_SAME_SESSION, knowledge_semantics=_KNOWN_AT_CLOSE,
         provenance="The breadth creation engine over the point-in-time daily files (`breadth_house`).",
         source_owner="UCT", licensing="Own calculation.",
@@ -484,8 +489,7 @@ def _house_average_row(universe: str, n: int) -> "Series":
         synonyms=(f"PERCENT ABOVE {n} DAY", f"{label.upper()} ABOVE {n} DAY"),
         presentation=PRES_LINE, reference_lines=(20.0, 50.0, 80.0),
         methodology=f"The share of the {label}'s members that day whose price is above their own {n}-day simple moving "
-                    "average, out of the members with a price. Past members come from the index's recorded changes; a "
-                    "day on which fewer than 97% of them can be found has no value.",
+                    f"average, out of the members with a price. {_HOUSE_MEMBERS}",
         methodology_version=f"breadth-creation-v1/a{n}",
         history_start="2008-02-19" if universe == "dow" else "2008-01-02",
         observation_semantics=_SAME_SESSION, knowledge_semantics=_KNOWN_AT_CLOSE,
@@ -637,7 +641,7 @@ _ROWS: list[Series] = [
     # ⭐ Derived ratios over published counts — see `_RATIO_KINDS`. 14 rows: US ×4, NYSE ×5, NASDAQ ×5.
     *[_ratio_row(u, k) for u in ("us", "nyse", "nasdaq") for k in RATIO_UNIVERSES[u]],
 
-    *[_house_volume_row(u, k) for u in ("nyse", "nasdaq") for k in _HOUSE_VOLUME],
+    *[_house_volume_row(u, k) for u in _HOUSE_X for k in _HOUSE_VOLUME],
     *[_house_average_row(u, n) for u in _HOUSE_INDEX for n in HOUSE_AVERAGES],
 
     # ── Sentiment & Positioning ─────────────────────────────────────────────
@@ -1087,7 +1091,7 @@ EXCHANGE_SERIES_IDS = frozenset(
     + [f"{u.upper()}:{k}" for u in ("nyse", "nasdaq") for k in RATIO_UNIVERSES[u]])
 #: The breadth creation engine's rows: published exactly while their history is held (`breadth_house.ready`).
 HOUSE_SERIES_IDS = frozenset(
-    [f"{x}:{k}" for x in ("NYSE", "NASDAQ") for k in _HOUSE_VOLUME]
+    [f"{x}:{k}" for x, _ in _HOUSE_X.values() for k in _HOUSE_VOLUME]
     + [f"{x}:A{n}" for x, _ in _HOUSE_INDEX.values() for n in HOUSE_AVERAGES])
 _LIVE_ROW: dict = {}
 
