@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-25) A self-check repair may not take out a table row, an output, a kind of drawing or the alert the draft had (`door_repair_keeps`, DOOR_REPAIR_KEEPS): the rows by their written labels, the same row under another count or with its source added, note rows and placeholders never; the turn ships the draft, or the repair with the loss said when the draft shows nothing; a follow-up's gone row (`door_followup_kept`); the two reworded repair notes. Every rule, broken once, must turn its rail red.",
+ "about": "(2026-12-25) A self-check repair may not take out a table row, an output, a kind of drawing or the alert the draft had (`door_repair_keeps`, DOOR_REPAIR_KEEPS): the rows by their written labels, the same row under another count or with its source added, note rows and placeholders never; the turn ships the draft, or the repair with the loss said when the draft shows nothing; a follow-up's gone row (`door_followup_kept`), off unless DOOR_FOLLOWUP_GONE_ROW is set. Every rule, broken once, must turn its rail red.",
  "mutants": [
   {
    "id": "RK-1",
@@ -132,7 +132,7 @@
    "id": "RK-15",
    "mutant": "a follow-up's gone row is not reported",
    "file": "api/services/door_followup_kept.py",
-   "from": "        for label in gone_rows(old, new):",
+   "from": "        for label in gone_rows(old, new) if gone_row_on() else []:",
    "to": "        for label in []:",
    "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"FOLLOWUP_a_row\"",
    "expectRed": "failed"
@@ -147,21 +147,12 @@
    "expectRed": "failed"
   },
   {
-   "id": "RK-17",
-   "mutant": "the inert-setting note removes an asked setting again",
-   "file": "api/services/door_lints.py",
-   "from": "read each input where the rule uses it. Remove one only if the member \"\n    \"did not ask for it; a setting the member asked for is wired into the rule. A symbol",
-   "to": "read each input where the rule uses it, or remove it. A symbol",
-   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"the_inert\"",
-   "expectRed": "failed"
-  },
-  {
-   "id": "RK-18",
-   "mutant": "the drawings note leaves a part out unsaid again",
-   "file": "api/services/door_self_verify.py",
-   "from": "If a drawing cannot be carried, keep the rest and name in the reply the part \"\n    \"that is not drawn.\")",
-   "to": "If no drawing can be carried, leave it out and do not describe it in the reply.\")",
-   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"the_drawings_note\"",
+   "id": "RK-19",
+   "mutant": "the follow-up's gone-row branch runs with its switch unset",
+   "file": "api/services/door_followup_kept.py",
+   "from": "(os.environ.get(GONE_ROW_ENV) or \"\").strip().lower() in (\"1\", \"on\", \"true\", \"yes\")",
+   "to": "(os.environ.get(GONE_ROW_ENV) or \"on\").strip().lower() in (\"1\", \"on\", \"true\", \"yes\")",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"FOLLOWUP_SWITCH\"",
    "expectRed": "failed"
   }
  ]

@@ -36,6 +36,10 @@ import re
 from typing import Any, Dict, List, Mapping, Optional
 
 ENV = "DOOR_FOLLOWUP_KEPT"
+#: (2026-12-27) the gone-row branch (`gone_rows`): a table row the previous turn drew and this one does not. OFF unless
+#: set to on: a finding there sends the writer a repair note in a call master never made, and no rig drive has yet
+#: measured it (the stored-repair replay compared repairs with their drafts, not follow-ups with the turn before)
+GONE_ROW_ENV = "DOOR_FOLLOWUP_GONE_ROW"
 #: where the findings ride on the check's facts (and so on the answer's ``verified``)
 FACT = "kept_unasked"
 #: where the raw comparison rides (every kept part that moved, asked for or not): the trace's own record
@@ -78,6 +82,14 @@ def on() -> bool:
         return (os.environ.get(ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
     except Exception:                              # noqa: BLE001
         return True
+
+
+def gone_row_on() -> bool:
+    """Is the gone-row branch on? Only when `GONE_ROW_ENV` says so (1, on, true, yes); unset is off."""
+    try:
+        return (os.environ.get(GONE_ROW_ENV) or "").strip().lower() in ("1", "on", "true", "yes")
+    except Exception:                              # noqa: BLE001
+        return False
 
 
 # ----------------------------------------------------------------------------------------- what the words ask for
@@ -272,7 +284,7 @@ def kept_changes(new: Any, old: Any, n_bars: int) -> List[Dict[str, Any]]:
             if label in now_rows and now_rows[label].strip() != cell.strip():
                 out.append({"key": "__row", "label": label, "kind": "row", "status": "changed",
                             "was": cell.strip(), "now": now_rows[label].strip()})
-        for label in gone_rows(old, new):          # (2026-12-25) a row the previous turn drew and this one does not
+        for label in gone_rows(old, new) if gone_row_on() else []:   # (2026-12-25) drawn before, not now
             out.append({"key": "__row", "label": label, "kind": "row", "status": "gone"})
         was_drawn, now_drawn = old.get("drawings") or {}, new.get("drawings") or {}
         for family in was_drawn.get("kinds") or []:

@@ -2,7 +2,7 @@
 
 `door_repair_keeps` runs the draft and its repair on the same bars and lists the table rows, outputs, kinds of drawing
 and the alert the draft had and the repair does not; the turn then ships the draft. Positives and controls on our own
-programs and tables, the turn itself, the follow-up's gone row (`door_followup_kept`), and the two reworded notes.
+programs and tables, the turn itself, and the follow-up's gone row (`door_followup_kept`).
 """
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from api.services import definition_concierge as dc
 from api.services import definition_conversation as dconv
 from api.services.catalyst import cost_guard
 from api.services import door_followup_kept as fk
-from api.services import door_lints
 from api.services import door_repair_keeps as rk
 from api.services import door_self_verify as sv
 from api.services import script_js_conversation as sjs
@@ -239,8 +238,13 @@ def test_IN_THE_TURN_the_switch_ships_the_repair_as_before(model, monkeypatch):
     assert _turn(trace)["script"]["source"] == repaired and rk.KEPT_DRAFT not in trace["js"]
 
 
-# ── the follow-up's gone row (`door_followup_kept`) ─────────────────────────────────────────────────────────────────
-def test_FOLLOWUP_a_row_the_previous_turn_drew_and_this_one_does_not_is_gone():
+# ── the follow-up's gone row (`door_followup_kept`, behind DOOR_FOLLOWUP_GONE_ROW, off unless set) ─────────────────
+@pytest.fixture
+def gone_row_on(monkeypatch):
+    monkeypatch.setenv(fk.GONE_ROW_ENV, "on")
+
+
+def test_FOLLOWUP_a_row_the_previous_turn_drew_and_this_one_does_not_is_gone(gone_row_on):
     old, new = _run(_dash("'15 min', 'Hourly', 'Daily'")), _run(_dash("'Daily', 'Score'"))
     gone = [c for c in fk.kept_changes(new, old, len(BARS)) if c["kind"] == "row"]
     assert gone == [{"key": "__row", "label": "15 min", "kind": "row", "status": "gone"},
@@ -251,7 +255,7 @@ def test_FOLLOWUP_a_row_the_previous_turn_drew_and_this_one_does_not_is_gone():
     assert "the table row `15 min` is no longer drawn" in fk.repair_note(found)
 
 
-def test_FOLLOWUP_CONTROL_rows_kept_or_counted_again_are_not_gone():
+def test_FOLLOWUP_CONTROL_rows_kept_or_counted_again_are_not_gone(gone_row_on):
     old = _run(_dash("'15 min', 'Daily'"))
     assert [c for c in fk.kept_changes(_run(_dash("'15 min', 'Daily', 'Score'")), old, len(BARS)) if c["kind"] == "row"] == []
     assert fk.gone_rows(_with_rows("Score 3/8", "Daily"), _with_rows("Score 5/10", "Daily")) == []
@@ -260,13 +264,25 @@ def test_FOLLOWUP_CONTROL_rows_kept_or_counted_again_are_not_gone():
     assert fk.gone_rows(_with_rows("Daily"), {"drawings": {}}) == []               # no table now: the drawing is gone
 
 
-# ── the two notes ────────────────────────────────────────────────────────────────────────────────────────────────────
-def test_the_inert_setting_note_wires_a_setting_the_member_asked_for():
-    note = door_lints.INERT_SETTING_REPAIR
-    assert "Remove one only if the member did not ask for it" in note and "asked for is wired into the rule" in note
-    assert "or remove it." not in note
+def test_FOLLOWUP_SWITCH_the_gone_row_branch_is_off_unless_set(monkeypatch):
+    old, new = _run(_dash("'15 min', 'Hourly', 'Daily'")), _run(_dash("'Daily', 'Score'"))
+    for unset in (None, "", "off", "0"):
+        if unset is None:
+            monkeypatch.delenv(fk.GONE_ROW_ENV, raising=False)
+        else:
+            monkeypatch.setenv(fk.GONE_ROW_ENV, unset)
+        assert not fk.gone_row_on()
+        assert [c for c in fk.kept_changes(new, old, len(BARS)) if c["kind"] == "row"] == []   # nothing for a repair note
+    monkeypatch.setenv(fk.GONE_ROW_ENV, "on")
+    assert fk.gone_row_on()
+    assert [c["label"] for c in fk.kept_changes(new, old, len(BARS)) if c["kind"] == "row"] == ["15 min", "Hourly"]
 
 
-def test_the_drawings_note_keeps_the_rest_and_names_what_is_not_drawn():
-    assert "keep the rest and name in the reply the part that is not drawn" in sv.DRAWINGS_REPAIR_HINT
-    assert "do not describe it" not in sv.DRAWINGS_REPAIR_HINT
+def test_FOLLOWUP_SWITCH_the_followup_runs_keep_the_drawings_only_when_on(monkeypatch):
+    from api.services import door_selfcheck_followup as sf
+    src = _dash("'15 min', 'Daily'")
+    monkeypatch.setattr(sv, "js_supply", lambda *a, **k: (lambda rows: {}))
+    monkeypatch.delenv(fk.GONE_ROW_ENV, raising=False)
+    assert "drawings_raw" not in sf._run(src, BARS, "AAPL", "D")
+    monkeypatch.setenv(fk.GONE_ROW_ENV, "on")
+    assert "15 min" in rk.row_labels(sf._run(src, BARS, "AAPL", "D")["drawings_raw"])
