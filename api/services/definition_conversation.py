@@ -16588,9 +16588,12 @@ JS_STEP_FLAGS = (
     "followup_offer_cut",                              # (2026-12-25) `reply_brief`
     "reply_fidelity_checked",                          # (2026-12-25) `door_reply_wording`
     "last_bar_repaired", "last_bar_said",            # (2026-12-24) `door_last_bar_drawing`
+    "short_line_mended",                               # (2026-12-27) `door_short_line_mend`
+    "size_over_said",                                  # (2026-12-26) `door_trade_sizing.with_over_said`
     "reply_colour_words", "reply_colour_fixed_cut",    # (2026-12-26) `door_reply_colours`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
+    "reply_trade_book", "reply_why",                # (2026-12-22) `door_reply_facts.with_trade_book`, `script_reply.why_reply`
     "threw_repair", "threw_kept_draft", "threw_said",
     "title_kept",
 )

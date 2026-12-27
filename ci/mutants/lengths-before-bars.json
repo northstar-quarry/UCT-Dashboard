@@ -1,0 +1,204 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "ENGINE 159: a length, a session or a zone the script works out before its first bar (hist-check-885 to -891, NYSE:RDDT 1D), and the timeframe a length asks for inside a request, in both languages. Each rule broken once must turn its rail red.",
+  "mutants": [
+    {
+      "id": "LB1",
+      "mutant": "a length the symbol decides has no share to be checked with",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(opts.symbolAtBind === true ? SHARE_BEFORE_A_CHART : undefined) }) }",
+      "to": "(undefined) }) }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "every plot"
+    },
+    {
+      "id": "LB2",
+      "mutant": "what kind of symbol it is stays unsaid at the check",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "...(opts.symbolAtBind === true ? { 'syminfo.type': 'stock' } : {}), ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "equals the lengths it settles to"
+    },
+    {
+      "id": "LB3",
+      "mutant": "a name stepped in a function is read as it was first",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (isLengthChoice(expr, { left: 200 })) steppedDefs.set(slot, { expr, scope })\n",
+      "to": "    if (isLengthChoice(expr, { left: 200 }) && !steppedDefs.has(slot)) steppedDefs.set(slot, { expr, scope })\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "line by line"
+    },
+    {
+      "id": "LB4",
+      "mutant": "a name a block or a loop writes too is followed",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    for (const name of barred) own.delete(name)\n    return own\n",
+      "to": "    return new Set([...own, ...barred])\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "is refused"
+    },
+    {
+      "id": "LB5",
+      "mutant": "a request settles nothing of the timeframe it asks for",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "inRequestValue ? requestedConsts() : settledConsts",
+      "to": "inRequestValue ? {} : settledConsts",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "by its size"
+    },
+    {
+      "id": "LB6",
+      "mutant": "a number is not read out of a text it was printed in",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& (node.args || []).length > 0 && node.args.length < 3 && !node.args.some((a) => a && a.name)) return printedWholeOf(node, scope, depth)",
+      "to": "&& false) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "printed there"
+    },
+    {
+      "id": "LB7",
+      "mutant": "a function's own name in a request is taken for the script's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return here === null || (mainCopies !== null && mainCopies.lookup(name) === here)",
+      "to": "return true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "every plot"
+    },
+    {
+      "id": "LB8",
+      "mutant": "a copy of the script's own line in a request is not known as such",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return here === null || (mainCopies !== null && mainCopies.lookup(name) === here)",
+      "to": "return here === null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "handed to it in a name"
+    },
+    {
+      "id": "LB9",
+      "mutant": "half of 1 on a line of the function is no cut to nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "tree(owner === null ? len : frameSubstitute(len, scope).node)",
+      "to": "tree(len)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "every plot"
+    },
+    {
+      "id": "LB10",
+      "mutant": "a length below nothing is not the stop",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const below = !!read && Number.isInteger(read.value) && read.value < 0",
+      "to": "const below = false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "with -1"
+    },
+    {
+      "id": "LB12",
+      "mutant": "the stop names 0 whatever was given",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "num(none.length)",
+      "to": "num(0)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "with -1"
+    },
+    {
+      "id": "LB13",
+      "mutant": "a table of tables is written out in full",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!writtenOutFits(value, 100)",
+      "to": "!writtenOutFits(value)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "equals the lengths it settles to"
+    },
+    {
+      "id": "LB14",
+      "mutant": "a name whose kind no line says is no text",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (slot !== null && (!slotTy(slot) || isTextTy(slotTy(slot)))",
+      "to": "if (slot !== null && isTextTy(slotTy(slot))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "a zone a switch gives"
+    },
+    {
+      "id": "LB15",
+      "mutant": "a place in a list is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "PART_CALLS.test(node.name) && !isOldIff(node)) return numberOfText(node, scope)",
+      "to": "PART_CALLS.test(node.name) && !isOldIff(node)) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "handed to it in a name"
+    },
+    {
+      "id": "LB16",
+      "mutant": "a settled count beside a request is not written in",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (Number.isInteger(n) && (typed.get(p) || {}).word !== 'float') {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "and one worked out"
+    },
+    {
+      "id": "LB17",
+      "mutant": "a request's length reads the chart's timeframe",
+      "file": "app/src/components/chart/engine/ast/bind.js",
+      "from": "      const inside = timeframeConstsWithin(consts, node.value)\n",
+      "to": "      const inside = consts\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "written there"
+    },
+    {
+      "id": "LB18",
+      "mutant": "so does one merged with the forming period",
+      "file": "app/src/components/chart/engine/ast/bind.js",
+      "from": "['tf', 'tf_live', 'tf_merge', 'ltf']",
+      "to": "['tf', 'tf_live', 'ltf']",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/bindParity.test.js",
+      "expectRed": "tf_merge"
+    },
+    {
+      "id": "LB19",
+      "mutant": "two weeks are not weekly",
+      "file": "app/src/components/chart/engine/ast/bind.js",
+      "from": "/^[0-9]*([SDWM]?)$/",
+      "to": "/^([SDWM]?)$/",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/bindParity.test.js",
+      "expectRed": "2W"
+    },
+    {
+      "id": "LB20",
+      "mutant": "the server's copy reads the chart's timeframe",
+      "file": "api/services/ast_bind.py",
+      "from": "within = timeframe_consts_within(consts, node.get(\"value\"))",
+      "to": "within = consts",
+      "rail": "python -m pytest tests/test_ast_bind_parity.py -q -p no:cacheprovider",
+      "expectRed": "whole_PINNED_tree"
+    },
+    {
+      "id": "LB21",
+      "mutant": "the server's copy forgets the minutes",
+      "file": "api/services/ast_bind.py",
+      "from": "_UNIT_FLAG.get(unit.group(1), \"isintraday\")",
+      "to": "_UNIT_FLAG.get(unit.group(1), \"isdaily\")",
+      "rail": "python -m pytest tests/test_ast_bind_parity.py -q -p no:cacheprovider",
+      "expectRed": "whole_PINNED_tree"
+    },
+    {
+      "id": "LB22",
+      "mutant": "a local read through its lines is written out for ever",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!x.lost && left > 0 && ",
+      "to": "!x.lost && ",
+      "rail": "cd app && NODE_OPTIONS=--max-old-space-size=1500 npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js -t \"for ever\"",
+      "expectRed": "for ever"
+    },
+    {
+      "id": "LB23",
+      "mutant": "a name whose line could not be kept is read again further down",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!x.lost && left > 0",
+      "to": "left > 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/lengthsBeforeBars.test.js",
+      "expectRed": "an average"
+    }
+  ]
+}

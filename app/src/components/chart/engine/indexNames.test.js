@@ -3,9 +3,10 @@
 // ─── INDEXES READ UNDER TRADINGVIEW'S OTHER NAMES ───
 //
 // Which spellings carry the same bars was captured, not assumed (`vw-index-names` on AMEX:SPY 1D, `vw-index-names-own-tf` on 1W,
-// 60 and 5, 2026-12-12; the counts are in `requestWitnesses.json`). `TVC:DJI` is another series and `INDEX:ADVN` another count.
+// 60 and 5, 2026-12-12; the counts are in `requestWitnesses.json`). `TVC:DJI` is another series, and refused; `INDEX:ADVN` another count, read from UCT's own.
 import { describe, it, expect } from 'vitest'
 import { translatePine } from './ast/pine'
+import { breadthSourceNote } from './pineBreadth'
 import { resolveOtherSymbols, fetchableOtherSymbols, witnessRowOf, requestWitnessRows, spellingUnservable, OTHER_SYMBOL_REFUSAL as R } from './otherSymbols'
 
 const docOf = (...lines) => {
@@ -72,11 +73,19 @@ describe('index names', () => {
       expect(r.served).toEqual([])
       expect(r.refused[0].code).toBe(R.WITNESS_TIMEFRAME)
     })
-  it.each([['TVC:DJI', /official close/], ['INDEX:ADVN', /advancing issues/], ['INDEX:DECN', /declining issues/]])('⛔ %s says why it is not the series we hold', (s, why) => {
+  it.each([['TVC:DJI', /official close/]])('⛔ %s says why it is not the series we hold', (s, why) => {
     expect(spellingUnservable(s).reason).toMatch(why)
   })
-  it.each(['TVC:DJI', 'INDEX:ADVN', 'INDEX:DECN'])('⛔ %s refuses by name', (s) => {
+  it.each(['TVC:DJI'])('⛔ %s refuses by name', (s) => {
     expect(witnessRowOf(...s.split(':'))).toBeNull()
     expect(spellingUnservable(s).code).toBe(R.VENUE_FOREIGN)
+  })
+  // (owner, 2026-12-26: a script that reads one of these draws from UCT's own count, and is told so; it was refused by name before)
+  it.each([['INDEX:ADVN', 'ADVN.NY'], ['INDEX:DECN', 'DECL.NY']])('%s is still another count: it reads UCT\'s own, and says whose', (s, ours) => {
+    expect(spellingUnservable(s)).toBeFalsy()
+    const row = witnessRowOf(...s.split(':'))
+    expect(row.kind).toBe('breadth')
+    expect(row.store).toBe(`USI~${ours}`)
+    expect(breadthSourceNote(...s.split(':').reverse())).toMatch(/UCT/)
   })
 })

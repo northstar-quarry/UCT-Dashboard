@@ -8,23 +8,49 @@ vi.mock('../../hooks/usePreferences', () => ({
   parsePref: (raw, fb) => { try { return raw == null ? fb : JSON.parse(raw) } catch { return fb } },
   default: () => ({ prefs: pref.prefs, loading: pref.loading, setPref: pref.setPref }),
 }))
-import FirstRunCard, { ORIENTATION_PREF, FIRST_RUN_NEW, readyBoardNames } from './FirstRunCard'
+import FirstRunCard, { ORIENTATION_PREF, FIRST_RUN_JOBS, FIRST_RUN_SAY } from './FirstRunCard'
 import { STARTER_BOARDS } from './starterBoards'
 import parseCommand from './parseCommand'
-import { BY_CODE } from './functions'
+import readPlain from './plainWords'
+import { toolGroups } from './panels/toolsModel'
 
 beforeEach(() => { pref.prefs = {}; pref.loading = false; pref.setPref = vi.fn() })
 afterEach(cleanup)
 
 describe('first-run orientation', () => {
-  it('shows for a member with no saved board, and its examples run', () => {
+  it('shows for a member with no saved board, as jobs in plain words with no code on any button', () => {
+    render(<FirstRunCard onTry={vi.fn()} />)
+    expect(screen.getByRole('region', { name: 'What do you want to do?' })).toBeTruthy()
+    for (const j of FIRST_RUN_JOBS) expect(screen.getByRole('button', { name: j.say }).textContent).not.toMatch(/\b[A-Z]{3,}\b/)
+  })
+
+  it('every job opens something real: a ready-made board, or a command that opens a tool', () => {
     const onTry = vi.fn()
-    render(<FirstRunCard onTry={onTry} />)
-    expect(screen.getByRole('region', { name: /New to the terminal/ })).toBeTruthy()
-    fireEvent.click(screen.getByTestId('terminal-firstrun-try-NVDA-GP'))
-    expect(onTry).toHaveBeenCalledWith('NVDA GP')
-    fireEvent.click(screen.getByTestId('terminal-firstrun-try-HELP'))
-    expect(onTry).toHaveBeenCalledWith('HELP')
+    const onStarter = vi.fn()
+    render(<FirstRunCard onTry={onTry} onStarter={onStarter} />)
+    for (const j of FIRST_RUN_JOBS) {
+      fireEvent.click(screen.getByRole('button', { name: j.say }))
+      if (j.board) expect(onStarter).toHaveBeenLastCalledWith(STARTER_BOARDS.find((b) => b.id === j.board))
+      else {
+        expect(parseCommand(j.cmd)).toMatchObject({ ok: true, type: 'function' })
+        expect(onTry).toHaveBeenLastCalledWith(j.cmd)
+      }
+    }
+    expect(onStarter.mock.calls.every(([b]) => b)).toBe(true)
+  })
+
+  it('names the box only where the box reads plain words, and each example opens a tool', () => {
+    render(<FirstRunCard />)
+    expect(screen.queryByText(/type it in the box/)).toBeNull()
+    cleanup()
+    const plain = vi.fn()
+    render(<FirstRunCard plain={plain} />)
+    const groups = toolGroups({ auth: { loading: true } })
+    for (const t of FIRST_RUN_SAY) {
+      fireEvent.click(screen.getByRole('button', { name: t }))
+      expect(plain).toHaveBeenLastCalledWith(t)
+      expect(readPlain(t, { groups })?.kind, t).toBe('tool')
+    }
   })
 
   it('dismissing hides it and remembers that on the account', () => {
@@ -48,45 +74,5 @@ describe('first-run orientation', () => {
     pref.loading = true
     render(<FirstRunCard />)
     expect(screen.queryByTestId('terminal-firstrun')).toBeNull()
-  })
-})
-
-describe('first-run orientation: the newer codes', () => {
-  it('names at most four, each a command that opens a registered code', () => {
-    expect(FIRST_RUN_NEW.length).toBeGreaterThan(0)
-    expect(FIRST_RUN_NEW.length).toBeLessThanOrEqual(4)
-    for (const n of FIRST_RUN_NEW) {
-      const p = parseCommand(n.cmd)
-      expect(p.ok && p.type === 'function', n.cmd).toBe(true)
-      expect(BY_CODE[p.code]?.code, n.cmd).toBe(p.code)
-    }
-  })
-
-  it('shows them on one line, each runs as typed, and mentions a list row loading its group', () => {
-    const onTry = vi.fn()
-    render(<FirstRunCard onTry={onTry} />)
-    const line = screen.getByTestId('terminal-firstrun-new')
-    for (const n of FIRST_RUN_NEW) {
-      fireEvent.click(screen.getByTestId(`terminal-firstrun-try-${n.cmd.replace(/\s+/g, '-')}`))
-      expect(onTry).toHaveBeenCalledWith(n.cmd)
-      expect(line.textContent).toContain(n.what)
-    }
-    expect(screen.getByTestId('terminal-firstrun').textContent).toMatch(/click a name in a list/)
-  })
-})
-
-// 2026-11-17: the ready-made boards are the way in that needs no codes, so the card says so.
-describe('first-run orientation: the ready-made boards', () => {
-  it('names every ready-made board from the list itself, and says where the button is', () => {
-    render(<FirstRunCard />)
-    const line = screen.getByTestId('terminal-firstrun-boards')
-    expect(line.textContent).toContain('Boards button')
-    expect(STARTER_BOARDS.length).toBeGreaterThan(0)
-    for (const b of STARTER_BOARDS) expect(line.textContent).toContain(b.name)
-  })
-
-  it('reads the names it is given, in order (a renamed or added board is never described from memory)', () => {
-    expect(readyBoardNames([{ name: 'Alpha' }, { name: 'Beta two' }])).toBe('Alpha, Beta two')
-    expect(readyBoardNames()).toBe(STARTER_BOARDS.map((b) => b.name).join(', '))
   })
 })

@@ -23,7 +23,7 @@ const EVERYWHERE = ['stock.profile', 'stock.earnings', 'stock.compare', 'news.la
 const PAGE_WRITES = {
   screener: ['screener.openSaved', 'screener.saveAs', 'screener.renameSaved', 'screener.duplicateSaved', 'screener.deleteSaved'],
   journal: ['journal.createNote'],
-  terminal: ['terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView'],
+  terminal: ['terminal.runCommand', 'terminal.buildBoard', 'terminal.setPanelView', 'alert.create', 'alert.delete'],     // price alerts: 2026-12-27
 }
 
 describe('surfaces (W2-C1)', () => {
@@ -59,9 +59,9 @@ describe('surfaces (W2-C1)', () => {
     }
   })
 
-  it('chart, widget, layout, drawing and indicator controls stay on /charts', () => {
+  it('chart, widget, layout, drawing and indicator controls stay on /charts (price alerts: the Terminal too)', () => {
     for (const s of PAGES) {
-      const off = names(s).filter(n => /^(chart|widget|layout|drawing|indicator|board|watchlist|alert|volume)\./.test(n))
+      const off = names(s).filter(n => !(s === 'terminal' && /^alert\./.test(n))).filter(n => /^(chart|widget|layout|drawing|indicator|board|watchlist|alert|volume)\./.test(n))
       expect(off, s).toEqual([])
     }
   })

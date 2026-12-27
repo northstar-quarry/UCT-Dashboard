@@ -45,7 +45,8 @@
   "155": "8fa24f8bc0e02364",
   "156": "73cea035e32812e1",
   "157": "7fc026eac48af381",
-  "158": "7fc026eac48af381"
+  "158": "7fc026eac48af381",
+  "159": "9a3e5c2188440249"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -53,8 +54,8 @@
    "refused:pine:function"
   ],
   "committed/4c-nyse-market-breadth-ratio__722410befd.pine": [
-   "refused:pine:request",
-   "refused:pine:request"
+   "2d31be13acf30fb0",
+   "refused:runtime:call-text-state"
   ],
   "committed/72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt.pine": [
    "refused:pine:statement",
@@ -573,8 +574,8 @@
    "refused:runtime:presentation"
   ],
   "committed/mcclellan-indicators__29fdf0235d.pine": [
-   "5d018a7802557c11",
-   "refused:pine:request"
+   "fb214268881bafce",
+   "5ec9792cda37f43a"
   ],
   "committed/mgi-levels-suite__285168ddfb.pine": [
    "refused:pine:no-output",
@@ -898,10 +899,10 @@
   ],
   "committed/strong-start-rvol-dashboard__36140b1cbe.pine": [
    "refused:pine:objects-only",
-   "6854cfa8bc82e992"
+   "2ee5bc47b8b7eb75"
   ],
   "committed/sub__1xYROVYMlX.pine": [
-   "refused:pine:request",
+   "4b301b79ca4de436",
    "refused:pine:request"
   ],
   "committed/supertrend-explorer__V4MsmtCeKs.pine": [
@@ -1034,7 +1035,7 @@
   ],
   "committed/vold-market-breadth__9c5cde9557.pine": [
    "refused:pine:objects-only",
-   "refused:pine:request"
+   "6a1762cad72c2788"
   ],
   "committed/volume-delta-hapharmonic__d5748870fd.pine": [
    "refused:pine:type",

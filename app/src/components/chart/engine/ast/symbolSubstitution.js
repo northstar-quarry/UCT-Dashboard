@@ -18,7 +18,7 @@ import { EVENT_VENUE, eventReadOf } from '../pineEvents.js'
 // ⭐⭐ T4 F1b — a financial read is disclosed as UCT data from company filings, never TradingView's figures
 import { FINANCIAL_SOURCE_NOTE } from '../pineFinancial.js'
 // ⭐⭐ T4 B2 — a `USI:` breadth read is disclosed as UCT breadth data (our own counts), never as TradingView's series
-import { BREADTH_VENUE, isBreadthTicker, breadthSourceNote } from '../pineBreadth.js'
+import { BREADTH_VENUE, isBreadthTicker, breadthSourceNote, breadthNamed } from '../pineBreadth.js'
 
 const CLASSIFICATION_NAMES = CLASSIFICATION_FIELD_NAMES.map((f) => `syminfo.${f}`)
 
@@ -92,6 +92,12 @@ export function otherSymbolSourceNotesFor(otherSymbols) {
     // ⭐⭐ T4 B2 — a breadth spelling: UCT breadth data (our own counts), not the exchange's official figures
     if (spelled && spelled.trim().toUpperCase() === BREADTH_VENUE && isBreadthTicker(ticker)) {
       out.push({ name, note: breadthSourceNote(ticker) })
+      continue
+    }
+    // ⭐ (owner 2026-12-26) and a name UCT's own series stands in for (`INDEX:ADVN`, a bare `ADVN`)
+    const venue = spelled ? spelled.trim().toUpperCase() : ''
+    if (breadthNamed(venue, ticker)) {
+      out.push({ name, note: breadthSourceNote(ticker, venue) })
       continue
     }
     out.push({ name, note: OTHER_SYMBOL_SOURCE_NOTE(name) })

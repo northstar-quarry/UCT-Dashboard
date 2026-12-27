@@ -53,6 +53,25 @@ def test_a_series_is_offered_only_once_its_history_is_held():
     assert bh.held() == [{"key": k, "rule": bh.rules()[k], "last": "2026-12-23"}]
 
 
+def test_rows_stored_by_an_older_runner_are_never_read_as_the_column():
+    """An older runner did not know a total: under the up-volume rule it stored how many stocks rose (1,236)."""
+    from api.services import breadth_custom_store as cs, pine_breadth as pb
+    k = bh.key_of("NYSE:UVOL")
+    bcd.put(k, [("2026-12-22", 1005.0), ("2026-12-23", 1236.0)], "history")
+    bcd.set_status(k, bh.rules()[k], "done", None, "2026-12-22", "2026-12-23")
+    assert bh.daily("NYSE:UVOL") == (["2026-12-22", "2026-12-23"], [1005.0, 1236.0])
+    with cs.reading() as c:
+        path = c.execute("PRAGMA database_list").fetchone()[2]
+    import sqlite3
+    with sqlite3.connect(path) as w:
+        assert w.execute("UPDATE metric_basis SET basis=1 WHERE rule_key=?", (k,)).rowcount == 1
+    assert bh.daily("NYSE:UVOL") == ([], [])
+    with pytest.raises(RuntimeError, match="no history is held"):
+        pb.fetch_rows("nyse", "up_volume")
+    bcd.set_status(k, bh.rules()[k], "building", None, "2026-12-22", "2026-12-23")
+    assert bh.daily("NYSE:UVOL") == ([], [])
+
+
 def test_a_formula_may_read_a_column_only_once_it_is_held():
     from api.services import formula_data_reads_uct as fr
     assert "history is not built yet" in fr.unserved_now("SP500:A50")

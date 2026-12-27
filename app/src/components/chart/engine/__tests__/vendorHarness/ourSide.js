@@ -635,6 +635,8 @@ export function otherSymbolSupply(def, capture) {
       secondary.set(storeTickerOf(ticker), { bars: [], status: 'no_data' })
       notes.push(`other symbol ${ticker}: no committed capture of ${ticker} at ${capture.timeframe} — `
         + 'the vendor bars (and listing) this read would need')
+      // (owner 2026-12-26) a breadth name is drawn from UCT's own counts: with none recorded beside the capture there is nothing to compare
+      if (row && row.kind === 'breadth') unrecorded.push(`other symbol ${ticker}: UCT breadth rows (${row.store}) were not recorded beside this capture`)
     }
   }
   // ⭐ RS RATING L12 PR 2 (U-DAILY) — this chart symbol's own daily rows, for a run that reads them above an intraday

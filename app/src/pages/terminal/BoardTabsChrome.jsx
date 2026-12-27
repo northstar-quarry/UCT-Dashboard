@@ -22,7 +22,7 @@ import Select from '../../components/ui/Select'
 import UIcon from '../../components/ui/UIcon'
 import { DENSITIES, DENSITY_LABELS, PANEL_COUNTS, boardSnapshot, renameBoard } from './boardModel'
 import { arrangementOf, arrangementsFor } from './boardLayout'
-import { FUNCTIONS, FUNCTION_GROUPS, flagOn } from './functions'
+import { matchTools, toolGroups } from './panels/toolsModel'
 import { STARTER_BOARDS } from './starterBoards'
 import { defaultStockBoard } from './stockBoards'
 import { stockBoardRefusal, stockTicker } from './stockBoardModel'
@@ -35,48 +35,40 @@ import styles from './BoardTabsChrome.module.css'
 
 /** What a ready-made board says under its name (the brief's words). */
 export const UCT_BOARD_LINE = 'A UCT board, yours to change'
-export const BOX_PLACEHOLDER = 'Search a ticker or a tool, or type a code'
+export const BOX_PLACEHOLDER = 'Type a ticker, or what you want to find out'
 /** Stamped on <html> while the tabs chrome is mounted (the voice orb's stylesheet, FloatingOrb.module.css, reads it). */
 export const BOTTOM_BOX_ATTR = 'data-terminal-bottom-box'
 
 const isReadyMade = (tab) => !!tab && (tab.kind === 'starter' || tab.kind === 'stock')
 
 /**
- * "Add a block": every tool, plain name first and its code as a small grey shortcut, grouped as
- * the registry groups them, with a filter box. Read from `functions.js`, never a second list.
- * A tool this account does not have is left out once the sign-in payload has arrived.
+ * "Add a block": every tool, plain name first and its code as a small grey shortcut, grouped by what a
+ * trader wants to find out, with a filter box. The TOOLS page's own list and search (panels/toolsModel.js),
+ * so a tool has one name in both places. A tool this account does not have is left out once the sign-in
+ * payload has arrived.
  */
 export function ToolsList({ auth = null, onPick }) {
   const [q, setQ] = useState('')
   const uid = useId()
-  const flagsKnown = !(auth?.loading || auth?.authTransient)
-  const needle = q.trim().toLowerCase()
-  const groups = useMemo(() => FUNCTION_GROUPS.map((g) => ({
-    g,
-    fns: FUNCTIONS.filter((f) => {
-      if (f.group !== g) return false
-      const variants = [f.market, f.ticker].filter(Boolean)
-      if (flagsKnown && variants.length && !variants.some((v) => !v.flag || flagOn(auth, v.flag))) return false
-      return !needle || f.label.toLowerCase().includes(needle) || f.code.toLowerCase().includes(needle)
-    }),
-  })).filter((x) => x.fns.length), [auth, flagsKnown, needle])
+  const all = useMemo(() => toolGroups({ auth }), [auth])
+  const groups = useMemo(() => matchTools(all, q), [all, q])
   return (
     <div className={styles.tools} data-testid="terminal-tools">
       <label className={styles.fieldLabel} htmlFor={`${uid}-filter`}>Find a tool</label>
       <Input id={`${uid}-filter`} type="search" className={styles.field} value={q} onChange={(e) => setQ(e.target.value)}
-        placeholder="Type a name or a code" autoComplete="off" data-testid="terminal-tools-filter" />
+        placeholder="Try short interest, earnings or breakout" autoComplete="off" data-testid="terminal-tools-filter" />
       {groups.length === 0 && (
         <p className={styles.note} role="status" data-testid="terminal-tools-empty">No tool matches “{q.trim()}”.</p>
       )}
-      {groups.map(({ g, fns }, gi) => (
-        <section key={g} aria-labelledby={`${uid}-g${gi}`}>
-          <h3 id={`${uid}-g${gi}`} className={styles.groupHead}>{g}</h3>
+      {groups.map(({ group, tools }, gi) => (
+        <section key={group} aria-labelledby={`${uid}-g${gi}`}>
+          <h3 id={`${uid}-g${gi}`} className={styles.groupHead}>{group}</h3>
           <ul className={styles.list}>
-            {fns.map((f) => (
-              <li key={f.code}>
-                <button type="button" className={styles.row} onClick={() => onPick?.(f.code)} data-testid={`terminal-tool-${f.code}`}>
-                  <span className={styles.rowName}>{f.label}</span>
-                  <span className={styles.rowCode}>{f.code}</span>
+            {tools.map((t) => (
+              <li key={t.code}>
+                <button type="button" className={styles.row} onClick={() => onPick?.(t.code)} data-testid={`terminal-tool-${t.code}`}>
+                  <span className={styles.rowName}>{t.name}{t.about ? <small className={styles.rowAbout}>{t.about}</small> : null}</span>
+                  <span className={styles.rowCode}>{t.code}</span>
                 </button>
               </li>
             ))}

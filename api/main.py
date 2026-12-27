@@ -8999,7 +8999,7 @@ async def lifespan(app: FastAPI):
                     breadth_putcall_backfill.fill()
                 except Exception as _e:
                     logging.getLogger(__name__).warning("[putcall-backfill] failed: %s", _e)
-                try:      # Cboe's TOTAL ratio, a series of its own (`CBOE:PCC`)
+                try:      # Cboe's TOTAL ratio and those of two kinds, series of their own (`CBOE:PCC`, `:PCCE`, `:PCCI`)
                     from api.services.market_indicators import cboe_store
                     logging.getLogger(__name__).info("[total-putcall] %s", cboe_store.fill_put_call())
                 except Exception as _e:

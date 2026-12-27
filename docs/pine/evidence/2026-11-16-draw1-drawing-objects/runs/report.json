@@ -1,40 +1,40 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1948,
-   "admitted": 1777,
-   "runtimeLane": 1107,
-   "hostLane": 484,
-   "refused": 186,
+   "scripts": 1956,
+   "admitted": 1785,
+   "runtimeLane": 1118,
+   "hostLane": 486,
+   "refused": 181,
    "coreOnly": 99
   },
   "committed": {
    "scripts": 266,
    "admitted": 247,
-   "runtimeLane": 131,
-   "hostLane": 66,
-   "refused": 50,
+   "runtimeLane": 134,
+   "hostLane": 67,
+   "refused": 46,
    "coreOnly": 4
   },
   "reference": {
    "scripts": 271,
    "admitted": 260,
-   "runtimeLane": 108,
-   "hostLane": 117,
-   "refused": 35,
+   "runtimeLane": 111,
+   "hostLane": 116,
+   "refused": 33,
    "coreOnly": 7
   },
   "builtin": {
    "scripts": 142,
    "admitted": 139,
    "runtimeLane": 52,
-   "hostLane": 78,
-   "refused": 9,
+   "hostLane": 79,
+   "refused": 8,
    "coreOnly": 30
   }
  },
  "populationSizes": {
-  "capture": 1948,
+  "capture": 1956,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -13297,6 +13297,54 @@
    ]
   },
   {
+   "capture": "hist-check-866-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-single",
+    "history-expr",
+    "realtime-state",
+    "request-other",
+    "tuple-destructure"
+   ]
+  },
+  {
+   "capture": "hist-check-867-rddt-1d-2026-12-26",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "history-expr",
+    "request-other",
+    "tuple-destructure"
+   ]
+  },
+  {
+   "capture": "hist-check-868-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "request-other"
+   ]
+  },
+  {
+   "capture": "hist-check-869-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "realtime-state",
+    "request-other"
+   ]
+  },
+  {
    "capture": "hist-check-87-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -13306,6 +13354,28 @@
     "if-block",
     "obj:label",
     "realtime-state"
+   ]
+  },
+  {
+   "capture": "hist-check-870-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "realtime-state",
+    "request-other"
+   ]
+  },
+  {
+   "capture": "hist-check-871-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "request-other",
+    "ternary"
    ]
   },
   {
@@ -13447,6 +13517,40 @@
     "core",
     "if-block",
     "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-885-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "method-call",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-886-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "switch",
     "ternary"
    ]
   },
@@ -15982,7 +16086,7 @@
   },
   {
    "capture": "open-interest-suite-aggregated-by-leviathan-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -16013,7 +16117,7 @@
   },
   {
    "capture": "open-interest-suite-aggregated-by-leviathan-spy-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -19508,7 +19612,7 @@
   },
   {
    "capture": "sub-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -19522,7 +19626,7 @@
   },
   {
    "capture": "sub-spy-1d-2026-11-15",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -20100,8 +20204,8 @@
   },
   {
    "capture": "swing-points-and-liquidity-by-leviathan-rddt-1d-2026-11-15",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -20127,8 +20231,8 @@
   },
   {
    "capture": "swing-points-and-liquidity-by-leviathan-spy-1d-2026-11-15",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -28144,9 +28248,9 @@
   },
   {
    "key": "committed:open-interest-profile-fixed-range-by-leviathan__875691ab51",
-   "lane": null,
-   "guard": "pine:input-kind",
-   "declined": "runtime:request",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "collections:array",
     "core",
@@ -29751,7 +29855,7 @@
   },
   {
    "key": "reference:fibonacci-extention-retracment-pivot-points-by-dgt__smOGfR6p3n",
-   "lane": "host",
+   "lane": "runtime",
    "guard": null,
    "declined": null,
    "caps": [
@@ -30865,9 +30969,9 @@
   },
   {
    "key": "reference:mtf-order-block-finder__ce13bf1b46",
-   "lane": null,
-   "guard": "pine:reassign",
-   "declined": "runtime:history-dynamic-offset",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "collections:array",
     "compound-assign",
@@ -32016,9 +32120,9 @@
   },
   {
    "key": "reference:supertrendrange-by-dgt__jDAxwdo5u7",
-   "lane": null,
-   "guard": "pine:state",
-   "declined": "runtime:request",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -33450,9 +33554,9 @@
   },
   {
    "key": "builtin:cumulative-volume-index__Cumulative1V",
-   "lane": null,
-   "guard": "pine:request",
-   "declined": "runtime:request",
+   "lane": "host",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "request-other",
@@ -34523,7 +34627,7 @@
    "key": "builtin:technical-ratings__Technical1Ra",
    "lane": null,
    "guard": "pine:tuple",
-   "declined": "runtime:statement",
+   "declined": "runtime:request",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -37132,7 +37236,7 @@
   },
   {
    "key": "committed:open-interest-suite-aggregated-by-leviathan__44b150b3df",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "collections:matrix",
@@ -38020,7 +38124,7 @@
   },
   {
    "key": "committed:sub__1xYROVYMlX",
-   "lane": null,
+   "lane": "host",
    "caps": [
     "core",
     "if-block",
@@ -38215,7 +38319,7 @@
   },
   {
    "key": "committed:swing-points-and-liquidity-by-leviathan__919c1fd9c6",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "compound-assign",

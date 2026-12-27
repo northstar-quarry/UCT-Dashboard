@@ -26,7 +26,7 @@ import {
 } from './otherSymbols'
 import {
   BREADTH_SPELLINGS, BREADTH_ALIASES, BREADTH_DAILY_ALIGNMENT, BREADTH_DATA_WORDS, breadthWitnessRow, breadthKeyOf,
-  BREADTH_DAILY_WITNESS, BREADTH_DIVERGENCE,
+  BREADTH_DAILY_WITNESS, BREADTH_DIVERGENCE, BREADTH_RULING, BREADTH_NAMES, breadthSourceNote, breadthNamed,
   isBreadthKey,
 } from './pineBreadth'
 import { SERIES_UNKNOWN_BEFORE_FIRST, SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE } from './ast/interpret'
@@ -94,6 +94,7 @@ describe('B2 R1 — the witness rows: one per served spelling and alias, each th
       const landed = BREADTH_DAILY_WITNESS.spellings.includes(k.slice(4))
       expect(v.witness, k).toBe(landed ? BREADTH_DAILY_WITNESS.witness : '')
       expect(v.captured, k).toBe(landed ? '2026-11-22' : '')
+      expect(v.ruled, k).toBe(landed ? undefined : BREADTH_RULING) // (owner 2026-12-26)
     }
     expect([...BREADTH_DAILY_WITNESS.spellings].sort()).toEqual(['ADD', 'ADVN.NQ', 'ADVN.NY', 'DECL.NQ', 'DECL.NY', 'UNCH.NY'])
     // ⛔ an alias is never witnessed by W-B1: TradingView answers it as another series
@@ -115,39 +116,95 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
       .toEqual([{ ticker: 'ADVN.NY', spellings: ['USI'] }])
   })
 
-  it('a served spelling whose capture has not landed is refused by its capture row (Q-T4-B1)', () => {
-    for (const t of ['UNCH.NQ', 'ADDQ', 'ADV', 'DECL', 'ADVQ', 'DECLQ']) {
+  it('a spelling no capture witnesses is served by the owner\'s ruling of 2026-12-26; with neither it is refused by its capture row (Q-T4-B1)', () => {
+    const unwitnessed = ['UNCH.NQ', 'ADDQ', 'ADV', 'DECL', 'ADVQ', 'DECLQ', 'HIGN', 'LOWN', 'HIGQ', 'LOWQ']
+    for (const t of unwitnessed) expect(staticallyUnservable(t, 'USI'), t).toBeFalsy()
+    // CONTROL: the row without its ruling
+    setRequestWitnessRows(Object.fromEntries(Object.entries(WITNESSES.rows).map(([k, v]) => [k, v && v.kind === 'breadth' ? { ...v, ruled: undefined } : v])))
+    for (const t of unwitnessed) {
       const why = staticallyUnservable(t, 'USI')
       expect(why, t).toMatchObject({ code: R.WITNESS_PENDING })
       expect(why.reason).toMatch(/Q-T4-B1/)
     }
+    setRequestWitnessRows(null)
     // ⭐ W-B1 landed: the six it witnessed are not refused from the spelling
     for (const t of BREADTH_DAILY_WITNESS.spellings) expect(staticallyUnservable(t, 'USI'), t).toBeFalsy()
   })
 
   it('volume, TICK / TRIN: not held; another exchange; any other USI series; a spread', () => {
-    for (const t of ['UVOL', 'DVOL', 'UVOLQ', 'DVOLQ', 'TVOL', 'TVOLQ']) {
+    for (const t of ['UPVOL.AM', 'DNVOL.AX', 'UPVOL.DJ', 'UVOLA']) {
       expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_NOT_HELD })
       expect(spellingUnservable(`USI:${t}`).reason).toMatch(/VOLUME/)
     }
     expect(spellingUnservable('USI:TICK')).toMatchObject({ code: R.BREADTH_NOT_HELD })
-    for (const t of ['ADVN.AM', 'ADVN.US', 'ADVN.DJ', 'ADVN.AX', 'DECL.AM', 'ADVA', 'DECLA']) {
+    for (const t of ['ADVN.AM', 'ADVN.DJ', 'ADVN.AX', 'DECL.AM', 'ADVA', 'DECLA']) {
       expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_EXCHANGE })
     }
-    for (const t of ['PCC', 'PC', 'OVSPX']) expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_UNKNOWN })
+    for (const t of ['PC', 'OVSPX']) expect(spellingUnservable(`USI:${t}`), t).toMatchObject({ code: R.BREADTH_UNKNOWN })
     const spread = '(USI:ADVN.NY - USI:DECL.NY) / (USI:UNCH.NY + 1)'
     expect(spellingUnservable(spread)).toMatchObject({ code: R.BREADTH_SPREAD })
     expect(spellingUnservable(spread).reason).toMatch(/read each with its own `request.security`/)
     expect(spellingUnservable('USI:ADVN.NY-USI:DECL.NY')).toMatchObject({ code: R.BREADTH_SPREAD })
   })
 
-  it('the bare legacy spellings keep the bare refusal (whether TradingView maps them waits on U17/U18)', () => {
-    expect(staticallyUnservable('ADVN', '')).toMatchObject({ code: R.BARE })
-    expect(staticallyUnservable('DECN', '')).toMatchObject({ code: R.BARE })
+  it('⭐ (owner 2026-12-26) volume and the shares above an average say what they are, and that only the close is held', () => {
+    const v = breadthSourceNote('UVOL')
+    expect(v).toMatch(/the shares traded that session in NYSE-listed operating companies .* that closed up,/)
+    expect(v).toMatch(/holds each session's close only/)
+    const s = breadthSourceNote('S5FI', 'INDEX')
+    expect(s).toMatch(/`INDEX:S5FI`.*UCT breadth data.*the S&P 500's members that day whose price is above their own 50-day/)
+    expect(breadthSourceNote('SKTW', 'INDEX')).toMatch(/the S&P 500's technology members that day .*their own 20-day/)
+    expect(breadthSourceNote('MMTH', 'INDEX')).not.toMatch(/close only/) // a stored series holds its own open, high and low
+    // Cboe's ratios are Cboe's own figures, and are said to be
+    expect(breadthSourceNote('PCC')).toBe('This script reads `USI:PCC`. It uses the put/call ratio Cboe publishes for all options (index, fund and '
+      + 'stock), one value for each session. `USI:PCC` holds each session\'s close only; its open, high and low read `na`.')
+    expect(breadthSourceNote('PCCE')).toMatch(/for stock and fund options, one value/)
+    expect(breadthSourceNote('PCCI')).toMatch(/for index options, one value/)
+    for (const t of ['PCC', 'PCCE', 'PCCI']) expect(spellingUnservable(`USI:${t}`), t).toBeFalsy()
+    expect(breadthNamed('', 'DVOL'), 'a listed fund').toBe(null)
+    expect(breadthNamed('INDEX', 'NVLD')).toBe('NVLD')
+  })
+
+  it('⭐ (measured 2026-12-27) a name says how TradingView\'s own figure sits beside ours, and one quoted in millions is in millions', () => {
+    expect(BREADTH_SPELLINGS.NVLU.metric).toBe('up_volume_m')
+    expect(breadthSourceNote('NVLU', 'INDEX')).toMatch(/that closed up, in millions,/)
+    expect(breadthSourceNote('UVOL')).toMatch(/only those traded on the NYSE itself, about a quarter as many/)
+    for (const [t, v] of [['UVOLQ', 'USI'], ['UPVOL.US', 'USI'], ['NVLU', 'INDEX']]) expect(breadthSourceNote(t, v), t).not.toMatch(/a quarter as many/)
+    expect(breadthSourceNote('ADVN', 'INDEX')).toMatch(/typically within 1% of each other/)
+    expect(breadthSourceNote('ADVN.NY')).not.toMatch(/within 1%/)
+    expect(breadthSourceNote('NYHL', 'INDEX')).toMatch(/does not follow the new highs and lows/)
+  })
+
+  it('⭐ (owner 2026-12-26) a name our own series stands in for reads that series: bare, under INDEX, in one string or two', () => {
+    for (const [name, base] of Object.entries(BREADTH_NAMES)) {
+      const [v, t] = name.includes(':') ? name.split(':') : ['', name]
+      expect(breadthNamed(v, t), name).toBe(base)
+      expect(Object.hasOwn(BREADTH_SPELLINGS, base), name).toBe(true)
+      expect(spellingUnservable(name), name).toBeFalsy()
+      const { def } = docOf(pine([`plot(request.security("${name}", "D", close))`]))
+      expect(fetchableOtherSymbols(def), name).toEqual([`USI~${base}`])
+      expect(breadthReadsOf(def), name).toEqual({ spellings: [name], words: BREADTH_DATA_WORDS })
+    }
+    expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVN"), "D", close))'])).def)).toEqual(['USI~ADVN.NY'])
+    expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("USI", "DECL.NQ"), "D", close))'])).def)).toEqual(['USI~DECL.NQ'])
+    // ⛔ CONTROLS: the listings ADV and ADD keep their own bars; TradingView's combined count and an unheld name are not read
+    for (const t of ['ADV', 'ADD']) expect(breadthNamed('', t), t).toBe(null)
+    expect(spellingUnservable('INDEX:ADVT')).toBeTruthy()
+    expect(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVT"), "D", close))'])).t.otherSymbols || []).toEqual([])
+  })
+
+  it('⭐ the member is told whose count it is, by the name the script wrote', () => {
+    const [{ name, note }] = otherSymbolSourceNotesFor([{ ticker: 'ADVN', spellings: ['INDEX'] }])
+    expect(name).toBe('INDEX:ADVN')
+    expect(note).toContain('This script reads `INDEX:ADVN`')
+    expect(note).toContain(BREADTH_DATA_WORDS)
+    expect(otherSymbolSourceNotesFor([{ ticker: 'ADVN', spellings: [''] }])[0].note).toContain('This script reads `ADVN`')
+    expect(otherSymbolSourceNotesFor([{ ticker: 'HIGN', spellings: ['INDEX'] }])[0].note).toContain('traded above their 52-week high')
   })
 
   it('a pending read is never fetched', () => {
-    // (UNCH.NQ: not in W-B1's probe, still pending; ADVN.NY is witnessed since 2026-11-22)
+    // (a row with neither a capture nor the ruling)
+    setRequestWitnessRows({ ...WITNESSES.rows, 'USI:UNCH.NQ': { ...WITNESSES.rows['USI:UNCH.NQ'], ruled: undefined } })
     const { def } = docOf(pine(['plot(request.security("USI:UNCH.NQ", "D", close))']))
     expect(fetchableOtherSymbols(def)).toEqual([])
     // CONTROL: the witnessed spelling is fetched, under its breadth key
