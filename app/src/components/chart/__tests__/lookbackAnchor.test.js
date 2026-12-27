@@ -21,8 +21,7 @@
 // axis, plus every pane below Volume's top edge, plus the inset.
 
 import { describe, it, expect } from 'vitest'
-import { lookbackBottomFor, lookbackTight, chromePlan, PANE_SEPARATOR_PX as SEP, TIGHT_PANE_PX } from '../chromeGeometry'
-import { badgeRowPx } from '../badgeScale'
+import { lookbackBottomFor, lookbackTight, lookbackOverPrice, chromePlan, PANE_SEPARATOR_PX as SEP, TIGHT_PANE_PX, LOOKBACK_INSET_PX } from '../chromeGeometry'
 
 const AXIS = 28
 const INSET = 6
@@ -84,14 +83,22 @@ describe('⭐⭐ with a separate Volume pane, the bar rides Volume’s top edge'
   })
 })
 
-describe('⭐ in Price\'s pane the bar stands above the events\' badges (2026-12-26)', () => {
+// ⭐ OWNER 2026-12-27: the bar sits right on Volume's border in every case, never lifted over the events' badges (it
+// floated ~23 px up). Where it is over Price's pane, the badges it would cover step up instead (earningsBadgePrimitive
+// `avoid`, told by StockChart when `lookbackOverPrice`).
+describe('⭐ the bar stays on Volume\'s border; the badges under it step aside (2026-12-27)', () => {
   const plan = (paneHeights, priceIndex, volumeIndex, paneWidth) => chromePlan({ paneHeights, priceIndex, volumeIndex, timeAxisHeight: AXIS, separatorPx: SEP, paneWidth })
-  it('PRICE / VOLUME: up by exactly the badges\' row, and the legend gives way by as much', () => {
+  it('PRICE / VOLUME: the pane width (the badges\' size) moves nothing, flush on the border', () => {
     for (const [h, w] of [[500, 1200], [180, 460]]) {
-      const before = plan([h, 150], 0, 1), now = plan([h, 150], 0, 1, w)
-      expect(now.lookbackBottom - before.lookbackBottom).toBe(badgeRowPx(w, h))
-      expect(before.collapseThresholdPx - now.collapseThresholdPx).toBe(badgeRowPx(w, h))
+      expect(plan([h, 150], 0, 1, w)).toEqual(plan([h, 150], 0, 1))
+      expect(plan([h, 150], 0, 1, w).lookbackBottom).toBe(150 + AXIS + LOOKBACK_INSET_PX)
     }
+  })
+  it('the badges step aside only where the bar is over Price\'s pane', () => {
+    expect(lookbackOverPrice({ paneHeights: [500, 150], priceIndex: 0, volumeIndex: 1 })).toBe(true)
+    expect(lookbackOverPrice({ paneHeights: [650], priceIndex: 0, volumeIndex: null })).toBe(true)
+    expect(lookbackOverPrice({ paneHeights: [420, 90, 150], priceIndex: 0, volumeIndex: 2 })).toBe(false)
+    expect(lookbackOverPrice({ paneHeights: [90, 420], priceIndex: 1, volumeIndex: null })).toBe(false)
   })
   it('a short pane is a tight one, and only where the bar is in it', () => {
     const tight = (paneHeights, priceIndex, volumeIndex) => lookbackTight({ paneHeights, priceIndex, volumeIndex, paneWidth: 460 })
@@ -101,8 +108,8 @@ describe('⭐ in Price\'s pane the bar stands above the events\' badges (2026-12
     expect(tight([200, 90, 150], 0, 2)).toBe(false)
     expect(tight([], 0, null)).toBe(false)
   })
-  it('one pane alone: the badges are at the bottom of it too', () => {
-    expect(plan([650], 0, null, 1200).lookbackBottom).toBe(FALLBACK + badgeRowPx(1200, 650))
+  it('one pane alone: the workspace-bottom fallback, not lifted', () => {
+    expect(plan([650], 0, null, 1200).lookbackBottom).toBe(FALLBACK)
   })
   it('over another pane, where there are no badges, it stays where it was', () => {
     expect(plan([420, 90, 150], 0, 2, 1200)).toEqual(plan([420, 90, 150], 0, 2))
@@ -139,7 +146,7 @@ describe('⭐ the whole chrome plan agrees', () => {
   it('chromePlan routes the lookback through the same rule', () => {
     const heights = [420, 150, 90]
     const plan = chromePlan({ paneHeights: heights, priceIndex: 0, volumeIndex: 1, timeAxisHeight: AXIS })
-    expect(plan.lookbackBottom).toBe(at(heights, 1))
+    expect(plan.lookbackBottom).toBe(lookbackBottomFor({ paneHeights: heights, volumeIndex: 1, timeAxisHeight: AXIS, separatorPx: SEP }, LOOKBACK_INSET_PX))
     // …and Price-owned chrome is untouched by it.
     expect(plan.priceTop).toBe(0)
     expect(plan.priceHeight).toBe(420)

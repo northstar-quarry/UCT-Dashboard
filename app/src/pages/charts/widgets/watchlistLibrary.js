@@ -5,7 +5,7 @@
 import { reloadNativeWidgets } from '../../../lib/nativeBridge'
 import useSWR, { mutate as swrMutate } from 'swr'
 import { writeListIntoCaches } from '../../../lib/watchlistCache'
-import { useFlagged } from '../../../hooks/useFlagged'
+import { useFlagged, FLAGGED_LIST_LABEL } from '../../../hooks/useFlagged'
 import { aliasKey } from '../../watchlist/communityPick'
 import { PREBUILT_DIRECTORY_URL, PICKER_MY_LISTS_URL } from '../../watchlist/prebuiltDirectory'
 
@@ -65,7 +65,7 @@ export const flaggedPick = (label) => ({ key: 'flagged', name: label, tab: 'mine
  * real 8-name list (the same rule as Today's "My watchlist" card, #5547 `primaryWatchlist`). `null` = wait: the
  * member's lists have not loaded yet, and opening Flagged now would be the empty list this exists to avoid.
  */
-export function openingListPick({ last = null, flagged = [], myLists, flaggedLabel = 'Flagged' } = {}) {
+export function openingListPick({ last = null, flagged = [], myLists, flaggedLabel = FLAGGED_LIST_LABEL } = {}) {
   if (last && last.key && last.key !== 'flagged') return last
   if (Array.isArray(flagged) && flagged.length > 0) return flaggedPick(flaggedLabel)
   if (myLists === undefined) return null
@@ -82,7 +82,7 @@ export function useWatchlistLibrary(query = '', enabled = true) {
   const { data: prebuiltLists } = useSWR(enabled ? PREBUILT_DIRECTORY_URL : null, libraryFetcher)
   const q = String(query || '').trim().toLowerCase()
   const match = (name) => !q || String(name || '').toLowerCase().includes(q)
-  const flaggedLabel = flaggedName || 'Flagged'
+  const flaggedLabel = flaggedName || FLAGGED_LIST_LABEL
   // The admin account OWNS every prebuilt list, so the owner's own fetch returns the UCT
   // names as "his" — they have their own tab; My Lists is for lists a person curates.
   const mine = (Array.isArray(myLists) ? myLists : []).filter((wl) => !wl?.is_prebuilt && match(wl.name))

@@ -16,6 +16,7 @@ import UIcon from '../../../components/ui/UIcon'
 import railStyles from './LibraryRail.module.css'
 import { useUctControlsSlot } from '../uctHeaderSlot'
 import { WidgetDoorContext } from '../widgetDoors'
+import { FLAGGED_LIST_LABEL, isAutoFlaggedName } from '../../../hooks/useFlagged'
 
 // Default column layout for a prebuilt (curated UCT) list. Prebuilt lists ALWAYS open in
 // their default columns and NEVER persist edits (ephemeralCols) — a curated list is a fixed
@@ -385,7 +386,7 @@ export default function WatchlistWidget({ color, opts, onOptsChange }) {
       <ListPane
         watchKey={watchKey}
         // Flagged's title is the signed-in person's own label (owner 11-15), never a saved name
-        pickName={watchKey === 'flagged' && uctFrame ? lib.flaggedLabel : (opts?.watchName || null)}
+        pickName={watchKey === 'flagged' ? (uctFrame ? lib.flaggedLabel : (isAutoFlaggedName(opts?.watchName) || !opts?.watchName ? FLAGGED_LIST_LABEL : opts.watchName)) : (opts?.watchName || null)}
         onExitPick={exitPick}
         uctFrame={uctFrame}
         railShown={railShown}

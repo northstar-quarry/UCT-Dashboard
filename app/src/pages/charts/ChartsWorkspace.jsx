@@ -1131,10 +1131,12 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   useLayoutEffect(() => {
     const el = bodyRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
+    // ⭐ (owner 2026-12-27) The board's layer (`.boardSlotPinned`) covers the body edge to edge with NO padding, so the
+    // rows fill the body's whole height. Subtracting the body's 6px padding here left 12px of dead space under the bottom
+    // row (above the taskbar) while the top sat tight: the bottom margin must equal the top one (just the gutter).
     const measure = () => {
-      const bodyPad = merged ? 0 : BODY_PAD
-      setRowHeight(computeRowHeight(el.clientHeight))
-      setGridWidth(el.clientWidth - bodyPad * 2)
+      setRowHeight(rowHeightFor(el.clientHeight, merged, gridGap, 0))
+      setGridWidth(el.clientWidth)
     }
     if (awayLive) return
     measure()
@@ -1143,7 +1145,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     return () => ro.disconnect()
     // boardHidden: the body is not rendered while hidden, so returning has to measure it again.
     // (2026-11-30) kept behind another page (the layer route keep): not observed; the return measures again
-  }, [computeRowHeight, merged, boardHidden, awayLive])
+  }, [gridGap, merged, boardHidden, awayLive])
 
   // While hidden, keys typed on the page in the main window are not the desk's (deskKeyGate.js).
   // (2026-11-30) so are keys typed on another page while the layer route keep holds this workspace behind it

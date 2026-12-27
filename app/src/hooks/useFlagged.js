@@ -109,6 +109,12 @@ export function __resetFlaggedSyncForTests() {
   _flushAgain = false
 }
 
+/** The Flagged list's name wherever it is shown (owner 2026-12-27: "Flagged List", never the member's own name). */
+export const FLAGGED_LIST_LABEL = 'Flagged List'
+/** A name the app made for the Flagged list, not one the member chose: "Flagged", "Flagged List", and the legacy
+ *  "Flagged (<anyone's name>)" — matched by shape, since a stored legacy name need not match today's display name. */
+export const isAutoFlaggedName = (name) => /^\s*flagged(\s+list)?(\s*\(.*\))?\s*$/i.test(String(name || ''))
+
 export function useFlagged() {
   const [flagged, setFlagged] = useState(read)
   const [isShared, setIsShared] = useState(false)
@@ -188,8 +194,7 @@ export function useFlagged() {
       // Auto-generated names (the plain "Flagged", or the legacy "Flagged (Name)"
       // some accounts still have stored) are treated as "no custom name" → the UI
       // shows a clean "Flagged". Only a genuinely user-chosen name is surfaced.
-      const autoNames = ['Flagged', `Flagged (${user.display_name || 'You'})`]
-      if (data.name && !autoNames.includes(data.name)) {
+      if (data.name && !isAutoFlaggedName(data.name)) {
         setFlaggedName(data.name)
       }
     })
