@@ -28,7 +28,7 @@ import parseCommand, { normalizeInput } from './parseCommand'
 import { applyArgs } from './args'
 import { URL_OWNING_PANELS, panelNameFor } from './panels'
 import {
-  PANEL_COUNTS, applyChannelSym, isCompatChannel, normalizeLayout, normalizeView, panelChannel,
+  PANEL_COUNTS, applyChannelSym, isCompatChannel, normalizeLayout, normalizeView, panelBeside, panelChannel,
   panelSym, serializeLayout, setCount, setPanelView,
 } from './boardModel'
 import { ARRANGEMENTS, arrangementOf, arrangementsFor, setArrangement } from './boardLayout'
@@ -149,6 +149,21 @@ function steadyIds(before, after) {
   }) }
 }
 
+/**
+ * Pure: a command that names no panel, on a board of several. With room, it opens in a NEW panel beside the focused one, so there is
+ * nothing to ask: no panel is covered, and a stock the board is not already on stays in the new panel alone (its group, which the
+ * other panels follow, is not moved). A full board has no such place, so it is asked back (`full`). A refusal is the placement's own.
+ */
+export function placeInNew(layout, syms, text, { auth = null } = {}) {
+  const cmd = parseCommand(normalizeInput(plain(text)), { aliases: {} })
+  const had = panelBeside(layout, layout.focus)
+  if (!had.added) return { ok: false, full: true }
+  const to = steadyIds(layout, had.layout)
+  const linked = panelSym(to.panels[had.index], syms)
+  const r = placeCommand(to, syms, text, had.index, { auth, link: cmd.ok && cmd.sym && cmd.sym !== linked ? 'own' : 'follow' })
+  return r.ok ? { ...r, index: had.index } : r
+}
+
 /** Pure: a whole board build. → { ok, layout, groups, lines } | { ok: false, error } */
 export function planBoard(layout, syms, { count = null, arrangement = null, panels = null } = {}, { auth = null } = {}) {
   let next = layout
@@ -249,7 +264,13 @@ export function buildTerminalPageHost({ read, save, setGroupSym, location, navig
           const { layout, syms, auth } = now()
           const base = serial ? normalizeLayout(JSON.parse(serial)) : layout
           if (!base) return { ok: false, error: 'The Terminal board has not loaded yet.' }
-          // AUDIT #3108 (a): no panel named on a board of several → ask which, never the focused one in silence
+          // AUDIT #3108 (a): no panel named on a board of several → a new panel when there is room, else ask which: never the
+          // focused one in silence
+          if (panel == null && base.count > 1) {
+            const n = placeInNew(base, { ...syms, ...groups }, text, { auth })
+            if (n.ok) return { ...n, serial: serializeLayout(n.layout), line: `Opened ${n.text} in a new panel ${n.index + 1}; every other panel stayed as it was` }
+            if (!n.full) return n
+          }
           if (panel == null && base.count > 1) return { ok: false, ask: true, error: askWhichPanel(base, { ...syms, ...groups }, `should ${plain(text) || 'it'} go in`) }
           const at = panel == null ? 0 : panel - 1
           const r = placeCommand(base, { ...syms, ...groups }, text, at, { auth })
