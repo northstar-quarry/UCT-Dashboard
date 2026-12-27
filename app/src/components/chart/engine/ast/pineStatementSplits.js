@@ -50,6 +50,7 @@ function pushOfAnArm(h, name) {
   return [[made, { ...last[0], kind: 'punct', value: '=' }, ...last], [...h.slice(0, h.length - 1 - last.length), made, h[h.length - 1]]]
 }
 
+const GROUPS_AFTER = new Set(['and', 'or', 'not'])
 const word = (t) => (t && t.kind === 'ident' ? String(t.value) : null)
 const isField = (t) => /^\w+(\.\w+)+$/.test(word(t) || '')
 const CHAIN = new Set(['else'])
@@ -105,8 +106,14 @@ function choiceOf(toks) {
   return null
 }
 /** Is a drawing made inside a call that is not the drawing's own (`Zone.new(edge = line.new(…))`)? */
-const drawsInside = (toks) => toks.some((t, i) => i > 0 && word(t) !== null && DRAWS.test(word(t)) && isP(toks[i + 1], '('))
-  && !(DRAWS.test(word(toks[0]) || '') && isP(toks[1], '('))
+const drawsInside = (toks) => {
+  const calls = [] // each open bracket: is it a call's? (`(high > low ? label.new(…) : na)` only groups)
+  return toks.some((t, i) => {
+    if (t.kind === 'punct' && OPEN.has(t.value)) calls.push(t.value === '(' && word(toks[i - 1]) !== null && !GROUPS_AFTER.has(word(toks[i - 1])))
+    else if (t.kind === 'punct' && SHUT.has(t.value)) calls.pop()
+    return word(t) !== null && DRAWS.test(word(t)) && isP(toks[i + 1], '(') && calls.includes(true)
+  })
+}
 /** `x := c ? a : b` with such an arm, as the `if` it is: the lines, or null. */
 function ifOfAChoice(st) {
   const h = st.header || []

@@ -483,8 +483,8 @@
       "id": "RV55",
       "mutant": "an arm the symbol leaves out is asked for its history",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "if (taken !== null) { armHistoryGuard(",
-      "to": "if (false) { armHistoryGuard(",
+      "from": "const taken = fixedTestOf(node.test, scope)\n      if (taken !== null) {",
+      "to": "const taken = null\n      if (taken !== null) {",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "leaves out keeps nothing"
     },
@@ -685,6 +685,24 @@
       "to": "if (member === 0) {\n        fixed.set(p, { type: 'name', name: member",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "is fixed for a call, in the value of a list too"
+    },
+    {
+      "id": "RV78",
+      "mutant": "a choice the run holds fixed is read only where its arm can run",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return split || !held }",
+      "to": "return true }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoVendorParity.test.js",
+      "expectRed": "THE RUN COMPLETES"
+    },
+    {
+      "id": "RV79",
+      "mutant": "a bracket that only groups is taken for a call holding the drawing",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "calls.push(t.value === '(' && word(toks[i - 1]) !== null && !GROUPS_AFTER.has(word(toks[i - 1])))",
+      "to": "calls.push(true)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/l4cArmDrawing.test.js",
+      "expectRed": "inside another arm"
     }
   ]
 }

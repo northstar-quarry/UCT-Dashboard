@@ -5399,8 +5399,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     // ⭐ ENGINE 159 — an arm the settings or the symbol leave out keeps no history: only the one taken is asked (`syminfo.type == "futures" ? … : …`)
     if (deep && node.type === 'ternary' && !atObjectDoor && (lexArmHistory(node.yes) || lexArmHistory(node.no))) {
+      // (where the run itself holds the test fixed, the arm taken says how it is read: `barstate.isconfirmed ? ta.pivothigh(…) : na` anywhere)
+      const seen = r4CulpritSeen
+      let held = false
+      try { held = invariantTest(node.test, scope) } catch { held = false }
+      r4CulpritSeen = seen
       const taken = fixedTestOf(node.test, scope)
-      if (taken !== null) { armHistoryGuard(taken ? node.yes : node.no, scope, true, d + 1, opaque); return true }
+      if (taken !== null) { const split = armHistoryGuard(taken ? node.yes : node.no, scope, true, d + 1, opaque); return split || !held }
     }
     let split = own()
     if (!deep) return split
