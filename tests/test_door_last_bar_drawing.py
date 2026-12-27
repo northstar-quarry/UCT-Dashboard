@@ -147,6 +147,8 @@ def test_the_repair_names_the_drawing_and_the_reason_and_the_sentence_is_plain_a
 def test_only_the_doors_check_keeps_the_ids(monkeypatch):
     from api.services import door_in_view
     rows = [{"kind": "label", "id": "now"}, {"kind": "line", "id": 7}]
+    # another test in the same process may have left the door's watch on in this context: state it, do not assume it
+    monkeypatch.setattr(door_in_view, "watching", lambda: False)
     assert L.alive_ids(rows) is None                                # an alert's or a scan's run: nothing kept
     monkeypatch.setattr(door_in_view, "watching", lambda: True)
     assert L.alive_ids(rows) == ["7", "now"]
