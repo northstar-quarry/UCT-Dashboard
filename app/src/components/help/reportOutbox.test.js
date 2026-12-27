@@ -102,8 +102,15 @@ describe('sendReport: one POST of the words', () => {
     expect(await sendReport(report())).toEqual({ line: TOO_MANY_LINE })
     server({ words: () => json({ detail: 'That message is too long' }, 400) })
     expect(await sendReport(report())).toEqual({ line: 'That message is too long.' })
-    server({ words: () => json({}, 401) })
+    server({ words: () => json({}, 403) })
     expect(await sendReport(report())).toEqual({ line: FAILED })
+  })
+
+  // 2026-12-26: "It didn’t send. Try again." sent a signed-out member to press Send over and over
+  it('signed out (401): it says so, says the words are kept, and is not tried again by itself', async () => {
+    const calls = server({ words: () => json({ detail: 'Not authenticated' }, 401) })
+    expect(await sendReport(report())).toEqual({ line: 'You are signed out. Sign in again, then press Send. Your words are kept.' })
+    expect(calls.words).toHaveLength(1)
   })
 })
 

@@ -10,6 +10,7 @@ import { setPlaceDetail } from '../../lib/places'
 import { resetTrail } from '../../lib/reportTrail'
 import ReportPanel from './ReportPanel'
 import { getDraft, resetDrafts, setDraft } from './reportDraft'
+import { setReplyTime } from './replyTime'
 import { narrow, restoreWindow, wide } from './testing/reportWindow'
 
 /** A bar a chart menu reported, from the fixture the bar words are held to (docs/test-data/bar-report-words.json). */
@@ -41,6 +42,7 @@ beforeEach(() => {
   setPlaceDetail(null)
   wide()
   window.history.pushState({}, '', '/charts')
+  setReplyTime(null)       // nothing asks how long a reply takes: a held fetch here holds the report alone
   globalThis.fetch = vi.fn(async () => sent())
 })
 afterEach(() => {

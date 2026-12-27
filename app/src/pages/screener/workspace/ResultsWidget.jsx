@@ -301,7 +301,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const rows = opts.rows || 'line', marks = useStockMarks()
   const list = {
     table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
-    cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
+    cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} fact={paneProps.structures?.fact} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
       onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
     rows, head: false, logos, spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }

@@ -4,10 +4,11 @@ import UIcon from '../../../components/ui/UIcon'
 import s from '../focus/board/Board.module.css'
 import css from './Table.module.css'
 import { LINE_COLS, lineWidth } from './lineColumns'
+import { FACT_HEAD } from '../focus/rowFact'
 
 const LEAST = 44 // what an edge leaves of Setup
 
-export default function LineHead({ sort, widths, shape, onSort, onWidths, onChoose, choosing, addRef }) {
+export default function LineHead({ sort, widths, shape, fact, onSort, onWidths, onChoose, choosing, addRef }) {
   // While an edge is dragged only the list's own style changes; the width is kept when it is let go.
   const grab = (e, key, dir) => {
     if (e.button !== 0) return
@@ -40,13 +41,14 @@ export default function LineHead({ sort, widths, shape, onSort, onWidths, onChoo
     )
   }
   return (
-    <div className={`${s.cols} ${s.rLine} ${css.lineHead}`} role="group" aria-label="Columns of the list" onKeyDown={e => e.stopPropagation()}
+    <div className={`${s.cols} ${s.rLine} ${css.lineHead}`} data-near={fact ? '' : undefined} role="group" aria-label="Columns of the list" onKeyDown={e => e.stopPropagation()}
       // touch-menu: "+" opens the same panel
       onContextMenu={e => { e.preventDefault(); onChoose() }}>
       <span className={s.cRadar} />{shape.place && <span className={s.cPlace} />}{shape.logos && <span className={s.cLogo} />}
       {col('ticker')}
-      <span className={`${s.cSetup} ${css.lineSetup}`} data-setup="">Setup
+      <span className={`${s.cSetup} ${css.lineSetup}`} data-setup=""><span className={s.cSetupText}>Setup</span>
         <button ref={addRef} type="button" className={css.lineAdd} aria-label="Add a column" title="Add a column" aria-haspopup="dialog" aria-expanded={choosing} onClick={onChoose}><UIcon name="plus" size={11} gold={false} /></button>
+        {fact && <span className={s.cNear}>{FACT_HEAD[fact]}</span>}
       </span>
       {shape.spark && <span className={s.cSpark} />}
       {col('rs_rank')}{col('chg_pct_1d')}{col('price')}

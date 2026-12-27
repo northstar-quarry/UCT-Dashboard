@@ -23,6 +23,16 @@ const FAQS = [
   { id: 'chart-slow', topic: 'charts', q: 'Charts feel slow', keywords: 'chart slow lag loading', a: 'Close the widgets you are not using.' },
   { id: 'billing', topic: 'billing', q: 'How do I change my card?', keywords: 'billing payment card', a: 'Open Settings, then Billing.' },
 ]
+/** An answer that points at a page, as the Support page's Quick Answers do. */
+const LINKED = {
+  id: 'billing-where', topic: 'billing', q: 'Where do I change my card?', keywords: 'billing payment card change',
+  a: (
+    <span>
+      Open <a href="/settings">Settings</a>, then Billing. The <a href="https://example.com/guide" target="_blank" rel="noreferrer">guide</a> has
+      pictures, or <a href="mailto:m@local.dev">write to us</a>.
+    </span>
+  ),
+}
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const sent = () => json({ id: 'r_1', public_no: 1042, kind: 'problem', status_word: 'Sent', created: 1_766_500_000 })
 const box = () => screen.getByRole('textbox')
@@ -187,6 +197,63 @@ describe('reading one', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(posts()).toEqual([])
     expect(getDraft('problem')).toBeNull()
+  })
+
+  // 2026-12-26: on a phone the panel is a sheet over the whole page, so a link that changed the page behind it looked
+  // like a link that did nothing.
+  describe('a link inside an answer', () => {
+    async function openLinked(props = {}) {
+      ans.list = [LINKED]
+      const onClose = vi.fn()
+      render(<ReportPanel kind="question" answers onClose={onClose} {...props} />)
+      type('Where do I change my billing card')
+      const region = await shown()
+      fireEvent.click(within(region).getByRole('button', { name: 'Where do I change my card?' }))
+      const link = (name) => {
+        const el = within(region).getByRole('link', { name })
+        el.addEventListener('click', (e) => e.preventDefault())      // jsdom would try to navigate; the app's router does this too
+        return el
+      }
+      return { onClose, link, region }
+    }
+
+    it.each([['the desktop card', () => wide()], ['the phone sheet', () => narrow()]])('%s: a plain press closes the panel, keeps the words as a draft, and sends nothing', async (_name, shape) => {
+      shape()
+      const { onClose, link } = await openLinked()
+      fireEvent.click(link('Settings'))
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(getDraft('question').text).toBe('Where do I change my billing card')
+      expect(posts()).toEqual([])
+      expect(ans.votes).toEqual([])                       // following a link is not "That answered it"
+    })
+
+    it('a press meant for a new tab or window leaves the panel where it is', async () => {
+      const { onClose, link } = await openLinked()
+      const settings = link('Settings')
+      fireEvent.click(settings, { ctrlKey: true })
+      fireEvent.click(settings, { metaKey: true })
+      fireEvent.click(settings, { shiftKey: true })
+      fireEvent.click(settings, { altKey: true })
+      fireEvent.click(settings, { button: 1 })
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('a link that opens somewhere else by itself (a new tab, an email) leaves it too', async () => {
+      const { onClose, link } = await openLinked()
+      fireEvent.click(link('guide'))
+      fireEvent.click(link('write to us'))
+      expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('a press on the answer\'s words, or on "That answered it", is not a link', async () => {
+      const { onClose, region } = await openLinked()
+      fireEvent.click(region.querySelector('[data-report-answer-text]'))
+      expect(onClose).not.toHaveBeenCalled()
+      fireEvent.click(within(region).getByRole('button', { name: 'That answered it' }))
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(ans.votes).toEqual(['billing-where'])
+      expect(getDraft('question')).toBeNull()             // answered: nothing is kept
+    })
   })
 
   it('Send ignores them: the report goes as written', async () => {

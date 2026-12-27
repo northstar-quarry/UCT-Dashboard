@@ -558,17 +558,27 @@ def test_bad_or_huge_context_never_blocks_a_report(env, monkeypatch):
     assert (kept["board"], kept["page"]["name"]) == ("a" + chr(0xFFFD) + "b", "x" + chr(0xFFFD) + "y")
 
     # Far more than we keep: every list is cut to its count, every text to its length, and the whole to 8192 bytes.
+    # (2026-12-26: it is several times what is kept and still under the door's own cap. The report panel sends a
+    # few thousand bytes: twelve indicators, eight visits, eight failed requests.)
     long_path = "/" + "1/" * 400
     huge = {
-        "page": {"path": long_path, "name": "n" * 9000}, "symbol": "NVDA", "board": "b" * 9000,
-        "indicators": [chr(0x1F600) * 100] * 50,
-        "trail": [{"path": long_path, "at": n} for n in range(60)],
-        "failed": [{"path": long_path, "status": 500, "at": n} for n in range(60)],
-        "nobody asked for this": "x" * 100_000,
+        "page": {"path": long_path, "name": "n" * 2000}, "symbol": "NVDA", "board": "b" * 2000,
+        "indicators": [chr(0x1F600) * 100] * 16,
+        "trail": [{"path": long_path, "at": n} for n in range(15)],
+        "failed": [{"path": long_path, "status": 500, "at": n} for n in range(15)],
+        "nobody asked for this": "x" * 5_000,
     }
     limiter.reset()
     big = _send(env.client, "It froze, and here is everything", n=52, context=huge)
     assert big.status_code == 200, big.text
+    assert 4 * report_context.MAX_CLIENT_BYTES < len(big.request.content) < auth_router.SUPPORT_BODY_MAX_BYTES
+    # Past the door's cap the body is not read at all (tests/test_support_finish.py): a sentence, and no report.
+    limiter.reset()
+    reports = _count("support_tickets")
+    over = _send(env.client, "It froze, and here is far too much", n=53,
+                 context={**huge, "nobody asked for this": "x" * 100_000})
+    assert (over.status_code, over.json()["detail"]) == (413, auth_router.SUPPORT_BODY_TOO_LARGE)
+    assert _count("support_tickets") == reports
     row = _context_row(big.json()["id"])
     stored = json.loads(row["client_json"])
     assert len(row["client_json"].encode("utf-8")) <= report_context.MAX_CLIENT_BYTES == 8192

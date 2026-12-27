@@ -2740,22 +2740,33 @@ def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
     return {"ok": True}
 
 
+def _categories_for_runner() -> dict:
+    """Today's sector / industry / theme of every stock, as the runner reads them."""
+    from api.services import breadth_custom as bc
+    m = bc._static_meta()
+    return {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
+                                          for t, r in (m["rows"] or {}).items()}}
+
+
 @router.get("/api/breadth-monitor/custom/internal/queue")
-async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55),
+async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55), basis: int = 1,
                                             _auth: None = Depends(require_push_secret)):
     """The breadth runner's history backfill: the metrics waiting for a history, and (meta=1, when there are any)
     today's categories. `wait` = hold the request up to that many seconds until something is queued (checked each
-    second), so a new column starts at once. PUSH_SECRET-gated (a service credential, never a member)."""
+    second), so a new column starts at once. `basis` = how the asking runner builds (`breadth_custom_store.BASIS`; one that
+    does not say is an older one). PUSH_SECRET-gated (a service credential, never a member)."""
     import asyncio
     from api.services import breadth_custom as bc
     from api.services import breadth_custom_daily as bcd
     from api.services import web_roles as _web_roles
-    rules = await asyncio.to_thread(bcd.queued)
+    from api.services import breadth_house
+    await asyncio.to_thread(breadth_house.ensure)          # the site's own columns, queued once per process
+    rules = await asyncio.to_thread(bcd.queued, basis=basis)
     deadline = time.monotonic() + wait
     # a deploy's shutdown signal ends the wait (web_roles.long_poll_should_end): the runner asks the new container
     while not rules and time.monotonic() < deadline and not _web_roles.long_poll_should_end():
         await asyncio.sleep(1.0)
-        rules = await asyncio.to_thread(bcd.queued)
+        rules = await asyncio.to_thread(bcd.queued, basis=basis)
     # one at a time (owner 2026-12-07): the runner asks again after each, so a column kept meanwhile goes next
     rules = rules[:1]
     out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in rules]}
@@ -2764,10 +2775,24 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
         if w.get("scan"):                        # (owner 2026-12-09) the scan itself, to re-run on each past day
             item["scan"] = await asyncio.to_thread(_scan_for_runner, w)
     if meta and rules:
-        m = await asyncio.to_thread(bc._static_meta)
-        out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
-                                                     for t, r in (m["rows"] or {}).items()}}
+        out["meta"] = await asyncio.to_thread(_categories_for_runner)
     return out
+
+
+@router.get("/api/breadth-monitor/custom/internal/index-members")
+def get_breadth_custom_internal_index_members(_auth: None = Depends(require_push_secret)):
+    """Today's index members and every recorded change, for the runner's past days. PUSH_SECRET-gated."""
+    from api.services import index_history
+    return {"ok": True, "indexes": index_history.payload()}
+
+
+@router.get("/api/breadth-monitor/custom/internal/house")
+def get_breadth_custom_internal_house(_auth: None = Depends(require_push_secret)):
+    """The site's own columns and the last session each holds, for the runner to carry on. PUSH_SECRET-gated."""
+    from api.services import breadth_custom_daily as bcd, breadth_house
+    bcd.requeue_restated()
+    rows = breadth_house.held()
+    return {"ok": True, "rules": rows, "meta": _categories_for_runner() if rows else {}}
 
 
 def _scan_for_runner(w: dict) -> "dict | None":
@@ -2809,7 +2834,8 @@ async def post_breadth_custom_internal_history(request: Request, _auth: None = D
     state = body.get("state")
     if state in ("running", "done", "failed", "today"):
         bcd.set_status(key, bcd.rule_of(key) or {}, state, body.get("reason"),
-                       body.get("first") or st.get("first"), body.get("last") or st.get("last"))
+                       body.get("first") or st.get("first"), body.get("last") or st.get("last"),
+                       basis=int(body.get("basis") or 1))
     return {"ok": True, "stored": len(rows)}
 
 
@@ -3008,9 +3034,7 @@ async def get_breadth_custom_internal_drill_queue(meta: int = 0, wait: int = Que
     out = {"ok": True, "requests": [{"key": k, "date": d, "rule": r} for k, d, r in got]}
     # the categories (~70 KB) only for a rule that reads a sector / industry / theme
     if meta and any(bc.uses_categories(r) for _, _, r in got):
-        m = await asyncio.to_thread(bc._static_meta)
-        out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
-                                                     for t, r in (m["rows"] or {}).items()}}
+        out["meta"] = await asyncio.to_thread(_categories_for_runner)
     return out
 
 
