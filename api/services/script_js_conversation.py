@@ -2703,6 +2703,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             source, name, one_name = door_one_name.one(prior, written, source, name, NAME_MAX_CHARS)
             if one_name:
                 trace["js"]["one_name"] = one_name
+            # ⭐⭐ (2026-12-27, set n N042) a level line drawn one bar long that would only be SAID is given its length,
+            # with no call, before the program is said; kept only when it runs clean (`door_short_line_mend`). Read from
+            # the run this turn already made of it (a title kept in step changes no drawing)
+            if source and not held:
+                from api.services import door_short_line_mend   # noqa: PLC0415 -- read where it is used
+                source = door_short_line_mend.kept(answer, source, verdicts.get(source) or verdicts.get(written),
+                                                   verified, program_check, message, asked_before, trace["js"])
             # ⭐⭐ (frontier F040) a reply the DOOR writes says what the program draws (never a bare canned line); the
             # build's estimates and what it does not do follow it like any reply's (`with_not_built`)
             # ⭐⭐ (2026-12-07, empty-reply class) ONE cheap reply-only call while the turn has room (`script_reply`);

@@ -200,6 +200,7 @@ def test_THE_TURN_a_repair_that_leaves_the_dash_ships_with_no_line_and_no_second
 def test_THE_TURN_with_no_call_left_the_build_ships_with_one_line(model, bars, monkeypatch):  # noqa: F811
     monkeypatch.setattr(dconv, "soft_repair_fits", lambda *a, **k: False)
     monkeypatch.setattr(dconv, "another_call_fits", lambda *a, **k: False)
+    monkeypatch.setenv("DOOR_SHORT_LINE_MEND", "off")   # (2026-12-27) the line where the mend is off or cannot be made
     trace = {}
     out = _turn(model, monkeypatch, [STUB], trace=trace)
     assert out["ok"] and out["script"]["source"] == STUB and len(model["messages"]) == 1

@@ -265,7 +265,7 @@ export function registerAlertCapabilities() {
   // ── alert.list (QUERY) ──
   registerCapability({
     name: 'alert.list',
-    surfaces: ['charts'],
+    surfaces: ['charts', 'terminal'],
     target: 'alertLibrary', query: true,
     summary: 'Show the member\'s price alerts from UCT\'s real alert list: which are active, which went off (and when). Use this (disposition apply) for "show my alerts", "do I have an alert on NVDA?", "which alerts went off today?".',
     hints: 'target = the ref of the alertLibrary entry. symbol: one ticker to filter by, or null. status: active | triggered | all, or null (= all). '
@@ -313,7 +313,7 @@ export function registerAlertCapabilities() {
   // ── alert.create ──
   registerCapability({
     name: 'alert.create',
-    surfaces: ['charts'],
+    surfaces: ['charts', 'terminal'],
     target: 'alertLibrary',
     risk: 'confirm',
     createsResource: true,
@@ -381,7 +381,7 @@ export function registerAlertCapabilities() {
   // ── alert.delete ──
   registerCapability({
     name: 'alert.delete',
-    surfaces: ['charts'],
+    surfaces: ['charts', 'terminal'],
     target: 'alert',
     risk: 'confirm', reversible: false,
     summary: 'Delete one of the member\'s price alerts (permanent — UCT cannot restore a deleted alert).',

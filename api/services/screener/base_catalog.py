@@ -896,6 +896,7 @@ _WEINSTEIN = "weinstein_secrets"   # "Secrets for Profiting in Bull and Bear Mar
 MA_WEEKS = 30            # sourced
 BREAKOUT_VOL_MULT = 2.0  # sourced (form A) -- see the conflict recorded below
 VOL_AVG_WEEKS = 4        # sourced -- "the average for the previous month"
+WEEK_SESSIONS = 5        # uct -- how long "a week" of volume is, see `_session_week_volumes`
 
 
 def _iso_week_key(t):
@@ -942,13 +943,27 @@ def _weekly_closes(bars) -> list:
     return [seen[k] for k in sorted(seen)]
 
 
-def _weekly_volumes(bars) -> list:
-    """Summed volume per ISO week, oldest first."""
-    agg = {}
-    for b in bars:
-        k = _iso_week_key(b["t"])
-        agg[k] = agg.get(k, 0) + (b.get("v") or 0)
-    return [agg[k] for k in sorted(agg)]
+def _session_week_volumes(bars, weeks: int) -> list:
+    """Summed volume of the last `weeks` runs of five sessions, oldest first,
+    counted back from the newest bar. [] when the series is too short.
+
+    ⛔⛔ SESSIONS, NOT CALENDAR WEEKS. This used to sum by ISO week, so the newest
+    entry was the week SO FAR held against four finished ones. Measured over 250
+    sessions and 2,249 liquid stocks to 2026-12-24, the breakout below then named
+    0.2 stocks on an average Monday, 1.0 / 2.7 / 7.2 on Tuesday to Thursday and
+    18.5 on Friday, and every Friday name was gone by Monday. A holiday week had
+    the same fault in miniature. Five sessions against the twenty before them
+    names 16.1 / 16.4 / 16.2 / 15.8 / 16.0.
+
+    ⚠️ NOT "volume per session this week". That evens out the counts too, but it
+    guesses a week from its first day: a quarter of its Monday names still held
+    when the week finished.
+    """
+    n = WEEK_SESSIONS
+    if len(bars) < n * weeks:
+        return []
+    vols = [b.get("v") or 0 for b in bars[-n * weeks:]]
+    return [sum(vols[i:i + n]) for i in range(0, n * weeks, n)]
 
 
 def _ma_state(bars):
@@ -963,7 +978,11 @@ def _ma_state(bars):
 
 def _detect_stage2_breakout(ctx) -> bool:
     """Above a non-declining 30-week MA, clearing the last swing high, on a
-    week of expanded volume."""
+    week of expanded volume.
+
+    The swing high is read LAST: finding it is the dear step (~8 ms), and few
+    stocks get past the volume test.
+    """
     st = _ma_state(ctx.bars)
     if st is None:
         return False
@@ -977,15 +996,15 @@ def _detect_stage2_breakout(ctx) -> bool:
     if ma < ma_prev:
         return False
 
-    highs = [sw for sw in ctx.swings if sw["type"] == "high"]
-    if not highs or close <= highs[-1]["price"]:
+    wv = _session_week_volumes(ctx.bars, VOL_AVG_WEEKS + 1)
+    if not wv:
+        return False
+    base = sum(wv[:-1]) / VOL_AVG_WEEKS
+    if base <= 0 or wv[-1] < BREAKOUT_VOL_MULT * base:
         return False
 
-    wv = _weekly_volumes(ctx.bars)
-    if len(wv) < VOL_AVG_WEEKS + 1:
-        return False
-    base = sum(wv[-VOL_AVG_WEEKS - 1:-1]) / VOL_AVG_WEEKS
-    return base > 0 and wv[-1] >= BREAKOUT_VOL_MULT * base
+    highs = [sw for sw in ctx.swings if sw["type"] == "high"]
+    return bool(highs) and close > highs[-1]["price"]
 
 
 def _detect_stage4_breakdown(ctx) -> bool:
@@ -1048,6 +1067,13 @@ STAGE2_BREAKOUT = Structure(
                        "implement the one-week spike; the rest are NOT averaged."),
             value="form-a-only", origin="uct", confidence="high"),
         Criterion(
+            condition=("The week is the last five sessions, held against the "
+                       "twenty before them. The source reads finished calendar "
+                       "weeks; on any other day that would hold part of a week "
+                       "against full ones."),
+            value="last 5 sessions vs the 20 before",
+            origin="uct", confidence="high"),
+        Criterion(
             condition="Minimum weeks spent under the resistance",
             value=None,
             quote=("The longer the time spent below the resistance, the more "
@@ -1063,12 +1089,14 @@ STAGE2_BREAKOUT = Structure(
             missing="No percentage extension is published."),
     ),
     detect=_detect_stage2_breakout,
-    #: 21 of 3,541 (0.59%) -- `thin`, and correct. A FRESH Stage 2
+    #: 0.60% -- `thin`, and correct: 12 to 30 stocks of about 3,680 on each of
+    #: the ten sessions to 2026-12-24 (the calendar-week reading it replaced
+    #: gave 0 to 31 over the same ten, by weekday). A FRESH Stage 2
     #: breakout is a single-week event: the volume spike, the swing-high
     #: clearance and the non-declining MA have to coincide on the one
     #: week being read. Compare Stage 4 below at 7.94%, which is a STATE
     #: rather than an event and is correspondingly common.
-    coverage_pct=0.59,
+    coverage_pct=0.60,
 )
 
 STAGE4_BREAKDOWN = Structure(

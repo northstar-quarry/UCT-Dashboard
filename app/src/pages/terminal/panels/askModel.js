@@ -1,5 +1,6 @@
 // ASK, the pure half: which stock an answer is about, and which of the Terminal's own tools show the same thing.
 import { resolveCashtags } from '../../../lib/tickerResolver'
+import { SAID } from '../plainWords'
 
 export const ASK_EXAMPLES = Object.freeze([
   'What moved the market today?',
@@ -31,17 +32,6 @@ export function askedStock({ q = '', answer = '' } = {}) {
   for (const [sym, n] of seen) { total += n; if (!best || n > best[1]) best = [sym, n] }
   return best && best[1] * 2 >= total ? best[0] : null
 }
-
-/** What a trader calls a thing, where the registry's own words do not say it that way. Longest words win. */
-const SAID = Object.freeze({
-  'move on earnings': ['ERX', 'EXMV'], 'moves on earnings': ['ERX', 'EXMV'], 'earnings move': ['ERX', 'EXMV'], 'report next': ['ERN', 'CAL'], 'next report': ['ERN'],
-  'reports earnings': ['CAL', 'ERNS'], 'earnings this week': ['CAL', 'ERNS'], 'moved the market': ['FRONT', 'MOST'], 'market today': ['FRONT', 'BRD'],
-  'why is': ['MOVE'], 'why did': ['MOVE'], 'moving today': ['MOVE', 'MOST'], 'highest short interest': ['SHRTS'], 'short interest': ['SHINT', 'SHRTS'],
-  'market cap': ['CAP'], 'sectors are': ['SCTR', 'RRG'], sectors: ['SCTR', 'RRG'], sector: ['SCTR'], themes: ['TROT', 'THMS'], breadth: ['BRD'],
-  insiders: ['INS', 'PPL'], insider: ['INS', 'PPL'], analysts: ['ANR', 'UPDG'], upgrades: ['UPDG'], 'price target': ['ANR'], 'options flow': ['FLWL', 'FLOW'],
-  revenue: ['FA', 'EE'], margins: ['FA'], valuation: ['METR', 'FA'], 'p/e': ['METR'], competitors: ['PEER'], peers: ['PEER'], dividend: ['CACT', 'DVD'],
-  'interest rates': ['RATES', 'FED'], inflation: ['ECON'], unemployment: ['ECON'], bitcoin: ['COINS'], 'dark pool': ['DP'], gamma: ['GEX'], seasonality: ['SEAS', 'SEASB'],
-})
 
 /**
  * Up to `limit` of the Terminal's own tools for a question: `[{ code, name, command }]`. Only tools this account can open (`groups`

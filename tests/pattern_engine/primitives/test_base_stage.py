@@ -1,6 +1,8 @@
 """Weinstein stage structures — and the asymmetry most implementations miss."""
 import datetime as dt
 
+import pytest
+
 from api.services.screener import base_catalog as bc
 from api.services.screener import bases
 
@@ -44,9 +46,17 @@ def test_weekly_closes_takes_the_LAST_close_of_each_iso_week():
     assert wc == [14.0, 24.0]
 
 
-def test_weekly_volumes_SUM_within_the_week():
-    bars = _series([10.0] * 10, vols=[100] * 5 + [200] * 5)
-    assert bc._weekly_volumes(bars) == [500, 1000]
+def test_a_week_of_volume_is_five_sessions_counted_back_from_the_newest():
+    """Whatever weekday the series ends on, the newest week is a full one."""
+    vols = [100] * 5 + [200] * 5 + [300] * 2          # ends on a Tuesday
+    bars = _series([10.0] * 12, vols=vols)
+    assert bc._session_week_volumes(bars, 2) == [100 * 3 + 200 * 2, 200 * 3 + 300 * 2]
+
+
+def test_a_week_of_volume_refuses_a_series_that_cannot_fill_it():
+    bars = _series([10.0] * 24)
+    assert bc._session_week_volumes(bars, 5) == []
+    assert len(bc._session_week_volumes(_series([10.0] * 25), 5)) == 5
 
 
 def test_a_zero_close_is_skipped_not_treated_as_a_price():
@@ -117,6 +127,92 @@ def test_a_stage2_breakout_WITHOUT_volume_expansion_is_refused():
     assert box.detect(_ctx(flat_volume)) is False
 
 
+def _breakout(weekday, vols=(3_000_000,) * 5, skip=()):
+    """A long rise, a pullback that leaves a swing high, then five sessions back
+    above it carrying `vols`. The newest bar falls on `weekday` (0 = Monday).
+
+    `skip` drops whole days from the calendar (counted back from the newest bar)
+    the way a holiday does: the sessions stay the same, the dates move.
+    """
+    closes, px = [], 20.0
+    for _ in range(230):
+        px *= 1.003
+        closes.append(px)
+    top = px
+    for _ in range(12):
+        px *= 0.985
+        closes.append(px)
+    closes += [top * f for f in (0.90, 0.94, 0.98, 1.02, 1.04)]
+    v = [1_000_000] * (len(closes) - 5) + list(vols)
+    days, d = [], 5 * 80 + weekday
+    while len(days) < len(closes):
+        if (5 * 80 + weekday) - d not in skip:
+            days.append(d)
+        d -= 1
+    return [_bar(i, c, x) for i, c, x in zip(reversed(days), closes, v)]
+
+
+@pytest.mark.parametrize("weekday", range(5))
+def test_a_stage2_breakout_reads_the_same_on_every_weekday(weekday):
+    """⛔⛔ THE DEFECT. The newest week was the CALENDAR week so far, held against
+    four full ones: over 250 sessions the rule named 0.2 stocks on an average
+    Monday and 18.5 on a Friday. The same bars must answer the same whatever day
+    they end on.
+    """
+    box = bc.by_key("stage-2-breakout")
+    bars = _breakout(weekday)
+    last = str(bars[-1]["t"])
+    assert dt.date(int(last[:4]), int(last[4:6]), int(last[6:])).weekday() == weekday
+    assert box.detect(_ctx(bars)) is True
+    assert box.detect(_ctx(_breakout(weekday, vols=(1_000_000,) * 5))) is False
+
+
+def test_one_heavy_monday_is_not_a_week_of_heavy_volume():
+    """The tempting repair is volume PER SESSION this week. It guesses a week
+    from its first day: a quarter of its Monday names still held by Friday.
+    """
+    box = bc.by_key("stage-2-breakout")
+    quiet, busy = 1_000_000, 2_500_000
+    assert box.detect(_ctx(_breakout(0, vols=(quiet,) * 4 + (busy,)))) is False
+    # and one day that does carry a week's worth is enough
+    assert box.detect(_ctx(_breakout(0, vols=(quiet,) * 4 + (6_000_000,)))) is True
+
+
+def test_a_holiday_does_not_change_the_answer():
+    """Sessions are counted, so a closed day cannot make a week look light."""
+    box = bc.by_key("stage-2-breakout")
+    assert box.detect(_ctx(_breakout(4, vols=(2_000_000,) * 5, skip=(1,)))) is True
+
+
+def test_exactly_twice_is_enough_and_a_share_less_is_not():
+    """'At least twice the average for the previous month.'"""
+    box = bc.by_key("stage-2-breakout")
+    assert box.detect(_ctx(_breakout(4, vols=(2_000_000,) * 5))) is True
+    assert box.detect(_ctx(_breakout(4, vols=(2_000_000,) * 4 + (1_999_999,)))) is False
+
+
+def test_a_stock_with_no_volume_on_file_is_refused():
+    """Nothing is at least twice nothing, so an empty month must not pass."""
+    bars = [{**b, "v": None} for b in _breakout(4)]
+    assert bc.by_key("stage-2-breakout").detect(_ctx(bars)) is False
+
+
+def test_the_swing_search_is_not_run_for_a_stock_the_volume_already_refused():
+    """It costs about 8 ms a stock and answers nothing by then."""
+    ctx = _ctx(_breakout(4, vols=(1_000_000,) * 5))
+    assert bc.by_key("stage-2-breakout").detect(ctx) is False
+    assert "unsegmented" in repr(ctx)
+
+
+def test_volume_alone_is_not_a_breakout():
+    """Heavy volume under the last swing high is refused: the price leg stands."""
+    bars = _breakout(4)
+    high = _ctx(bars).highs[-1]["price"]
+    for b, f in zip(bars[-2:], (0.97, 0.98)):
+        b.update(c=high * f, h=high * f, l=high * f * 0.99, o=high * f)
+    assert bc.by_key("stage-2-breakout").detect(_ctx(bars)) is False
+
+
 def test_a_stage4_breakdown_WITHOUT_volume_expansion_is_NOT_refused():
     """⚠️⚠️ THE SINGLE MOST MIS-IMPLEMENTED FACT IN THE METHOD.
 
@@ -177,6 +273,15 @@ def test_the_conflicting_volume_multiples_are_recorded_not_averaged():
     conflict = [c for c in box.criteria if "CONFLICT" in c.condition]
     assert conflict, "the volume-multiple conflict must be recorded"
     assert any(c.origin == "uct" for c in conflict)
+
+
+def test_what_counts_as_the_week_is_recorded_as_OUR_reading():
+    """The source reads finished calendar weeks. Reading the last five sessions
+    is ours, so it may not arrive wearing the source.
+    """
+    box = bc.by_key("stage-2-breakout")
+    mine = [c for c in box.criteria if "five sessions" in c.condition]
+    assert len(mine) == 1 and mine[0].origin == "uct" and not mine[0].source_id
 
 
 def test_the_ma_slope_conflict_is_recorded_and_the_buy_test_wins():
