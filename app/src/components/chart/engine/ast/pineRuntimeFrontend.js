@@ -16018,6 +16018,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
               `a colour compared with \`na\` by \`${node.op}\` — what TradingView answers is captured for Pine v4 `
               + 'only (probe `vw-tc1-colour-na-compare`); `na(x)` is the reference test for `na`', at)
           }
+          // ⭐ ENGINE 159 — `nz(c[1]) == red`: the colour, and on the bars before there is one a 0, which is no colour a script writes (black, seen
+          // through: this lane's word for it is 0xFF000000)
+          const nzOf = (n) => (n && n.type === 'call' && n.name === 'nz' && !isUserFn('nz') && (n.args || []).length === 1 && !n.args[0].name
+            ? (n.args[0].value !== undefined && !n.args[0].type ? n.args[0].value : n.args[0]) : null)
+          const [nl, nr] = [nzOf(node.left), nzOf(node.right)]
+          if ((nl || nr) && holdsColour(nl || node.left, scope) && holdsColour(nr || node.right, scope)
+            && !fractionalColourIn(nl || node.left, scope) && !fractionalColourIn(nr || node.right, scope)) {
+            const side = (n, inner) => (inner ? irBuiltin('nz', [lowerExpr(inner, scope), num(0xFF000000)]) : lowerExpr(n, scope))
+            return binary(op, side(node.left, nl), side(node.right, nr))
+          }
           if (!holdsColour(node.left, scope) || !holdsColour(node.right, scope)) {
             note('runtime:colour')
             throw new RuntimeRefusal('runtime:colour',
@@ -21450,6 +21460,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // ⭐ (review H2d) a bound with an effect of its own runs before EVERY pass in
     // v6 and once here: that is a difference whatever the body does
     let effect = null
+    /** ⭐ ENGINE 159 — what a helper the bound calls reads of what a pass can change (its lists, fields and drawings), every callee with it. One
+     *  that is not held, or too deep, reads anything. */
+    const calleeReads = (n, d, seen) => {
+      if (!n || typeof n !== 'object') return
+      if (d > 256) { heap.add('*'); return }
+      if (Array.isArray(n)) { for (const x of n) calleeReads(x, d + 1, seen); return }
+      if (n.kind === EXPR.ARRAY) { heap.add('array'); heap.add('array-size'); boundArrayNames = null }
+      else if (n.kind === EXPR.FIELD) { heap.add('field'); fields.add(n.name) }
+      else if (n.kind === EXPR.OBJECT_OP) heap.add('object')
+      else if (n.kind === EXPR.CALL && !seen.has(n.fn)) {
+        seen.add(n.fn)
+        const f = functions[n.fn]
+        if (!f || !f.body) heap.add('*')
+        else { calleeReads(f.body, d + 1, seen); calleeReads(f.result, d + 1, seen) }
+      }
+      for (const v of Object.values(n)) if (v && typeof v === 'object') calleeReads(v, d + 1, seen)
+    }
     const scanBound = (n, d) => {
       if (!n || typeof n !== 'object' || d > 256) return
       if (Array.isArray(n)) { for (const x of n) scanBound(x, d + 1); return }
@@ -21471,7 +21498,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         heap.add('object')
         if (!effect && !/\.get_|^any\.get_/.test(String(n.fn))) effect = `the bound itself runs a drawing operation (\`${n.fn}\`)`
       } else if (n.kind === EXPR.CALL) {
-        heap.add('*')
+        calleeReads(n, d, new Set())
         const f = functions[n.fn]
         if (!effect && (!f || !fnIsEffectFree(n.fn) || !(f.effects && f.effects.pure))) {
           effect = 'the bound calls a function with an effect or a state of its own'
@@ -22743,7 +22770,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           }
           if (mkArm.paints) mkArm.paints.forEach((t, k) => { if (paintIsColour(t)) setSlotTy(tslots[k], makeTy('colour')) })
           keepChosenLocals(list.slice(blkAt, i + 1), nameToks.map((nt) => nt.value), tslots, scope)
-          textParts.forEach((ty, k) => { if (isTextTy(ty) && !slotTy(tslots[k])) setChosenTy(tslots[k], makeTy('text')) })
+          textParts.forEach((ty, k) => {
+            if (isTextTy(ty) && !slotTy(tslots[k])) setChosenTy(tslots[k], makeTy('text'))
+            // ⭐ ENGINE 159 — or a record or a list (`[top, bottom] = switch term`, each arm two of them)
+            else if (ty && !slotTy(tslots[k]) && (ty.kind === 'udt' || isCollectionTy(ty))) setChosenTy(tslots[k], plainTy(ty))
+          })
           continue
         }
         const rhs = parseWholeExpression(toks.slice(eqAt + 1))

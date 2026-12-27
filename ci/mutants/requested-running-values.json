@@ -190,6 +190,78 @@
       "to": "  const RANK_OVER = 1e9\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "over a thousand bars"
+    },
+    {
+      "id": "RV23",
+      "mutant": "a block given to a field stays one line",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "      const given = fieldOfABlock(list, i, `__given_${seq}`)\n",
+      "to": "      const given = null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a switch into a field"
+    },
+    {
+      "id": "RV24",
+      "mutant": "the else lines are left behind",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "CHAIN.has(word((list[i + n].header || [])[0]))) n += 1\n",
+      "to": "CHAIN.has(word((list[i + n].header || [])[0])) && n < 1) n += 1\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "an if chain into a field"
+    },
+    {
+      "id": "RV25",
+      "mutant": "arms that write are read for a value",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "      const bare = given ? null : unreadSwitch(list, i)\n",
+      "to": "      const bare = null\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "arms that write fields"
+    },
+    {
+      "id": "RV26",
+      "mutant": "a list not made yet has no type",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "      const line = given || bare ? null : listNotMadeYet(list[i])\n",
+      "to": "      const line = given || bare ? null : list[i]\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a list of a type not made yet"
+    },
+    {
+      "id": "RV27",
+      "mutant": "the parts of a block are untyped",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& (ty.kind === 'udt' || isCollectionTy(ty))) setChosenTy(tslots[k], plainTy(ty))\n",
+      "to": "&& false) setChosenTy(tslots[k], plainTy(ty))\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "two records out of a switch"
+    },
+    {
+      "id": "RV28",
+      "mutant": "nz of a colour is no colour",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if ((nl || nr) && holdsColour(nl",
+      "to": "          if (false && holdsColour(nl",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "nz of a colour"
+    },
+    {
+      "id": "RV29",
+      "mutant": "a helper reads anything",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        calleeReads(n, d, new Set())\n",
+      "to": "        heap.add('*')\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "asks a plain helper"
+    },
+    {
+      "id": "RV30",
+      "mutant": "a helper reads no drawing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      else if (n.kind === EXPR.OBJECT_OP) heap.add('object')\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "reads a drawing is refused"
     }
   ]
 }

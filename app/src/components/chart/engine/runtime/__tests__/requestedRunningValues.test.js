@@ -162,3 +162,22 @@ describe('written another way', () => {
     expect(Number.isFinite(r.plots[0][1099])).toBe(true)
   })
 })
+
+describe('a block that hands on a record, a list or a field', () => {
+  const C = 'type C\n    float d\n    float o = 1.0\n'
+  it.each([
+    ['a switch into a field', `${C}var c = C.new(0)\nc.d := switch\n    close > open => high\n    => low\nplot(c.d)`, 'plot(close > open ? high : low)'],
+    ['an if chain into a field', `${C}f(C c) =>\n    c.d := if close > open\n        high\n    else if close < open\n        low\n    else\n        open\n    c\nx = f(C.new(0))\nplot(x.d)`, 'plot(close > open ? high : close < open ? low : open)'],
+    ['arms that write fields under a name nothing reads', `${C}var c = C.new(0)\nf(i) =>\n    r = switch i\n        0 => c.d := high, c.o := low\n        1 => c.d := low, c.o := high\nf(close > open ? 1 : 0)\nplot(c.d * 1000 + c.o)`, 'plot(close > open ? low * 1000 + high : high * 1000 + low)'],
+    ['two records out of a switch', `${C}[a, b] = switch\n    close > open => [C.new(high), C.new(low)]\n    => [C.new(low), C.new(high)]\nif volume > 0\n    a := C.new(a.d + 1)\nplot(a.d * 1000 + b.d)`, 'plot((close > open ? high + 1 : low + 1) * 1000 + (close > open ? low : high))'],
+    ['a list out of an if', '[a, n] = if close > open\n    [array.from(close), 1]\nelse\n    [array.from(open, high), 2]\nplot(a.size() * 1000 + a.get(0))', 'plot(close > open ? 1000 + close : 2000 + open)'],
+    ['a list of a type not made yet', `${C}C[] s = na\nif close > open\n    s := array.from(C.new(close), C.new(open))\nfloat k = low\nif close > open\n    if s.size() > 1\n        k := high\nplot(k)`, 'plot(close > open ? high : low)'],
+    ['nz of a colour compared', 'g = #2DD204\nr = #D2042D\nc = close > open ? g : r\nplot(c == g and nz(c[1]) == r ? high : low)', 'u = close > open\nplot(bar_index > 0 and u and not u[1] ? high : low)'],
+  ])('%s', (_, body, twin) => sameAs(body, twin))
+  it('a loop whose bound asks a plain helper goes on while the body draws', () => {
+    sameAs('row(float p, float b) =>\n    int(math.round(math.max(math.sign(p - b) + 1, 1)))\nvar ks = array.new_float()\nvar l = label.new(0, 1)\nfor i = 0 to row(close, open)\n    label.set_y(l, i)\n    ks.push(i)\nplot(ks.size())', 'plot(ta.cum(close > open ? 3 : 2))')
+  })
+  it('a loop whose bound asks a helper that reads a drawing is refused', () => {
+    expect(run('var l = label.new(0, 1)\nn() => int(label.get_y(l))\nk = 0\nfor i = 0 to n()\n    label.set_y(l, 2)\n    k += 1\nplot(k)').ok).toBe(false)
+  })
+})

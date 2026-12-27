@@ -51,9 +51,9 @@
    "id": "SE-1",
    "mutant": "a session a tuple gives is no text",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "textParts.forEach((ty, k) => { if (isTextTy(ty)",
-   "to": "textParts.forEach((ty, k) => { if (false && isTextTy(ty)",
-   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a tuple of a `switch`'",
+   "from": "          textParts.forEach((ty, k) => {\n            if (isTextTy(ty)",
+   "to": "          textParts.forEach((ty, k) => {\n            if (false && isTextTy(ty)",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'one that moves with the bars'",
    "expectRed": "cloudShapes2"
   },
   {
