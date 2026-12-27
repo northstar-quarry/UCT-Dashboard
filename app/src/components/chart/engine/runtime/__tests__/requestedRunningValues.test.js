@@ -229,6 +229,13 @@ describe('helpers and names a request goes through', () => {
     const at = (g) => `f(a, b) =>\n${g}    d = b - a\n    [d, d * 2]\n[p, q] = f(close[1], close)\nif close > open\n    [close, open]\nplot(p + q)`
     expect(plotsOf(`array<int> n = array.new<int>()\nn.push(1)\n${at('    if na(a)\n        [na, na]\n')}\nplot(n.size())`, 5)[0]).toEqual(plotsOf('d = close - close[1]\nplot(d + d * 2)', 5)[0])
   })
+  it('the `else` of `[a, b] = if …` is read as the line it belongs to is: at the top, in a function, in a chain', () => {
+    const want = 'plot(close > open ? close : open)\nplot(close > open ? 1 : low > low[1] ? 2 : 3)'
+    const arms = (i) => `if close > open\n${i}    [close, 1]\n${i}else if low > low[1]\n${i}    [open, 2]\n${i}else\n${i}    [open, 3]`
+    sameAs(`[a, b] = ${arms('')}\nplot(a)\nplot(b)`, want)
+    sameAs(`f() =>\n    [a, b] = ${arms('    ')}\n    [a, b]\n[p, q] = f()\nplot(p)\nplot(q)`, want)
+    sameAs(`f() =>\n    ${arms('    ')}\n[p, q] = f()\nplot(p)\nplot(q)`, want)
+  })
   it.each([
     ['its last finished pass', 'for i = 0 to 5\n        if i == 3\n            break\n        s += close[i]\n        [s, i]', 's := close + close[1] + close[2]', '2'],
     ['under an `if` with no `else`', 'if close > open\n        for i = 0 to 1\n            s += close[i]\n            [s, i]', 's := close > open ? close + close[1] : na', 'close > open ? 1 : na'],

@@ -142,13 +142,15 @@ function withoutUnreadValues(list, read) {
   let last = (list || []).length - 1
   while (last > 0 && CHAIN.has(word((list[last].header || [])[0]))) last -= 1
   let changed = false
+  let opener = false // is what the last `if` (or `x = if`) hands back read? Its `else` is a line of its own, and answers alike
   const out = (list || []).map((st, i) => {
     const h = st.header || []
     if (!(st.sub || []).length) {
       if (i < last || (!read && i === list.length - 1)) { const v = valuesOnly(st); if (v) { changed = true; return { ...st, header: [{ ...h[0], kind: 'number', value: 0 }] } } }
       return st
     }
-    const sub = withoutUnreadValues(st.sub, isDefinition(st) || !BLOCKS.has(word(h[0])) || (read && i >= last))
+    if (!CHAIN.has(word(h[0]))) opener = isDefinition(st) || !BLOCKS.has(word(h[0])) || (read && i >= last)
+    const sub = withoutUnreadValues(st.sub, opener)
     if (sub !== st.sub) changed = true
     return sub === st.sub ? st : { ...st, sub }
   })
