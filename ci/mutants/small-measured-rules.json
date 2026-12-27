@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Small rules read on TradingView one by one (`hist-check-894`, `-895`, `-897`, `-919` to `-924`).",
+  "about": "Small rules read on TradingView one by one (`hist-check-894`, `-895`, `-897`, `-919` to `-927`).",
   "mutants": [
     {
       "id": "SM1",
@@ -46,6 +46,60 @@
       "to": "if (/^([A-Z]+:)\\$$/.test(text)) return true",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
       "expectRed": "hist-check-923"
+    },
+    {
+      "id": "SM6",
+      "mutant": "an enum chosen by a switch or an if is a value of nothing known",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "|| armsTy.kind === 'enum' || isCollectionTy(armsTy)",
+      "to": "|| isCollectionTy(armsTy)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-925"
+    },
+    {
+      "id": "SM7",
+      "mutant": "an enum among several values handed back is a value of nothing known",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "ty.kind === 'text' || ty.kind === 'enum')) setChosenTy(slotsOut[k]",
+      "to": "ty.kind === 'text')) setChosenTy(slotsOut[k]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-925"
+    },
+    {
+      "id": "SM8",
+      "mutant": "an enum among the values of a switch over several names is a value of nothing known",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(ty.kind === 'udt' || ty.kind === 'enum' || isCollectionTy(ty))) setChosenTy(tslots[k]",
+      "to": "(ty.kind === 'udt' || isCollectionTy(ty))) setChosenTy(tslots[k]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-925"
+    },
+    {
+      "id": "SM9",
+      "mutant": "a picked request of several values counts as one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(given.kind === EXPR.REQUEST || given.kind === EXPR.TERNARY) ? arityOfLowered(given)",
+      "to": "(given.kind === EXPR.REQUEST) ? arityOfLowered(given)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-926"
+    },
+    {
+      "id": "SM10",
+      "mutant": "a setting's kind kept in a name is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "tokens: inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version)",
+      "to": "tokens: pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-927"
+    },
+    {
+      "id": "SM11",
+      "mutant": "half of a test that a setting fixes does not fix it",
+      "file": "app/src/components/chart/engine/ast/requestChoices.js",
+      "from": "return halves.includes(decides) ? decides :",
+      "to": "return halves.includes(decides) ? null :",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-926"
     }
   ]
 }

@@ -178,6 +178,12 @@ export function makeRequestChoices({ stmts, parse, fieldsOf, settled = () => nul
   /** a test the settings and the chart fix before the first bar, as true / false, else null. ⛔ Asked of the script's top level, so not of a
    *  test that reads a name of a function or a block. */
   const fixed = (test) => {
+    // ⭐ (2026-12-27) `last and tf == 'D'` is fixed where `last` is a setting that is off, whatever a function's own name in it is (`hist-check-926`)
+    if (test && test.type === 'binary' && (test.op === 'and' || test.op === 'or')) {
+      const halves = [fixed(test.left), fixed(test.right)]
+      const decides = test.op === 'or'
+      return halves.includes(decides) ? decides : halves.includes(null) ? null : !decides
+    }
     let ours = true
     // (a name is read as the line that declares it: the function that asks may stand above that line)
     const look = (n, d) => {

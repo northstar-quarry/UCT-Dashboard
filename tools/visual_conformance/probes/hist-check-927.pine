@@ -1,0 +1,15 @@
+//@version=4
+study("Hist Check 927")
+string_ = input.string
+integer_ = input.integer
+source = input.source
+float_ = input.float
+len = input(5, type=integer_, title="Len", minval=1)
+src = input(hl2, type=source, title="Src")
+mode = input("b", type=string_, title="Mode", options=["a", "b"])
+k = input(1.5, type=float_, title="K")
+pick(x) =>
+    res = x == "a" ? "tiny" : x == "b" ? "large" : "auto"
+mode := pick(mode)
+plot(sma(src, len) * k, "p0")
+plot(mode == "large" ? 1 : 0, "p1")

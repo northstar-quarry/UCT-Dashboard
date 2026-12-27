@@ -3860,6 +3860,23 @@ export function legacyBarIndexTokens(tokens, version, v1Declared = false, was = 
   return tokens.map((t, k) => (isN(t) && !(was !== 'n' && isP(tokens[k + 1], '(')) ? { ...t, value: is, legacyName: was } : t))
 }
 
+/** ⭐ (2026-12-27) BEFORE PINE 5 A SETTING'S KIND MAY BE KEPT IN A NAME: `string_ = input.string` on a line of its own, then `input("large", type=string_)`.
+ *  Read as the kind written out, which is all such a name can stand for. ⛔ A name given anything else, or given twice, stays as it is. */
+const INPUT_KIND = /^input\.(bool|integer|float|string|source|symbol|session|resolution|color|time|price)$/
+function inputKindTokens(tokens, version) {
+  if (version > 4 || !tokens.some((t, k) => t.kind === 'ident' && INPUT_KIND.test(t.value) && k > 1 && tokens[k - 1].value === '=' && tokens[k - 2].value !== 'type')) return tokens
+  const given = new Map()
+  tokens.forEach((t, k) => {
+    if (t.kind !== 'punct' || !(t.value === '=' || t.value === ':=') || !tokens[k - 1] || tokens[k - 1].kind !== 'ident') return
+    const name = tokens[k - 1].value
+    const [is, next] = [tokens[k + 1], tokens[k + 2]]
+    const alone = tokens[k - 1].column === 1 && !given.has(name) && is && is.kind === 'ident' && INPUT_KIND.test(is.value) && (!next || next.line > is.line)
+    given.set(name, alone ? is.value : null)
+  })
+  return tokens.map((t, k) => (t.kind === 'ident' && given.get(t.value) && k > 1 && tokens[k - 1].value === '=' && tokens[k - 2].value === 'type'
+    ? { ...t, value: given.get(t.value) } : t))
+}
+
 export function lexPine(src) {
   const raw = String(src == null ? '' : src)
   // ⭐⭐ RISK-004 FIX (2026-09-06) — THE CANONICAL RAW↔NORMALIZED OFFSET
@@ -4131,7 +4148,7 @@ export function lexPine(src) {
   // either lane's parser.
   const typed = stripTypeArguments(tokens)
   const v1Declared = pineV1Declared(typed, version)
-  return { tokens: pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
+  return { tokens: inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version), indents, version, v1Declared, lines, rawOffsetMap }
 }
 
 // --------------------------------------------------------------------------- //

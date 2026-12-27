@@ -9538,7 +9538,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       endedValueless = rec.valuelessEnd || 'loop'
       return naValue()
     }
-    const n = given && given.kind === EXPR.REQUEST ? given.results : rec ? rec.returns : 1
+    // (and one of several requests, picked by the timeframe the function was handed: `requestAmong`)
+    const n = given && (given.kind === EXPR.REQUEST || given.kind === EXPR.TERNARY) ? arityOfLowered(given) : rec ? rec.returns : 1
     if (!(n > 1) && !(rec && rec.tupleResult)) return given
     const slots = Array.from({ length: n }, (_, j) => {
       const nm = `__handed_${owner}_${j}`
@@ -22956,7 +22957,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           textParts.forEach((ty, k) => {
             if (isTextTy(ty) && !slotTy(tslots[k])) setChosenTy(tslots[k], makeTy('text'))
             // ⭐ ENGINE 159 — or a record or a list (`[top, bottom] = switch term`, each arm two of them)
-            else if (ty && !slotTy(tslots[k]) && (ty.kind === 'udt' || isCollectionTy(ty))) setChosenTy(tslots[k], plainTy(ty))
+            else if (ty && !slotTy(tslots[k]) && (ty.kind === 'udt' || ty.kind === 'enum' || isCollectionTy(ty))) setChosenTy(tslots[k], plainTy(ty))
           })
           continue
         }
@@ -23023,7 +23024,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             res.elements.forEach((el, k) => {
               let ty = el && el.kind === EXPR.READ ? slotTy(el.slot) : null
               if (!ty) { told = told || partTysOf(rhs, slotsOut.length, scope); ty = told[k] === NA_TY ? null : told[k] }
-              if (ty && (isCollectionTy(ty) || ty.kind === 'udt' || ty.kind === 'text')) setChosenTy(slotsOut[k], plainTy(ty))
+              if (ty && (isCollectionTy(ty) || ty.kind === 'udt' || ty.kind === 'text' || ty.kind === 'enum')) setChosenTy(slotsOut[k], plainTy(ty))
             })
           }
         }
@@ -23547,7 +23548,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (!atObjectDoor && paintIsColour(mkArm.paint)) setSlotTy(slot, makeTy('colour'))
         // ⭐ ENGINE 146 — or a list, a map or a matrix (`g = if c` / `a` / `else` / `array.from(…)`, then `g.get(0)`)
         // ⭐ or a text (`hours = switch where`, each arm a session), which a clock call reads bar by bar (`sessionClockPlanOf`)
-        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy(armsTy))) setChosenTy(slot, plainTy(armsTy))
+        if (armsTy && !slotTy(slot) && (armsTy.kind === 'udt' || armsTy.kind === 'drawing' || armsTy.kind === 'text'
+          // ⭐ (2026-12-27) or a value of one enum (`Unit u = switch s`, then `u == Unit.days`: `hist-check-925`)
+          || armsTy.kind === 'enum' || isCollectionTy(armsTy))) setChosenTy(slot, plainTy(armsTy))
         // ⭐ engine 135 — and one whose every arm is a v6 bool is a bool: its past before bar 0 is `false` (`hist-check-50` b7)
         if (!atObjectDoor && !slotTy(slot) && mkArm.paint.bool > 0 && mkArm.paint.bool === mkArm.paint.other
           && versionAt(first, pineVersion) >= 6) setSlotTy(slot, makeTy('bool'))

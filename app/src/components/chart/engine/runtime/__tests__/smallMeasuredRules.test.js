@@ -5,6 +5,9 @@
 //   895  a branch that ends by writing a record's field hands on what it wrote; an `if` not taken hands on `na`
 //   897  `time(tf, "24x7")`: the day from its midnight, the week from its Monday's
 //   919-922  a length that is a division (`len / int(n * 0.6)`, 4.67) is cut to a whole number by every built-in, in v5 and v6; 924: and as a look-back
+//   925  a name given an enum's value by a `switch`, an `if` or a list of values handed back holds that enum: compared, switched over, printed
+//   926  a function's request at a timeframe it works out from the one it is handed, several values of it
+//   927  before Pine 5, a setting's kind kept in a name (`string_ = input.string`, then `type=string_`)
 //   923  a name starting with a dollar sign is no symbol: blank where the script says to ignore those
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -22,7 +25,7 @@ export function gradeCapture(cap, tf = 'D') {
   const id = `small-${k += 1}`
   let t = 0
   const cols = computeRuntimeColumns({ id, meta: { runtimeHistory: 'listing' }, compute: { kind: 'runtime', fn: `runtime:${id}`, outputs, source: cap.source.text } }, bars,
-    { tf, symbol: { ticker: 'RDDT', exchange: 'NYSE' }, newestBarIsForming: false, historyFromListing: true }, { incremental: false, budgetMs: 1e9, now: () => (t += 1) })
+    { tf, symbol: { ticker: 'RDDT', exchange: 'NYSE', securityType: 'Stock' }, newestBarIsForming: false, historyFromListing: true }, { incremental: false, budgetMs: 1e9, now: () => (t += 1) })
   const off = cap.study.plots.map((p, i) => [p.title, bars.filter((b, j) => {
     const want = at.has(b.t) ? at.get(b.t)[i + 1] : null
     const got = cols[`o${i}`][j]
@@ -32,7 +35,7 @@ export function gradeCapture(cap, tf = 'D') {
 }
 
 describe('small rules, each beside TradingView', () => {
-  for (const n of [894, 895, 897, 919, 920, 921, 922, 923, 924]) {
+  for (const n of [894, 895, 897, 919, 920, 921, 922, 923, 924, 925, 926, 927]) {
     it(`hist-check-${n}`, () => {
       const cap = read(n)
       // (a listing nobody has ever heard of is asked of the store when the script meets its chart: refused there, not here)

@@ -1,0 +1,35 @@
+//@version=6
+indicator("Hist Check 925")
+enum U
+    a = "one"
+    b = "two"
+    c
+f(s, int k) =>
+    series U u = switch s
+        "S" => U.a
+        "D" => U.b
+        => U.c
+    int q = k
+    if u == U.c and k % 3 == 0
+        u := U.a
+        q := q / 3
+    [q, u]
+[n, w] = f(close > open ? "D" : "x", bar_index)
+U v = if close > open
+    U.a
+else if close < open
+    U.b
+[p, r] = switch
+    high > high[1] => [U.a, 1]
+    => [U.b, 2]
+z = switch w
+    U.a => 10
+    U.b => 20
+    => 30
+plot(n, "n")
+plot(w == U.a ? 1 : w == U.b ? 2 : 3, "w")
+plot(v == U.a ? 1 : v == U.b ? 2 : 3, "v")
+plot(p == U.a ? r : -r, "p")
+plot(z, "z")
+plot(str.length(str.tostring(w)), "len")
+plot(na(v) ? 1 : 0, "nav")
