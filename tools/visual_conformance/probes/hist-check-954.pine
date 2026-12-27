@@ -1,0 +1,85 @@
+//@version=4
+study("Hist Check 954", overlay=false)
+asked = input(5, "n")
+f(x) => 7 / x
+f1(x) => 7 / (x + 1)
+f2(s, x) => 7 / x
+f3(s, x) => s * 0 + 7 / x
+g2(s, x) =>
+    a = 7 / x
+    a
+outer(s, x) => f(x)
+outer2(x) => f2(close, x)
+p(x) => 7 / x
+own2(s) =>
+    m = 5
+    7 / m
+own3() =>
+    s = close
+    m = 5
+    7 / m
+own4() =>
+    r = 0.0
+    if close > 0
+        r := 7 / 5
+    r
+k17 = close > 0 ? 5 : 5
+var int k18 = 5
+if bar_index > 3
+    k18 := 5
+r19 = 0.0
+for i = 5 to 5
+    r19 := 7 / i
+cf() => 5
+cf2(s) => 5
+tf() => [7, 5]
+[t1, t2] = tf()
+k27 = if true
+    5
+else
+    6
+int k33 = 5
+k33 := 5
+fb(s, x) => s + x / 2
+fh(s, len) => wma(s, len / 2)
+W(e) => security(syminfo.tickerid, "W", e)
+plot(f1(4), "b1")
+plot(f2(close, 5), "b2")
+plot(f3(close, 5), "b3")
+plot(f2(5.5, 5), "b4")
+plot(f2(asked, 5), "b5")
+plot(g2(close, 5), "b6")
+plot(outer(close, 5), "b7")
+plot(outer2(5), "b8")
+plot(p(5), "b9")
+plot(p(bar_index * 0 + 5), "b10")
+plot(own2(close), "b11")
+plot(own3(), "b12")
+plot(own4(), "b13")
+plot(7 / k17, "b14")
+plot(7 / k18, "b15")
+plot(r19, "b16")
+plot(7 / int(5), "b17")
+plot(7 / round(5.2), "b18")
+plot(7 / abs(-5), "b19")
+plot(7 / nz(5), "b20")
+plot(7 / min(5, asked), "b21")
+plot(7 / (true ? 5 : 6), "b22")
+plot(7 % 5 / 4, "b23")
+plot(7 / cf(), "b24")
+plot(t1 / t2, "b25")
+plot(7 / cf2(close), "b26")
+plot(7 / 5, "b27")
+plot(7 / k27, "b28")
+plot(7 / (timeframe.multiplier * 0 + 5), "b29")
+plot(7 / (timeframe.multiplier * 0 + 5), "b30")
+plot(7 / k33, "b31")
+plot(security(syminfo.tickerid, "W", f2(close, 5)), "b32")
+plot(W(f2(close, 5)), "b33")
+plot(fb(0, 7), "b34")
+plot(fh(close, 7), "b35")
+plot(7 / floor(5.5), "b36")
+plot(7 / ceil(4.5), "b37")
+plot(7 / max(5, bar_index * 0), "b38")
+plot(avg(7, 6) / 5, "b39")
+plot(7 / 5 * 2, "b40")

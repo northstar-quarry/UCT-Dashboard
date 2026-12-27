@@ -168,8 +168,8 @@
       "id": "VB-19",
       "mutant": "a library's lines are not told the view",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "lexed = withVisibleBarsOfChart(linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES }), opts)",
-      "to": "lexed = linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES })",
+      "from": "lexed = withVisibleBarsOfChart(withConstants(linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES }), { blockStatements, parseWholeExpression: parsePineExpression }), opts)",
+      "to": "lexed = withConstants(linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES }), { blockStatements, parseWholeExpression: parsePineExpression })",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js",
       "expectRed": "the library's own lines read the bars in view"
     },

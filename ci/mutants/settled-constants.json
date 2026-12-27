@@ -1,0 +1,141 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Which numbers are settled before the first bar, and so where whole numbers divide whole before Pine 6.",
+  "mutants": [
+    {
+      "id": "SC1",
+      "mutant": "a division is judged by what a call hands in",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (node.op === '/' && node.tok && node.tok.judged) return Number",
+      "to": "      if (false) return Number",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b18: "
+    },
+    {
+      "id": "SC2",
+      "mutant": "a call is never written as its number",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "if (isNum(asked)) { written.set(",
+      "to": "if (false) { written.set(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b1: "
+    },
+    {
+      "id": "SC3",
+      "mutant": "a parameter with a type before it is a constant",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "const v = p.typed ? null : given",
+      "to": "const v = given",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b3: "
+    },
+    {
+      "id": "SC4",
+      "mutant": "Pine 4 lets an argument move",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "      if (fn.version < 5 && !v) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b2: "
+    },
+    {
+      "id": "SC5",
+      "mutant": "Pine 4 follows a new value",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "(deep || pine < 5)) w.names",
+      "to": "(deep)) w.names",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b31: "
+    },
+    {
+      "id": "SC6",
+      "mutant": "Pine 4 settles a built-in asked about a parameter",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "(pine < 5 && x.asked)",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b18: "
+    },
+    {
+      "id": "SC7",
+      "mutant": "Pine 3 settles a helper",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "if (!fn || fn.version < 4 || depthOfCalls > 12)",
+      "to": "if (!fn || depthOfCalls > 12)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b4: "
+    },
+    {
+      "id": "SC8",
+      "mutant": "a name an `if` changes stays a constant",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "v && !v.list && !moved.has(n) && words",
+      "to": "v && !v.list && words",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b20: "
+    },
+    {
+      "id": "SC9",
+      "mutant": "an `if` settles nothing",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "pine === 5 && head === 'if' ?",
+      "to": "false ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b21: "
+    },
+    {
+      "id": "SC10",
+      "mutant": "a `switch` settles nothing",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "pine === 5 && head === 'switch' ?",
+      "to": "false ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b28: "
+    },
+    {
+      "id": "SC11",
+      "mutant": "a line that acts is no hindrance",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "        if (v === ACTING) return null\n        if (w)",
+      "to": "        if (w)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "a drawing leaves it"
+    },
+    {
+      "id": "SC12",
+      "mutant": "a constant waits for the week to close",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "    return isNum(v) ? v : null\n  }\n  const asksOf",
+      "to": "    return null\n  }\n  const asksOf",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b21: "
+    },
+    {
+      "id": "SC13",
+      "mutant": "Pine 4 draws it before the week has closed",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "if (!(pine >= 5) || !",
+      "to": "if (!(pine >= 4) || !",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b21: "
+    },
+    {
+      "id": "SC14",
+      "mutant": "an even division is written too",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "if (a.n % b.n !== 0) cut = true",
+      "to": "cut = true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "divides evenly"
+    },
+    {
+      "id": "SC16",
+      "mutant": "rounding settles nothing",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "    round: (v) =>",
+      "to": "    rounds: (v) =>",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
+      "expectRed": "b18: "
+    }
+  ]
+}

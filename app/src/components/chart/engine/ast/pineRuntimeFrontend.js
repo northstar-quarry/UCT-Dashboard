@@ -55,6 +55,7 @@ import { CLOCK_REALTIME } from '../../indicators.js'
 import { clockColumnsOf } from '../clockMemo.js'
 // ⭐⭐ L1 — an imported library's exports are linked in as the script's own.
 import { importLinesOf, linkLibraries, remapLibraryLocation } from './pineLibraries.js'
+import { withConstants } from './pineConstants.js'
 import { linkBuiltinSources } from './pineBuiltinSources.js'
 import { versionAt, RUNTIME_ISLAND_FAMILIES, LIBRARY_VERSION, BOOL_CALLS, BOOL_PREFIXES } from './pineLibraryVersion.js'
 import { versionObjectDefaults } from '../objectDefaults.js'
@@ -2567,7 +2568,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   // ⭐⭐ the version island: this lane judges these families of a v5 library per token (`versionAt`)
   // (a library's own lines read the bars in view as the script's do: `PineCoders/VisibleChart`)
-  lexed = withVisibleBarsOfChart(linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES }), opts)
+  lexed = withVisibleBarsOfChart(withConstants(linkLibraries(lexed, opts, { lexPine, blockStatements, islandFamilies: RUNTIME_ISLAND_FAMILIES }), { blockStatements, parseWholeExpression: parsePineExpression }), opts)
   // ⭐⭐ (2026-12-12) a built-in TradingView's reference writes in Pine (`ta.sar`) is read as that function
   if (!atObjectDoor) lexed = linkBuiltinSources(lexed, { lexPine })
   holder.link = lexed.libraryLink || null

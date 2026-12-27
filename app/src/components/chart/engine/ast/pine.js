@@ -206,6 +206,7 @@ import { LEGACY_PARAM_IDS } from './paramIdLegacy.js'
 // ⭐⭐ L1 — `import Author/Library/Version` is linked, not refused, when the library
 // registry holds that version (`pineLibraries.js`).
 import { linkLibraries, remapLibraryLocation } from './pineLibraries.js'
+import { withConstants } from './pineConstants.js'
 import { versionAt, LIBRARY_VERSION } from './pineLibraryVersion.js'
 import { PINNED_SCRIPT_KEYS } from './paramIdPinned.js'
 import { levelCrossFacts, levelCrossOf } from './levelCross.js'
@@ -6303,6 +6304,8 @@ export function pineConstIntValue(node, lookup, ctx, depth = 0) {
     }
     case 'binary': {
       if (!['+', '-', '*', '%', '/'].includes(node.op)) return null
+      // ⭐⭐ ENGINE 162 — judged once, before a function's own names are filled in (`pineConstants.js`)
+      if (node.op === '/' && node.tok && node.tok.judged) return Number.isSafeInteger(node.tok.quotient) ? node.tok.quotient : null
       const a = sub(node.left)
       if (a === null) return null
       const b = sub(node.right)
@@ -28226,6 +28229,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
    *  own local or parameter is not a binding that rule can follow, so a quotient over one is
    *  left unsettled (`null`: only an exact quotient folds). */
   const staticTruncates = (node, scope, frame) => {
+    if (node && node.tok && node.tok.judged) return Number.isSafeInteger(node.tok.quotient)
     let version = null
     try { version = activePaletteVersion() } catch { version = null }
     if (!constIntDivisionTruncates(version)) return false
@@ -32927,7 +32931,7 @@ function translatePineResult(source, opts = {}) {
     return { ...blank, refusal: r, refusals: [r] }
   }
   // ⭐⭐ L1 — an imported library's exports become this script's own definitions.
-  lexed = linkLibraries(lexed, opts, { lexPine, blockStatements })
+  lexed = withConstants(linkLibraries(lexed, opts, { lexPine, blockStatements }), { blockStatements, parseWholeExpression })
   LIBRARY_LINK_SINK = lexed.libraryLink || null
 
   const { tokens, indents, version, lines, rawOffsetMap } = lexed

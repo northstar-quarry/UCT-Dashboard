@@ -1,0 +1,56 @@
+//@version=6
+indicator("Hist Check 952", overlay=false)
+n = 5
+int typed = 5
+var int kept = 5
+asked = input.int(5, "n")
+f(x) => 7 / x
+g(x) =>
+    a = 7 / x
+    a
+h(int x) => 7 / x
+s(simple int x) => 7 / x
+d(x = 5) => 7 / x
+deep(x) => f(x)
+own() =>
+    m = 5
+    7 / m
+written() => 7 / 5
+V(src, length) =>
+    a = 2 / (length + 1)
+    v = 0.0
+    v := nz(a * src) + (1 - a) * nz(v[1])
+two(a, b) => a / b
+W(e) => request.security(syminfo.tickerid, "W", e)
+plot(f(5), "b1")
+plot(g(5), "b2")
+plot(h(5), "b3")
+plot(s(5), "b4")
+plot(d(), "b5")
+plot(deep(5), "b6")
+plot(own(), "b7")
+plot(written(), "b8")
+plot(two(7, 5), "b9")
+plot(V(close, 5), "b10")
+plot(V(close, n), "b11")
+plot(V(close, asked), "b12")
+plot(7 / n, "b13")
+plot(7 / typed, "b14")
+plot(7 / kept, "b15")
+plot(7 / asked, "b16")
+plot(f(n), "b17")
+plot(request.security(syminfo.tickerid, "W", V(close, 5)), "b18")
+plot(request.security(syminfo.tickerid, "W", V(close, n)), "b19")
+plot(request.security(syminfo.tickerid, "W", V(close, asked)), "b20")
+plot(request.security(syminfo.tickerid, "W", f(5)), "b21")
+plot(request.security(syminfo.tickerid, "W", g(5)), "b22")
+plot(request.security(syminfo.tickerid, "W", own()), "b23")
+plot(request.security(syminfo.tickerid, "W", 7 / n), "b24")
+plot(request.security(syminfo.tickerid, "W", two(7, 5)), "b25")
+plot(W(V(close, 5)), "b26")
+plot((n + 2) / n, "b27")
+plot((1 + 6) / (2 + 3), "b28")
+plot(-7 / 5, "b29")
+plot((bar_index > 3 ? 7 : 8) / 5, "b30")
+plot(math.max(7, 6) / 5, "b31")
+plot(two(n + 2, n), "b32")

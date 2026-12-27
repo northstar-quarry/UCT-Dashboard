@@ -236,7 +236,59 @@ function endsInItsValues(st) {
   const named = [h[0], ...inside.map((t, i) => (word(t) === '_' ? { ...t, value: `__left_${i}` } : t)), h[shut]]
   return { ...st, sub: [...st.sub.slice(0, -1), { ...last, header: [...named, ...h.slice(shut + 1)] }, { ...last, header: named }] }
 }
-export function withSplitLines(given00) {
+/** The names a statement declares (`x = …`, `var float x = …`, `[a, b] = …`), and where its `=` stands. */
+function declares(st) {
+  const h = (st.header || [])
+  if (isDefinition(st)) return { names: [], at: -1 }
+  let depth = 0
+  const at = h.findIndex((t) => {
+    if (t.kind === 'punct' && OPEN.has(t.value)) depth += 1
+    if (t.kind === 'punct' && SHUT.has(t.value)) depth -= 1
+    return depth === 0 && isP(t, '=')
+  })
+  if (at < 1 || BLOCKS.has(word(h[0]))) return { names: [], at: -1 }
+  const names = isP(h[0], '[') ? h.slice(1, at - 1).map(word).filter(Boolean) : [word(h[at - 1])].filter(Boolean)
+  return { names, at }
+}
+const headsOf = (toks) => (toks || []).map((t) => (word(t) === null ? null : word(t).split('.')[0]))
+const headsIn = (st, out = new Set()) => { for (const n of [...headsOf(st.header), ...headsOf(st.body)]) if (n) out.add(n); (st.sub || []).forEach((k) => headsIn(k, out)); return out }
+/** ⭐ ENGINE 162 — A FUNCTION'S OWN NAME THAT IS ALSO THE SCRIPT'S, WHERE ANOTHER FUNCTION READS THE SCRIPT'S: `Var_Func(…) =>` / `VAR = 0.0 …` beside
+ *  `VAR = Var_Func(src, n)` and `getMA(…) => … VAR`. On requested bars the lines of every function stand together, so the function's own is given
+ *  a name of its own; what it computes is the same. ⛔ Not where the function reads the script's before it declares its own. */
+export function ownNamesApart(stmts) {
+  const globals = new Set((stmts || []).flatMap((st) => declares(st).names))
+  if (!globals.size) return stmts
+  const defs = stmts.filter((st) => isDefinition(st) && isP((st.header || [])[1], '('))
+  const about = new Map(defs.map((d) => {
+    const own = new Set((d.sub || []).flatMap((k) => declares(k).names))
+    const shut = d.header.findIndex((t) => isP(t, '=>'))
+    const params = new Set(headsOf(d.header.slice(2, shut)))
+    const reads = headsIn({ header: d.header.slice(shut + 1), sub: d.sub })
+    return [d, { own, params, free: [...reads].filter((n) => globals.has(n) && !own.has(n) && !params.has(n)) }]
+  }))
+  let changed = false
+  const out = stmts.map((st) => {
+    const a = about.get(st)
+    if (!a) return st
+    const clash = [...a.own].filter((n) => globals.has(n) && !a.params.has(n) && defs.some((d) => d !== st && about.get(d).free.includes(n)) && (() => {
+      const first = st.sub.findIndex((k) => headsIn(k).has(n))
+      const { names, at } = declares(st.sub[first])
+      return names.includes(n) && !headsOf(st.sub[first].header.slice(at + 1)).includes(n) && !(st.sub[first].sub || []).some((k) => headsIn(k).has(n))
+    })())
+    if (!clash.length) return st
+    changed = true
+    const said = (toks) => (toks || []).map((t, i) => {
+      const n = word(t) === null ? null : word(t).split('.')[0]
+      const label = isP(toks[i + 1], '=') && (isP(toks[i - 1], '(') || isP(toks[i - 1], ','))
+      return n === null || label || !clash.includes(n) ? t : { ...t, value: `${n}__own${word(t).slice(n.length)}` }
+    })
+    const line = (k) => ({ ...k, header: said(k.header), ...(k.body ? { body: said(k.body) } : {}), ...(k.sub ? { sub: k.sub.map(line) } : {}) })
+    return { ...st, sub: st.sub.map(line) }
+  })
+  return changed ? out : stmts
+}
+export function withSplitLines(given000) {
+  const given00 = ownNamesApart(given000)
   const said = (given00 || []).map(endsInItsValues)
   const given0 = said.some((st, i) => st !== given00[i]) ? said : given00
   let passes = 0
