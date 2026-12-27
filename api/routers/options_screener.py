@@ -86,10 +86,13 @@ def options_iv_percentile(request: Request, _user: dict = Depends(require_paid))
 
 
 @router.get("/iv-rank", dependencies=[Depends(_armed)])
-def options_iv_rank(_user: dict = Depends(require_paid)):
-    """The highest and lowest IV rank across the options log (OSCR RICH / OSCR CHEAP). Only the
-    list the evening build holds: the log is never read on the request."""
-    return ivr.get_leaders()
+def options_iv_rank(min_open_interest: int = 0, _user: dict = Depends(require_paid)):
+    """The highest and lowest IV rank across the options log (OSCR RICH / OSCR CHEAP), or among the stocks with at
+    least `min_open_interest` contracts open (`ivr.OI_FLOORS`). Only the list the evening build holds: the log is
+    never read on the request."""
+    if min_open_interest and min_open_interest not in ivr.OI_FLOORS:
+        raise HTTPException(status_code=422, detail=f"min_open_interest must be one of {', '.join(map(str, (0, *ivr.OI_FLOORS)))}")
+    return ivr.get_leaders(min_open_interest=min_open_interest)
 
 
 @router.get("/oi-change", dependencies=[Depends(_armed)])

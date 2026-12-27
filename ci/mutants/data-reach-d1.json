@@ -6,7 +6,7 @@
    "id": "D1-1",
    "mutant": "the generator filters the exchange breadth rows on their STORED status (dormant), dropping every one",
    "file": "api/services/formula_data_reads_uct.py",
-   "from": "        if s.status != \"published\" and s.id not in mi.EXCHANGE_SERIES_IDS:",
+   "from": "        if s.status != \"published\" and s.id not in mi.EXCHANGE_SERIES_IDS | mi.HOUSE_SERIES_IDS:",
    "to": "        if s.status != \"published\":",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_formula_data_reads_uct.py -k committed_file",
    "expectRed": "committed_file"

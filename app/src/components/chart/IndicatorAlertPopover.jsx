@@ -92,6 +92,15 @@ const plotsOf = (entry) =>
         }]
       : []
 
+/** A level in plain digits: four decimals, more on a coin worth less than a cent (0.000003612, never 0 and never 3.6e-6).
+ *  `digits`: how many digits such a small number keeps. */
+function plainNumber(v, digits = 4) {
+  const n = Number(v)
+  const small = n !== 0 && Math.abs(n) < 0.01 ? digits - 1 - Math.floor(Math.log10(Math.abs(n))) : 0
+  const text = n.toFixed(Math.min(20, Math.max(4, small)))
+  return text.replace(/\.?0+$/, '').replace(/^-0$/, '0')
+}
+
 function fmtTriggeredAt(epochSec) {
   if (!epochSec) return null
   return formatET(epochSec * 1000)
@@ -377,7 +386,7 @@ export default function IndicatorAlertPopover({
     fetchCurrentValue({ sym: ownSym, tf, indicator: plot, params }).then((v) => {
       if (!live || v === null) return
       setThreshold((current) => (current === ''
-        ? String(Number(v.toFixed(4)))
+        ? plainNumber(v)
         : current))
     })
     return () => { live = false }
@@ -868,7 +877,7 @@ export default function IndicatorAlertPopover({
               ? policyOf(a.condition, a.threshold) : null
             const condLbl = rowPolicy ? policyLabel(rowPolicy) : conditionLabelForAlert(a)
             const thrTxt = !rowPolicy && a.threshold !== null && a.threshold !== undefined
-              ? ` @ ${a.threshold}` : ''
+              ? ` @ ${Math.abs(a.threshold) < 1e-6 ? plainNumber(a.threshold, 8) : a.threshold}` : ''
             // ⭐ THE ROW NOTHING USED TO REPORT. A stored alert naming something
             // the evaluator has no value function for is accepted by the API and
             // silently never fires. Only assertable once the catalog has

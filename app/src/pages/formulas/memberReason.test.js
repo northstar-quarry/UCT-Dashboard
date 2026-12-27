@@ -45,6 +45,7 @@ describe('the member’s sentence', () => {
     for (const name of ['sales_surprise_last', 'sales_beat_streak', 'eps_growth_next_q', 'sales_growth_next_q', 'guide_eps_vs_est']) {
       expect(says.get(name), name).toMatch(/^Not filled in yet, so a formula cannot read it\./)
     }
+    expect(says.get('base_pivot_dist_pct')).toMatch(/^Not filled in yet, so a formula cannot read it\./)
     // `cross` is declared as `crossAny` (#5033): available under its own name, so not on the "not available" list
     expect(says.has('cross')).toBe(false)
     // CONTROL: a column of those families held back for ANY OTHER reason is not called "not filled": it asks for its

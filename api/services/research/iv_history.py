@@ -6,8 +6,14 @@ WHY THIS READS OUR LOG AND NOTHING ELSE
   greeks, IV or OI, no IV series, surface or term structure. The only IV history this
   product will ever hold is the one `api/services/options_universe_log.py` records
   forward, one file a trading day, under R2 `options_log/<YYYY>/<date>.*`. This module
-  reads the per-underlying summary files (`*.underlyings.csv.gz`, ~80 KB a day), never
-  the 108 MB contracts files.
+  reads the per-underlying files (~80 KB a day), never the 108 MB contracts files.
+
+⛔ WHICH FILE A DAY IS READ FROM (2026-12-26). A day has two: the readings (`*.readings.csv.gz`, the ATM IV
+  worked out from one ordinary call and put with usable quotes near the price) and the summary the log wrote
+  first (`*.underlyings.csv.gz`, any contract with an IV; kept as recorded). `summary_files` and
+  `summary_path` are the one choice for every reader: the readings when the day has them, else the summary.
+  The two never meet in one rank: each file's own columns name its rule (`summary_rule`), and only
+  `CURRENT_RULE` days rank.
 
 ⛔ HONEST COVERAGE. Every answer carries `logging_began` (the log's first session),
   `covers_from` (this symbol's first logged ATM IV), the trading sessions the log
@@ -15,8 +21,8 @@ WHY THIS READS OUR LOG AND NOTHING ELSE
   words. A missed day is a gap, never interpolated.
 ⛔ EVERY POINT CARRIES ITS DATE AND ITS `atm_dte`. The ATM read is "the expiry closest
   to 30 days" (7-90); the days-to-expiry it was read at travels with the number. A day
-  written under the first run's 20-45 day rule is marked `rule: "legacy-20-45"` and is
-  left OUT of a rank (one method per statistic).
+  read under an older rule (`OLD_RULES`) is marked with that rule and is left OUT of a
+  rank (one method per statistic).
 ⛔ NO RANK BELOW 20 SESSIONS. IV rank / percentile need `RANK_MIN_SESSIONS` points; below
   that the answer is the sentence "N sessions logged, rank needs 20", never a number.
 ⛔ AN ATM IV UNDER `IV_FLOOR` IS A PLACEHOLDER, NEVER A POINT (2026-11-23). The log has carried
@@ -80,8 +86,12 @@ CALIBRATION_MIN_PRINTS = 4
 #: The logger runs 16:30 ET and measured 13-15 min; a session counts as "should be
 #: logged" only once this time has passed on its own day.
 LOG_DUE_ET = _dt.time(17, 15)
-CURRENT_RULE = "closest-30"
+#: How a day's ATM IV was read. Only the current rule ranks; the older two are the summary files' own: any contract
+#: with an IV on the expiry closest to 30 days, and the first run's fixed 20-45 day window.
+CURRENT_RULE = "fair-pair-30"
+SUMMARY_RULE = "closest-30"
 LEGACY_RULE = "legacy-20-45"
+OLD_RULES = (SUMMARY_RULE, LEGACY_RULE)
 #: An ATM IV under this (a fraction a year: 0.01 is 1%) is a vendor placeholder, never a reading.
 #: No listed stock or fund has an annualized ATM IV under 1%, and the log has carried the same
 #: value of about 0.002 for ten or more unrelated symbols on one session. The ONE floor: IVH and
@@ -91,9 +101,11 @@ IV_FLOOR = 0.01
 #: kept and only counted (`iv_rank_leaders` counts.iv_above_watch), so it can be looked at.
 IV_WATCH = 5.0
 SOURCE = "UCT options log (Massive /v3/snapshot?type=options, recorded daily at 16:30 ET)"
-METHOD = ("ATM IV is the mean of the call and put implied volatility at the strike closest "
-          "to the underlying, on the expiry closest to 30 days out (7-90 days); the "
-          "days-to-expiry it was read at is shown with each point. "
+METHOD = ("ATM IV is worked out from the prices of one call and one put at the same strike near the "
+          "stock's price, on the expiry closest to 30 days out (7-90 days); the days-to-expiry it "
+          "was read at is shown with each point. Only ordinary contracts count, and both must have a "
+          "bid and an ask no further apart, together, than half their price: a stock with no such "
+          "pair at the close has no reading that day. "
           f"A logged ATM IV under {IV_FLOOR * 100:g}% a year is a data placeholder, not a reading: "
           "it is never a point, so it neither ranks nor sets a low or a high.")
 IMPLIED_METHOD = ("Implied move = the front straddle (call + put bid/ask mids, first expiry "
@@ -105,7 +117,11 @@ IMPLIED_METHOD = ("Implied move = the front straddle (call + put bid/ask mids, f
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 _SYM_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
-_KEY_RE = re.compile(r"options_log/\d{4}/(\d{4}-\d{2}-\d{2})\.(manifest\.json|underlyings\.csv\.gz)$")
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_KEY_RE = re.compile(r"options_log/\d{4}/(\d{4}-\d{2}-\d{2})\.(manifest\.json|(?:readings|underlyings)\.csv\.gz)$")
+READINGS, SUMMARY = ".readings.csv.gz", ".underlyings.csv.gz"
+#: A day's files, the one to read first (see WHICH FILE A DAY IS READ FROM).
+_DAY_FILES = (READINGS, SUMMARY)
 
 
 def is_enabled() -> bool:
@@ -120,6 +136,30 @@ def normalize_symbol(sym: str) -> Optional[str]:
 
 # ── the store ───────────────────────────────────────────────────────────────────
 
+def summary_files(root: str) -> dict:
+    """{session: path} of the file each logged day is read from under `<root>/options_log/`, from the directory alone."""
+    out: dict = {}
+    base = os.path.join(root, "options_log")
+    if not os.path.isdir(base):
+        return out
+    for year in sorted(os.listdir(base)):
+        ydir = os.path.join(base, year)
+        if not os.path.isdir(ydir):
+            continue
+        names = os.listdir(ydir)
+        for kind in _DAY_FILES:
+            for name in names:
+                if name.endswith(kind) and _DAY_RE.match(name[:-len(kind)]):
+                    out.setdefault(name[:-len(kind)], os.path.join(ydir, name))
+    return out
+
+
+def without_replaced(keys: dict) -> dict:
+    """The listed keys less each day's summary where the day has its readings: nothing reads that one."""
+    return {k: v for k, v in keys.items()
+            if not (k.endswith(SUMMARY) and k[:-len(SUMMARY)] + READINGS in keys)}
+
+
 class LocalStore:
     """The log's layout on a local disk: `<root>/options_log/<YYYY>/<date>.*`.
     Tests seed one; the R2 store mirrors into one."""
@@ -128,30 +168,22 @@ class LocalStore:
         self.root = root
 
     def sessions(self) -> dict:
-        """{session_iso: manifest dict} for every day with a summary file. A manifest comes from `_manifest`
-        (read once while its file is unchanged): callers read it and change nothing in it."""
-        out = {}
-        base = os.path.join(self.root, "options_log")
-        if not os.path.isdir(base):
-            return out
-        for year in sorted(os.listdir(base)):
-            ydir = os.path.join(base, year)
-            if not os.path.isdir(ydir):
-                continue
-            for name in os.listdir(ydir):
-                m = re.match(r"^(\d{4}-\d{2}-\d{2})\.underlyings\.csv\.gz$", name)
-                if not m:
-                    continue
-                out[m.group(1)] = _manifest(os.path.join(ydir, f"{m.group(1)}.manifest.json"))
-        return out
+        """{session_iso: manifest dict} for every day with a readings or summary file. A manifest comes from
+        `_manifest` (read once while its file is unchanged): callers read it and change nothing in it."""
+        return {d: _manifest(os.path.join(os.path.dirname(path), f"{d}.manifest.json"))
+                for d, path in summary_files(self.root).items()}
 
     def listing(self, *, partial_ok: bool = True) -> tuple[dict, Optional[str]]:
         """`(sessions(), None)`: what a request reads. A local store has nothing to wait for."""
         return self.sessions(), None
 
     def summary_path(self, session: str) -> Optional[str]:
-        p = os.path.join(self.root, "options_log", session[:4], f"{session}.underlyings.csv.gz")
-        return p if os.path.exists(p) else None
+        """The file a day is read from: its readings, else the summary the log wrote first, else None."""
+        for kind in _DAY_FILES:
+            p = os.path.join(self.root, "options_log", session[:4], session + kind)
+            if os.path.exists(p):
+                return p
+        return None
 
 
 class LogNotReady(RuntimeError):
@@ -207,7 +239,7 @@ class R2Store(LocalStore):
                 for o in page.get("Contents") or []:
                     if _KEY_RE.search(o["Key"]):
                         seen[o["Key"]] = o.get("ETag", "")
-            for key, etag in seen.items():
+            for key, etag in without_replaced(seen).items():
                 local = os.path.join(self.root, *key.split("/"))
                 if self._etags.get(key) == etag and os.path.exists(local):
                     continue
@@ -431,11 +463,14 @@ def atm_iv(v) -> tuple[Optional[float], bool]:
 
 
 def summary_rule(fieldnames) -> str:
-    """The ATM read rule a day's summary file was written under, from its header: a file
-    without the `atm_dte` column is the first run's 20-45 day rule (left out of any rank).
-    The ONE place this rule lives; the market-wide IV rank list (`iv_rank_leaders.py`)
-    reads it here too."""
-    return LEGACY_RULE if "atm_dte" not in (fieldnames or []) else CURRENT_RULE
+    """The ATM read rule a day's file was written under, from its header alone: `atm_spread` is the
+    readings' column (`options_universe_log.READING_FIELDS`); a file without it is a summary, and one
+    without `atm_dte` either is the first run's 20-45 day rule. Only `CURRENT_RULE` ranks. The ONE
+    place this rule lives; the market-wide IV rank list (`iv_rank_leaders.py`) reads it here too."""
+    names = fieldnames or []
+    if "atm_spread" in names:
+        return CURRENT_RULE
+    return SUMMARY_RULE if "atm_dte" in names else LEGACY_RULE
 
 
 def _day_row(store: LocalStore, session: str, sym: str) -> Optional[dict]:
@@ -615,12 +650,15 @@ def iv_history(sym: str, *, now: Optional[_dt.datetime] = None,
         no_iv = [p["date"] for p in points if p["atm_iv"] is None and p["date"] >= covers_from
                  and not p["implausible_iv"]]
         no_row = [d for d in absent_days if d >= covers_from]
-        if no_iv or no_row:
-            reasons.append(f"No ATM IV for {sym} on {', '.join(sorted(no_iv + no_row))}.")
-        legacy = [p["date"] for p in with_iv if p["rule"] == LEGACY_RULE]
-        if legacy:
-            reasons.append(f"{', '.join(legacy)} {'were' if len(legacy) > 1 else 'was'} read under "
-                           "the first run's 20-45 day rule and is left out of any rank.")
+        blank = sorted(no_iv + no_row)
+        if blank:
+            reasons.append(f"No ATM IV for {sym} on {', '.join(blank[-5:])}"
+                           + (f" and {len(blank) - 5} earlier." if len(blank) > 5 else "."))
+        older = [p["date"] for p in with_iv if p["rule"] in OLD_RULES]
+        if older:
+            reasons.append(f"{', '.join(older[-5:])}{f' and {len(older) - 5} earlier' if len(older) > 5 else ''} "
+                           f"{'were' if len(older) > 1 else 'was'} read under an older rule and "
+                           f"{'are' if len(older) > 1 else 'is'} left out of any rank.")
     odd = [p["date"] for p in points if p["implausible_iv"]]
     if odd:
         reasons.append(f"The log's ATM IV for {sym} on {', '.join(odd[-5:])}{' ...' if len(odd) > 5 else ''} "
@@ -635,10 +673,14 @@ def iv_history(sym: str, *, now: Optional[_dt.datetime] = None,
     else:
         rank = None
         rank_note = (f"{len(ranked)} session{'s' if len(ranked) != 1 else ''} logged, "
-                     f"rank needs {RANK_MIN_SESSIONS}.")
+                     f"rank needs {RANK_MIN_SESSIONS}." if len(sessions) < RANK_MIN_SESSIONS else
+                     f"{len(ranked)} of {len(sessions)} logged sessions {'has' if len(ranked) == 1 else 'have'} "
+                     f"a reading, rank needs {RANK_MIN_SESSIONS}.")
     if not with_iv:
         status = "not_in_log"
-        reasons.insert(0, f"The log holds no ATM IV for {sym} since it began on {began}.")
+        reasons.insert(0, f"The log holds no ATM IV for {sym} since it began on {began}."
+                          + (" It lists the options, but none near the price had a usable quote at the close."
+                             if any(not p["implausible_iv"] for p in points) else ""))
     else:
         status = "ok"
     return {**base, "status": status, "logging_began": began, "covers_from": covers_from,

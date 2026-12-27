@@ -1,7 +1,6 @@
 import { createContext, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
-import { onPress } from '../../lib/pressClock'
-import { flushSync } from 'react-dom'
+import { makeListSymTracker } from './listSymTracker'
 
 export const WorkspaceContext = createContext(null)
 
@@ -241,41 +240,6 @@ export function useOwnLinkedSym(color, setGroupSym) {
  * never from the one before it. The press clock's capture listener (lib/pressClock) runs before the list's own key handler,
  * and renders the list there (flushSync).
  */
-function makeListSymTracker(store, color) {
-  const cur = () => store.get()?.[color] ?? null
-  let shown = cur()
-  let own
-  let pending = null
-  let offKey = null
-  const drop = () => { if (pending) { pending(); pending = null } if (offKey) { offKey(); offKey = null } }
-  const take = (cb) => {
-    if (pending || offKey) return
-    let done = false
-    const now = () => { if (done) return; done = true; drop(); shown = cur(); cb() }
-    const p = afterPaint(now)   // (a hidden document draws no frame: afterPaint runs it at once)
-    if (done) return
-    pending = p
-    offKey = onPress(() => { flushSync(now) })   // (any press: a key, a pointer press, the wheel)
-  }
-  return {
-    store,
-    color,
-    own: (s) => { own = s },
-    // the store's value once it is this list's own publish (or once the paint after another's has passed), else the last
-    getSnapshot: () => { const v = cur(); if (v !== shown && v === own) shown = v; return shown },
-    subscribe: (cb) => {
-      const off = store.subscribe(() => {
-        const v = cur()
-        if (v === shown) return
-        if (v === own) { cb(); return }
-        take(cb)
-      })
-      // a change made while nothing was subscribed (a re-subscribe dropped the pending one) is taken after the paint too
-      if (cur() !== shown && cur() !== own) take(cb)
-      return () => { off(); drop() }
-    },
-  }
-}
 export function useListLinkedSym(color, setGroupSym) {
   const value = useContext(WorkspaceContext) || FALLBACK
   const store = value.groupSymsStore || null

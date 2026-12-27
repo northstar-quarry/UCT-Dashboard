@@ -478,7 +478,7 @@ export const COLUMN_DEFS = {
     fmt: v => { const k = String(v || '').split(',').filter(Boolean); return k.length ? k[0] : '—' },
     desc: 'Active pattern-engine detections (daily timeframe, 7-day window) from the 85-detector engine — a different instrument from the always-on patterns heuristic column, though five pattern names exist in both vocabularies. ⚠️ Capped at 10 ids and ordered MOST DISTINCTIVE FIRST, because the median symbol carries about 14: a detector that fires on nearly every stock tells you nothing and is ranked last. The cap still truncates, so this column is "the most distinctive detections", not the complete set — the per-pattern flag columns are the complete answer.' },
   pattern_engine_conf: { label: 'Eng Conf', fmt: num(0),
-    desc: 'Confidence of the best active pattern-engine detection, on the engine’s own 0-100 scale. ⚠️ It is a RAW detector confidence, not measured evidence: the engine’s precision was measured at 15.7%. For whether a named structure actually beat the market’s base rate, see the measured lift on the Base Structure filter. Blank = no active detection.' },
+    desc: 'Confidence of the best active pattern-engine detection, on the engine’s own 0-100 scale. Signals that fire on nearly every stock are left out. ⚠️ It is a RAW detector confidence, not measured evidence: the engine’s precision was measured at 15.7%. For whether a named structure actually beat the market’s base rate, see the measured lift on the Base Structure filter. Blank = no active detection.' },
   pattern_engine_dir: { label: 'Eng Dir',
     fmt: v => v == null ? '—' : v > 0 ? 'Bull' : v < 0 ? 'Bear' : 'Neut',
     desc: 'Direction of the best active engine detection, encoded +1 bullish / -1 bearish / 0 neutral. Only detections carrying both entry and stop levels qualify as "best"; blank = none do.' },
@@ -574,6 +574,8 @@ export const COLUMN_DEFS = {
     desc: 'How many NAMED structures fired on this symbol beyond its shape — a Darvas box, a Green Line Breakout, a Pocket Pivot, a Power Play. Zero is a real answer (we looked and none fired); a blank means the row was not classified at all.' },
   base_pivot_px: { label: 'Pivot', fmt: usd,
     desc: "The entry price of the structure shown in Base Structure, taken from that structure's own detection. Blank when the leading structure has no pivot of its own; a pivot is never estimated." },
+  base_pivot_dist_pct: { label: 'vs Buy Pt', fmt: pct, heat: heatPos,
+    desc: "How far the price is from the Pivot, in percent: -3% is 3% below the buy point, +2% is 2% above it. Live during the session. Blank when the leading structure has no pivot." },
   // ── Wave 6: per-pattern engine flags ──
   // `tri`, not `bool`, the `optionable`/`shortable` precedent: ✓ the engine
   // detected this pattern, ✗ the engine has active detections on this symbol

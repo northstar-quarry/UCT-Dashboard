@@ -12,7 +12,7 @@ import { placeEnd, ticksOf } from '../analysis/geometry'
 import { Tip } from '../analysis/marks'
 import { useSize } from '../analysis/useList'
 import { CONTRACT } from '../widgetTypes'
-import { contractUrl, count, dayWords, rankOfUrl, usualUrl } from './asks'
+import { QUOTES_AT, contractUrl, count, dayWords, quotesOf, rankOfUrl, usualUrl } from './asks'
 import { bends, buyer, resultAt, span } from './contractMath'
 import OptionFrame from './OptionFrame'
 import own from './Options.module.css'
@@ -38,7 +38,7 @@ export default function ContractCard({ color, opts, onOptsChange }) {
         if (row) return null
         return <Say text={contract ? `${stock} ${expiryLabel(contract.expiration)} ${strikeLabel(contract.strike)} ${typeLabel(contract.type)} has no quote at the close of ${dayWords(data.session)}.` : `${stock} has no option near its price and about a month out at the close of ${dayWords(data.session)}.`} />
       }}
-      foot={data => (row ? [`${contract ? '' : 'The most held near the price · '}Close of ${dayWords(row.session || data.session)}, not live`, `${contract ? '' : 'The contract with the most open interest up to 15% out of the money, two weeks to two months out. '}The quote and the greeks at the close, from the UCT options log. The picture is what one contract bought at the ask is worth at expiry; it leaves out fees and what the contract is worth before then. The expected move is one standard deviation, from the implied volatility.`] : [])}>
+      foot={data => (row ? [`${contract ? '' : 'The most held near the price · '}${quotesOf(row.session || data.session)}`, `${contract ? '' : 'The contract with the most open interest up to 15% out of the money, two weeks to two months out. '}The quote, the greeks and the stock price are from the UCT options log. ${QUOTES_AT} The picture is what one contract bought at the ask is worth at expiry; it leaves out fees and what the contract is worth before then. The expected move is one standard deviation, from the implied volatility.`] : [])}>
       {() => <Card row={row} rank={rank} />}
     </OptionFrame>
   )
@@ -55,7 +55,7 @@ function Card({ row: r, rank }) {
         <CompanyLogo sym={r.underlying} size={26} round loading="lazy" />
         <div>
           <h3><b>{r.underlying}</b> {expiryLabel(r.expiration)} {strikeLabel(r.strike)} <em data-type={r.type}>{typeLabel(r.type)}</em></h3>
-          <p>{r.dte === 0 ? 'Expires that day' : `${count(r.dte)} ${r.dte === 1 ? 'day' : 'days'} left`}{r.underlying_price != null && ` · stock at ${cash(r.underlying_price)}`}{r.otm_pct != null && ` · ${pctNum(Math.abs(r.otm_pct), 1)} ${r.otm_pct < 0 ? 'in' : 'out of'} the money`}</p>
+          <p title={QUOTES_AT}>{r.dte === 0 ? 'Expires that day' : `${count(r.dte)} ${r.dte === 1 ? 'day' : 'days'} left`}{r.underlying_price != null && ` · stock at ${cash(r.underlying_price)}`}{r.otm_pct != null && ` · ${pctNum(Math.abs(r.otm_pct), 1)} ${r.otm_pct < 0 ? 'in' : 'out of'} the money`}</p>
         </div>
       </div>
       <div className={own.cardBody}>

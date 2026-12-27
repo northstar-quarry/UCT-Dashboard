@@ -123,3 +123,22 @@ describe('the ready-made "Board" with a taller list', () => {
     expect(read({ ...older, changed: true }).widgets).toEqual(older.widgets)
   })
 })
+
+describe('a screen about the buy point', () => {
+  const openScreen = async filters => {
+    const spec = { filters, sort: { key: 'rs_rank', dir: 'desc' }, view: 'bases' }
+    const NEAR = { id: 'starter_near_buy_point', name: 'Near a buy point', description: 'x', spec }
+    net.starters = [NEAR]
+    net.scan = () => [{ ...RS_ROWS[0], rs_setup: null, base_render: 'Double Bottom', price: 97, base_pivot_px: 100 }]
+    net.prefs = { [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true,
+      widgets: [W('w-r', RESULTS, 0, 0, 10, 10, { spec, screen: { id: NEAR.id, name: NEAR.name, kind: 'starter', spec } })] }] }) }
+    open()
+    return first()
+  }
+  test('its rows say how far each stock is from it', async () => {
+    expect(await openScreen([{ key: 'base_pivot_dist_pct', op: 'between', min: -5, max: 0 }])).toHaveTextContent('3.0% below')
+  })
+  test('another screen\'s rows do not', async () => {
+    expect(await openScreen([{ key: 'price', op: 'gte', min: 5 }])).not.toHaveTextContent('3.0% below')
+  })
+})

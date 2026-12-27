@@ -256,8 +256,41 @@ def analyze_v6(ticker, asof=None, opts=None):
         return {"error": "%s: %s" % (ticker, type(e).__name__)}
 
 
+def _round_the_clock(ticker):
+    """A coin ('BTCUSD')? (The lab's engine copy carries only this package: no coin there.)"""
+    try:
+        from api.services import crypto_rows
+    except ImportError:
+        return False
+    return crypto_rows.pair_shaped(ticker)
+
+
+def _analyze_v6_coin(ticker, asof, opts):
+    """(2026-12-26) The same read on a coin: the daily candles its own chart draws (UTC days, seven a week). No earnings, and
+    no context strip: RS against SPY, a sector group and the stock market's breadth say nothing about a coin."""
+    import datetime
+    from .v6 import compose as V6
+    from api import crypto_bars
+    held = [dict(b, t=_ymd(b["t"])) for b in crypto_bars.held_candles(ticker, "D", V6.C.N_BARS)]
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    # the latest read is of FINISHED days, as a stock's is: the running day's volume would read as a dry-up until late in it
+    bars = [b for b in held if (b["t"] < today if asof is None else b["t"] <= asof) and b["c"] > 0]
+    if not bars:
+        return {"error": "%s: no daily bars%s" % (ticker, " as of %s" % asof if asof else " yet, try again in a minute")}
+    if asof is None and _days(bars[-1]["t"], today) > STALE_LATEST_DAYS:
+        return {"error": "%s: no daily bars since %s" % (ticker, bars[-1]["t"])}
+    opts = dict(opts or {}, context=False)
+    token = V6.C.COIN.set(True)
+    try:
+        return V6.analyze(ticker, asof=asof or bars[-1]["t"], bars=bars, opts=opts)
+    finally:
+        V6.C.COIN.reset(token)
+
+
 def _analyze_v6(ticker, asof, opts):
     from .v6 import compose as V6
+    if _round_the_clock(ticker):
+        return _analyze_v6_coin(ticker, asof, opts)
     latest = asof is None
     asof = asof or latest_day()
     if not asof:

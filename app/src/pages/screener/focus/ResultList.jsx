@@ -1,5 +1,5 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { setupLine } from './setupLine'
+import { setupLine, buyPointWords } from './setupLine'
 import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
 import useSparks from './useSparks'
@@ -235,13 +235,14 @@ const ResultList = forwardRef(function ResultList(
             const tag = d ? d.tag : (newSet && newSet.has(r.ticker) ? 'New' : null)
             if (!d && (!table || board.setup)) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
             const lead = table ? null : leadOf(r)
+            const near = !d && !table && structures.near ? buyPointWords({ ...r, price }) : null
             const Row = table ? table.Row : BoardRow
             const gh = labels && (i === 0 || labels[i] !== labels[i - 1])
               ? <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">{labels[i]}<span className={boardStyles.groupN}>{groupCounts[labels[i]]}</span></div> : null
             const rowEl = (
               <Row key={r.ticker} columns={table?.columns} setup={table ? !!board.setup : undefined} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
                 onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
-                caption={caption} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
+                caption={caption} near={near} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
                 spark={spark} logos={!!board.logos} showSpark={!!board.spark} seen={seenOn && seen.has(r.ticker)} mark={board.marks?.[r.ticker]} />
             )
             return gh ? [gh, rowEl] : rowEl

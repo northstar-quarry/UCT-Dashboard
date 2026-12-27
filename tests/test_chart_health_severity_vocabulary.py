@@ -149,8 +149,10 @@ SINK_FUNCTION = "emit"
 #: last call of the morning and a warning before it.
 #: 2026-12-23: 33/29 -> 34/30. 492e3f370b (the daily check of every stored source) added `api/services/data_watch.py`, a
 #: literal "critical" under `terminal_data_watch:<day>`, and did not move these.
-EXPECTED_EMIT_SITES = 34
-EXPECTED_LITERAL_SEVERITY_SITES = 30
+#: 2026-12-27: 34/30 -> 35/31. This change's own: `api/main.py::_warn_emptied_columns`, a literal "warning" under
+#: `screener_columns_emptied:<day>` (a column last night's screener build left empty; a warning never pages).
+EXPECTED_EMIT_SITES = 35
+EXPECTED_LITERAL_SEVERITY_SITES = 31
 
 #: The sites the OLD name-literal matcher could not see, `(relpath, key,
 #: severity)`, WITHOUT line numbers — a pinned line number is the drift this

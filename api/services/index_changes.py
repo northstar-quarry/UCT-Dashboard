@@ -159,5 +159,11 @@ def get_changes(index: str = "all", sym: Optional[str] = None, *, wait_s: Option
             "cut": len(rows) > SHOWN_CAP, "changes": rows[:SHOWN_CAP]}
 
 
+def held_rows() -> dict:
+    """{index: [every recorded change]}, uncut, from what is held; {} while nothing is (`index_history` reads it)."""
+    got = _held.get(wait_s=0)
+    return (got.get("rows") or {}) if got.get("status") == "ok" else {}
+
+
 def reset_for_tests() -> None:
     _held.reset()

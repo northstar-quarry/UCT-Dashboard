@@ -145,16 +145,16 @@ def test_one_call_prices_every_viewed_pair_and_names_no_other(monkeypatch, clock
     assert st["polls"] == 1 and st["last_pairs"] == 2 and st["healthy"] is True and st["failures"] == 0
 
 
-def test_list_rows_ride_every_sixth_tick_and_a_charted_pair_is_not_named_twice(monkeypatch, clock, fmp):
+def test_list_rows_ride_every_tenth_tick_and_a_charted_pair_is_not_named_twice(monkeypatch, clock, fmp):
     listed(fmp)
     calls = quotes(monkeypatch, clock, live_rows(clock))
     fl.watch("BTCUSD")
     fl.watch_list(["ETHUSD", "SOLUSD", "BTCUSD"])
-    fl._run(max_ticks=7)
+    fl._run(max_ticks=11)
     every = ["BTCUSD", "ETHUSD", "SOLUSD"]
-    assert [sorted(c) for c in calls] == [every] + [["BTCUSD"]] * 5 + [every]
-    assert calls_short == [False] + [True] * 5 + [False]      # the full rows with the list, the short ones between
-    assert fl.LIST_EVERY == 6 and fl.FULL_EVERY == 6 and fl.TICK_S == 1.0
+    assert [sorted(c) for c in calls] == [every] + [["BTCUSD"]] * 9 + [every]
+    assert calls_short == [False] + [True] * 9 + [False]      # the full rows with the list, the short ones between
+    assert fl.LIST_EVERY == 10 and fl.FULL_EVERY == 10 and fl.TICK_S == 0.5
 
 
 def test_a_chart_opened_between_two_full_reads_gets_the_full_rows_at_once(monkeypatch, clock, fmp):
@@ -174,8 +174,8 @@ def test_a_list_alone_is_read_only_on_its_own_ticks(monkeypatch, clock, fmp):
     listed(fmp)
     calls = quotes(monkeypatch, clock, live_rows(clock))
     assert fl.watch_list(["ETHUSD"]) is True and fl._spawned == ["crypto-fmp-live"]
-    fl._run(max_ticks=7)
-    assert calls == [["ETHUSD"], ["ETHUSD"]]              # ticks 1 and 7: nothing is asked between
+    fl._run(max_ticks=11)
+    assert calls == [["ETHUSD"], ["ETHUSD"]]              # ticks 1 and 11: nothing is asked between
 
 
 def test_a_pair_nobody_asks_about_is_dropped_and_the_worker_ends(monkeypatch, clock, fmp):
@@ -289,13 +289,13 @@ def test_each_read_is_counted_by_its_rows(monkeypatch, clock, fmp):
     assert fl.status()["day_bytes"] == fl.day_bytes() and fl.status()["day_bytes_budget"] == fl.DAY_BYTES
 
 
-def test_the_tick_stays_at_one_second_while_the_day_has_room(clock):
-    assert fl.TICK_S == 1.0
+def test_the_tick_stays_at_half_a_second_while_the_day_has_room(clock):
+    assert fl.TICK_S == 0.5
     assert fl.interval_s(5, 100, clock.now) == fl.TICK_S
-    # the documented capacity: about 36 chart pairs around the clock at the full cadence
+    # the documented capacity: about 25 chart pairs around the clock at the full cadence
     midnight = (int(clock.now) // DAY) * DAY
-    assert fl.interval_s(36, 0, midnight) == fl.TICK_S
-    assert fl.interval_s(60, 0, midnight) > fl.TICK_S
+    assert fl.interval_s(25, 0, midnight) == fl.TICK_S
+    assert fl.TICK_S < fl.interval_s(36, 0, midnight) < 1.0      # as many as the one-second pace held: still faster than it
 
 
 def test_the_tick_slows_so_the_day_ends_inside_its_budget(clock):

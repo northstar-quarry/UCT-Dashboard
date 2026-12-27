@@ -29,6 +29,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -39,6 +40,12 @@ STOCK_LATEST = "/stable/news/stock-latest"
 PR_LATEST = "/stable/news/press-releases-latest"
 STOCK_BY_SYMBOL = "/stable/news/stock"
 PR_BY_SYMBOL = "/stable/news/press-releases"
+#: The coin lane (2026-12-26): one global feed, each row tagged with ONE pair ("BTCUSD"); about 370 articles a day.
+COIN_LATEST = "/stable/news/crypto-latest"
+COIN_BY_SYMBOL = "/stable/news/crypto"
+LATEST_PATHS = {"press": PR_LATEST, "stock": STOCK_LATEST, "coin": COIN_LATEST}
+SYMBOL_PATHS = {"press": PR_BY_SYMBOL, "stock": STOCK_BY_SYMBOL, "coin": COIN_BY_SYMBOL}
+_ET = ZoneInfo("America/New_York")
 
 # Measured: `limit` is honoured up to 250 and silently capped there.
 PAGE_SIZE = 250
@@ -184,6 +191,9 @@ def normalize(row: dict, *, lane: str) -> dict | None:
     published = _parse_dt(row.get("publishedDate") or row.get("date"))
     if not published:
         return None
+    if lane == "coin" and "+" not in str(row.get("publishedDate")) and "Z" not in str(row.get("publishedDate")):
+        # FMP stamps New York time and no zone (2026-12-27 00:47Z: the newest row read "2026-12-26 19:37:17").
+        published = published.replace(tzinfo=_ET).astimezone(timezone.utc)
     sym = (row.get("symbol") or "").upper().strip()
     return {
         "provider": "fmp",
@@ -195,7 +205,9 @@ def normalize(row: dict, *, lane: str) -> dict | None:
         # "{lane}:{url}" produced two rows for one article and the feed showed
         # "Micron Technology to Report Fiscal Fourth Quarter Results" twice in
         # a row. The lane is still recorded on the item as `raw_ref`.
-        "provider_id": url[:500],
+        # A coin's row keeps its own identity per pair: FMP sends one article once per coin it names, and the stock lane
+        # may carry the same URL for COIN or MSTR under that lane's own publisher rules.
+        "provider_id": (f"{sym}|{url}" if lane == "coin" else url)[:500],
         "publisher": (row.get("publisher") or row.get("site") or "").strip(),
         "url": url,
         "title": title,
@@ -262,12 +274,12 @@ def reset_latest_cache() -> None:
 # ---------------------------------------------------------------------------
 def fetch_latest(lane: str, *, pages: int = 2, budget: RequestBudget | None = None,
                  since: datetime | None = None) -> list[dict]:
-    """Global feed for a lane. `lane` is 'press' or 'stock'.
+    """Global feed for a lane. `lane` is 'press', 'stock' or 'coin'.
 
     Stops early once a page is entirely older than `since`, which is what keeps
     routine polling to one or two requests.
     """
-    path = PR_LATEST if lane == "press" else STOCK_LATEST
+    path = LATEST_PATHS[lane]
     out: list[dict] = []
     for page in range(max(1, pages)):
         rows = _rows(_get(path, {"limit": PAGE_SIZE, "page": page}, budget))
@@ -286,7 +298,7 @@ def fetch_symbol(symbol: str, lane: str, *, limit: int = PAGE_SIZE,
                  frm: str = "", to: str = "",
                  page: int = 0, budget: RequestBudget | None = None) -> list[dict]:
     """Per-symbol pull: the bounded fallback, and the backfill path."""
-    path = PR_BY_SYMBOL if lane == "press" else STOCK_BY_SYMBOL
+    path = SYMBOL_PATHS[lane]
     params: dict[str, Any] = {"symbols": symbol.upper(), "limit": limit}
     if page:
         params["page"] = page

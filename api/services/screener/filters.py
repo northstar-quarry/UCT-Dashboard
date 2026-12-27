@@ -468,6 +468,12 @@ FILTERS = dict([
     # A bare control (no editorial thresholds) over the leading base's pivot. The
     # "Setups gapping pre-market" starter screens on its PRESENCE (`>= 0`).
     _open_range("base_pivot_px", "Base Pivot", "pattern", "base_pivot_px", unit="$"),
+    # Where the price is against that pivot (2026-12-27): "within 5% of its buy point" as one control, live in the
+    # session. No presets: how near counts as near is the member's own number.
+    _agent_omit(_open_range("base_pivot_dist_pct", "Distance from Buy Point", "pattern", "base_pivot_dist_pct",
+                            unit="%",
+                            description="How far the price is from the pivot of the stock's own base: -3% is 3% below "
+                                        "the buy point, 2% is 2% above it. Blank when its base has no pivot.")),
     _range("premarket_price", "Ext-hrs price", "technical", "premarket_price",
            [{"label": "Any"}, {"label": "Over $5", "op": "gte", "min": 5},
             {"label": "Over $10", "op": "gte", "min": 10}], unit="$",
@@ -1411,9 +1417,11 @@ VIEWS = {
     "bases": {"label": "Bases & Structure", "columns": [
         # base_shape_label is FETCHED (not listed) via query._DISPLAY_COMPANIONS
         # so base_shape renders its rich label without a duplicate column.
-        "ticker", "company", "base_render", "base_shape",
-        "base_relation_count", "price", "chg_pct_1d", "candle_score",
-        "pct_vs_sma50", "dist_52w_high_pct", "vol_ratio"]},
+        # Read left to right as a trader does: the base, its buy point, how strong the stock is.
+        "ticker", "company", "base_render", "price", "chg_pct_1d",
+        "base_pivot_px", "base_pivot_dist_pct", "rs_rank", "pct_vs_sma50",
+        "dist_52w_high_pct", "vol_ratio", "base_shape",
+        "base_relation_count", "candle_score"]},
     "patterns": {"label": "Patterns", "columns": [
         "ticker", "company", "pattern_engine_ids", "pattern_engine_conf",
         "pattern_engine_dir", "pattern_expectancy_r", "pattern_entry_dist_pct",

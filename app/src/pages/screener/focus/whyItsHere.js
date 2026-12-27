@@ -3,7 +3,7 @@
 // (scan joins, logic trees, ranks, field-to-field, structure contains) is a
 // plain sentence. Never a ✓ we cannot back with the row's own value.
 import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
-import { plainColumnLabel, structureSentence, patternEngineSentence, lowerOperator } from './plainWords'
+import { plainColumnLabel, structureSentence, patternEngineSentence, relationWords, lowerOperator } from './plainWords'
 import { sessionCloseLabel } from './dates'
 import { countFilters, ownOf, savedOf } from './ownRules'
 
@@ -97,7 +97,9 @@ const LIVE_FIELDS = { price: 'price', chg_pct_1d: 'chg' }
 // P10: a structure filter reads as what the stock has or is doing ("Has a short boxy base",
 // "In a downtrend: lower highs and lows"), from the preset names in plain words (plainWords
 // structureSentence); any other filter that cannot be checked per row reads its chip.
-export function noteLabel(key, def, spec) {
+export function noteLabel(key, def, spec, labelOf) {
+  const relation = relationWords(key, def.label, spec, labelOf)
+  if (relation) return relation
   const chip = stripColon(lowerOperator(chipLabel(def, spec) || ''))
   const preset = (def.presets || []).find(o => o.op === spec.op && o.value === spec.value && o.label && o.label !== 'Any')
   if (key === 'base_structure' && preset) {
@@ -155,7 +157,7 @@ export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilter
     // Plain words (owner decision 5): the strip names a column as the list and sort menu do.
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
     if (!isCheckable(key, spec)) {
-      all.push({ kind: 'note', label: noteLabel(key, def, spec) }); continue
+      all.push({ kind: 'note', label: noteLabel(key, def, spec, k => defs[k]?.label || k) }); continue
     }
     const label = checkLabel(def, spec)
     const field = LIVE_FIELDS[key]

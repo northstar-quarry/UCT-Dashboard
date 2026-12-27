@@ -284,8 +284,10 @@ _CACHE_TTL_S = 600
 def _completed_daily_bars(sym: str) -> list:
     """The latest SETUP_TAG_FETCH_BARS daily bars of `sym` on COMPLETED sessions, oldest first.
     Empty when the session clock is unknown (fail closed: no tags rather than a forming bar)."""
-    from api.services import barspack, bars_sqlite
-    done = barspack._last_complete_session_ymd()
+    from api.services import bars_sqlite, coin_patterns
+    if coin_patterns.is_coin(sym):
+        return coin_patterns.daily(sym, SETUP_TAG_FETCH_BARS)
+    done = coin_patterns.session_done()
     if done is None:
         return []
     rows = bars_sqlite.get_bars_before(sym, "D", SETUP_TAG_FETCH_BARS, int(done)) or []

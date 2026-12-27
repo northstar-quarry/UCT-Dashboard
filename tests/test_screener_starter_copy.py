@@ -101,6 +101,8 @@ _PLAIN = {
     "chg_from_open_pct": r"\bup from the open\b",
     "dist_20d_high_pct": r"\b20 day high\b",
     "dist_52w_low_pct": r"\b52 week low\b",
+    "base_pivot_dist_pct": r"\bbuy point\b",
+    "chg_pct_1d": r"\btoday\b",
 }
 # A named structure or pattern is one condition; its words come from the value.
 _BY_VALUE = {
@@ -108,6 +110,16 @@ _BY_VALUE = {
     ",power-play,": r"\bdoubled\b",
     ",stage-2-breakout,": r"\bswing high\b",
     ",three-weeks-tight,": r"\bweekly closes\b",
+    ",cup-with-handle,": r"\bcup with handle\b",
+    ",flat-base,": r"\bflat base\b",
+    ",double-bottom,": r"\bdouble bottom\b",
+    ",vcp,": r"\bvolatility contraction\b",
+    ",base-on-base,": r"\bsecond base\b",
+    ",high-tight-flag,": r"\bhigh tight flag\b",
+    ",cheat-3c,": r"\bentry inside the cup\b",
+    ",buyable-gap-up,": r"\bgap up\b",
+    ",green-line-breakout,": r"\ball-time high\b",
+    ",ema-crossback,": r"\bmoving average after a pullback\b",
 }
 
 

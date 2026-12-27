@@ -37,6 +37,7 @@ def test_the_filters_of_a_contract_list_are_read_as_the_option_screener_reads_th
     (VOLUME, "stocks=NVDA", {"of": "named", "stocks": ["NVDA"]}, None),   # it ranks stocks: it is never about the one selected
     (RANK, "end=low", {"end": "low"}, None),
     (RANK, "end=high, of=every", {}, None),
+    (RANK, "end=low, floor=0", {"end": "low", "floor": 0}, None),
     (INTEREST, "by=contracts, side=put", {"by": "contracts", "side": "put"}, None),
     (INTEREST, "stocks=TSLA, side=any, by=stocks", {"of": "stock"}, "TSLA"),
     (CONTRACT, "stocks=AAPL", {}, "AAPL"),
@@ -92,6 +93,10 @@ def test_the_page_and_the_planner_know_the_same_choices():
     assert set(words("VOLUME_SORTS")) == set(ow.SORTS[VOLUME]) and set(ow.SORTS[VOLUME]) <= set(log.VOLUME_SORTS)
     assert set(words("INTEREST_SORTS")) == set(ow.SORTS[INTEREST])
     assert tuple(int(n) for n in re.findall(r"\d+", named_in_page("FLOORS"))) == ow.FLOORS
+    from api.services.research import iv_rank_leaders                 # the sizes the evening's lists are kept for
+    assert (0, *iv_rank_leaders.OI_FLOORS) == ow.FLOORS
+    usual = re.search(r"export const RANK_FLOOR = (\d+)", (PAGE / "options/asks.js").read_text(encoding="utf-8")).group(1)
+    assert int(usual) in ow.FLOORS and f"({usual} unless it is said)" in ow.LANGUAGE
     ends = re.findall(r"(?:min|max): '([a-z_]+)'", named_in_page("FILTERS"))
     assert sorted(ends) == sorted(ow.FILTERS)
     types = (PAGE / "widgetTypes.js").read_text(encoding="utf-8")

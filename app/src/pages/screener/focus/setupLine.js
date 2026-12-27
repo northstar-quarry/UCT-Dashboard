@@ -50,6 +50,16 @@ export function pivotIsStale(row, now = Date.now()) {
   return (sessionsMissed(null, now, row.bars_asof) ?? 0) > PIVOT_STALE_SESSIONS
 }
 
+// The same distance in the fewest words, for a row of a screen that asks for it ("Near a buy point"): where the price is
+// against the buy point, and nothing when there is no pivot or its bars are old.
+export function buyPointWords(row, now = Date.now()) {
+  const { price, base_pivot_px: pivot } = row || {}
+  if (!Number.isFinite(pivot) || pivot <= 0 || !Number.isFinite(price) || pivotIsStale(row, now)) return null
+  const pct = (price / pivot - 1) * 100
+  if (Math.abs(pct) < 0.25) return 'At buy point'
+  return `${Math.abs(pct).toFixed(1)}% ${pct < 0 ? 'below' : 'above'}`
+}
+
 const pivotDetailFor = (row, now) => pivotDetail(row?.price, row?.base_pivot_px,
   { asOf: pivotIsStale(row, now) ? shortDay(row.bars_asof) : null })
 

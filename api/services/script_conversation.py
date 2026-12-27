@@ -485,6 +485,8 @@ def with_not_built(said: Any, answer: Any, message: Any = None, cap: Optional[in
     in lower case, as "Not included: ...", placed before the reply's closing offer."""
     parts = [p for p in (reply_voice.not_included_item(x) for x in reply_voice.asked_parts(not_built_of(answer), message))
              if p]
+    from api.services import not_built_said        # (2026-12-26, X044) a part the reply already says is not said twice
+    parts = not_built_said.unsaid(parts, said)
     said = said_with_line(said, NOT_BUILT_LINE.format(what="; ".join(parts)), cap) if parts else str(said or "")
     return with_estimates(said, answer, cap)
 

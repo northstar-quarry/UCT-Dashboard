@@ -164,11 +164,12 @@ def stretch(S: C.Series) -> dict:
 
 
 def dollar_volume(S: C.Series, n: int = DVOL_N) -> Optional[dict]:
-    xs = [S.c[k] * S.v[k] for k in range(max(0, S.n - n), S.n) if S.v[k] > 0]
+    unit = (lambda k: 1.0) if C.COIN.get() else (lambda k: S.c[k])      # a coin's volume is in dollars already
+    xs = [unit(k) * S.v[k] for k in range(max(0, S.n - n), S.n) if S.v[k] > 0]
     if not xs:
         return None
     k = S.n - 1
-    return {"avg": round(sum(xs) / len(xs)), "last": round(S.c[k] * S.v[k]), "n": len(xs)}
+    return {"avg": round(sum(xs) / len(xs)), "last": round(unit(k) * S.v[k]), "n": len(xs)}
 
 
 def sessions_between(a: str, b: str) -> int:

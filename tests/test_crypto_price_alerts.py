@@ -99,10 +99,12 @@ def test_with_the_check_switched_off_it_is_not_saved(client, monkeypatch):
     assert _set(client).status_code == 503
 
 
-def test_an_indicator_alert_on_a_coin_points_to_the_price_alert(client):
+def test_an_indicator_alert_on_a_coin_waits_for_its_candles(client, monkeypatch):
+    """(`test_crypto_indicator_alerts`: with candles held it is accepted)"""
+    monkeypatch.setattr(cb, "held_candles", lambda *a: [])
     r = client.post("/api/indicator-alerts", json={"sym": "BTCUSD", "indicator": "close", "condition": "above", "threshold": 1.0,
                                                    "tf": "D"})
-    assert r.status_code == 400 and "You can set a price alert on it" in r.json()["detail"]
+    assert r.status_code == 503 and "still loading BTCUSD's candles" in r.json()["detail"]
 
 
 # ── the check ───────────────────────────────────────────────────────────────
