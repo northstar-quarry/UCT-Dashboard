@@ -244,13 +244,9 @@ describe('helpers and names a request goes through', () => {
     'a v3 window chosen by the chart\'s kind is read once: %s', (_, call) => {
       expect(plotsOf(`n = isintraday ? 5 : 3\nplot(${call.replace('3', 'n')})`, 3)[0]).toEqual(plotsOf(`plot(${call})`, 3)[0])
     })
-  it('an empty timeframe is the chart\'s own, and may choose the bars a list is read from', () => {
-    const at = (t) => `var n = 0\nn += 1\ntf = str.tostring(math.ceil(timeframe.in_seconds(${t}) / 600))\nlist = request.security_lower_tf("", tf, volume)\nplot(list.size() + n)\nplot(timeframe.in_seconds(${t}) + n)`
-    const asked = (t) => buildRuntimeIr(`//@version=5\nindicator("a")\n${at(t)}`, { bars: BARS, inputs: {}, symbolAtBind: true })
-    expect(asked('""').refusal || null).toBe(null)
-    const targets = (r) => JSON.stringify(r.ir.requests.map((q) => q.target))
-    expect(targets(asked('""'))).toBe(targets(asked('')))
-    expect(targets(asked('""'))).toMatch(/144/)
+  it('an empty timeframe is the chart\'s own, and may choose which bars a request reads', () => {
+    sameAs('var n = 0\nn += 1\ntf = str.tostring(math.ceil(timeframe.in_seconds("") / 86400)) + "W"\nplot(request.security(syminfo.tickerid, tf, close) + n)',
+      'var n = 0\nn += 1\nplot(request.security(syminfo.tickerid, "W", close) + n)', 5)
     expect(plotsOf('n = 0\nn := nz(n[1]) + 1\nplot(timeframe.in_seconds("") + n)', 5)[0].slice(-1)).toEqual([86400 + 260])
   })
   it('`while` is a name before Pine 4, and the statement from Pine 4 on', () => {
