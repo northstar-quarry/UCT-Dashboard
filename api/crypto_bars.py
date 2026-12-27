@@ -895,6 +895,7 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
         by_date.update(tail)
     if by_date is None:
         return None
+    by_date = _drop_invented_days(pair, by_date, now)
     run = _newest_run(by_date, today, pair)
     if not run and by_date:
         ended = _last_trade(pair, now)
@@ -902,6 +903,25 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
     if not run:
         return None
     return {"saved_at": now, "full_at": full_at, "series": run}
+
+
+def _drop_invented_days(pair: str, by_date: Dict[_dt.date, dict], now: float) -> Dict[_dt.date, dict]:
+    """`by_date` without the days the vendor went on writing after the coin's last trade: one flat price, and the volume of
+    the day before to the last digit. (2026-12-27, D2TUSD: last traded on 12-23 at 0.000013, then four such days at 0.000358
+    beside a header that said 0.000013.) A coin that trades on, or whose last trade nobody can say, keeps every row."""
+    days = sorted(by_date)
+    n = len(days)
+    while n > 1:
+        b, before = by_date[days[n - 1]], by_date[days[n - 2]]
+        if not (b["v"] and b["v"] == before["v"] and b["h"] - b["l"] <= b["h"] * 1e-4):
+            break
+        n -= 1
+    if n == len(days):
+        return by_date
+    at = _num((_read_quote(pair, now) or {}).get("as_of"))
+    if at is None or _utc_today(at) >= days[-1]:
+        return by_date
+    return {d: b for d, b in by_date.items() if d < days[n] or d <= _utc_today(at)}
 
 
 def _last_trade(pair: str, now: float, key: str = "") -> Optional[float]:
