@@ -2,7 +2,7 @@
 //
 // api/routers/crypto.py `GET /api/crypto/markets` over api/services/crypto_board.py (behind CRYPTO_BARS_ENABLED and
 // the chart-data gate: 404 off, 401 signed out, 403 unpaid):
-//   { rows: [{ rank, pair, symbol, name, image, market_cap, volume_24h, price, change_today_pct, price_source }],
+//   { rows: [{ rank, pair, symbol, name, image, market_cap, volume_24h, price, change_today_pct, price_source, last_trade_at? }],
 //     count, list_as_of, quotes_as_of, sources: { list, price } }
 // Which coins, their rank, name, logo, market value and 24h volume: CoinGecko's top list, read once a day
 // (`list_as_of`). The price and the move since 00:00 UTC: FMP's crypto quotes, read at most every 10 s
@@ -10,6 +10,7 @@
 // 2026-12-07, or `'coingecko_live'`, CoinGecko's stream, the fallback).
 // Before FMP has answered, a row carries the top list's own price (`price_source: 'coingecko_list'`) and no move: the panel says so rather than show a day-old price as today's.
 
+import { lastTradedText } from '../../../lib/cryptoPairs'
 import { formatCompact, formatCurrency, formatPercent } from '../../../lib/presentation/presentationPrimitives'
 
 export const CRYPTO_CODE = 'COINS'
@@ -57,6 +58,7 @@ export function cryptoRow(raw) {
     price: num(raw.price),
     today: fromList ? null : num(raw.change_today_pct),
     priceFromList: fromList,
+    ...(num(raw.last_trade_at) ? { lastTraded: lastTradedText(raw.last_trade_at) } : {}),      // absent: it traded within the hour
   }
 }
 

@@ -49,6 +49,13 @@ describe('the last bar of a session', () => {
       expect(run('var int n = 0\nif session.islastbar\n    n += 1\nplot(n)', c.bars, tf).map((v) => v + from)).toEqual(c.col('count'))
     })
   }
+  it('every daily bar is the FIRST of its session too, the oldest among them', () => {
+    const c = read('1d')
+    expect(new Set(c.col('first'))).toEqual(new Set([1]))
+    // (a formula kept without its chart leaves the oldest bar blank: it cannot know what came before)
+    expect(page('session.isfirstbar ? 1 : 0', c.bars, 'D').slice(1)).toEqual(c.col('first').slice(1))
+    expect(run('f() => session.isfirstbar ? 1 : 0\nplot(f())', c.bars, 'D')).toEqual(c.col('first'))
+  })
   it('24 December with extended hours: nothing traded from 16:00 on, and no bar of that day is its last', () => {
     const c = read('60x')
     const day = c.bars.map((b, i) => [new Date(b.t * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), i]).filter(([d]) => d === '2026-12-24').map(([, i]) => i)

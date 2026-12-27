@@ -60,7 +60,10 @@ NEVER_SAID = re.compile(r"ticket|resolved|in progress", re.I)
 LIST_KEYS = {"id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at", "unread",
              "last_sender", "last_message", "fix_confirmed"}
 THREAD_KEYS = {"id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note", "created_at",
-               "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed"}
+               "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed",
+               # 2026-12-27, decided: the open conversation reads it to know a picture arrived (Support.jsx and
+               # Conversations.jsx, their look every few seconds). A count, never whose picture or its name.
+               "attachment_count"}
 MESSAGE_KEYS = {"id", "message", "sender_role", "display_name", "created_at"}
 ELLIPSIS = chr(0x2026)
 FFFD = chr(0xFFFD)                                   # what half of a character pair is replaced with

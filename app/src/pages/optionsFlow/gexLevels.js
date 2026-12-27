@@ -110,3 +110,78 @@ export function strikeCoverage(gexData) {
   if (total <= 0) return null
   return { priced, total, pct: priced / total }
 }
+
+// ── Shared readers (2026-12-26) ───────────────────────────────────────────
+// WHY. The strip was the header's private shape, so the CHART ranked strikes
+// its own way (`bestGex` = the dominant SIDE) while the header cards showed
+// NET gex. Same strike, two dollar figures on one screen: AMZN $280 read
+// $127.7M on the chart and $116.4M on the card. Worse, the chart's own naming
+// ("Cushion" below spot) asserted support from a number `bestGex` may have
+// taken off the CALL side — so a call-heavy strike under spot drew as a floor.
+// Everything below is what the chart and the GEX summary now read instead, so
+// the three surfaces cannot name different levels or price the same one twice.
+
+/** The levels a trader acts on: the strip without the spot marker. */
+export function tradeLevels(strip) {
+  return (Array.isArray(strip) ? strip : []).filter((l) => l && l.kind !== 'spot')
+}
+
+/** Nearest strip level strictly above `price`, or null. */
+export function nextLevelAbove(strip, price) {
+  const p = num(price)
+  if (p == null) return null
+  return tradeLevels(strip).filter((l) => num(l.strike) > p)
+                           .sort((a, b) => a.strike - b.strike)[0] || null
+}
+
+/** Nearest strip level strictly below `price`, or null. */
+export function nextLevelBelow(strip, price) {
+  const p = num(price)
+  if (p == null) return null
+  return tradeLevels(strip).filter((l) => num(l.strike) < p)
+                           .sort((a, b) => b.strike - a.strike)[0] || null
+}
+
+/** Largest |GEX| on the strip, for normalising line weight. Never 0. */
+export function peakGex(strip) {
+  return tradeLevels(strip)
+    .reduce((m, l) => Math.max(m, Math.abs(num(l.gex) || 0)), 0) || 1
+}
+
+/**
+ * Colour bucket for a level. Returned as a KEY, not a hex, because the palette
+ * is the page's vocabulary — but both the strip and the chart resolve the same
+ * key, so they cannot drift apart again.
+ */
+export function levelTone(lv) {
+  if (!lv) return 'gamma'
+  if (lv.kind === 'spot') return 'spot'
+  if (lv.kind === 'gamma') return 'gamma'
+  return lv.role || ((lv.pctFromSpot || 0) >= 0 ? 'resistance' : 'support')
+}
+
+/**
+ * Are two wall strikes really ONE level? True only when no priced strike lies
+ * between them.
+ *
+ * ⛔ Do not reach for a spacing statistic here. The pin test used
+ * `Math.max(spot * 0.003, 5)`, and that $5 floor is one strike on AMZN but
+ * five on a $20 name — so AMZN's 270/275 pair, 1.8% apart, classified as a
+ * PIN. The summary then had to invent a single price for it: the rounded
+ * midpoint ($273), announced as "the pin strike this week" with a short
+ * straddle on it, while the Dec-28 book at 273 was the most NEGATIVE cell in
+ * the chain. A median or mean gap does not fix it either, because AMZN lists
+ * 2.5 wide near the money and 5 wide in the wings, so the average is 5 and
+ * 270/275 reads adjacent again. Asking what SITS BETWEEN them cannot be
+ * fooled by an irregular chain: 272.5 does.
+ */
+export function wallsAdjacent(gexData, a, b) {
+  const x = num(a), y = num(b)
+  if (x == null || y == null) return false
+  if (x === y) return true
+  const lo = Math.min(x, y), hi = Math.max(x, y)
+  const strikes = ((gexData && Array.isArray(gexData.strikes)) ? gexData.strikes : [])
+    .map((s) => num(s && s.strike)).filter((s) => s != null)
+  if (!strikes.length) return false
+  return !strikes.some((k) => k > lo && k < hi)
+}

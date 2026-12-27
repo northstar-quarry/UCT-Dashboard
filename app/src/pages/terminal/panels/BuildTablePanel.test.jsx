@@ -14,6 +14,8 @@ vi.mock('../../screener/shell/VirtualResults', () => ({
 }))
 import { expectNoAxeViolations } from '../../journal-2-0/a11y/axeHarness'
 import BuildTablePanel from './BuildTablePanel'
+import { handTable, takeTable } from '../../../agent/tableSlot'
+import { encodeSpec } from '../../screener/shell/specUrl'
 
 const META = { filters: [
   { key: 'sector', label: 'Sector', presets: [{ label: 'Any' }, { label: 'Technology', op: 'eq', value: 'Technology' }] },
@@ -184,5 +186,40 @@ describe('TABLE', () => {
     expect(screen.queryByTestId('grid')).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: 'Back to the table' }))
     expect(await screen.findByTestId('grid')).toBeTruthy()
+  })
+})
+
+describe('a screen handed over by UCT Agent', () => {
+  const show = (props) => render(<MemoryRouter><SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><BuildTablePanel {...props} /></SWRConfig></MemoryRouter>)
+  const spec = (min) => encodeSpec({ filters: { rs_rank: { op: 'gte', min }, sector: { op: 'eq', value: 'Technology' } }, sort: { key: 'price', dir: 'asc' }, logic: { any: [{ key: 'price', op: 'gt', min: 5 }] } })
+  afterEach(() => { takeTable() })
+  it('opens with exactly its stocks and order, and says where it came from', async () => {
+    handTable(spec(90))
+    show()
+    await screen.findByTestId('terminal-table-handed')
+    await waitFor(() => expect(scans.at(-1)).toMatchObject({ sort: { key: 'price', dir: 'asc' }, logic: { any: [{ key: 'price', op: 'gt', min: 5 }] } }))
+    expect(scans.at(-1).filters).toEqual(expect.arrayContaining([{ op: 'gte', min: 90, key: 'rs_rank' }, { op: 'eq', value: 'Technology', key: 'sector' }]))
+    expect(scans.at(-1).filters).toHaveLength(2)                     // the usual "UCT universe" is not slipped in: it would show fewer stocks
+    expect(screen.queryByTestId('terminal-table-put-back')).toBeNull()
+  })
+  it('sets the table being made aside, through a second screen too, and brings it back', async () => {
+    window.localStorage.setItem('uct.terminal.table.draft.new', JSON.stringify({ filters: [{ key: 'rs_rank', op: 'gte', min: 11 }], columns: ['ticker'], terminal_table: true }))
+    show()
+    await waitFor(() => expect(scans.at(-1)?.filters).toEqual([{ key: 'rs_rank', op: 'gte', min: 11 }]))
+    for (const min of [90, 95]) {
+      handTable(spec(min))
+      await waitFor(() => expect(scans.at(-1).filters.find((f) => f.key === 'rs_rank').min).toBe(min))
+    }
+    fireEvent.click(await screen.findByTestId('terminal-table-put-back'))
+    await waitFor(() => expect(scans.at(-1).filters).toEqual([{ key: 'rs_rank', op: 'gte', min: 11 }]))
+    expect(screen.queryByTestId('terminal-table-handed')).toBeNull()
+  })
+  it('never replaces a saved table on screen', async () => {
+    show({ tableId: '12' })
+    await screen.findByTestId('grid')
+    const n = scans.length
+    handTable(spec(90))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(scans).toHaveLength(n)
   })
 })

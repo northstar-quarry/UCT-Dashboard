@@ -111,6 +111,15 @@ test('a stale symbol: the row is marked stale (its price and change dim) and its
   expect(row().getAttribute('aria-label')).toMatch(/delayed/)
 })
 
+// (2026-12-27) A coin nobody has traded for an hour or more: dimmed, and it says when it last traded.
+test('a coin that stopped trading: the row is dimmed and says how long ago, with no change', () => {
+  mockPrices = { AAPL: { price: 181.2, change_pct: null, old: true, observed_at: Math.floor(Date.now() / 1000) - 38 * 86400 - 60 } }
+  show()
+  expect(row().hasAttribute('data-stale')).toBe(true)
+  expect(row().getAttribute('title')).toBe('Last traded 38 days ago')
+  expect(row().getAttribute('aria-label')).toBe('AAPL, 181.20, last traded 38 days ago')
+})
+
 test('CONTROL: a live symbol is not marked', () => {
   mockPrices = { AAPL: { price: 181.2, change_pct: 2.3 } }
   show()

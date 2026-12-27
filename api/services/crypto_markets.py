@@ -75,7 +75,11 @@ TRADED_USD = 10_000.0
 #: "USDC", FMP "UNUS SED LEO" / CoinGecko "LEO Token"), checked against both vendors' lists. Kept equal
 #: to the other module's table (test_crypto_matching).
 _FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana",
-          "USDCUSD": "usd-coin", "LEOUSD": "leo-token"}
+          "USDCUSD": "usd-coin", "LEOUSD": "leo-token",
+          # (2026-12-27) coins that changed their name or their ticker: each checked by coin id and by price that day
+          "POLUSD": "polygon-ecosystem-token", "FETUSD": "fetch-ai", "SUNUSD": "sun-token", "GTUSD": "gatechain-token",
+          "RNDRUSD": "render-token", "TONUSD": "the-open-network", "FTMUSD": "sonic-3"}
+_PAIR_OF = {cid: pair for pair, cid in _FIXED.items()}
 
 _now = time.time
 _lock = threading.Lock()
@@ -315,19 +319,16 @@ def mapping() -> dict:
     by_pair: Dict[str, dict] = {}
     unmatched: List[dict] = []
     for r in rows or []:
-        pair = r["symbol"] + "USD"
+        pair = _PAIR_OF.get(r["id"]) or r["symbol"] + "USD"       # a renamed coin keeps the pair FMP lists it under
         info = crypto_bars.pair_info(pair)       # None: not listed, or a site ticker (the stock wins)
         why = None
         if info is None:
             why = "no_fmp_pair"
         elif pair in by_pair:
             why = "pair_taken"                     # a bigger coin with the same symbol has it
-        elif _FIXED.get(pair) is not None:
-            if _FIXED[pair] != r["id"]:
-                why = "name_differs"
         else:
             from api.services import crypto_live
-            if not crypto_live.names_agree(info.get("name"), r["name"]):
+            if not (_FIXED[pair] == r["id"] if pair in _FIXED else crypto_live.names_agree(info.get("name"), r["name"])):
                 why = "name_differs"
             elif together and _another_coin(r, act.get(pair)):
                 why = "price_differs"
@@ -355,7 +356,8 @@ def ranks() -> Dict[str, int]:
 
 def info(pair: str) -> Optional[dict]:
     """rank, market cap, 24h volume, 24h change, image URL and CoinGecko id of a matched pair."""
-    r = mapping()["by_pair"].get(pair)
+    from api import crypto_bars
+    r = mapping()["by_pair"].get(crypto_bars.normalize(pair))
     if r is None:
         return None
     return {k: r[k] for k in ("rank", "id", "market_cap", "volume_24h", "change_24h_pct", "image")}
@@ -366,7 +368,8 @@ def held_row(pair: str) -> Optional[dict]:
     never a vendor read (`ensure` is the leader's)."""
     _load_once(_top, _top_path(), "rows")
     _load_once(_act, _act_path(), "rows")
-    return mapping()["by_pair"].get(pair)
+    from api import crypto_bars
+    return mapping()["by_pair"].get(crypto_bars.normalize(pair))
 
 
 def images() -> Dict[str, str]:

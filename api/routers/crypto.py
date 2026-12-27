@@ -123,7 +123,7 @@ def pair_history_response(ticker, tf="D", bars=60000) -> JSONResponse:
     if settled and body.get("newest_bar_is_forming"):
         settled = settled[:-1]
     settled = settled[-want:]
-    out = {"ticker": crypto_bars.normalize(ticker), "tf": tf_s, "bars": settled,
+    out = {"ticker": crypto_bars.asked(ticker), "tf": tf_s, "bars": settled,
            "sealed": bool(settled), "last_sealed": settled[-1]["t"] if settled else "",
            "count": len(settled), "source": crypto_bars.SOURCE}
     if not settled and body.get("reason"):

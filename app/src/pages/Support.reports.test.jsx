@@ -238,9 +238,20 @@ describe('finding one', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show reports: All (7)' }))
     expect(screen.getAllByRole('option').map(o => o.textContent.replace('✓', ''))).toEqual(['All (7)', 'Open (3)', 'Closed (4)'])
     fireEvent.click(screen.getByRole('option', { name: 'Open (3)' }))
-    expect(rowSubjects(c)).toEqual(['Alert sound plays twice on my phone', 'Today’s candle is missing', 'Card was declined'])
+    // (the one with a reply not read yet leads: see the next test)
+    expect(rowSubjects(c)).toEqual(['Today’s candle is missing', 'Alert sound plays twice on my phone', 'Card was declined'])
     pick('Closed (4)')
     expect(rowSubjects(c)).toEqual(['Screener columns reset after a refresh', 'Weekly RS line', 'Scan every minute', 'Where is the export'])
+  })
+
+  it('a conversation with a reply not read yet comes first; the rest keep the order the server gave', async () => {
+    const c = await (open(), loaded())
+    await rowOf('Card was declined')
+    expect(rowSubjects(c)).toEqual([
+      'Today’s candle is missing',
+      'Alert sound plays twice on my phone', 'Screener columns reset after a refresh', 'Weekly RS line', 'Scan every minute',
+      'Where is the export', 'Card was declined',
+    ])
   })
 
   it('the search box is "Search your reports", and finds a report by its number or its words', async () => {

@@ -131,6 +131,9 @@ SERIES: dict[str, tuple[str, str]] = {
     "JTSJOL": ("M", "JOLTS job openings, thousands"),
     "GACDISA066MSFRBNY": ("M", "the Empire State manufacturing survey (NY Fed, a regional PMI; ISM is not licensed)"),
 }
+#: (2026-12-27) held because members' scripts name them: a turn is handed one when its words point at it, not on every turn
+#: (`definition_conversation.data_turn_notes`, whose size is bounded)
+BY_WORDS = frozenset({"M2", "M1SL", "WTREGEN", "WRESBAL", "CPIAUCSL", "UNRATE", "FEDFUNDS", "DCOILWTICO"})
 
 #: Read as `SERIES` is, but not offered to formulas by name: the numbers the registry reads at the agencies, held for the days
 #: an agency's own stop arriving (`api/services/econ_standin.py`; the Labor Department's claims pages answer 403 to this service).

@@ -190,12 +190,13 @@ export function capRead({ series, latest, span = CAP_DEFAULT_SPAN } = {}) {
     ? { value: lt.company_market_cap, date: lt.date, security: typeof lt.security_market_cap === 'number' ? lt.security_market_cap : null }
     : last ? { value: last.v, date: last.d, security: null } : null
   const headReason = lt && lt.company_market_cap == null && lt.reason ? gapWords(lt.reason) : null
+  const sc = isObj(lt?.screener) && typeof lt.screener.market_cap === 'number' && isDay(lt.screener.as_of) ? lt.screener : null
   const cur = s.currentness
   const currentWords = cur ? (CUR_WORDS[cur.state] ?? null) : null
   const change = capChange(s.points)
   const words = chart
     ? `Market cap, daily, ${dayWords(chart.series[0].first ? s.points[0].d : '')} to ${dayWords(last.d)}: `
-      + `low ${usdText(chart.series[0].low.v)}, high ${usdText(chart.series[0].high.v)}, now ${usdText(last.v)}.`
+      + `low ${usdText(chart.series[0].low.v)}, high ${usdText(chart.series[0].high.v)}, ${sc ? 'last' : 'now'} ${usdText(last.v)}.`
       + (s.gaps.length ? ' The line breaks where a day has no proven value.' : '')
     : ''
   return {
@@ -203,6 +204,8 @@ export function capRead({ series, latest, span = CAP_DEFAULT_SPAN } = {}) {
     spanLabel,
     head,
     headReason,
+    // The Screener's figure, sent only when this history has no recent value. Beside the history, never in it.
+    now: sc ? { value: sc.market_cap, date: sc.as_of } : null,
     change,
     chart,
     words,
