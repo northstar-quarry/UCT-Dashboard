@@ -61,7 +61,9 @@ describe('useBarSnapshotBars — status → frame (intraday)', () => {
     'data', 'error', 'idbBarsRef', 'idbReadyForRef', 'isValidating', 'mutate', 'paintSymRef',
     // (2026-12-10) 28: `retry`, the member's Retry (network STALE_ASK_MS); the legacy source's is its `mutate`
     'retry',
-  ]
+    // (2026-12-26, review R2 of #6571) 29: `_studyHold`, the trimmed date landing's hold on a new study (StockChart heldStudies)
+    '_studyHold',
+  ].sort()
   it('returns the 25-binding shape of useLegacyChartBars', () => {
     const { result } = renderHook(() => useBarSnapshotBars(params()))
     expect(Object.keys(result.current).sort()).toEqual(BINDINGS)
@@ -81,6 +83,7 @@ describe('useBarSnapshotBars — status → frame (intraday)', () => {
       .filter(Boolean)
     expect([...new Set(keys)].sort()).toEqual(BINDINGS)
     expect(body).toMatch(/_historyStaging:\s*false/)
+    expect(body).toMatch(/_studyHold:\s*false/)
   })
 
   it('empty → nothing; provisional → CONTEXT minus its last candle, developing channel FROZEN (null)', () => {
