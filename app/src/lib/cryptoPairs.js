@@ -145,6 +145,12 @@ export function pairAsOfText(asOf) {
   return `${d.toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} ET`
 }
 
+/** `38-day-old price`: the same for a narrow header, which cut the other to "Last traded 3…". */
+export function agedPriceText(at, now = Date.now()) {
+  const m = /^Last traded (\d+) (\w+?)s? ago$/.exec(lastTradedText(at, now) || '')
+  return m ? `${m[1]}-${m[2]}-old price` : null
+}
+
 /** `Last traded 38 days ago`, from the coin's last trade (seconds or milliseconds); null when that time is not known. */
 export function lastTradedText(at, now = Date.now()) {
   const n = fin(at)
@@ -177,7 +183,7 @@ export function pairQuoteView(quote) {
     failed: state === 'failed',
     // (2026-12-27) the server says the coin itself has not traded for an hour or more (`crypto_bars.OLD_PRICE_S`): its last
     // price stands, and nothing is said of today
-    ...(quote.old === true ? { old: true, lastTraded: lastTradedText(quote.as_of) } : {}),
+    ...(quote.old === true ? { old: true, lastTraded: lastTradedText(quote.as_of), aged: agedPriceText(quote.as_of) } : {}),
   }
 }
 
@@ -186,7 +192,7 @@ export function pairQuoteView(quote) {
 export function pairNoteText(view, tight = false) {
   if (!view || view.kind !== 'price') return null
   const credit = view.source === 'CoinGecko' ? COINGECKO_CREDIT : null
-  if (view.lastTraded) return [tight ? null : view.price, view.lastTraded, credit].filter(Boolean).join(' · ')
+  if (view.lastTraded) return [...(tight ? [view.aged] : [view.price, view.lastTraded]), credit].filter(Boolean).join(' · ')
   if (tight) return credit
   return `${view.price} · ${pairSourceName(view.source)}${view.asOf ? `, ${view.asOf}` : ''}`
 }

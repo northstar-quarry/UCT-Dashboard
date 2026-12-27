@@ -178,3 +178,86 @@ def test_the_standin_measures_the_move_from_webs_price_and_keeps_the_open(monkey
     assert (q["open"], q["prev_close"], q["change"], q["change_pct"]) == (100.2, 100.0, 3.0, 3.0)
     q = crypto_standin.with_web_open("BTCUSD", {"price": 103.0, "open": 90.0, "prev_close": 90.0})
     assert (q["open"], q["prev_close"]) == (100.0, 100.0)
+
+
+# ── the chart of a coin that stopped trading ─────────────────────────────────────────────
+
+DAYS = 86400
+
+
+@pytest.fixture
+def quiet(renamed, clock, monkeypatch):
+    """DOGEUSD with candles up to `stopped` days ago, and FMP's quote of its last trade `traded` days ago."""
+    import datetime as dt
+    from types import SimpleNamespace
+    from api.services import fmp_client as fc
+    from tests.test_crypto_pairs_all import Inline, ny_rows
+    s = SimpleNamespace(stopped=38, traded=38, quotes=0, intraday=[])
+    today = dt.datetime.fromtimestamp(clock.now, dt.timezone.utc).date()
+
+    def days(symbol, frm, to, *, timeout=None):
+        last = today - dt.timedelta(days=s.stopped)
+        out = [last - dt.timedelta(days=i) for i in range(60)]
+        return SimpleNamespace(value=[{"date": d.isoformat(), "open": 2.0, "high": 2.2, "low": 1.8, "close": 2.1, "volume": 5.0}
+                                      for d in out if frm <= d.isoformat() <= to])
+
+    def minutes(symbol, interval, frm=None, to=None, *, timeout=None):
+        s.intraday.append((frm, to))
+        if frm is None:
+            return SimpleNamespace(value=[])
+        end = int(clock.now - s.stopped * DAYS) // 300 * 300
+        return SimpleNamespace(value=ny_rows(end - 40 * 300, end, 300))
+
+    def quote(symbol, *, timeout=None):
+        s.quotes += 1
+        return SimpleNamespace(value=[{"symbol": symbol, "price": 2.1}],
+                               provenance=SimpleNamespace(source_observed_at=clock.now - s.traded * DAYS))
+
+    monkeypatch.setattr(fc, "get_crypto_history_eod_full", days)
+    monkeypatch.setattr(fc, "get_crypto_intraday", minutes)
+    monkeypatch.setattr(fc, "get_crypto_quote", quote)
+    monkeypatch.setattr(cb, "_pool", Inline())
+    s.last = (today - dt.timedelta(days=s.stopped)).isoformat()
+    return s
+
+
+def test_a_coin_that_stopped_trading_keeps_its_chart_up_to_that_day(quiet):
+    status, body = cb.serve_bars("DOGEUSD", "D", 200)
+    assert status == 200 and "no_data" not in body
+    assert body["bars"][-1]["t"] == quiet.last and len(body["bars"]) == 60 and body["newest_bar_is_forming"] is False
+    assert cb.serve_bars("DOGEUSD", "W", 200)[1]["bars"]
+
+
+def test_CONTROL_a_coin_that_still_trades_is_not_shown_the_vendors_old_candles(quiet):
+    quiet.traded = 0.01
+    assert cb.serve_bars("DOGEUSD", "D", 200)[1]["no_data"] is True
+    assert cb.serve_bars("DOGEUSD", "5", 200)[1]["no_data"] is True
+    assert quiet.quotes == 2
+
+
+def test_candles_that_end_long_before_its_last_trade_are_not_its_chart(quiet):
+    quiet.traded = 10
+    assert cb.serve_bars("DOGEUSD", "D", 200)[1]["no_data"] is True
+
+
+def test_its_five_minute_chart_is_the_days_before_its_last_trade(quiet, clock):
+    status, body = cb.serve_bars("DOGEUSD", "5", 200)
+    assert status == 200 and len(body["bars"]) == 40
+    assert body["bars"][-1]["t"] == int(clock.now - 38 * DAYS) // 300 * 300 - 300
+    assert quiet.intraday[0] == (None, None) and quiet.intraday[1][1] is not None and len(quiet.intraday) == 2
+
+
+def test_a_coin_that_trades_costs_no_extra_quote(quiet):
+    quiet.stopped = quiet.traded = 0
+    assert cb.serve_bars("DOGEUSD", "D", 200)[1]["bars"] and quiet.quotes == 0
+
+
+def test_a_server_job_is_handed_no_days_of_a_coin_that_stopped(quiet):
+    assert cb.serve_bars("DOGEUSD", "D", 200)[1]["bars"]
+    assert cb.held_candles("DOGEUSD", "D", 200) == [] and cb.held_candles("DOGEUSD", "W", 9) == []
+
+
+def test_CONTROL_a_server_job_is_handed_the_days_of_a_coin_that_trades(quiet):
+    quiet.stopped = quiet.traded = 0
+    cb.serve_bars("DOGEUSD", "D", 200)
+    assert len(cb.held_candles("DOGEUSD", "D", 200)) == 60
