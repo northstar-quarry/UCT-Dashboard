@@ -12,6 +12,7 @@ from api.services import breadth_custom as bc
 from api.services import breadth_custom_backfill as cbf
 from api.services import breadth_custom_cube as cube_mod
 from api.services import breadth_custom_daily as bcd
+from api.services import breadth_custom_store as store
 
 TICKERS = ["AAA", "BBB", "CCC", "DDD", "GONE"]
 
@@ -79,18 +80,61 @@ def test_every_price_of_a_past_day_is_on_one_basis_after_dividends(root):
     assert after[1] == before[1]                              # the close against the open: every day, either side
 
 
-def test_a_history_built_before_the_restatement_is_built_once_more(root):
+def _history_post(body):
+    from api.routers import breadth_monitor
+
+    class Req:
+        async def json(self):
+            return body
+    return asyncio.run(breadth_monitor.post_breadth_custom_internal_history(Req(), None))
+
+
+def test_a_history_an_older_runner_built_is_built_once_more(root):
     r = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 5}]}})
     k = bc.rule_key(r)
-    bcd.set_status(k, r, "done", None, "2008-01-02", "2026-12-24")
-    with bc._conn() as c:
-        c.execute("UPDATE metric_history SET updated_at=?", (bcd.RESTATED_AT - 60,))
-        c.commit()
+    bcd.request_history(r)
+    _history_post({"key": k, "state": "done", "first": "2008-01-02", "last": "2026-12-24"})      # it never says its basis
     from api.routers import breadth_monitor
-    breadth_monitor.get_breadth_custom_internal_house()                     # what a runner with the correction asks
+    breadth_monitor.get_breadth_custom_internal_house()                     # what a runner of this basis asks
     assert bcd.queued()[0][0] == k
-    bcd.set_status(k, r, "done", None, "2008-01-02", "2026-12-24")
+    _history_post({"key": k, "state": "done", "first": "2008-01-02", "last": "2026-12-24", "basis": store.BASIS})
     assert bcd.requeue_restated() == 0 and bcd.status(k)["state"] == "done"
+
+
+def test_an_older_runner_still_up_when_the_sites_columns_arrive_leaves_nothing_wrong_or_stuck(root):
+    """2026-12-26: it built six of them its own way, failed the totals and left the index columns to start today."""
+    from api.routers import breadth_monitor
+    from api.services import breadth_house as bh
+    ask = lambda **q: [x["key"] for x in asyncio.run(breadth_monitor.get_breadth_custom_internal_queue(
+        meta=0, wait=0, _auth=None, **q))["rules"]]
+    assert ask() == [] and len(ask(basis=store.BASIS)) == 1                 # an older one is not handed them at all
+    up, total, index = (bh.key_of(i) for i in ("NYSE:UVOL", "US:TVOL", "SP500:A50"))
+    _history_post({"key": up, "state": "done", "first": "2009-06-11", "last": "2026-12-24"})
+    _history_post({"key": total, "state": "failed", "reason": "The history could not be built."})
+    _history_post({"key": index, "state": "today", "reason": bcd.NO_INDEX_HISTORY})
+    bh.reset_for_tests()
+    assert bh.held() == [] and bh.ready() == frozenset()                    # and its numbers are not offered
+    assert bcd.requeue_restated() == 3
+    assert {bcd.status(k)["state"] for k in (up, total, index)} == {"queued"}
+    _history_post({"key": up, "state": "done", "first": "2009-06-11", "last": "2026-12-24", "basis": store.BASIS})
+    _history_post({"key": total, "state": "failed", "reason": "x", "basis": store.BASIS})
+    assert bcd.requeue_restated() == 0                                      # this runner's own failure waits its six hours
+    bh.reset_for_tests()
+    assert [h["key"] for h in bh.held()] == [up]
+
+
+def test_the_runner_says_how_it_builds_with_everything_it_asks_and_posts(root, monkeypatch):
+    path, *_ = root
+    rule = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}})
+    seen = []
+
+    def fake(p, body=None, timeout=120):
+        seen.append((p, body))
+        return {"rules": [{"key": bc.rule_key(rule), "rule": rule}], "meta": {}} if "/queue" in p else {"ok": True}
+    monkeypatch.setattr(cbf, "_call", fake)
+    assert cbf.run_once(cbf.Source(str(path), ref_map=REF)) == 1
+    assert f"basis={store.BASIS}" in seen[0][0] and len(seen) > 3
+    assert all(b["basis"] == store.BASIS for _, b in seen[1:])
 
 
 def test_a_history_follows_point_in_time_membership_and_survives_a_split(root):
@@ -485,7 +529,8 @@ def test_the_runner_carries_the_sites_own_columns_on_from_the_last_session_held(
     monkeypatch.setitem(cbf._HOUSE, "due", True)
     monkeypatch.setitem(cbf._HOUSE, "at", 0.0)
     assert cbf.house_once() == 1
-    assert sent == [{"key": "k" * 16, "state": "done", "rows": [[d, v] for d, v in want[-3:]], "last": days[-1]}]
+    assert sent == [{"key": "k" * 16, "state": "done", "rows": [[d, v] for d, v in want[-3:]], "last": days[-1],
+                     "basis": store.BASIS}]
     assert cbf.house_once() == 0 and len(sent) == 1                         # not again until a new day file
 
     def down(*a, **k):
