@@ -2,9 +2,9 @@
 
 A build asked for an entry and a stop drew two flat lines on the price chart with no label and no legend value: the
 member cannot tell which is which or read either price. The run's own record of where its drawings stand gives the
-fact; the finding rides the lane's ONE self-check repair (no call of its own), asking for a label at each line's right
-end in its own colour with its name and price. Positives and controls; the programs and replies are written for this
-test.
+fact; (2026-12-27, Rework 3) the finding NEVER starts a call: it rides a self-check repair the turn makes for another
+finding, asking for a label at each line's right end in its own colour with its name and price. A one-bar stub is never
+labelled (a label would hide it). Positives and controls; the programs and replies are written for this test.
 """
 from __future__ import annotations
 
@@ -55,6 +55,10 @@ def test_THE_FACT_two_flat_unlabelled_lines_reaching_the_newest_bar():
     (_drawn(_line(41.2, x2=NEWEST - 30), _line(44.5, x2=NEWEST - 30)), PRICE),       # history, not current levels
     (_drawn({"k": "line", "g": [NEWEST - 10.0, 41.0, NEWEST, 44.0]}, _line(44.5)), PRICE),          # a slope
     (_drawn(_line(41.2, x1=NEWEST - 1), _line(44.5, x1=NEWEST - 1)), PRICE),         # one-bar stubs (`door_short_line`)
+    # (2026-12-27) one-bar stubs carried right: a label at the newest bar would sit on top of each and hide it
+    (_drawn(_line(41.2, x1=NEWEST - 1, e="right"), _line(44.5, x1=NEWEST - 1, e="right")), PRICE),
+    (_drawn(_line(41.2, x1=NEWEST, e="right"), _line(44.5, x1=NEWEST, e="right")), PRICE),
+    (_drawn(_line(41.2), _line(44.5, x1=NEWEST - 1, e="right")), PRICE),             # one level left: nothing to tell apart
     (TWO, {"pane": "own"}),                                                          # an oscillator's own pane
 ])
 def test_CONTROL_no_fact(drawings, meta):
@@ -71,16 +75,25 @@ SRC = "indicator({ name: 'Levels', pane: 'price', outputs: { a: {} }, compute(ba
 FACTS = {dll.FACT: {"levels": [41.2, 44.5]}}
 
 
-def test_THE_FINDING_names_the_lines_and_asks_for_a_label_at_each_right_end():
-    got = dll.findings(FACTS, SRC, ASK)
-    assert len(got) == 1 and got[0].code == dll.CODE
-    assert "41.2 and 44.5" in got[0].sentence
+def test_THE_NOTE_names_the_lines_and_asks_for_a_label_at_each_right_end():
+    note = dll.repair_note(dll.finding(FACTS, SRC, ASK))
+    assert note.startswith("[js:level-labels]") and "41.2 and 44.5" in note and dll.REPAIR in note
     # (2026-12-27) placed where the chart shows it whole: a body at the newest bar, never text nudged past the edge
     for words in ("At the newest bar", "style 'left' with no offsetX", "line's own colour", "its name and its price",
-                  "change nothing else"):
-        assert words in got[0].detail
-    note = dsv.repair_note({"bars": 30, "sym": "AAPL", "tf": "D"}, got)
-    assert got[0].sentence in note and dll.REPAIR in note
+                  "leave the lines as drawn"):
+        assert words in note
+    assert dll.repair_note(None) is None and dll.repair_note({"code": dll.CODE, "levels": [41.2]}) is None
+
+
+def test_ALSO_NOTE_rides_another_repair_s_note_and_never_stands_alone():
+    trace = {}
+    got = dll.also_note("[js:verify] fix the flat line.", FACTS, SRC, ASK, (), trace)
+    assert got.startswith("[js:verify] fix the flat line. [js:level-labels]") and trace[dll.REPAIRED] is True
+    for note in (None, "", "   "):                                                   # no repair: no note of its own
+        trace = {}
+        assert dll.also_note(note, FACTS, SRC, ASK, (), trace) == note and dll.REPAIRED not in trace
+    trace = {}
+    assert dll.also_note("[js:verify] x.", {}, SRC, ASK, (), trace) == "[js:verify] x." and not trace   # no fact
 
 
 @pytest.mark.parametrize("message, earlier, source", [
@@ -91,12 +104,14 @@ def test_THE_FINDING_names_the_lines_and_asks_for_a_label_at_each_right_end():
     (ASK, (), SRC.replace("outputs: { a: {} }", "outputs: { a: { type: 'value', legend: true } }")),   # legend value
 ])
 def test_CONTROL_no_finding(message, earlier, source):
-    assert dll.findings(FACTS, source, message, earlier) == []
+    assert dll.finding(FACTS, source, message, earlier) is None
+    assert dll.also_note("[js:verify] x.", FACTS, source, message, earlier, {}) == "[js:verify] x."
 
 
 def test_SWITCH_OFF_no_fact_and_no_finding(monkeypatch):
     monkeypatch.setenv(dll.ENV, "off")
-    assert dll.check(TWO, PRICE, NEWEST) is None and dll.findings(FACTS, SRC, ASK) == []
+    assert dll.check(TWO, PRICE, NEWEST) is None and dll.finding(FACTS, SRC, ASK) is None
+    assert dll.also_note("[js:verify] x.", FACTS, SRC, ASK) == "[js:verify] x."
     assert dll.FACT not in div.with_fact({}, "D", BARS, PRICE, {}, TWO)
 
 
@@ -120,6 +135,33 @@ def test_a_real_run_of_two_unlabelled_levels_has_the_fact():
                            "'Entry') ; bar.label('s', bar.index, bar.low - 1, 'Stop') }\n        return { a: bar.close }")
     run = ssl.run(labelled, BARS)
     assert dll.FACT not in div.with_fact({}, "D", BARS, run["meta"], run["columns"], run["drawings"])
+
+
+STUBS = LINES.replace("bar.index - 10, bar.high + 1", "bar.index - 1, bar.high + 1").replace(
+    "bar.index - 10, bar.low - 1", "bar.index - 1, bar.low - 1")
+
+
+def test_WITH_THE_MEND_a_one_bar_stub_is_never_labelled_and_a_mended_line_is_labelled_at_its_new_end():
+    """(2026-12-27) `door_short_line_mend` (#6596) lengthens a one-bar level to 20 bars; the two never fight: on the
+    stubs only the short-line fact holds (no label would sit on a stub), and on the mended program the label fact holds
+    for lines that now start 20 bars back and end at the newest bar, where the label goes."""
+    from api.services import door_short_line as dsl
+    from api.services import door_short_line_mend as mend
+    div.watch()
+    run = ssl.run(STUBS, BARS)
+    facts = div.with_fact({}, "D", BARS, run["meta"], run["columns"], run["drawings"])
+    assert dsl.FACT in facts and dll.FACT not in facts
+    carried = STUBS.replace("{ color: '#22c55e' }", "{ color: '#22c55e', extend: 'right' }").replace(
+        "{ color: '#ef4444' }", "{ color: '#ef4444', extend: 'right' }")
+    run = ssl.run(carried, BARS)                                                     # carried right: still a stub
+    assert dll.FACT not in div.with_fact({}, "D", BARS, run["meta"], run["columns"], run["drawings"])
+    fixed = mend.mended(STUBS)
+    assert fixed and "Math.max(0, bar.index - 20)" in fixed
+    run = ssl.run(fixed, BARS)
+    facts = div.with_fact({}, "D", BARS, run["meta"], run["columns"], run["drawings"])
+    assert dsl.FACT not in facts and facts[dll.FACT]["levels"] == [BARS[-1]["l"] - 1, BARS[-1]["h"] + 1]
+    ends = [r["g"] for r in run["drawings"][div.STAND] if r.get("k") == "line"]
+    assert ends and all(max(g[0], g[2]) == NEWEST and abs(g[2] - g[0]) == 20 for g in ends)
 
 
 def test_the_trace_tag_is_a_route_name():
@@ -199,8 +241,19 @@ def test_KEPT_REPLY_the_draft_s_reply_only_after_this_repair_and_only_labels(mon
     trace = {dll.REPAIRED: True}
     assert dll.kept_reply(({}, "draft says", DRAFT), changed, "repair says", trace) == "repair says"
     assert dll.REPLY_KEPT not in trace
+    # (2026-12-27) the note rode a repair for another finding read from the draft's REPLY: its fix may be the reply
+    trace = {dll.REPAIRED: True, "verify_repaired": ["part-offered"]}
+    assert dll.kept_reply(({}, "draft says", DRAFT), _labelled(), "repair says", trace) == "repair says"
+    trace = {dll.REPAIRED: True, "verify_repaired": ["plots-flat"]}                 # a program finding: labels only
+    assert dll.kept_reply(({}, "draft says", DRAFT), _labelled(), "repair says", trace) == "draft says"
     monkeypatch.setenv(dll.REPLY_ENV, "off")
     assert dll.kept_reply(({}, "draft says", DRAFT), _labelled(), "repair says", {dll.REPAIRED: True}) == "repair says"
+
+
+def test_REPLY_FOUND_is_the_code_the_reply_check_gives():
+    found = dsv.offered_parts("Drew the ratio. Would you like me to add the z-score below it?",
+                              "Plot the XLY/XLP ratio and its z-score")
+    assert found and {f.code for f in found} <= set(dll.REPLY_FOUND)
 
 
 # ── in the turn, with a stand-in writer and a stand-in check ──────────────────────────────────────────────────────
@@ -228,11 +281,14 @@ def lane(monkeypatch):
     return seen
 
 
-def _verdict(facts):
-    return dsv.Verdict(ran=True, facts={"bars": 30, "sym": "AAPL", "tf": "D", **facts}, findings=[], advice=[],
-                       record={"pane": "price", "outputs": {}, "drawings": None})
+def _verdict(facts, findings=()):
+    return dsv.Verdict(ran=True, facts={"bars": 30, "sym": "AAPL", "tf": "D", **facts}, findings=list(findings),
+                       advice=[], record={"pane": "price", "outputs": {}, "drawings": None})
 
 
+#: another finding the self-check sends the program back for (written for this test)
+FLAT = dsv.Finding("plots-flat", "a", "`a` is the same value (1) on every bar")
+OFFERED = dsv.Finding("part-offered", "table", "the table the member asked for was offered as a next step instead of built")
 REPLY = "A green line marks the entry one point over today's high and a red line the stop one point under its low."
 
 
@@ -249,36 +305,62 @@ def _turn(lane, message, verdicts, answers=2, then=None):
     return out, trace
 
 
-def test_IN_THE_TURN_the_one_repair_asks_for_the_labels_and_a_miss_says_nothing(lane):
-    out, trace = _turn(lane, ASK, [_verdict(FACTS), _verdict(FACTS)])   # the repair does not land
+def test_IN_THE_TURN_the_finding_alone_makes_no_call_and_says_nothing(lane):
+    """(2026-12-27, Rework 3) the last drive's shape: unlabelled levels and no other finding. One call, no sentence."""
+    out, trace = _turn(lane, ASK, [_verdict(FACTS)], answers=1)
+    assert len(lane["sent"]) == 1 and dll.REPAIRED not in trace["js"] and "verify_repaired" not in trace["js"]
+    assert out["ok"] and out["reply"].startswith(REPLY[:40]) and "41.2" not in out["reply"]
+
+
+def test_IN_THE_TURN_the_note_rides_a_repair_made_for_another_finding_and_a_miss_says_nothing(lane):
+    out, trace = _turn(lane, ASK, [_verdict(FACTS, [FLAT]), _verdict(FACTS, [FLAT])])   # the repair does not land
     repair = json.dumps(dll.REPAIR)[1:-1]
     assert len(lane["sent"]) == 2 and repair in lane["sent"][1] and repair not in lane["sent"][0]
-    assert trace["js"][dll.REPAIRED] is True and dll.CODE in trace["js"]["verify_repaired"]
+    assert "the same value (1) on every bar" in lane["sent"][1]                        # the call is the other finding's
+    assert trace["js"][dll.REPAIRED] is True and trace["js"]["verify_repaired"] == ["plots-flat"]
     assert out["ok"] and "41.2" not in out["reply"] and "label" not in out["reply"].lower()
 
 
-def test_IN_THE_TURN_CONTROL_labelled_lines_make_no_call(lane):
-    out, trace = _turn(lane, ASK, [_verdict({})], answers=1)
-    assert len(lane["sent"]) == 1 and dll.REPAIRED not in trace["js"] and out["ok"]
+def test_IN_THE_TURN_CONTROL_labelled_lines_ride_nothing(lane):
+    out, trace = _turn(lane, ASK, [_verdict({}, [FLAT]), _verdict({})])
+    assert len(lane["sent"]) == 2 and json.dumps(dll.REPAIR)[1:-1] not in lane["sent"][1]
+    assert dll.REPAIRED not in trace["js"] and out["ok"]
 
 
 LABELS = ("    bar.label('entryLbl', bar.index, bar.high + 1, 'Entry', { color: '#22c55e', style: 'left' })\n"
           "    bar.label('stopLbl', bar.index, bar.low - 1, 'Stop', { color: '#ef4444', style: 'left' })\n")
 REWRITTEN = "Two lines run right of the newest bar, each ending in a label in its colour with its name and price."
+LABELLED = LINES.replace("    return { a: bar.close }", LABELS + "    return { a: bar.close }")
 
 
-def test_IN_THE_TURN_a_repair_that_only_adds_labels_ships_the_draft_s_reply(lane):
-    labelled = LINES.replace("    return { a: bar.close }", LABELS + "    return { a: bar.close }")
-    out, trace = _turn(lane, ASK, [_verdict(FACTS), _verdict({})],
-                       then={"disposition": "script", "name": "Levels", "source": labelled, "reply": REWRITTEN})
+def test_IN_THE_TURN_a_repair_whose_only_change_is_the_labels_ships_the_draft_s_reply(lane):
+    out, trace = _turn(lane, ASK, [_verdict(FACTS, [FLAT]), _verdict({}, [FLAT])],
+                       then={"disposition": "script", "name": "Levels", "source": LABELLED, "reply": REWRITTEN})
     assert len(lane["sent"]) == 2 and trace["js"][dll.REPLY_KEPT] is True
     assert out["ok"] and "red line the stop" in out["reply"] and "each ending in a label" not in out["reply"]
 
 
-def test_IN_THE_TURN_CONTROL_a_repair_that_changes_more_keeps_its_reply(lane):
-    moved = LINES.replace("    return { a: bar.close }", LABELS + "    return { a: bar.close }").replace(
-        "bar.low - 1, bar.index, bar.low - 1", "bar.low - 2, bar.index, bar.low - 2")
-    out, trace = _turn(lane, ASK, [_verdict(FACTS), _verdict({})],
-                       then={"disposition": "script", "name": "Levels", "source": moved, "reply": REWRITTEN})
-    assert len(lane["sent"]) == 2 and dll.REPLY_KEPT not in trace["js"]
+def test_IN_THE_TURN_CONTROL_a_repair_that_also_fixed_the_other_finding_keeps_its_reply(lane):
+    fixed = LABELLED.replace("return { a: bar.close }", "return { a: bar.close - bar.open }")
+    out, trace = _turn(lane, ASK, [_verdict(FACTS, [FLAT]), _verdict({})],
+                       then={"disposition": "script", "name": "Levels", "source": fixed, "reply": REWRITTEN})
+    assert len(lane["sent"]) == 2 and trace["js"][dll.REPAIRED] is True and dll.REPLY_KEPT not in trace["js"]
     assert out["ok"] and "each ending in a label" in out["reply"]
+
+
+def test_IN_THE_TURN_CONTROL_a_repair_for_a_reply_finding_keeps_its_reply(lane):
+    out, trace = _turn(lane, ASK, [_verdict(FACTS, [OFFERED]), _verdict({})],
+                       then={"disposition": "script", "name": "Levels", "source": LABELLED, "reply": REWRITTEN})
+    assert len(lane["sent"]) == 2 and trace["js"][dll.REPAIRED] is True and dll.REPLY_KEPT not in trace["js"]
+    assert out["ok"] and "each ending in a label" in out["reply"]
+
+
+def test_THE_WRITER_S_RULE_28_says_a_current_level_carries_its_name_and_price_at_its_right_end():
+    """(2026-12-27, Rework 3) the writer is told once, in the rule it already reads for a current level, so a draft
+    labels its lines with no repair. The clause sits inside rule 28's second sentence (open PR #6553 appends sentences
+    after its last one)."""
+    from api.services import script_js_conversation as sjs
+    text = sjs.contract()
+    clause = "one `bar.line` from the bar it starts on to the newest bar where a label names it and its price (drawn"
+    assert clause in text
+    assert text.index("28. A CURRENT LEVEL IS ONE LINE") < text.index(clause) < text.index("29. ONLY WHAT WAS ASKED")

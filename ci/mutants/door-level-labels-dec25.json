@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "(2026-12-25) Level lines carry a name and a price at their right end (`door_level_labels`): two to six flat unlabelled bar.line levels on the price chart reaching the newest bar, no legend value, the member asked for levels and not for no labels, ride the lane's one self-check repair; a miss says nothing; DOOR_LEVEL_LABELS=off. Every rule, broken once, must turn its rail red; (2026-12-27) a repair that only added labels ships with the draft's reply (DOOR_LEVEL_LABELS_REPLY=off), and the note places the label where the chart shows it whole.",
+ "about": "(2026-12-25) Level lines carry a name and a price at their right end (`door_level_labels`): two to six flat unlabelled bar.line levels on the price chart reaching the newest bar, no legend value, the member asked for levels and not for no labels, ride the lane's one self-check repair; a miss says nothing; DOOR_LEVEL_LABELS=off. Every rule, broken once, must turn its rail red; (2026-12-27) a repair that only added labels ships with the draft's reply (DOOR_LEVEL_LABELS_REPLY=off), and the note places the label where the chart shows it whole. (2026-12-27, Rework 3) the finding never starts a call: its note rides a self-check repair made for another finding (also_note); a one-bar stub, carried right or not, is never labelled; the draft's reply is kept only when the labels are the repair's sole program change and no reply finding rode it; contract rule 28 says a current level carries its name and price.",
  "mutants": [
   {
    "id": "LL-1",
@@ -60,7 +60,7 @@
    "id": "LL-7",
    "mutant": "a one-bar stub counts",
    "file": "api/services/door_level_labels.py",
-   "from": "            if reaches and (abs(x2 - x1) > 1 or r.get(\"e\") in (\"right\", \"both\")):",
+   "from": "            if reaches and abs(x2 - x1) > 1:",
    "to": "            if reaches:",
    "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
    "expectRed": "failed"
@@ -112,20 +112,20 @@
   },
   {
    "id": "LL-13",
-   "mutant": "the finding is not handed to the one repair",
+   "mutant": "the note does not ride the self-check's repair",
    "file": "api/services/script_js_conversation.py",
-   "from": "                found += door_level_labels.findings(verdict.facts, source, message, asked_before)\n",
+   "from": "                    note = door_level_labels.also_note(note, verdict.facts, source, message, asked_before, trace[\"js\"])\n",
    "to": "",
-   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_the_one\"",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_the_note_rides\"",
    "expectRed": "failed"
   },
   {
    "id": "LL-14",
-   "mutant": "the repair is not traced",
-   "file": "api/services/script_js_conversation.py",
-   "from": "                        trace[\"js\"][door_level_labels.REPAIRED] = True\n",
-   "to": "                        pass\n",
-   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_the_one\"",
+   "mutant": "the ride-along is not traced",
+   "file": "api/services/door_level_labels.py",
+   "from": "            trace[REPAIRED] = True\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"ALSO_NOTE or IN_THE_TURN_the_note_rides\"",
    "expectRed": "failed"
   },
   {
@@ -134,16 +134,16 @@
    "file": "api/services/door_level_labels.py",
    "from": "in the line's own colour reading its name and its \"\n          \"price",
    "to": "\"\n          \"reading",
-   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"THE_NOTE\"",
    "expectRed": "failed"
   },
   {
    "id": "LL-16",
-   "mutant": "the repair's reply ships even when it only added labels",
+   "mutant": "the repair's reply ships even when its only change is the labels",
    "file": "api/services/script_js_conversation.py",
    "from": "                reply = door_level_labels.kept_reply(fallback, source, reply, trace[\"js\"])\n",
    "to": "                pass\n",
-   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_a_repair_that_only\"",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_a_repair_whose_only\"",
    "expectRed": "failed"
   },
   {
@@ -206,7 +206,61 @@
    "file": "api/services/door_level_labels.py",
    "from": "per line, style 'left' with no offsetX so it shows whole, ",
    "to": "per line, ",
-   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"THE_NOTE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-24",
+   "mutant": "the label finding starts a repair call of its own",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                if (found and not verify_repaired and fallback is None\n",
+   "to": "                if ((found or __import__('api.services.door_level_labels', fromlist=['finding']).finding(verdict.facts, source, message, asked_before)) and not verify_repaired and fallback is None\n",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_the_finding_alone\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-25",
+   "mutant": "a one-bar stub carried right is labelled (the label hides it)",
+   "file": "api/services/door_level_labels.py",
+   "from": "            if reaches and abs(x2 - x1) > 1:",
+   "to": "            if reaches and (abs(x2 - x1) > 1 or r.get(\"e\") in (\"right\", \"both\")):",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact or WITH_THE_MEND\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-26",
+   "mutant": "a repair for a finding read from the reply ships the draft's reply",
+   "file": "api/services/door_level_labels.py",
+   "from": "        if any(c in REPLY_FOUND for c in trace.get(\"verify_repaired\") or []):\n            return reply\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"KEPT_REPLY or reply_finding\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-27",
+   "mutant": "the note stands alone where no repair is being made",
+   "file": "api/services/door_level_labels.py",
+   "from": "        if not also or not isinstance(note, str) or not note.strip():",
+   "to": "        if not also:",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"ALSO_NOTE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-28",
+   "mutant": "the note no longer asks to leave the lines as drawn",
+   "file": "api/services/door_level_labels.py",
+   "from": "; leave the lines as drawn.\")",
+   "to": ".\")",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"THE_NOTE\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-29",
+   "mutant": "the writer's rule 28 says nothing of the line's label",
+   "file": "api/data/script_lane_contract.md",
+   "from": " where a label names it and its price (drawn or moved",
+   "to": " (drawn or moved",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"WRITER\"",
    "expectRed": "failed"
   }
  ]

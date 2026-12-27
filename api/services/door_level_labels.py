@@ -1,5 +1,5 @@
 """(2026-12-25, rig grades on level asks: "which line is the stop?", "the levels carry no price") LEVEL LINES CARRY A
-NAME AND A PRICE AT THEIR RIGHT END, by the lane's one self-check repair, only where the run's own record says so.
+NAME AND A PRICE AT THEIR RIGHT END, riding a self-check repair the turn makes anyway, never a call of its own.
 
 A build asked for levels (an entry, a stop, a target, support and resistance) drew them with ``bar.line`` on the price
 chart as flat lines reaching the newest bar, with no label at any of them and no ``legend: true`` value: a member sees
@@ -9,24 +9,29 @@ line ("Entry 349.50") were not graded down for it.
 
 THE FACT (`check`, kept in the verdict's facts under `FACT` through `door_in_view.with_fact`, from the run the door
 already made; no model call): at least `LEVELS_MIN` and at most `LEVELS_MAX` distinct prices of flat ``bar.line``
-drawings standing after the last bar on the price chart, each reaching the newest bar (or carried right), longer than
-a one-bar stub (`door_short_line` owns those), with no standing label at any of those prices.
+drawings standing after the last bar on the price chart, each reaching the newest bar (or carried right) and more than
+one bar long in the bars (a one-bar stub, carried right or not, is never counted: a label at its end would sit on top of
+it and hide it; `door_short_line` and `door_short_line_mend` own stubs), with no standing label at any of those prices.
 
-THE FINDING (`findings`): one `door_self_verify.Finding` (`CODE`) added to the turn's self-check findings, so it rides
-the lane's ONE repair round (`script_js_conversation.js_turn`) and never makes a call of its own; the repair asks for a
-``bar.label`` at each line's right end, in the line's colour, reading its name and price. None when:
+THE FINDING (`finding`, `repair_note`) NEVER STARTS A CALL (2026-12-27, Rework 3; the last drive of #6480: as a finding
+of its own it started a repair in 5 of 8 turns, about 20 s each, for no gain in grade). It only RIDES ALONG
+(`also_note`, as `door_short_line.also_note` does) when the self-check is already sending the program back for another
+finding (`script_js_conversation.js_turn`): the same one call is asked for a ``bar.label`` at each line's right end, in
+the line's colour, reading its name and price, leaving the lines as drawn. No repair: no call, no sentence. None when:
 * the member's words, this turn or before, ask for no labels or text (`NO_LABEL_WORDS`), or ask for no level (`ASKED`);
 * the program declares a ``legend: true`` value or the run stands a label at any line's price (it labels them already).
 
-If the repair does not land, nothing is said: this is a finding for the repair only (`door_self_verify.off_line` never
-reads it). Kill switch ``DOOR_LEVEL_LABELS=off``: no fact, no finding. Route tag (`definition_conversation.JS_STEP_FLAGS`):
-``level_labels_repaired``. Never raises.
+If the repair does not land, nothing is said. Kill switch ``DOOR_LEVEL_LABELS=off``: no fact, no note. Route tag
+(`definition_conversation.JS_STEP_FLAGS`): ``level_labels_repaired`` (the note rode a repair). Never raises.
 
 THE DRAFT'S REPLY IS KEPT (`kept_reply`, 2026-12-27; the re-drive of #6480 read every repair's call record): the repair
 answer always writes a new reply, and in all six repaired builds it rewrote 3 to 6 of the draft's sentences while the
 program gained only its labels; one moved the levels sentence under the fold. Where the repaired program differs from
 the draft's only by added ``bar.label`` calls (`only_labels_added`), it ships with the draft's reply, which still says
-what it draws. Route tag ``level_labels_reply_kept``; ``DOOR_LEVEL_LABELS_REPLY=off``: the repair's reply, as before.
+what it draws. Since the repair is now for another finding, "only" means the label calls are the SOLE difference: a
+repair whose program changed anywhere else (the other finding's fix) keeps its own reply, and so does one whose other
+finding was in the draft's reply (`REPLY_FOUND`: the fix may be the reply itself). Route tag ``level_labels_reply_kept``;
+``DOOR_LEVEL_LABELS_REPLY=off``: the repair's reply, as before.
 """
 from __future__ import annotations
 
@@ -63,9 +68,12 @@ _LEGEND_VALUE = re.compile(r"\blegend\s*:\s*true\b")
 
 #: (2026-12-27, re-drive of #6480: one build's labels, text-only and nudged right with offsetX, were cut off at the
 #: chart's edge) a label with a body at the newest bar is one the chart makes room for (`labelRoom.js`); bare text is not
-REPAIR = ("TO FIX: the member cannot tell these lines apart or read their prices. At the newest bar add one bar.label "
+REPAIR = ("At the newest bar add one bar.label "
           "per line, style 'left' with no offsetX so it shows whole, in the line's own colour reading its name and its "
-          "price (\"Stop 41.20\"), drawn once so the labels are not repeated across history; change nothing else.")
+          "price (\"Stop 41.20\"), drawn once so the labels are not repeated across history; leave the lines as drawn.")
+#: findings read from the draft's REPLY, not its program (`door_self_verify.offered_parts`): a repair carrying one may
+#: fix it in the reply alone, so that repair's reply is never swapped for the draft's
+REPLY_FOUND = ("part-offered",)
 
 
 def on() -> bool:
@@ -105,7 +113,7 @@ def check(drawings: Any, meta: Any, newest: Any) -> Optional[Dict[str, Any]]:
             if r.get("k") != "line" or None in (x1, y1, x2, y2) or y1 != y2 or not (price_pane or r.get("p")):
                 continue
             reaches = max(x1, x2) >= float(newest) - 1 or r.get("e") in ("right", "both")
-            if reaches and (abs(x2 - x1) > 1 or r.get("e") in ("right", "both")):
+            if reaches and abs(x2 - x1) > 1:           # a one-bar stub, carried right or not, is hidden by a label
                 levels.append(round(y1, 6))
         levels = sorted(set(levels))
         if not LEVELS_MIN <= len(levels) <= LEVELS_MAX:
@@ -146,20 +154,32 @@ def finding(facts: Any, source: Any, message: Any, earlier: Iterable[Any] = ()) 
         return None
 
 
-def findings(facts: Any, source: Any, message: Any, earlier: Iterable[Any] = ()) -> List[Any]:
-    """`door_self_verify.Finding`s (`CODE`, at most one) for the lane's one self-check repair. Never raises."""
+def repair_note(found: Any) -> Optional[str]:
+    """The note for `finding`, naming each line by its price, for the end of another repair's note. None for none."""
     try:
-        f = finding(facts, source, message, earlier)
-        if not f:
-            return []
+        if not isinstance(found, Mapping) or found.get("code") != CODE or len(found.get("levels") or []) < LEVELS_MIN:
+            return None
         from api.services import door_in_view as div
-        from api.services.door_self_verify import Finding
-        prices = [div.price(y) for y in f["levels"]]
+        prices = [div.price(float(y)) for y in found["levels"]]
         listed = ", ".join(prices[:-1]) + " and " + prices[-1]
-        sentence = f"its level lines at {listed} carry no name or price where they end, so none can be told apart"
-        return [Finding(CODE, "levels", sentence, detail=REPAIR)]
+        return (f"[js:level-labels] Its level lines at {listed} carry no name or price where they end, so none can be "
+                f"told apart. {REPAIR}")
     except Exception:                                  # noqa: BLE001
-        return []
+        return None
+
+
+def also_note(note: Any, facts: Any, source: Any, message: Any, earlier: Iterable[Any] = (), trace: Any = None) -> Any:
+    """The self-check's one repair note with this finding's note after it, where the finding holds (`REPAIRED` in the
+    trace): it rides a call made for another finding and never makes one. ``note`` as it was otherwise. Never raises."""
+    try:
+        also = repair_note(finding(facts, source, message, earlier))
+        if not also or not isinstance(note, str) or not note.strip():
+            return note
+        if isinstance(trace, dict):
+            trace[REPAIRED] = True
+        return f"{note} {also}"
+    except Exception:                                  # noqa: BLE001
+        return note
 
 
 # ── the draft's reply, kept when the repair only added labels ──────────────────────────────────────────────────────
@@ -251,12 +271,16 @@ def only_labels_added(draft: Any, repaired: Any) -> bool:
 
 
 def kept_reply(draft: Any, source: Any, reply: Any, trace: Any) -> Any:
-    """``reply``, or the draft's reply where this turn's one repair carried `CODE` (``trace[REPAIRED]``) and its program
-    ``source`` only added labels to the draft's (`only_labels_added`). ``draft``: the turn's fallback, ``(answer, reply,
-    source)`` as the repair was asked. Marks ``trace[REPLY_KEPT]``. Never raises."""
+    """``reply``, or the draft's reply where this turn's one repair carried this note (``trace[REPAIRED]``), none of the
+    repair's other findings was read from the draft's reply (``trace["verify_repaired"]`` holds no `REPLY_FOUND` code),
+    and its program ``source`` differs from the draft's ONLY by added labels (`only_labels_added`: the other finding's
+    fix changed nothing). ``draft``: the turn's fallback, ``(answer, reply, source)`` as the repair was asked. Marks
+    ``trace[REPLY_KEPT]``. Never raises."""
     try:
         if not (reply_on() and isinstance(trace, dict) and trace.get(REPAIRED) is True
                 and isinstance(draft, (tuple, list)) and len(draft) == 3):
+            return reply
+        if any(c in REPLY_FOUND for c in trace.get("verify_repaired") or []):
             return reply
         said, was = draft[1], draft[2]
         if not isinstance(said, str) or not said.strip() or not only_labels_added(was, source):
