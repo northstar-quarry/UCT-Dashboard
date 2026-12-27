@@ -388,7 +388,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     // (`drawn`, 2026-12-26: the drawn rows of that view, all the read-ahead lands: network `_trimWindow`; raised by the
     // page's charts' studies' lookback, review of #6571 F1: windowLookback)
     dateWarm.draft(Number.isFinite(ms) ? ms : null, { sym: c.sym, neighbors: scanNeighborsFor(c.sym), tfs, showExtended: !!paneExtRef.current, tf: c.tf,
-      depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0, drawn: width > 0 ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(width), !!paneExtRef.current), pageWindowLookback()) : 0 })
+      depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0, drawn: width > 0 ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(width), !!paneExtRef.current), pageWindowLookback(c.tf, !!paneExtRef.current)) : 0 })
     // ⚡ (2026-12-22) ...and while it is still typed: the edge is asked to hold the pieces of every date the draft can
     // still become (chart/dateWarm `ahead`: HEADs, no body), so the read-ahead above, which starts with the whole year,
     // reads a warm edge. The same rows as Go's view (the member's span does not depend on the date: dateBoxNav anchorFor).

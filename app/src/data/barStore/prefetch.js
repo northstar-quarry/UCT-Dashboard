@@ -1887,7 +1887,7 @@ export function createPrefetch(o = {}) {
       // ⚡ (2026-12-26, R4) ...and lands only the drawn rows that view needs (coverRows windowDrawnRows; network `_trimWindow`),
       // raised by the page's charts' studies' lookback (review of #6571 F1: windowLookback; no chart mounted, or a study it
       // cannot bound: whole)
-      const drawn = viewWindow && !date ? drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback()) : 0
+      const drawn = viewWindow && !date ? drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback(tf, extOf(showExtended))) : 0
       const dr = drawn > 0 ? { drawn } : {}
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, ...dr, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })

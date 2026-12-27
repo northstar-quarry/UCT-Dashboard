@@ -12,7 +12,8 @@ import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
-import { chartWindowLookback, setChartLookback } from '../data/barStore/windowLookback'
+import { trimLookback, setChartLookback } from '../data/barStore/windowLookback'
+import { historyLookbackOf } from './chart/historyLookback'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
@@ -10148,12 +10149,22 @@ function StockChartBody({
   // for any study it cannot bound): the rows its window lands (useBarSnapshotBars `_windowLookback`), and, while it is
   // mounted, the page's (`setChartLookback`: the switch's prepare and the date box's read-ahead ask before this chart has
   // the key, so they use the largest lookback on the page)
-  // (review of #6571 R2: the READ VIEW `csView`, so a studio preview's script counts; and the host's overlays when it
-  // passes them, which are the ones drawn)
-  const _windowLookback = useMemo(() => chartWindowLookback(overlaysProp !== undefined ? { ...csView, overlays: overlaysProp } : csView),
-    [csView, overlaysProp])
+  // (#6578: the ONE answer, chart/historyLookback historyLookbackOf, with the inputs the switch's floor gives it (#6576), on
+  // the READ VIEW `csView` so a studio preview's script counts; null, unknown: NO_TRIM, windowLookback trimLookback)
+  // ⛔ (review of #6578, F3) PER CHART, FOR THE KEY READ: the page's registry asks each chart what IT reads at the read's
+  // timeframe and session (a session AVWAP is 78 rows on 5m, 390 on 1m), never one number taken at this chart's own tf
+  // (coins: a coin's window is never trimmed at all, network `_trimWindow` sessionClampApplies, so its 24h AVWAP reach holds)
+  const _lookbackAt = useCallback(
+    (tf, extended) => trimLookback(replayCutoff || barsOverrideProp != null ? null
+      : historyLookbackOf({
+        cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null,
+        tf, extended: !!extended,
+      })),
+    [csView, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp],
+  )
+  const _windowLookback = useMemo(() => _lookbackAt(resolvedTf, showExtended), [_lookbackAt, resolvedTf, showExtended])
   const [_lookbackId] = useState(() => ({}))
-  useEffect(() => setChartLookback(_lookbackId, _windowLookback), [_lookbackId, _windowLookback])
+  useEffect(() => setChartLookback(_lookbackId, _lookbackAt), [_lookbackId, _lookbackAt])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,

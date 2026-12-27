@@ -83,7 +83,7 @@ describe('the front chart own window is read into the store ahead of Go (2026-12
     expect(src).toContain('depth: width > 0 ? windowReadRows(rowsLeftOfDate(width), !!paneExtRef.current) : 0,')
     // (2026-12-26, R4) ...and the drawn rows of that view, all its read-ahead lands (network `_trimWindow`)
     // ...raised by the page's charts' studies' lookback (review of #6571 F1: windowLookback)
-    expect(src).toContain('drawn: width > 0 ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(width), !!paneExtRef.current), pageWindowLookback()) : 0 })')
+    expect(src).toContain('drawn: width > 0 ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(width), !!paneExtRef.current), pageWindowLookback(c.tf, !!paneExtRef.current)) : 0 })')
   })
   it('a read that rejects or throws breaks nothing', async () => {
     const store = { primeLake: vi.fn(), lakeCarriesWindow: () => true, ensure: vi.fn(() => Promise.reject(new Error('x'))) }

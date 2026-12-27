@@ -1,5 +1,5 @@
 // ⚡ (2026-12-26, R4; review of #6571 F1/F4) A CHART AT A DATE ASKS ITS WINDOW BY THE DRAWN ROWS ITS VIEW NEEDS, raised by
-// its studies' lookback (`_windowLookback`, windowLookback chartWindowLookback), and a window that already holds them
+// its studies' lookback (`_windowLookback`: historyLookbackOf through windowLookback trimLookback), and a window that already holds them
 // stands for the read (`_subDepth`): the subscription keeps the view's own depth, never the held rows' shallower one
 // (whose read would then land fewer drawn rows than the view draws).
 //   W1 held rows that hold the view's drawn rows (a trimmed landing): the subscription's depth is the view's own read
@@ -105,12 +105,15 @@ describe('wiring (review of #6571, F1): every asker raises the drawn rows by the
   const src = (rel) => readFileSync(join(process.cwd(), rel), 'utf8')
   it('StockChart hands its own studies\' lookback to the hook, and registers it for the page while mounted', () => {
     const s = src('src/components/StockChart.jsx')
-    expect(s).toContain('const _windowLookback = useMemo(() => chartWindowLookback(overlaysProp !== undefined ? { ...csView, overlays: overlaysProp } : csView),')
-    expect(s).toContain('useEffect(() => setChartLookback(_lookbackId, _windowLookback), [_lookbackId, _windowLookback])')
+    // (review of #6578, F3: the page asks each chart at the read's timeframe and session, so it registers a function of them)
+    expect(s).toContain('(tf, extended) => trimLookback(replayCutoff || barsOverrideProp != null ? null')
+    expect(s).toMatch(/historyLookbackOf\(\{\s*cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol \|\| indexPaneSymbol \|\| null,\s*tf, extended: !!extended,/)
+    expect(s).toContain('const _windowLookback = useMemo(() => _lookbackAt(resolvedTf, showExtended), [_lookbackAt, resolvedTf, showExtended])')
+    expect(s).toContain('useEffect(() => setChartLookback(_lookbackId, _lookbackAt), [_lookbackId, _lookbackAt])')
     expect(s).toMatch(/\} = useChartBars\(\{[^}]*?\r?\n {4}_windowLookback,\r?\n/)
   })
   it('the switch\'s prepare uses the page\'s', () => {
-    expect(src('src/data/barStore/prefetch.js')).toContain('drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback())')
+    expect(src('src/data/barStore/prefetch.js')).toContain('drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback(tf, extOf(showExtended)))')
   })
 })
 

@@ -1029,10 +1029,13 @@ export function createNetwork({
   function _trimWindow(r, p, json) {
     if (!p?.window || !isIntradayTf(p.tf) || !(r.drawn > 0) || !Array.isArray(json?.bars)) return null
     if ((p.session ?? _session(r)) !== 'rth' || r.ethOnce > 0) return null
+    // ⛔ (2026-12-26, coins) ONLY A US-SESSION SYMBOL IS TRIMMED: the drawn rows are counted on the US regular session, and a
+    // coin's (a pair's, a foreign listing's, a breadth series') day is its own (a coin's 24h AVWAP reaches 1,440 1m rows,
+    // more than any US day holds), so its window always lands whole
+    if (!sessionClampApplies(p.sym)) return null
     // (counted as the store keeps them: a row outside its day's extended session, a closed day's, never enters the entry,
     // reducer `_finishRows` clampToExtendedSession)
-    const clamp = sessionClampApplies(p.sym)
-    const kept = (b) => drawnInRth(b) && (!clamp || inExtendedSession(b.t))
+    const kept = (b) => drawnInRth(b) && inExtendedSession(b.t)
     const from = windowKeepFrom(json.bars, r.drawn, r.plainDepth, kept)
     if (!(from > 0)) return null
     const suffix = json.bars.slice(from)

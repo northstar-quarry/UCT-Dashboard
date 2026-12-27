@@ -33,7 +33,10 @@ import { keepRthBars, drawnInRth } from '../../components/chart/barTime'
 import { etMidnightEpoch } from '../historyLake/adjust'
 import { windowReadRows, windowDrawnRows, COVER_ROWS, WINDOW_PAGE_DRAWN } from './coverRows'
 import { windowKeepFrom, keptFellShort } from './windowTrim'
-import { chartWindowLookback, drawnWithLookback, pageWindowLookback, setChartLookback, NO_TRIM, _resetChartLookbacksForTests } from './windowLookback'
+import { trimLookback, drawnWithLookback, pageWindowLookback, setChartLookback, NO_TRIM, DRAWN_LOOKBACK_ROWS, _resetChartLookbacksForTests } from './windowLookback'
+import { historyLookbackOf } from '../../components/chart/historyLookback'
+import { LOOKBACK_CASES, lookbackBase } from '../../components/chart/historyLookback.cases'
+import { VIEW_LOOKBACK_ROWS } from '../../components/chart/paintLog'
 import { computeAVWAP } from '../../components/chart/indicators'
 import { maSeries } from '../../components/chart/movingAverages'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
@@ -120,7 +123,7 @@ async function read({ sym = 'ABC', tf, rows, iso, width, drawn = true, session =
   const K = keyOf({ sym, tf: String(tf), session, window: viewWindowOfDate(iso, String(tf)) })
   const need = rowsLeftOfDate(width)
   const depth = windowReadRows(need, extended)
-  // (`lookback`: the chart's studies' reach, windowLookback chartWindowLookback, as the askers raise the drawn rows by it)
+  // (`lookback`: the chart's drawing's reach, windowLookback trimLookback of historyLookbackOf, as the askers raise the drawn rows by it)
   const dr = !drawn ? 0 : lookback == null ? windowDrawnRows(need, extended) : drawnWithLookback(windowDrawnRows(need, extended), lookback)
   let changes = 0
   let last = null
@@ -230,6 +233,23 @@ describe('T3 — nothing is cut where nothing may be', () => {
       stop?.()
     })
   }
+  // ⛔ (2026-12-26, coins) a coin's day is 24 hours (its session AVWAP reaches 1,440 1m rows), a US day's count is not its
+  // own: its window always lands whole, the drawn rows named or not; the same ask of a US name trims (the control)
+  it('a coin\'s window (and a foreign listing\'s) lands whole: never trimmed below its 24-hour reach', async () => {
+    // (a thin coin: its rows outside US hours are sparse, so a US-hours count of the read finds the view's rows in it and cuts)
+    const rows = series(1, '2016-01-04', '2016-06-30', { hours: [0, 24], thin: 20 })
+    for (const sym of ['BTC-USD', 'ETHUSD', '7203.T']) for (const width of [WIDE, 2600]) {
+      const full = await read({ sym, tf: 1, rows, iso: '2016-06-15', width, drawn: false })
+      const asked = await read({ sym, tf: 1, rows, iso: '2016-06-15', width })
+      expect(asked.drawn, sym).toBeGreaterThan(0)
+      expect(ohlcv(asked.rows), `${sym} ${width}`).toEqual(ohlcv(full.rows))
+    }
+    // (the control on the same days, regular-hours rows: a US name's window is trimmed, T1)
+    const usRows = series(1, '2016-05-02', '2016-06-30', { hours: [9.5, 16] })
+    const us = await read({ sym: 'ABC', tf: 1, rows: usRows, iso: '2016-06-15', width: WIDE })
+    const usFull = await read({ sym: 'ABC', tf: 1, rows: usRows, iso: '2016-06-15', width: WIDE, drawn: false })
+    expect(us.rows.length, 'the control: a US name is trimmed').toBeLessThan(usFull.rows.length)
+  })
   it('an ask that names rows (a replay\'s 4,000, a neighbour\'s warm) keeps that many whole rows', async () => {
     const full = await read({ ...cs, rows: cs.rows(), drawn: false })
     const cut = await read({ ...cs, rows: cs.rows() })
@@ -332,13 +352,15 @@ describe('T5 — the pure rules', () => {
   })
 })
 
-describe('T6 — the chart\'s studies\' lookback (review of #6571, F1)', () => {
-  const avwap = (anchor) => ({ indicatorInstances: [{ instanceId: 'a', defId: 'avwap', inputs: { anchor } }], overlays: [] })
+describe('T6 — the chart\'s studies\' lookback (review of #6571, F1; #6578 the one answer)', () => {
+  /** the trim's lookback for settings `cs` (historyLookbackOf: null is NO_TRIM) */
+  const lb = (cs, args = {}) => trimLookback(historyLookbackOf({ cs, ...args }))
+  const avwap = (anchor) => ({ indicatorInstances: [{ instanceId: 'a', defId: 'avwap', inputs: { anchor } }] })
   it('a year-anchored AVWAP on a 60m grid: NO_TRIM, the first paint is the whole read and so is its line', async () => {
     const cs = CASES[3]
     const rows = cs.rows()
     const full = await read({ ...cs, rows, drawn: false })
-    const lookback = chartWindowLookback(avwap('year'))
+    const lookback = lb(avwap('year'), { tf: '60' })
     expect(lookback).toBe(NO_TRIM)
     const asked = await read({ ...cs, rows, lookback })
     expect(asked.drawn).toBe(NO_TRIM)
@@ -346,7 +368,7 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1)', () => {
     const line = (r) => computeAVWAP(keepRthBars(r), 'year').slice(-cs.width)
     expect(line(asked.rows)).toEqual(line(full.rows))
     // CONTROL (the rail can fail): a session AVWAP on the same chart is trimmed, and the year's line on those rows differs
-    const session = await read({ ...cs, rows, lookback: chartWindowLookback(avwap('session')) })
+    const session = await read({ ...cs, rows, lookback: lb(avwap('session'), { tf: '60' }) })
     expect(session.rows.length).toBeLessThan(full.rows.length * 0.5)
     expect(line(session.rows)).not.toEqual(line(full.rows))
   })
@@ -354,17 +376,14 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1)', () => {
     const cs = CASES[0]
     const rows = cs.rows()
     const full = await read({ ...cs, rows, drawn: false })
-    const chart = {
-      overlays: [{ enabled: true, type: 'SMA', period: 200 }, { enabled: true, type: 'EMA', period: 20 }],
-      indicatorInstances: [{ instanceId: 'm', defId: 'movingAverage', inputs: { source: 'close', period: 300, maType: 'ema' } }],
-    }
-    const lookback = chartWindowLookback(chart)
-    expect(lookback, 'the 300 EMA reads 1,800 rows back').toBe(1800)
+    const chart = { indicatorInstances: [{ instanceId: 'm', defId: 'movingAverage', inputs: { source: 'close', period: 300, maType: 'ema' } }] }
+    const lookback = lb(chart, { overlays: [{ type: 'SMA', period: 200 }, { type: 'EMA', period: 20 }], tf: '1' })
+    expect(lookback, 'the 300 EMA: its seed and the rows to e^-12').toBe(2100)
     const cut = await read({ ...cs, rows, lookback })
-    expect(cut.rows.length, 'NON-VACUITY: trimmed').toBeLessThan(full.rows.length * 0.5)
-    expect(cut.drawn).toBe(windowDrawnRows(cut.need) + 1400)
-    // (an average's seed weighs about e^-10 at its reach: equal far below a displayed digit; read 400 rows back, the 300 EMA's
-    // first visible values were off by ~1e-5)
+    expect(cut.rows.length, 'NON-VACUITY: trimmed').toBeLessThan(full.rows.length * 0.6)
+    expect(cut.drawn).toBe(windowDrawnRows(cut.need) + 2100 - DRAWN_LOOKBACK_ROWS)
+    // (an average's seed weighs under e^-12 at its reach: equal far below a displayed digit; read 400 rows back, the 300
+    // EMA's first visible values were off by ~1e-5)
     for (const [type, period] of [['sma', 200], ['ema', 20], ['ema', 300]]) {
       const vis = (r) => maSeries(type, keepRthBars(r).map((b) => b.c), period).slice(-cs.width)
       const a = vis(cut.rows), b = vis(full.rows)
@@ -372,42 +391,35 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1)', () => {
       for (let i = 0; i < b.length; i++) expect(a[i], `${type} ${period} at ${i}`).toBeCloseTo(b[i], 7)
     }
   })
-  it('windowLookback fails closed', () => {
-    const ma = (inputs, extra = {}) => ({ indicatorInstances: [{ instanceId: 'x', defId: 'movingAverage', inputs, ...extra }] })
-    expect(chartWindowLookback({ overlays: [{ enabled: true, type: 'SMA', period: 200 }] })).toBe(200)
-    expect(chartWindowLookback({})).toBe(0)
-    expect(chartWindowLookback(avwap('session'))).toBeLessThanOrEqual(400)
-    for (const anchor of ['week', 'month', 'quarter', 'year', 'swingHigh', 'swingLow']) expect(chartWindowLookback(avwap(anchor)), anchor).toBe(NO_TRIM)
-    expect(chartWindowLookback({ indicatorInstances: [{ instanceId: 'r', defId: 'rsMansfield', inputs: {} }] })).toBe(NO_TRIM)
-    expect(chartWindowLookback({ indicatorInstances: [{ instanceId: 'p', defId: 'pine:user:abc', inputs: {} }] }), 'a Pine script').toBe(NO_TRIM)
-    expect(chartWindowLookback(ma({ period: 401 })), 'a length above 400').toBe(NO_TRIM)
-    expect(chartWindowLookback(ma({ period: 50, source: 'rsi:x' })), 'an average of another study').toBe(NO_TRIM)
-    expect(chartWindowLookback(ma({ period: 50 }, { calculationTimeframe: 'D' })), 'another timeframe').toBe(NO_TRIM)
-    expect(chartWindowLookback(ma({ period: 50, maType: 'nope' }))).toBe(NO_TRIM)
-    expect(chartWindowLookback(ma({ period: 50 }, { deleted: true }))).toBe(0)
-    expect(chartWindowLookback(ma({ period: 200, offset: -150 })), 'the offset an input holds (R2 nit)').toBe(350)
-    expect(chartWindowLookback(ma({ period: 200 }, { presentation: { offset: 20 } }))).toBe(220)
-    expect(chartWindowLookback({ swingLabels: { enabled: true } })).toBe(NO_TRIM)
-    expect(chartWindowLookback({ indicators: { volumeProfile: { enabled: true } } })).toBe(NO_TRIM)
-    expect(chartWindowLookback(null)).toBe(NO_TRIM)
+  it('the trim\'s mapping: null is NO_TRIM, a reach past the 400 rows raises the drawn rows', () => {
+    expect(trimLookback(null)).toBe(NO_TRIM)
+    expect(trimLookback(undefined)).toBe(NO_TRIM)
+    expect(trimLookback(NaN)).toBe(NO_TRIM)
+    expect(trimLookback(252)).toBe(252)
     expect(drawnWithLookback(8000, NO_TRIM)).toBe(NO_TRIM)
     expect(drawnWithLookback(0, NO_TRIM), 'a narrow view of an unbounded chart: never trimmed by another view\'s drawn rows').toBe(NO_TRIM)
     expect(drawnWithLookback(8000, 200)).toBe(8000)
     expect(drawnWithLookback(8000, 600)).toBe(8200)
     expect(drawnWithLookback(0, 200)).toBe(0)
   })
-  it('the page\'s lookback: the largest of the charts mounted, none mounted NO_TRIM', () => {
+  it('the page\'s lookback, per chart for the key read (review of #6578, F3): a 5m chart never bounds a 1m read', () => {
     _resetChartLookbacksForTests()
-    expect(pageWindowLookback()).toBe(NO_TRIM)
-    const a = setChartLookback('a', 200)
-    const b = setChartLookback('b', 600)
-    expect(pageWindowLookback()).toBe(600)
-    const c = setChartLookback('c', NO_TRIM)
-    expect(pageWindowLookback()).toBe(NO_TRIM)
+    expect(pageWindowLookback('1')).toBe(NO_TRIM)
+    const at = (cs) => (tf, extended) => trimLookback(historyLookbackOf({ cs, tf, extended }))
+    const sess = { indicatorInstances: [{ instanceId: 'v', defId: 'avwap', inputs: { anchor: 'session' } }] }
+    const a = setChartLookback('a', at(sess))                                     // a session AVWAP chart (on 5m)
+    const b = setChartLookback('b', at({ indicatorInstances: [{ instanceId: 'm', defId: 'movingAverage', inputs: { period: 200, maType: 'sma' } }] }))
+    expect(pageWindowLookback('5'), 'at 5m: the AVWAP\'s 78 rows, the SMA\'s 200').toBe(200)
+    expect(pageWindowLookback('1'), 'a 1m read: the session AVWAP\'s 390, not the 5m 78').toBe(390)
+    expect(pageWindowLookback('1', true), 'extended: the 04:00-20:00 day').toBe(960)
+    const c = setChartLookback('c', at({ indicatorInstances: [{ instanceId: 'y', defId: 'avwap', inputs: { anchor: 'year' } }] }))
+    expect(pageWindowLookback('5')).toBe(NO_TRIM)
     c(); b()
-    expect(pageWindowLookback()).toBe(200)
-    a()
-    expect(pageWindowLookback()).toBe(NO_TRIM)
+    expect(pageWindowLookback('5')).toBe(78)
+    setChartLookback('d', () => { throw new Error('x') })
+    expect(pageWindowLookback('5'), 'a chart that cannot say').toBe(NO_TRIM)
+    _resetChartLookbacksForTests(); a()
+    expect(pageWindowLookback('5')).toBe(NO_TRIM)
   })
 })
 
@@ -542,5 +554,36 @@ describe('T8 — a view that needs more than a trimmed landing kept (review of #
     expect(keepRthBars(s.bars).length).toBeGreaterThan(ask.drawn * 1.5)
     expect(store.windowShort(K, NO_TRIM)).toBe(false)
     store.dispose?.()
+  })
+})
+
+describe('T9 — one table, both rules (#6578 LOOKBACK_CASES): the trim and the switch\'s floor read the same answer', () => {
+  const base = windowDrawnRows(rowsLeftOfDate(WIDE))
+  for (const [name, edit, args, expected] of LOOKBACK_CASES) {
+    it(name, () => {
+      const raw = historyLookbackOf({ cs: edit(lookbackBase()), ...args })
+      expect(raw).toBe(expected)
+      // the trim: whole (NO_TRIM) when unknown; else the view's drawn rows, raised by any reach past the 400 they carry
+      const drawn = drawnWithLookback(base, trimLookback(raw))
+      expect(drawn).toBe(expected == null ? NO_TRIM : base + Math.max(0, expected - DRAWN_LOOKBACK_ROWS))
+      // the floor (#6576 paintLog viewNeedOfSpan's rule, the same answer): a narrow view may drop to width + 400 only when
+      // the reach is known and within those 400 rows; the trim keeps no fewer drawn rows than that view would ask
+      const floorRelaxes = raw != null && raw <= VIEW_LOOKBACK_ROWS
+      expect(drawn === base, `${name}: the trim keeps the plain view exactly when the floor relaxes`).toBe(floorRelaxes)
+    })
+  }
+  it('three of them end to end: the default chart trims, an EMA 58 trims deeper, a year AVWAP lands whole', async () => {
+    const cs = CASES[0]
+    const rows = cs.rows()
+    const full = await read({ ...cs, rows, drawn: false })
+    const at = (n) => LOOKBACK_CASES.find(([name]) => name.startsWith(n))
+    const run = async ([, edit, args]) => read({ ...cs, rows, lookback: trimLookback(historyLookbackOf({ cs: edit(lookbackBase()), ...args })) })
+    const def = await run(at('the default chart (9'))
+    const ema58 = await run(at('EMA 58'))
+    const year = await run(at('AVWAP anchored at the year'))
+    expect(def.rows.length).toBeLessThan(full.rows.length * 0.5)
+    expect(ema58.rows.length).toBeGreaterThan(def.rows.length)
+    expect(keepRthBars(ema58.rows).length).toBe(def.drawn + 6)
+    expect(ohlcv(year.rows)).toEqual(ohlcv(full.rows))
   })
 })

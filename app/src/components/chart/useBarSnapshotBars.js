@@ -362,7 +362,7 @@ export function useBarSnapshotBars({
   roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
   anchorDate = null, anchorWidth = null,
-  // (2026-12-26, review of #6571 F1) the rows left of the view its studies read (windowLookback chartWindowLookback)
+  // (2026-12-26, review of #6571 F1) the rows left of the view its drawing reads (historyLookbackOf through windowLookback trimLookback)
   _windowLookback = NO_TRIM,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
   // (`_intradayDeepArmed` / `_setIntradayDeepArmed` are the legacy source's; this one arms by deadline, below)
@@ -406,7 +406,7 @@ export function useBarSnapshotBars({
   // ⚡ (2026-12-26, R4) ...and the drawn rows that view needs (coverRows windowDrawnRows): the read lands only those
   // (network `_trimWindow`). Per key, as the depth is: a new value would subscribe the key again.
   // ⛔⛔ (review of #6571, F1) ...RAISED BY THE CHART'S OWN STUDIES' LOOKBACK (`_windowLookback`: windowLookback
-  // chartWindowLookback; none named: NO_TRIM, the read lands whole). `_drawnNow` is this render's; the subscription keeps
+  // trimLookback of chart/historyLookback historyLookbackOf; none named: NO_TRIM, the read lands whole). `_drawnNow` is this render's; the subscription keeps
   // the key's first (a study edited later never subscribes the key again: R2's nit), and a rise is `_studyHold`'s (below).
   const _lookback = Number.isFinite(_windowLookback) ? _windowLookback : NO_TRIM
   const _drawnNow = _windowDepth && !_isCustomTf ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(anchorWidth), !!showExtended), _lookback) : 0
