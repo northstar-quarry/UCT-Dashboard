@@ -5,8 +5,9 @@
 //      reader keyed on that report alone (StockChart's axis tags) is always at least a frame behind the moved view;
 //   O2 `onTarget` is told in a microtask of the asking task (before the library's frame), in FULL-history indices (the
 //      window is on: the library's own index differs by its start), exactly the LAST range asked in that task, once;
-//   O3 unsubscribed, it is told nothing; the window switched off (the pass-through), `onTarget` is inert and the app
-//      needs no branch;
+//   O3 unsubscribed, it is told nothing, also when unsubscribed after the ask and before its microtask (a chart torn down
+//      mid-press: StockChart's cleanup relies on this, it keeps no flag of its own); the window switched off (the
+//      pass-through), `onTarget` is inert and the app needs no branch;
 //   O4 (review of #6577, F1) a range asked and corrected in the SAME task (setCandleFrame / restoreView / updateChart's
 //      frame: set in candle rows, then `scrollToPosition`) with a compare series whose extra times push the candle rows
 //      off the axis's logical index: nothing is told, so the tags (judged here by StockChart's rule against the library's
@@ -111,6 +112,19 @@ describe('the render window tells of a view the app asks for', () => {
     b.ts.setVisibleLogicalRange({ from: N - 150, to: N })
     await micro()
     expect(told).toEqual([])
+    // unsubscribed AFTER the ask, before the asking task's microtask: told nothing
+    const unA = b.chart.window.onTarget((r) => told.push(r))
+    b.ts.setVisibleLogicalRange({ from: N - 300, to: N - 150 })
+    unA()
+    await micro()
+    expect(told).toEqual([])
+    // (non-vacuity: subscribed through the microtask, the same ask is told)
+    const un2 = b.chart.window.onTarget((r) => told.push(r))
+    b.ts.setVisibleLogicalRange({ from: N - 300, to: N - 150 })
+    await micro()
+    expect(told).toEqual([{ from: N - 300, to: N - 150 }])
+    un2()
+    told.length = 0
     localStorage.setItem(RENDER_WINDOW_OFF_KEY, '1')
     const el = document.createElement('div')
     document.body.appendChild(el)

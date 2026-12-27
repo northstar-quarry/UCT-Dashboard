@@ -14,17 +14,21 @@
 //   T1 a move that puts the newest bar off screen (Origin's shape): every tag that was on is off before the frame;
 //   T2 the move back to the present: the tags are on again before the frame, as the later frames leave them;
 //   T3 non-vacuity: with the facade's `onTarget` taken away the same move leaves the tags on until a later frame;
-//   T4 a press run from a TIMER (no event: a pending Origin, the date chain): the state behind the Pre/Post tags and the
-//      to-present button (`lastBarOff`) is COMMITTED before the library's frame, so the button is in the DOM when the moved
-//      view is drawn (flushSync on the asked-view path; a Default-priority update would land after it).
+//   T4 / T5 ⛔ THE PRESS RENDERS NOTHING (2026-12-27, the cloud A/B at 1b409c76cd: a `flushSync` of the whole chart in the
+//      facade's microtask sat on the press frame, slow-device date jumps <=60 ms 13% -> 8%). A press run from a TIMER (T4: no
+//      event, a pending Origin, the date chain) and one run from a real input event (T5: `window.event` is the event in the
+//      task's microtasks, as Chromium has it, so React gives any state set there Sync priority): every tag is final before
+//      the library's frame, and NO React commit happens in the asking task (a Profiler around the chart counts them). The
+//      state behind the to-present button follows after the frame (the button is placed after a paint anyway).
 // Mutation-checked (the PR body): `onTarget` unsubscribed, the newest index off by the window, the candle's tag left to
-// its effect alone: each turns a case red.
+// its effect alone, the state set in the asking task (plain or flushSync): each turns a case red.
 import { describe, it, expect, vi, afterAll } from 'vitest'
+import { Profiler } from 'react'
 import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
 import { loadWithBarStore } from '../testing/barStoreModes'
 
-const R = vi.hoisted(() => ({ series: [], ts: null, facade: null, noTarget: false }))
+const R = vi.hoisted(() => ({ series: [], ts: null, facade: null, noTarget: false, commits: 0 }))
 vi.mock('../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
 vi.mock('lightweight-charts', async (importOriginal) => {
   const real = await importOriginal()
@@ -144,7 +148,12 @@ async function mount() {
   }))
   R.series.length = 0
   const M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default }))
-  render(<M.StockChart sym="AAA" tf="D" backgroundWarm={false} volumeLastValue settingsOverride={{ showMaLabels: true }} onSettingsPersist={() => {}} />)
+  // (every commit of the chart's tree, counted: T4 / T5 read that none lands inside the press)
+  render(
+    <Profiler id="chart" onRender={() => { R.commits++ }}>
+      <M.StockChart sym="AAA" tf="D" backgroundWarm={false} volumeLastValue settingsOverride={{ showMaLabels: true }} onSettingsPersist={() => {}} />
+    </Profiler>,
+  )
   await wait(900)
   // the library's frames: whatever the chart asked for while it loaded, applied and reported
   for (let i = 0; i < 4; i++) { act(() => { R.ts.paint() }); await wait(40) }
@@ -209,23 +218,59 @@ describe('a view the app moves is drawn once with its final axis tags', () => {
     }
   }, 90000)
 
-  it('T4: a press from a timer commits the to-present button before the library draws the moved view', async () => {
-    const { n } = await mount()
-    const ts = R.facade.timeScale()
-    act(() => { ts.setVisibleLogicalRange({ from: n - 64, to: n + 3 }) })
-    act(() => { R.ts.paint() })
-    await wait(60)
-    const btn = () => document.querySelector('[aria-label="Scroll to present day"]')
-    expect(btn()).toBe(null)                                       // (at the present: no button)
-    // the press, from a timer: no event, so React would give a plain state update Default priority
-    await new Promise((res) => setTimeout(() => { expect(window.event).toBe(undefined); ts.setVisibleLogicalRange({ from: -33.5, to: 33.5 }); res() }, 0))
-    await Promise.resolve(); await Promise.resolve()               // (the asking task's microtasks only; no act, no frame)
-    expect(R.ts.pending).not.toBe(null)                            // (the library has not drawn it yet)
-    expect(btn()).not.toBe(null)                                   // committed before the frame
-    act(() => { R.ts.paint() })
-    await wait(60)
-    expect(btn()).not.toBe(null)
-    cleanup()
-    vi.unstubAllGlobals()
-  }, 90000)
+  // one press of a moved view in a task of its own, run as `kind` runs it: 'timer' (no event) or 'event' (`window.event` is a
+  // keydown for the whole task, its microtasks included, as Chromium has it for a real key or click; restored in the next
+  // task). Returns once the asking task's microtasks have run (React's own Sync flush among them): no act, no frame.
+  async function press(ts, r, kind) {
+    await new Promise((res) => setTimeout(() => {
+      if (kind === 'event') {
+        const had = Object.getOwnPropertyDescriptor(window, 'event')
+        Object.defineProperty(window, 'event', { configurable: true, get: () => ({ type: 'keydown' }) })
+        setTimeout(() => { if (had) Object.defineProperty(window, 'event', had); else delete window.event }, 0)
+      } else {
+        expect(window.event).toBe(undefined)
+      }
+      ts.setVisibleLogicalRange(r)
+      res()
+    }, 0))
+    for (let i = 0; i < 10; i++) await Promise.resolve()
+  }
+
+  for (const [name, kind] of [['T4', 'timer'], ['T5', 'event']]) {
+    it(`${name}: a press from ${kind === 'timer' ? 'a timer' : 'an input event'} renders nothing before the library draws the moved view, every tag already final`, async () => {
+      const { n } = await mount()
+      const ts = R.facade.timeScale()
+      act(() => { ts.setVisibleLogicalRange({ from: n - 64, to: n + 3 }) })
+      act(() => { R.ts.paint() })
+      await wait(60)
+      const btn = () => document.querySelector('[aria-label="Scroll to present day"]')
+      expect(btn()).toBe(null)                                       // (at the present: no button)
+      const on = onCount()
+      expect(on).toBeGreaterThan(0)
+      // off screen
+      const c0 = R.commits
+      await press(ts, { from: -33.5, to: 33.5 }, kind)
+      expect(R.ts.pending).not.toBe(null)                            // (the library has not drawn it yet)
+      expect(onCount()).toBe(0)                                      // every tag already off...
+      expect(R.commits).toBe(c0)                                     // ...and not one React commit inside the press
+      act(() => { R.ts.paint() })
+      expect(onCount()).toBe(0)
+      await wait(60)
+      expect(R.commits).toBeGreaterThan(c0)                          // (non-vacuity: the state lands after the frame, counted)
+      expect(btn()).not.toBe(null)                                   // the to-present button with it
+      expect(onCount()).toBe(0)
+      // back to the present: the tags on again before the frame, still no commit in the press
+      const c1 = R.commits
+      await press(ts, { from: n - 64, to: n + 3 }, kind)
+      expect(R.ts.pending).not.toBe(null)
+      expect(onCount()).toBe(on)
+      expect(R.commits).toBe(c1)
+      act(() => { R.ts.paint() })
+      await wait(60)
+      expect(onCount()).toBe(on)
+      expect(btn()).toBe(null)
+      cleanup()
+      vi.unstubAllGlobals()
+    }, 90000)
+  }
 })
