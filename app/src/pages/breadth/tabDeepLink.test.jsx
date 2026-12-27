@@ -51,18 +51,18 @@ describe('?tab= opens the requested Breadth sub-tab on load', () => {
     expect(tab('Monitor').className).toMatch(/tabActive/)
   })
 
-  it('?tab=charts opens Charts on the very first render', () => {
+  it('?tab=charts opens Charts on the very first render', async () => {
     isAdminRef.current = false
     mount('/breadth?tab=charts')
     expect(tab('Charts').className).toMatch(/tabActive/)
-    expect(screen.getByTestId('v1-charts')).toBeInTheDocument()
+    expect(await screen.findByTestId('v1-charts')).toBeInTheDocument()  // lazy tab (2026-12-27): its code loads first
   })
 
-  it('?tab=cot opens Positioning', () => {
+  it('?tab=cot opens Positioning', async () => {
     isAdminRef.current = false
     mount('/breadth?tab=cot')
     expect(tab('Positioning').className).toMatch(/tabActive/)
-    expect(screen.getByTestId('cot-data')).toBeInTheDocument()
+    expect(await screen.findByTestId('cot-data')).toBeInTheDocument()  // lazy tab (2026-12-27): its code loads first
   })
 
   it('an unrecognised ?tab= value falls through to the ordinary default, not a crash', () => {
@@ -78,11 +78,11 @@ describe('?tab= opens the requested Breadth sub-tab on load', () => {
     expect(screen.getByTestId('today-tab')).toBeInTheDocument()
   })
 
-  it('⭐ ?tab=analogues opens Charts (Analogues folded into it, 2026-12-02) for a member', () => {
+  it('⭐ ?tab=analogues opens Charts (Analogues folded into it, 2026-12-02) for a member', async () => {
     isAdminRef.current = false
     mount('/breadth?tab=analogues')
     expect(tab('Charts').className).toMatch(/tabActive/)
-    expect(screen.getByTestId('v1-charts')).toBeInTheDocument()
+    expect(await screen.findByTestId('v1-charts')).toBeInTheDocument()  // lazy tab (2026-12-27): its code loads first
     expect(screen.queryByRole('button', { name: 'Analogues' })).toBeNull()
   })
 
