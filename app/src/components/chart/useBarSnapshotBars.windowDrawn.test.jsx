@@ -18,6 +18,7 @@ import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { memClear } from '../../utils/barsMemCache'
 import { windowReadRows, windowDrawnRows } from '../../data/barStore/coverRows'
 import { NO_TRIM } from '../../data/barStore/windowLookback'
+import { ERROR_RETRY_MS, ERROR_RETRY_MAX_MS } from '../../data/barStore/network'
 import { rowsLeftOfDate } from './paintLog'
 import { etMidnightEpoch } from '../../data/historyLake/adjust'
 import { readFileSync } from 'node:fs'
@@ -173,6 +174,76 @@ describe('a study added after a trimmed landing (review of #6571 R2-1)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(STUDY_REREAD_QUIET_MS * 2) })
     expect(drawnAsks(ensure).length).toBe(1)
     expect(sub.mock.calls.length, 'no re-subscription on a study edit').toBe(subs)
+    vi.useRealTimers()
+  })
+  // ⛔ (review of #6571 R3-1) the hold never outlives a failed read: asked again with the network's backoff while short
+  it('H4 a read that fails twice (an error, a 503 shed) is asked again with backoff; the third lands and the study is drawn', async () => {
+    vi.useFakeTimers()
+    const { st, state, ensure, view } = mount({ kept: false })
+    let n = 0
+    ensure.mockImplementation((k, o) => {
+      if (!(k === KEY && o?.drawn > 0)) return Promise.resolve(st.peek(k))   // (the page's warms: not the hold's read)
+      n++
+      if (n === 1) return Promise.reject(new Error('HTTP 500'))
+      if (n === 2) return Promise.reject(Object.assign(new Error('HTTP 503'), { status: 503 }))
+      state.short = false
+      hold(drawn + 3000)                                             // the third read lands
+      return Promise.resolve(st.peek(KEY))
+    })
+    view.rerender(params({ ...at, _windowLookback: 2000 }))
+    expect(view.result.current._studyHold).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(STUDY_REREAD_QUIET_MS) })
+    expect(drawnAsks(ensure).length, 'the first read').toBe(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(ERROR_RETRY_MS - 1) })
+    expect(drawnAsks(ensure).length, 'not before the backoff').toBe(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(drawnAsks(ensure).length, 'asked again after ERROR_RETRY_MS').toBe(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(ERROR_RETRY_MS * 2 - 1) })
+    expect(drawnAsks(ensure).length, 'the backoff doubles').toBe(2)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(drawnAsks(ensure).length, 'and again after twice that').toBe(3)
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(view.result.current._studyHold, 'the rows landed: the study is drawn').toBe(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(ERROR_RETRY_MAX_MS * 2) })
+    expect(drawnAsks(ensure).length, 'nothing more once drawn').toBe(3)
+    vi.useRealTimers()
+  })
+  it('H5 a hook that goes away mid-wait leaves no timer: nothing is asked after it, before or during the backoff', async () => {
+    vi.useFakeTimers()
+    const { st, ensure, view } = mount({ kept: false })
+    ensure.mockImplementation((k, o) => (k === KEY && o?.drawn > 0 ? Promise.reject(new Error('aborted')) : Promise.resolve(st.peek(k))))
+    view.rerender(params({ ...at, _windowLookback: 2000 }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(STUDY_REREAD_QUIET_MS) })
+    expect(drawnAsks(ensure).length).toBe(1)
+    const before = vi.getTimerCount()
+    view.unmount()
+    expect(vi.getTimerCount(), 'the backoff timer was cleared').toBeLessThan(before)
+    await act(async () => { await vi.advanceTimersByTimeAsync(ERROR_RETRY_MAX_MS * 4) })
+    expect(drawnAsks(ensure).length, 'no read after the hook went away').toBe(1)
+    vi.useRealTimers()
+  })
+  it('H5c a hook that goes away while its read is in flight: the read failing after it asks nothing more', async () => {
+    vi.useFakeTimers()
+    const { st, ensure, view } = mount({ kept: false })
+    let fail = null
+    ensure.mockImplementation((k, o) => (k === KEY && o?.drawn > 0 ? new Promise((_, rej) => { fail = rej }) : Promise.resolve(st.peek(k))))
+    view.rerender(params({ ...at, _windowLookback: 2000 }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(STUDY_REREAD_QUIET_MS) })
+    expect(drawnAsks(ensure).length).toBe(1)
+    view.unmount()
+    await act(async () => { fail(new Error('aborted')); await vi.advanceTimersByTimeAsync(ERROR_RETRY_MAX_MS * 4) })
+    expect(drawnAsks(ensure).length).toBe(1)
+    expect(vi.getTimerCount(), 'no timer left behind').toBe(0)
+    vi.useRealTimers()
+  })
+  it('H5b a hook that goes away inside the quiet window never asks the first read', async () => {
+    vi.useFakeTimers()
+    const { ensure, view } = mount({ kept: false })
+    view.rerender(params({ ...at, _windowLookback: 2000 }))
+    expect(view.result.current._studyHold).toBe(true)
+    view.unmount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(STUDY_REREAD_QUIET_MS * 2) })
+    expect(drawnAsks(ensure).length).toBe(0)
     vi.useRealTimers()
   })
   it('H3 heldStudies: live without a hold; the last drawn under one; none when a chart first draws under one', () => {
