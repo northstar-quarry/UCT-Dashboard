@@ -23,7 +23,7 @@ def store(tmp_path, monkeypatch):
 
 
 def test_every_column_is_a_rule_the_engine_accepts_with_a_history_and_a_library_row():
-    assert len(bh.rules()) == len(bh.SERIES) == 27
+    assert len(bh.rules()) == len(bh.SERIES) == 38
     # no name of the breadth library is taken twice (`US:A20`, `NYSE:A50` are stored series)
     from api.services import breadth_symbols as bs
     assert not set(bh.SERIES) & {r["symbol"] for r in bs.library_rows(["uct", "us", "nyse", "nasdaq"])}
@@ -60,6 +60,19 @@ def test_a_formula_may_read_a_column_only_once_it_is_held():
     bcd.set_status(k, bh.rules()[k], "done", None, "2026-12-22", "2026-12-23")
     bh.reset_for_tests()
     assert fr.unserved_now("SP500:A50") is None
+
+
+def test_a_sector_series_is_that_sectors_own_share_and_keeps_its_key_when_the_screener_is_unread(monkeypatch):
+    from api.services.licensed_reference import SECTORS
+    assert set(bh.SECTORS.values()) == set(SECTORS) and bh.SECTORS == registry.HOUSE_SECTORS
+    keys = []
+    for vocab in ({}, {"sector": sorted(SECTORS)}, {"sector": ["Energy"]}):          # unread, whole, half-loaded
+        monkeypatch.setattr(bc, "_static_meta", lambda *a, v=vocab: {"vocab": v, "rows": {}})
+        monkeypatch.setattr(bh, "_rules", None)
+        keys.append([bh.key_of(s) for s in bh.SERIES])
+        assert len(bh.rules()) == len(bh.SERIES)
+    assert keys[0] == keys[1] == keys[2]
+    assert "Technology" in registry.SERIES["SP500:TECH:A20"].display
 
 
 def test_the_sites_own_columns_wait_for_every_members():

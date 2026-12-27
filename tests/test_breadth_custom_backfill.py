@@ -449,6 +449,25 @@ def test_an_index_day_that_cannot_be_matched_is_blank_and_an_unread_index_is_tri
     assert states == ["running", "failed"]
 
 
+def test_a_sector_column_is_carried_on_with_the_sectors_the_site_sent(root, monkeypatch):
+    path, days, *_ = root
+    rule = {"measure": "pct", "universe": "us", "among": {"is": ["sector", ["Energy"]]},
+            "when": {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}}
+    meta = {"vocab": {"sector": ["Energy", "Utilities"]},
+            "rows": {"AAA": {"sector": "Energy"}, "BBB": {"sector": "Utilities"}, "CCC": {"sector": "Energy"}}}
+    sent = []
+    monkeypatch.setattr(cbf, "_call", lambda p, body=None, timeout=120: {
+        "rules": [{"key": "k" * 16, "rule": rule, "last": days[-4]}], "meta": meta} if p.endswith("/house")
+        else sent.append(body))
+    monkeypatch.setattr(cbf, "_source", lambda: cbf.Source(str(path), ref_map=REF))
+    monkeypatch.setitem(cbf._CUBE, "cube", None)
+    monkeypatch.setitem(cbf._HOUSE, "due", True)
+    monkeypatch.setitem(cbf._HOUSE, "at", 0.0)
+    assert cbf.house_once() == 1
+    got = sent[0]["rows"]
+    assert [d for d, _ in got] == days[-3:] and all(v in (0.0, 50.0, 100.0) for _, v in got)      # two stocks
+
+
 def test_the_runner_carries_the_sites_own_columns_on_from_the_last_session_held(root, monkeypatch):
     path, days, *_ = root
     rule = bc.validate({"measure": "sum", "universe": "nyse", "of": {"field": "volume"}})

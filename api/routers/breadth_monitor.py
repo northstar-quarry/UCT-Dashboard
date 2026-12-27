@@ -2740,6 +2740,14 @@ def delete_breadth_custom(mid: str, user: dict = Depends(require_paid)):
     return {"ok": True}
 
 
+def _categories_for_runner() -> dict:
+    """Today's sector / industry / theme of every stock, as the runner reads them."""
+    from api.services import breadth_custom as bc
+    m = bc._static_meta()
+    return {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
+                                          for t, r in (m["rows"] or {}).items()}}
+
+
 @router.get("/api/breadth-monitor/custom/internal/queue")
 async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55),
                                             _auth: None = Depends(require_push_secret)):
@@ -2766,9 +2774,7 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
         if w.get("scan"):                        # (owner 2026-12-09) the scan itself, to re-run on each past day
             item["scan"] = await asyncio.to_thread(_scan_for_runner, w)
     if meta and rules:
-        m = await asyncio.to_thread(bc._static_meta)
-        out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
-                                                     for t, r in (m["rows"] or {}).items()}}
+        out["meta"] = await asyncio.to_thread(_categories_for_runner)
     return out
 
 
@@ -2784,7 +2790,8 @@ def get_breadth_custom_internal_house(_auth: None = Depends(require_push_secret)
     """The site's own columns and the last session each holds, for the runner to carry on. PUSH_SECRET-gated."""
     from api.services import breadth_custom_daily as bcd, breadth_house
     bcd.requeue_restated()
-    return {"ok": True, "rules": breadth_house.held()}
+    rows = breadth_house.held()
+    return {"ok": True, "rules": rows, "meta": _categories_for_runner() if rows else {}}
 
 
 def _scan_for_runner(w: dict) -> "dict | None":
@@ -3025,9 +3032,7 @@ async def get_breadth_custom_internal_drill_queue(meta: int = 0, wait: int = Que
     out = {"ok": True, "requests": [{"key": k, "date": d, "rule": r} for k, d, r in got]}
     # the categories (~70 KB) only for a rule that reads a sector / industry / theme
     if meta and any(bc.uses_categories(r) for _, _, r in got):
-        m = await asyncio.to_thread(bc._static_meta)
-        out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
-                                                     for t, r in (m["rows"] or {}).items()}}
+        out["meta"] = await asyncio.to_thread(_categories_for_runner)
     return out
 
 

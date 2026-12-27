@@ -766,14 +766,15 @@ def house_once() -> int:
         return 0
     done = 0
     try:
-        rows = _call("/api/breadth-monitor/custom/internal/house").get("rules") or []
+        q = _call("/api/breadth-monitor/custom/internal/house")
+        rows = q.get("rules") or []
         src = _source() if rows else None
         cube = _cube(src) if rows else None
         if rows and cube is None:
             _HOUSE["at"] = time.time()
             return 0
         for r in rows:
-            got = history_cube(r["rule"], cube, after=r["last"])
+            got = history_cube(r["rule"], cube, q.get("meta") or {}, after=r["last"])
             if got:
                 _call("/api/breadth-monitor/custom/internal/history",
                       {"key": r["key"], "state": "done", "rows": [[d, _wire(v)] for d, v in got],

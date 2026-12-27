@@ -6036,6 +6036,127 @@
       ]
     },
     {
+      "ticker": "SP500:COMM:A20",
+      "family": "mi_breadth",
+      "field": "SP500:COMM:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Communication Services Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:DISC:A20",
+      "family": "mi_breadth",
+      "field": "SP500:DISC:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Consumer Cyclical Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:ENRG:A20",
+      "family": "mi_breadth",
+      "field": "SP500:ENRG:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Energy Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:FINL:A20",
+      "family": "mi_breadth",
+      "field": "SP500:FINL:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Financial Services Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:HLTH:A20",
+      "family": "mi_breadth",
+      "field": "SP500:HLTH:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Healthcare Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:INDU:A20",
+      "family": "mi_breadth",
+      "field": "SP500:INDU:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Industrials Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:MATR:A20",
+      "family": "mi_breadth",
+      "field": "SP500:MATR:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Basic Materials Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:REAL:A20",
+      "family": "mi_breadth",
+      "field": "SP500:REAL:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Real Estate Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:STPL:A20",
+      "family": "mi_breadth",
+      "field": "SP500:STPL:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Consumer Defensive Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:TECH:A20",
+      "family": "mi_breadth",
+      "field": "SP500:TECH:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Technology Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:UTIL:A20",
+      "family": "mi_breadth",
+      "field": "SP500:UTIL:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Utilities Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "THEME:A20",
       "family": "uct_universe_symbol",
       "field": "THEME:A20",
