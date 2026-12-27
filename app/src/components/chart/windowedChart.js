@@ -179,7 +179,7 @@ function passThrough(chart) {
   const inert = {
     setWindow() {}, windowStart: () => 0, windowStartTime: () => null, windowEnd: () => null, windowEndTime: () => null,
     ensureFrom() {}, placeFor: () => false, raw: () => chart,
-    onChange: () => () => {}, setPrimary() {},
+    onChange: () => () => {}, onTarget: () => () => {}, setPrimary() {},
   }
   try { Object.defineProperty(chart, 'window', { value: inert, configurable: true }) } catch { /* frozen double */ }
   return chart
@@ -368,6 +368,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   /** Listeners of a window change (its start moved): window-aware markers re-hand their list. */
   const changeSubs = new Set()
   function fireChange() { for (const cb of [...changeSubs]) { try { cb() } catch { /* a listener */ } } }
+  const targetSubs = new Set()   // control.onTarget: a view the app asked for, told in the asking task
+  function fireTarget(r) { if (!targetSubs.size || !r) return; for (const cb of [...targetSubs]) { try { cb(r) } catch { /* a listener */ } } }
   /** Move the window start left to `newWs` (full index): every series re-set, primary first. */
   function extendTo(newWs) {
     if (st.extending || !(newWs < st.ws)) return false
@@ -511,7 +513,9 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case 'setVisibleLogicalRange': return (r) => {
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
-          return raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          const out = raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          fireTarget(r)
+          return out
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
         case 'scrollToPosition': return (...a) => { dropEnd(); return raw.scrollToPosition(...a) }
@@ -850,6 +854,13 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     raw: chart,
     /** Call `cb` whenever the window start moves; returns the unsubscribe. */
     onChange(cb) { changeSubs.add(cb); return () => changeSubs.delete(cb) },
+    /**
+     * ⭐ (2026-12-26, first paint is final) Call `cb(range)` (full indices) the moment the app ASKS for a view, in the same
+     * task: the library applies a `setVisibleLogicalRange` in its next frame and reports the range change from inside
+     * that frame, so anything keyed on the range change alone (the axis tags: StockChart's `lastBarOff`) lands a frame
+     * after the moved view is drawn. Returns the unsubscribe.
+     */
+    onTarget(cb) { targetSubs.add(cb); return () => targetSubs.delete(cb) },
   }
 
   const chartOwn = Object.create(null)
