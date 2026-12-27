@@ -1193,6 +1193,21 @@ RS_PUBLISHED_AGE_BARS = 400
 RS_WINDOW_BARS = rs_columns.LOOKBACK + RS_PUBLISHED_AGE_BARS     # 652
 
 
+def _without_lone_wicks(ticker, bars):
+    """``bars`` after the chart's own wick clamp (``bars_sanitize``), its exceptions ledger included.
+
+    The chart trims a lone bad print when it serves a day; the store keeps it. VZ's 2026-01-08 low is stored at 10.60
+    (the day traded 40.06 to 40.73), so its row said 384% above the 52-week low while its chart said 33%. One rule for
+    both. Never raises: a clamp that cannot run leaves the bars as the store has them."""
+    from api.services import bars_corrections, bars_sanitize
+    try:
+        keep = {str(d).replace("-", ""): f for d, f in bars_corrections.keep_wicks(ticker, "store").items()}
+        return bars_sanitize._clamp_wicks(bars, keep)      # these bars' dates are YYYYMMDD
+    except Exception as e:  # noqa: BLE001 - one ticker's clamp never costs its row
+        log.warning("[screener] wick clamp failed for %s: %s", ticker, e)
+        return bars
+
+
 def _read_daily_bars(ticker):
     """The ticker's daily bars from the store, CURRENT LISTING ONLY.
 
@@ -1211,7 +1226,7 @@ def _read_daily_bars(ticker):
                         "c": r[4], "v": r[5]})
         except Exception:
             continue
-    return listing_break.current_listing(out)
+    return _without_lone_wicks(ticker, listing_break.current_listing(out))
 
 
 #: The benchmark symbols the bar-derived RS columns read, ONCE per build each
