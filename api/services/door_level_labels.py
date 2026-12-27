@@ -21,21 +21,31 @@ the lane's ONE repair round (`script_js_conversation.js_turn`) and never makes a
 If the repair does not land, nothing is said: this is a finding for the repair only (`door_self_verify.off_line` never
 reads it). Kill switch ``DOOR_LEVEL_LABELS=off``: no fact, no finding. Route tag (`definition_conversation.JS_STEP_FLAGS`):
 ``level_labels_repaired``. Never raises.
+
+THE DRAFT'S REPLY IS KEPT (`kept_reply`, 2026-12-27; the re-drive of #6480 read every repair's call record): the repair
+answer always writes a new reply, and in all six repaired builds it rewrote 3 to 6 of the draft's sentences while the
+program gained only its labels; one moved the levels sentence under the fold. Where the repaired program differs from
+the draft's only by added ``bar.label`` calls (`only_labels_added`), it ships with the draft's reply, which still says
+what it draws. Route tag ``level_labels_reply_kept``; ``DOOR_LEVEL_LABELS_REPLY=off``: the repair's reply, as before.
 """
 from __future__ import annotations
 
+import difflib
 import logging
 import math
 import os
 import re
+from collections import Counter
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 logger = logging.getLogger(__name__)
 
 ENV = "DOOR_LEVEL_LABELS"
+REPLY_ENV = "DOOR_LEVEL_LABELS_REPLY"
 FACT = "level_lines"
 CODE = "level-lines-unlabelled"
 REPAIRED = "level_labels_repaired"
+REPLY_KEPT = "level_labels_reply_kept"
 LEVELS_MIN = 2
 LEVELS_MAX = 6
 #: a label stands at a line's price when it is within this share of the price (a label sits on, above or below it)
@@ -51,9 +61,11 @@ NO_LABEL_WORDS = re.compile(
     r"(?:labels?|text|tags?|names?|prices?)\b|\bunlabell?ed\b|\blines? only\b|\bjust the lines?\b", re.I)
 _LEGEND_VALUE = re.compile(r"\blegend\s*:\s*true\b")
 
-REPAIR = ("TO FIX: the member cannot tell these lines apart or read their prices. At each line's right end (the newest "
-          "bar it reaches) add one bar.label in the line's own colour reading its name and its price (\"Stop 41.20\"), "
-          "drawn once from the newest bar so the labels are not repeated across history; change nothing else.")
+#: (2026-12-27, re-drive of #6480: one build's labels, text-only and nudged right with offsetX, were cut off at the
+#: chart's edge) a label with a body at the newest bar is one the chart makes room for (`labelRoom.js`); bare text is not
+REPAIR = ("TO FIX: the member cannot tell these lines apart or read their prices. At the newest bar add one bar.label "
+          "per line, style 'left' with no offsetX so it shows whole, in the line's own colour reading its name and its "
+          "price (\"Stop 41.20\"), drawn once so the labels are not repeated across history; change nothing else.")
 
 
 def on() -> bool:
@@ -148,3 +160,108 @@ def findings(facts: Any, source: Any, message: Any, earlier: Iterable[Any] = ())
         return [Finding(CODE, "levels", sentence, detail=REPAIR)]
     except Exception:                                  # noqa: BLE001
         return []
+
+
+# ── the draft's reply, kept when the repair only added labels ──────────────────────────────────────────────────────
+#: a ``bar.label(`` call (not ``foo.bar.label(``)
+_LABEL_CALL = re.compile(r"(?<![\w.$])bar\s*\.\s*label\s*\(")
+#: a line (as tokens) that only names one helper arrow function (no comma, no second statement): moved to sit before
+#: the labels that use it, it does the same thing wherever it stands in the block
+_ARROW_HELPER = re.compile(r"^const \w+ = (?:\w+|\( [\w ,]* \)) = > [^,;]*$")
+
+
+def reply_on() -> bool:
+    try:
+        return (os.environ.get(REPLY_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                                  # noqa: BLE001
+        return True
+
+
+def _tokens(text: str) -> str:
+    return " ".join(re.findall(r"\w+|\S", text))
+
+
+def _close(src: str, at: int) -> Optional[int]:
+    """The index of the ``)`` closing the ``(`` at ``at``, over strings and template text; None when unread."""
+    depth, i, n = 0, at, len(src)
+    while i < n:
+        c = src[i]
+        if c in "'\"`":
+            j = i + 1
+            while j < n and src[j] != c:
+                j += 2 if src[j] == "\\" else 1
+            if j >= n:
+                return None
+            i = j
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i if c == ")" else None
+        i += 1
+    return None
+
+
+def _cut_labels(src: str) -> Optional[tuple]:
+    """``(src without its bar.label(...) calls, [each call as tokens])``; a ``;`` right after a call goes with it.
+    None when a call cannot be read to its end."""
+    out: List[str] = []
+    calls: List[str] = []
+    i = 0
+    for m in _LABEL_CALL.finditer(src):
+        if m.start() < i:
+            return None                                # a label call inside another's arguments
+        end = _close(src, m.end() - 1)
+        if end is None:
+            return None
+        out.append(src[i:m.start()])
+        calls.append(_tokens(src[m.start():end + 1]))
+        semi = re.match(r"[ \t]*;", src[end + 1:])
+        i = end + 1 + (semi.end() if semi else 0)
+    out.append(src[i:])
+    return "".join(out), calls
+
+
+def only_labels_added(draft: Any, repaired: Any) -> bool:
+    """Does ``repaired`` differ from ``draft`` ONLY by added ``bar.label`` calls? Both are read as tokens (spacing and
+    line breaks aside): every label call of the draft is still there, word for word, at least one is new, and with the
+    label calls taken out the two programs are the same lines in the same order, but for a helper arrow function moved
+    (`_ARROW_HELPER`: the labels' number format, declared before them). Any other change (an input, an output, a line's
+    end, a table row, a rule) is False. Never raises."""
+    try:
+        if not isinstance(draft, str) or not isinstance(repaired, str):
+            return False
+        a, b = _cut_labels(draft), _cut_labels(repaired)
+        if a is None or b is None or len(b[1]) <= len(a[1]) or Counter(a[1]) - Counter(b[1]):
+            return False
+        la = [t for t in (_tokens(x) for x in a[0].splitlines()) if t]
+        lb = [t for t in (_tokens(x) for x in b[0].splitlines()) if t]
+        if la == lb:
+            return True
+        gone: List[str] = []
+        new: List[str] = []
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, la, lb, autojunk=False).get_opcodes():
+            if op != "equal":
+                gone += la[i1:i2]
+                new += lb[j1:j2]
+        return Counter(gone) == Counter(new) and all(_ARROW_HELPER.match(x) for x in gone)
+    except Exception:                                  # noqa: BLE001 -- not read: not only labels
+        return False
+
+
+def kept_reply(draft: Any, source: Any, reply: Any, trace: Any) -> Any:
+    """``reply``, or the draft's reply where this turn's one repair carried `CODE` (``trace[REPAIRED]``) and its program
+    ``source`` only added labels to the draft's (`only_labels_added`). ``draft``: the turn's fallback, ``(answer, reply,
+    source)`` as the repair was asked. Marks ``trace[REPLY_KEPT]``. Never raises."""
+    try:
+        if not (reply_on() and isinstance(trace, dict) and trace.get(REPAIRED) is True
+                and isinstance(draft, (tuple, list)) and len(draft) == 3):
+            return reply
+        said, was = draft[1], draft[2]
+        if not isinstance(said, str) or not said.strip() or not only_labels_added(was, source):
+            return reply
+        trace[REPLY_KEPT] = True
+        return said
+    except Exception:                                  # noqa: BLE001
+        return reply

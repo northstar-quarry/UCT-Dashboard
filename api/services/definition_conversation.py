@@ -16588,7 +16588,7 @@ JS_STEP_FLAGS = (
     "followup_offer_cut",                              # (2026-12-25) `reply_brief`
     "reply_fidelity_checked",                          # (2026-12-25) `door_reply_wording`
     "last_bar_repaired", "last_bar_said",            # (2026-12-24) `door_last_bar_drawing`
-    "level_labels_repaired",                           # (2026-12-25) `door_level_labels`
+    "level_labels_repaired", "level_labels_reply_kept",   # (2026-12-25) `door_level_labels`
     "reply_colour_words", "reply_colour_fixed_cut",    # (2026-12-26) `door_reply_colours`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
