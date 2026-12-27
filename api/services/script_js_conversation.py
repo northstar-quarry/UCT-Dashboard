@@ -3154,6 +3154,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 reply = reply_says_once.once(reply, message, turns)   # (2026-12-19, M030) the offer left behind
                 return _edit.unchanged_answer(reply, contract=contract_id, revision=revision, extra=extra(),
                                               cap=REPLY_MAX_CHARS, prior=prior)
+            # (2026-12-27) a level-labels repair that only added labels ships with the draft's reply (`door_level_labels`)
+            if problem is None and fallback is not None and fallback[0] is not answer:
+                from api.services import door_level_labels   # noqa: PLC0415
+                reply = door_level_labels.kept_reply(fallback, source, reply, trace["js"])
             hint_fits = dconv.soft_repair_fits("js_repair")   # (2026-12-06 exam class A) a hint never runs a turn long
             if problem is None:                    # ⭐⭐ (2026-12-12) it built: no later call of the turn may lose it
                 hold(answer, reply, source)
@@ -3298,6 +3302,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # (2026-12-25, capability N189) a distribution cluster drawn from the market state, not its count
                 from api.services import door_cluster_count   # noqa: PLC0415
                 found += door_cluster_count.findings(source, message, asked_before, prior)
+                # (2026-12-25) level lines with no name or price at their right end: for the same one repair
+                from api.services import door_level_labels   # noqa: PLC0415
+                found += door_level_labels.findings(verdict.facts, source, message, asked_before)
                 # ⭐⭐ (2026-12-21, picture-P015 / -P011) a picture build whose run differs from what the picture prints
                 # (a marker count, a line's value), on the member's own chart only: a finding for the same one repair
                 if picture:
@@ -3333,6 +3340,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     verify_repaired = True
                     fallback = (answer, reply, source)
                     trace["js"]["verify_repaired"] = [f.code for f in found]
+                    if any(f.code == door_level_labels.CODE for f in found):
+                        trace["js"][door_level_labels.REPAIRED] = True
                     if must and not hint_fits:
                         trace["js"]["verify_must_repair"] = True
                     if late:

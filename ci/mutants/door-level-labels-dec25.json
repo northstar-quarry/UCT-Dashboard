@@ -1,0 +1,213 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) Level lines carry a name and a price at their right end (`door_level_labels`): two to six flat unlabelled bar.line levels on the price chart reaching the newest bar, no legend value, the member asked for levels and not for no labels, ride the lane's one self-check repair; a miss says nothing; DOOR_LEVEL_LABELS=off. Every rule, broken once, must turn its rail red; (2026-12-27) a repair that only added labels ships with the draft's reply (DOOR_LEVEL_LABELS_REPLY=off), and the note places the label where the chart shows it whole.",
+ "mutants": [
+  {
+   "id": "LL-1",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/door_level_labels.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"SWITCH_OFF\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-2",
+   "mutant": "one line is enough",
+   "file": "api/services/door_level_labels.py",
+   "from": "LEVELS_MIN = 2\n",
+   "to": "LEVELS_MIN = 1\n",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-3",
+   "mutant": "a ladder of lines is judged too",
+   "file": "api/services/door_level_labels.py",
+   "from": "        if not LEVELS_MIN <= len(levels) <= LEVELS_MAX:",
+   "to": "        if not LEVELS_MIN <= len(levels):",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-4",
+   "mutant": "a label at the line's price is not seen",
+   "file": "api/services/door_level_labels.py",
+   "from": "            return None                                # it labels them already",
+   "to": "            pass",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-5",
+   "mutant": "a line that ends in history counts",
+   "file": "api/services/door_level_labels.py",
+   "from": "            reaches = max(x1, x2) >= float(newest) - 1 or r.get(\"e\") in (\"right\", \"both\")",
+   "to": "            reaches = True",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-6",
+   "mutant": "a sloped line counts",
+   "file": "api/services/door_level_labels.py",
+   "from": "or None in (x1, y1, x2, y2) or y1 != y2 or",
+   "to": "or None in (x1, y1, x2, y2) or",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-7",
+   "mutant": "a one-bar stub counts",
+   "file": "api/services/door_level_labels.py",
+   "from": "            if reaches and (abs(x2 - x1) > 1 or r.get(\"e\") in (\"right\", \"both\")):",
+   "to": "            if reaches:",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-8",
+   "mutant": "an own pane counts",
+   "file": "api/services/door_level_labels.py",
+   "from": "not (price_pane or r.get(\"p\"))",
+   "to": "False",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_fact\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-9",
+   "mutant": "the member's no-labels words are not read",
+   "file": "api/services/door_level_labels.py",
+   "from": "        if not ASKED.search(words) or NO_LABEL_WORDS.search(words):",
+   "to": "        if not ASKED.search(words):",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_finding\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-10",
+   "mutant": "an ask with no level is judged",
+   "file": "api/services/door_level_labels.py",
+   "from": "        if not ASKED.search(words) or NO_LABEL_WORDS.search(words):",
+   "to": "        if NO_LABEL_WORDS.search(words):",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_finding\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-11",
+   "mutant": "a legend value is not read",
+   "file": "api/services/door_level_labels.py",
+   "from": "        if not isinstance(source, str) or _LEGEND_VALUE.search(source):",
+   "to": "        if not isinstance(source, str):",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_no_finding\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-12",
+   "mutant": "the fact is not kept with the in-view facts",
+   "file": "api/services/door_in_view.py",
+   "from": "        out = door_level_labels.with_fact(out, drawings, meta, bars)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"rides_the_in_view or real_run or IN_THE_TURN_the_one\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-13",
+   "mutant": "the finding is not handed to the one repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                found += door_level_labels.findings(verdict.facts, source, message, asked_before)\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_the_one\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-14",
+   "mutant": "the repair is not traced",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                        trace[\"js\"][door_level_labels.REPAIRED] = True\n",
+   "to": "                        pass\n",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_the_one\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-15",
+   "mutant": "the repair does not ask for a label in the line's colour with its name and price",
+   "file": "api/services/door_level_labels.py",
+   "from": "in the line's own colour reading its name and its \"\n          \"price",
+   "to": "\"\n          \"reading",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-16",
+   "mutant": "the repair's reply ships even when it only added labels",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                reply = door_level_labels.kept_reply(fallback, source, reply, trace[\"js\"])\n",
+   "to": "                pass\n",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"IN_THE_TURN_a_repair_that_only\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-17",
+   "mutant": "the reply switch does nothing",
+   "file": "api/services/door_level_labels.py",
+   "from": "        return (os.environ.get(REPLY_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"KEPT_REPLY\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-18",
+   "mutant": "the draft's reply is kept after any repair",
+   "file": "api/services/door_level_labels.py",
+   "from": "        if not (reply_on() and isinstance(trace, dict) and trace.get(REPAIRED) is True\n",
+   "to": "        if not (reply_on() and isinstance(trace, dict)\n",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"KEPT_REPLY\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-19",
+   "mutant": "a program with no label added counts",
+   "file": "api/services/door_level_labels.py",
+   "from": "if a is None or b is None or len(b[1]) <= len(a[1]) or Counter",
+   "to": "if a is None or b is None or Counter",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_not_only_labels\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-20",
+   "mutant": "a draft label rewritten counts",
+   "file": "api/services/door_level_labels.py",
+   "from": " or Counter(a[1]) - Counter(b[1]):",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_not_only_labels\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-21",
+   "mutant": "any moved line counts, not only a helper",
+   "file": "api/services/door_level_labels.py",
+   "from": "        return Counter(gone) == Counter(new) and all(_ARROW_HELPER.match(x) for x in gone)",
+   "to": "        return Counter(gone) == Counter(new)",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"CONTROL_not_only_labels\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-22",
+   "mutant": "a moved helper is not read",
+   "file": "api/services/door_level_labels.py",
+   "from": "        return Counter(gone) == Counter(new) and all(_ARROW_HELPER.match(x) for x in gone)",
+   "to": "        return False",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"ONLY_LABELS_ADDED\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "LL-23",
+   "mutant": "the repair does not say where the label shows whole",
+   "file": "api/services/door_level_labels.py",
+   "from": "per line, style 'left' with no offsetX so it shows whole, ",
+   "to": "per line, ",
+   "rail": "python -m pytest tests/test_door_level_labels.py -q -p no:cacheprovider -k \"THE_FINDING\"",
+   "expectRed": "failed"
+  }
+ ]
+}
