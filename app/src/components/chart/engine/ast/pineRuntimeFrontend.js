@@ -641,7 +641,10 @@ function irConstValue(e, ctx, depth = 0) {
 
 export class RuntimeRefusal extends Error {
   constructor(guard, detail, at) {
+    const callers = Error.stackTraceLimit
+    Error.stackTraceLimit = 0   // (as `PineRefusal`)
     super(`${RUNTIME_REFUSALS[guard] || guard}${detail ? ` — ${detail}` : ''}`)
+    Error.stackTraceLimit = callers
     this.name = 'RuntimeRefusal'
     this.guard = guard
     this.detail = detail || null
@@ -3801,6 +3804,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       strict: true,
       chartConsts: () => chartConsts(),
       settledLength: (node) => settledLengthOf(node),
+      periodHere: () => (inRequestValue && !atObjectDoor ? regionPeriod : null),
       basePeriod: basePeriodOf(opts),
       newestBarIsForming: opts.newestBarIsForming === true
         || !!(opts.interpretOpts && opts.interpretOpts.newestBarIsForming === true),
@@ -12531,10 +12535,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // returns 5 values, so it can only be unpacked by a `[a, b] = …` line" —
       // about a line that IS one. The tuple machinery was already here; only the
       // permission to use it was missing.
+      if (!atObjectDoor && !wasInRequest && wholeChoices.size) { askedChoices = choicesOfRequest(); swapChoices() }
       bodyAt = regionAt = { out: hoistSink, depths: [condDepth, r4Cond, r4Region, loopDepth] }   // (a line of the script is a line of the region)
       valueIr = slice ? lowerRequestSlice(slice, inner, (sc) => requestValueIr(valueNode, sc), prevRegionOwner === null) : requestValueIr(valueNode, inner)
     } finally {
       ;[bodyAt, regionAt] = prevBody
+      if (!wasInRequest && askedChoices.length) { swapChoices(); askedChoices = [] }
       inRequestValue = wasInRequest; stmtHoistSink = prevStmtSink; owner = prevRegionOwner
       ;[condDepth, r4Cond, r4Region, rt5EveryBar, everyBarArmNext, lastStmtTok, inSlice, sliceSink, loopDepth, regionOwn, regionTf, regionInside, regionWho, regionPeriod] = keep
     }
@@ -15290,7 +15296,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const monday = (at) => two('-', at, two('*', two('-', call('dayofweek', at, newYork), num1(2)), num1(DAY)))
     /** the session written second: `[[start, end], …]` in minutes, and its days (null: every one) */
     const windowsOf = () => {
-      const spec = fixedTextOf(given[1], scope)
+      const spec = fixedTextOf(given[1], scope) ?? textAskedBeforeBars(given[1], scope)
       const m = spec === null ? null : /^([^:]*)(?::([1-7]+))?$/.exec(spec.trim())
       if (!m) return null
       const spans = m[1].split(',').map((one) => {
@@ -23784,9 +23790,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // the name is the side it takes (a text, or the symbol's own), not a value worked out bar by bar
         if (!atObjectDoor && !mutable && enumDecls.size && value && value.type === 'ternary' && enumOf(value, scope) === null
           && holdsText(value, scope) && containsEnum(value.test, scope)) value = settledArg(value, scope)
+        let wholeChoice = null
         if (!atObjectDoor && !mutable && value && value.type === 'ternary') {
           const left = withoutArmNeverTaken(value, scope)
-          if (left !== value) noteLeftOut(left === value.yes ? value.no : value.yes)
+          if (left !== value) { noteLeftOut(left === value.yes ? value.no : value.yes); wholeChoice = value }
           value = left
         }
         // ⭐⭐ ENGINE 49 — the host's v3+ `pine:cycle` refusal of a declaration that reads its own
@@ -23886,6 +23893,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const missingText = !atObjectDoor && isNaName(value) && (declWords.get(nameTok.index) || []).includes('string') && !definedNames.has('string')
           env.set(nameTok.value, { kind: 'expr', node: missingText ? { type: 'call', name: 'string', args: [{ name: null, value }], tok: value.tok } : value, env: new Map(env), at: locate(nameTok), depth: condDepth, owner, r4: r4Level(), region: r4Region,
             ...(dTy && dTy.kind === 'enum' ? { enumTy: dTy.name } : {}) })
+          if (wholeChoice && !missingText) wholeChoices.set(env.get(nameTok.value), wholeChoice)
           continue
         }
         // ⛔ a name of a loop that reads its own past (`i = nz(i[1]) + s` under `for i`) is the loop's own there: it has none.
@@ -25109,6 +25117,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // (⭐ engine 135: a call in a request's value takes the copy any call takes, compiled outside the request as the shared
       // body is; what a request may not hold is judged on the body, `requestBodyRefusal`)
       inRequestValue = false
+      const asked = askedChoices   // (…and reads the script's names as the chart does)
+      swapChoices()
+      askedChoices = []
       try {
         defineFunction(def.st, def.toks, def.arrow, {
           consts, ...(series.size ? { series } : {}), ...(checked.size ? { checked } : {}), ...(colours ? { colourParams: colours } : {}), ...(paramTys.size ? { paramTys } : {}), ...(perRunNext ? { perRun: perRunNext } : {}),
@@ -25134,6 +25145,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         stmtHoistSink = saved.stmtHoistSink
         loopDepth = saved.loopDepth
         inRequestValue = saved.inRequestValue
+        askedChoices = asked
+        swapChoices()
       }
     }
     return rec
@@ -25434,18 +25447,26 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ ENGINE 155 — a request's timeframe or symbol that the script's lines work out before the first bar (an `if` chain on the chart's
    *  own seconds, a loop that stops at the first that fits): the text they give, by running them (`pineBeforeBars.js`), or null. */
   let beforeBars = null
-  const textBeforeBars = (node, scope) => {
-    if (atObjectDoor || inRequestValue || !node || !node.tok || !Number.isFinite(node.tok.index)) return null
+  /** (2026-12-27) …asked for among the lines a request runs (`f(ss) => time(tf, ss)`, `ss` a text a function of the script makes from a setting): worked out
+   *  afresh, since a line that reads the chart's period or symbol answers otherwise there. */
+  const textAskedBeforeBars = (node, scope) => {
+    const was = beforeBars
+    beforeBars = null
+    try { return textBeforeBars(node, scope, true) } catch { return null } finally { beforeBars = was }
+  }
+  const textBeforeBars = (node, scope, asked = false) => {
+    if (atObjectDoor || (inRequestValue && !asked) || !node || !node.tok || !Number.isFinite(node.tok.index)) return null
     // (what a line holds as an expression already is read by the readers above)
     // (a name of the function's own that its lines above do not give is what the call hands it; any other is the script's, read as the script reads it)
     const leaf = (n) => {
       const slot = n.type === 'name' && owner !== null && scope ? scope.lookup(n.name) : null
       const own = slot !== null && !!slots[slot] && slots[slot].owner === owner
+      if (asked && n.type === 'name' && n.name.startsWith('syminfo.')) return symbolFactOf(n) ?? undefined   // (of the symbol asked for)
       // ⭐ (2026-12-27) the chart's own period, as the text the script's version reads (`"1D"`): what a library picks another period from
       if (n.type === 'name' && n.name === 'timeframe.period' && slot === null && !env.has(n.name)) {
         const said = versionAt(n.tok, pineVersion)
         notePeriodRead('timeframe.period', said)
-        return periodTextOf(lanePeriod, said)
+        return asked && regionPeriod === null ? undefined : periodTextOf(asked ? regionPeriod : lanePeriod, said)   // (inside a request, its own)
       }
       const at = own ? scope : root
       const was = owner
@@ -26183,6 +26204,26 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐ `show and higher(tf) ? ta.vwap(src, timeframe.change(tf)) : na` with `show` off: the arm never runs, so a built-in in it that this
    *  engine does not hold stops nothing (`anchored-vwap-pinch-handoff-intervals-and-signals`, whose "2D" anchor is off as it comes:
    *  `na` on every bar of RDDT and SPY). Switched on, it refuses by name. ⛔ Only an arm the column lane refuses is left out. */
+  /** ⭐⭐ (2026-12-27) a name whose choice was settled for this chart's bars → the choice as written. A request asks it again of its own bars
+   *  (`hist-check-939` b5, b7, b15, NYSE:RDDT, 694 days: `w = timeframe.isweekly ? "a" : "b"` is "a" in a request for weeks).
+   *  ⚰️ The chart's answer stood in its place there, with nothing said. */
+  const wholeChoices = new Map()
+  /** the names a request being built reads otherwise than the chart: `[binding, the other node]` */
+  let askedChoices = []
+  const swapChoices = () => { for (const held of askedChoices) { const node = held[0].node; held[0].node = held[1]; held[1] = node } }
+  const choicesOfRequest = () => {
+    const out = []
+    const was = owner
+    owner = null
+    try {
+      for (const [b, whole] of wholeChoices) {
+        let node = whole
+        try { node = withoutArmNeverTaken(whole, root) } catch (e) { if (!(e instanceof PineRefusal) && !(e instanceof RuntimeRefusal)) throw e }
+        if (node !== b.node) out.push([b, node])
+      }
+    } finally { owner = was }
+    return out
+  }
   const withoutArmNeverTaken = (node, scope) => {
     const settled = (t) => {
       if (t && t.type === 'binary' && (t.op === 'and' || t.op === '&&')) {

@@ -220,7 +220,12 @@ import { strategyTaintSinks, STRATEGY_TAINT_ROW_SINKS, STRATEGY_TAINT_SCRIPT_SIN
  *  can act on. */
 export class PineRefusal extends Error {
   constructor(guard, message, at, suggest, span) {
+    // (2026-12-27: no list of callers is taken down. A reader that cannot read something says so with this and the next one is asked, thousands of
+    // times for one script: writing the callers down was half the time a 50-line script took, 8.7 s of it in all)
+    const callers = Error.stackTraceLimit
+    Error.stackTraceLimit = 0
     super(message)
+    Error.stackTraceLimit = callers
     this.name = 'PineRefusal'
     this.guard = guard
     this.at = at || null
@@ -9688,6 +9693,8 @@ export class Resolver {
      *  that input. Default `BASE_TF` (derived, = `'D'`), overridable so the guard
      *  below is PROVABLE rather than merely present. */
     this.basePeriod = basePeriodOf(opts)
+    /** the timeframe of the request whose value is being built, or null (`periodInForce`) */
+    this.periodHere = opts && typeof opts.periodHere === 'function' ? opts.periodHere : null
     /** ⭐⭐ RS RATING L12 PR 2 (U-DAILY) — the RUNTIME lane's request reader (`pineRuntimeFrontend.js`, its
      *  `targetReader`) reads a daily read above an intraday chart as an `above` target its supply serves. Every
      *  other resolver (the host's translation, the screen) keeps the refusal it always had (ruling 3.5, C49). */
@@ -15535,7 +15542,11 @@ export class Resolver {
         tok ? locate(tok) : null)
         .withCause('request:period-in-context', name)
     }
-    return this.basePeriod
+    // ⭐⭐ (2026-12-27) …and where the run is building a request's value, the timeframe asked for (`hist-check-940`, `-941`, NYSE:RDDT, 694 days, Pine 6
+    // and 5: `len = timeframe.period == "1D" ? 3 : 1` is 1 in a request for weeks, so are a `switch` on it, `timeframe.multiplier` and
+    // `timeframe.in_seconds()`). ⚰️ A name of the script's worked out from any of them was the chart's there, with nothing said.
+    const here = this.periodHere ? this.periodHere() : null
+    return here === null ? this.basePeriod : here
   }
 
   /** ⭐⭐ e97 U6 — WHETHER AN OUTPUT IS DRAWN ON THE CHART, from its `display =` argument (`args`, the call's own):

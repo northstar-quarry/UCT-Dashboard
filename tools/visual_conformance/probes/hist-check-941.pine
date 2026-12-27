@@ -1,0 +1,50 @@
+//@version=5
+indicator("Hist Check 941")
+w1 = timeframe.period == "D" ? "b" : "a"
+n1 = timeframe.period == "D" ? 0 : 1
+n2 = timeframe.period == "D" ? 3 : 1
+g(string v) =>
+    string r = timeframe.period == "D" ? v : "a"
+    r
+w2 = g("b")
+h(int v) =>
+    r = timeframe.period == "D" ? v : 1
+    r
+n3 = h(3)
+p = timeframe.period
+n4 = p == "D" ? 3 : 1
+n5 = switch timeframe.period
+    "D" => 3
+    => 1
+n6 = timeframe.in_seconds() < 100000 ? 3 : 1
+w3 = timeframe.in_seconds(timeframe.period) < 100000 ? "b" : "a"
+w4 = timeframe.period == "W" ? "a" : "b"
+w5 = timeframe.period == "60" ? "a" : "b"
+w6 = timeframe.period == "M" or timeframe.period == "1M" ? "a" : "b"
+n7 = timeframe.multiplier == 60 ? 1 : 3
+len = timeframe.period == "60" ? 2 : 5
+bool q = timeframe.period == "D"
+sess = timeframe.period == "60" ? "0930-1130" : "1130-1400"
+t = syminfo.tickerid
+plot(request.security(t, "W", w1 == "a" ? 1 : 0), "b1")
+plot(request.security(t, "W", n1), "b2")
+plot(request.security(t, "W", ta.sma(close, n2)), "b3")
+plot(request.security(t, "W", w2 == "a" ? 1 : 0), "b4")
+plot(request.security(t, "W", ta.sma(close, n3)), "b5")
+plot(request.security(t, "W", ta.sma(close, n4)), "b6")
+plot(request.security(t, "W", ta.sma(close, n5)), "b7")
+plot(request.security(t, "W", ta.sma(close, n6)), "b8")
+plot(request.security(t, "W", w3 == "a" ? 1 : 0), "b9")
+plot(request.security(t, "W", w4 == "a" ? 1 : 0), "b10")
+plot(request.security(t, "M", w6 == "a" ? 1 : 0), "b11")
+plot(request.security(t, "60", w5 == "a" ? 1 : 0), "b12")
+plot(request.security(t, "60", ta.sma(close, len)), "b13")
+plot(request.security(t, "60", ta.sma(close, n7)), "b14")
+plot(request.security(t, "W", q ? 1 : 0), "b15")
+plot(request.security(t, "W", timeframe.in_seconds()), "b16")
+plot(request.security(t, "W", timeframe.in_seconds(p)), "b17")
+x1 = request.security_lower_tf(t, "60", not na(time(timeframe.period, sess, "America/New_York")) ? high : 0)
+plot(array.max(x1), "b18")
+x2 = request.security_lower_tf(t, "60", w5 == "a" ? close : 0)
+plot(array.max(x2), "b19")
+plot(ta.sma(close, n2), "b20")

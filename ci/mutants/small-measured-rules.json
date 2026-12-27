@@ -195,7 +195,7 @@
       "id": "SM22",
       "mutant": "a list of values handed back is dropped",
       "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
-      "from": "each && !goesOn(n) ? each[i] : NOT_KNOWN",
+      "from": "each && !goesOn(n, scope) ? each[i] : NOT_KNOWN",
       "to": "NOT_KNOWN",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineBeforeBars.test.js",
       "expectRed": "two values handed back"

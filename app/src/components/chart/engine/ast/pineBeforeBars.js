@@ -32,9 +32,10 @@ const TEXTS = {
   contains: (s, x) => s.includes(x), startswith: (s, x) => s.startsWith(x), endswith: (s, x) => s.endsWith(x),
   substring: (s, a, b = s.length) => (a >= 0 && a <= b && b <= s.length ? s.slice(a, b) : NOT_KNOWN),
   replace_all: (s, x, y) => (x === '' ? NOT_KNOWN : s.split(x).join(y)),
+  pos: (s, x) => (x === '' ? NOT_KNOWN : s.includes(x) ? s.indexOf(x) : NA),
   tonumber: (s) => (/^\d+(\.\d+)?$/.test(s) ? Number(s) : /^[A-Za-z]+$/.test(s) ? NA : NOT_KNOWN),
 }
-const TEXT_ARGS = { length: 's', upper: 's', lower: 's', trim: 's', contains: 'ss', startswith: 'ss', endswith: 'ss', substring: 'snn', replace_all: 'sss', tonumber: 's' }
+const TEXT_ARGS = { length: 's', upper: 's', lower: 's', trim: 's', contains: 'ss', startswith: 'ss', endswith: 'ss', substring: 'snn', replace_all: 'sss', tonumber: 's', pos: 'ss' }
 
 /** the first place outside brackets where `test` holds, or -1 */
 const topAt = (toks, test) => {
@@ -86,15 +87,17 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = (
   const methods = new Set(all.flatMap((st) => { const h = (st.header || []).filter((t) => !isI(t, 'export')); return isI(h[0], 'method') && h[1] ? [String(h[1].value)] : [] }))
   const isDef = (st) => topAt(st.header || [], (t) => isP(t, '=>')) > 0 && (isP((st.header || [])[1], '(') || isP((st.header || [])[2], '(') || isP((st.header || [])[3], '('))
   // the names some line goes on changing: one kept from bar to bar is not one value then
+  // (2026-12-27: a function's own names are its own. ⚰️ `var float c` of one function made another's plain `c` a name that goes on changing)
   const changed = new Set()
   const kept = new Set()
   const listsIn = new Set()   // (names a list of the script's is changed through)
-  const look = (list, inDef) => {
+  const look = (list, inDef, mine = { kept, changed }) => {
     for (const st of list || []) {
       const h = st.header || []
       const g = givenBy(h)
-      if (g && g.kept) g.names.forEach((n) => kept.add(n))
-      if (g && WRITES.has(g.op)) g.names.forEach((n) => changed.add(n.split('.')[0]))
+      if (!inDef && isDef(st)) { look([st], true, { kept: new Set(), changed: new Set() }); continue }
+      if (g && g.kept) g.names.forEach((n) => mine.kept.add(n))
+      if (g && WRITES.has(g.op)) g.names.forEach((n) => mine.changed.add(n.split('.')[0]))
       h.forEach((t, k) => {
         if (t.kind !== 'ident' || !isP(h[k + 1], '(')) return
         const m = splitMethodName(String(t.value))
@@ -105,11 +108,23 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = (
           if (inDef) kept.add(on)
         }
       })
-      look(st.sub, inDef || isDef(st))
+      look(st.sub, inDef, mine)
     }
   }
   look(all, false)
-  const goesOn = (n) => kept.has(n) && changed.has(n) && !(settling && settling.name === n)
+  const ownOf = new Map()
+  /** what the lines of one function keep and change */
+  const ownNames = (lines) => {
+    if (!ownOf.has(lines)) { const mine = { kept: new Set(), changed: new Set() }; look(lines, true, mine); ownOf.set(lines, mine) }
+    return ownOf.get(lines)
+  }
+  const goesOn = (n, scope = null) => {
+    if (listsIn.has(n) && kept.has(n)) return !(settling && settling.name === n)
+    let s = scope
+    while (s && !s.fn) s = s.up
+    const mine = s ? s.fn : { kept, changed }
+    return mine.kept.has(n) && mine.changed.has(n) && !(settling && settling.name === n)
+  }
   /** ⭐⭐ ENGINE 159 — a kept name the lines write the same way on every bar (`var int n = 0`, `if pick == "5"`, `n := 5`) is one value: what
    *  bar 0 leaves here and what the next bar leaves here agree. ⛔ Written by the script's own
    *  top-level lines alone, and no list (its places change under every name that holds it). */
@@ -335,7 +350,9 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = (
     deep += 1
     try {
       const { h, arrow, st } = def
-      const own = { names: new Map(), up: null }
+      const line = h.slice(arrow + 1)
+      if (!def.body) def.body = line.length ? [{ header: line, sub: [] }] : st.sub || []
+      const own = { names: new Map(), up: null, fn: ownNames(def.body) }
       const params = []
       let depth = 0
       for (const t of h.slice(2, arrow - 1)) {
@@ -353,8 +370,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = (
         const a = given.find((x) => x && x.name === name.value) || (given[i] && !given[i].name ? given[i] : null)
         own.names.set(String(name.value), a ? value(a.value, scope) : eq > 0 ? value(parse(p.slice(eq + 1)), own) : NOT_KNOWN)
       })
-      const line = h.slice(arrow + 1)
-      return run(line.length ? [{ header: line, sub: [] }] : st.sub || [], own)
+      return run(def.body, own)
     } finally { deep -= 1 }
   }
 
@@ -453,7 +469,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = (
       if (g.several && g.op === '=') {
         const v = of(g.rhs)
         const each = v instanceof Several && v.values.length === g.names.length ? v.values : null
-        g.names.forEach((n, i) => scope.names.set(n, each && !goesOn(n) ? each[i] : NOT_KNOWN))
+        g.names.forEach((n, i) => scope.names.set(n, each && !goesOn(n, scope) ? each[i] : NOT_KNOWN))
         last = NOT_KNOWN
         continue
       }
@@ -463,9 +479,9 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = (
       if (WRITES.has(g.op)) {
         const at = find(scope, n) || scope
         if (g.op !== ':=') v = binary(g.op[0], at.names.has(n) ? at.names.get(n) : NOT_KNOWN, v)
-        if (goesOn(n)) v = NOT_KNOWN
+        if (goesOn(n, scope)) v = NOT_KNOWN
         at.names.set(n, v)
-      } else scope.names.set(n, goesOn(n) ? NOT_KNOWN : v)
+      } else scope.names.set(n, goesOn(n, scope) ? NOT_KNOWN : v)
       last = v
     }
     return last
@@ -501,7 +517,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = (
     asked = at
     inDef = !!lines
     try {
-      const scope = { names: new Map(), up: null }
+      const scope = { names: new Map(), up: null, fn: lines ? ownNames(lines) : null }
       for (const p of params) { const v = leaf({ type: 'name', name: p, tok: node.tok }); scope.names.set(p, v === undefined || v === null ? NOT_KNOWN : v) }
       if (lines) upTo(lines, scope)
       else { const f = facts.find((x) => x.at <= at && at <= x.to); if (f) { place = f.at; upTo(f.g, scope) } }
