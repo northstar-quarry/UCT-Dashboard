@@ -277,40 +277,14 @@ describe('ta.cmo — REFERENCE: TradingView\'s f_cmo, 100 * (sm1 - sm2) / (sm1 +
     // `runtime/__tests__/w1BareConditionalHistory.test.js`
     expect(refusalOf(V6('plot(ta.cmo(2, 2))')).guard).toBe('pine:constant-only')
   })
-  it('⛔ a source that can be `na` after its first value is REFUSED BY NAME, on a screen and on a pane', () => {
-    // capture rows E04/E05 (docs/pine/capture-queue-2026-11-02-w1.md) are what would lift this
-    const gappyLines = ['gappy = bar_index % 50 == 25 ? na : close'] // row E04's own source
-    const cases = [
-      V6([...gappyLines, 'plot(ta.cmo(gappy, 9))'].join(NL)),
-      V6('plot(ta.cmo(close > open ? close : na, 9))'),
-      // no gap in fact, but the rule is a whitelist: a computed source is refused, never guessed at
-      V6('plot(ta.cmo(ta.sma(close, 5), 9))'),
-      V6('plot(ta.cmo(close - open, 9))'),
-      V6('plot(ta.cmo(close[1], 9))'),
-      // `volume` is not a price the bar must hold: a bar may carry none
-      V6('plot(ta.cmo(volume, 9))'),
-      V(4, [...gappyLines, 'plot(cmo(gappy, 9))'].join(NL)),
-    ]
-    for (const source of cases) {
-      for (const opts of [undefined, pane]) {
-        const r = refusalOf(source, opts)
-        expect(r && r.guard, source).toBe('pine:arity')
-        expect(r.message, source).toMatch(/was given a source that can be `na` on a bar after its first value/)
-        expect(r.message, source).toMatch(/TO UNBLOCK: give it one of those/)
-      }
-    }
-    // the way forward is spelled the way the script spells the name
-    expect(refusalOf(V(4, 'plot(cmo(close > open ? close : na, 9))')).message).toMatch(/`cmo\(close, 14\)`/)
-    expect(refusalOf(V6('plot(ta.cmo(close > open ? close : na, 9))')).message).toMatch(/`ta\.cmo\(close, 14\)`/)
-    // …and on the runtime pane, which asks the same Resolver, while a bar price still builds there
-    const runtimePane = (source) => buildRuntimeIr(source, { bars: [], inputs: {}, pane: true })
-    for (const source of [cases[0], cases[1], cases[6]]) {
-      const b = runtimePane(source)
-      expect(b.ok, source).toBe(false)
-      expect(b.refusal.guard, source).toBe('pine:arity')
-      expect(b.refusal.message, source).toMatch(/was given a source that can be `na` on a bar after its first value/)
-    }
-    expect(runtimePane(V6('plot(ta.cmo(close, 9))')).ok).toBe(true)
+  it('⭐ a source that can be `na` after its first value is served, on a screen and on a pane (⚰️ refused by name until it was read)', () => {
+    // `hist-check-959` e5 and `-960` a25 are the reading (`runtime/__tests__/blanksInWindows.test.js`): the published body, taken literally
+    const gappyLines = ['gappy = bar_index % 50 == 25 ? na : close']
+    for (const source of [
+      V6([...gappyLines, 'plot(ta.cmo(gappy, 9))'].join(NL)), V6('plot(ta.cmo(ta.sma(close, 5), 9))'), V6('plot(ta.cmo(close - open, 9))'),
+      V6('plot(ta.cmo(close[1], 9))'), V6('plot(ta.cmo(volume, 9))'), V(4, [...gappyLines, 'plot(cmo(gappy, 9))'].join(NL)),
+    ]) for (const opts of [undefined, pane]) expect(treeOf(source, opts).tree, source).toBeTruthy()
+    expect(buildRuntimeIr(V6('plot(ta.cmo(close, 9))'), { bars: [], inputs: {}, pane: true }).ok).toBe(true)
   })
   it('an input length is folded and recorded as a window, not left a member knob', () => {
     const t = translatePine(V6(['len = input.int(9, "Len")', 'plot(ta.cmo(close, len))'].join(NL)),

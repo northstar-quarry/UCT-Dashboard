@@ -192,6 +192,6 @@ describe('the built-ins measured EXACT stay exact for a Pine document (a built-i
     }
     // ⭐ RMA-SEED (engine 92): `rsi` joins FN_PINE for its SEED (`rmaSeedMean`), not for a compare: its
     // inside compares nothing within an epsilon (`rmaSeedDmi.test.js`)
-    expect(Object.keys(FN_PINE).sort()).toEqual(['adx', 'crossOver', 'crossUnder', 'exp', 'falling', 'ln', 'log10', 'macd', 'minusDI', 'percentrank', 'plusDI', 'pow', 'rising', 'round', 'rsi'])   // (`exp` … `round`: what an infinite value does, `POINTWISE_PINE`; no comparison)
+    expect(Object.keys(FN_PINE).sort()).toEqual(['adx', 'bbw', 'crossOver', 'crossUnder', 'exp', 'falling', 'hma', 'ln', 'log10', 'macd', 'minusDI', 'percentrank', 'plusDI', 'pow', 'rising', 'round', 'rsi'])   // (`exp` … `round`: what an infinite value does, `POINTWISE_PINE`; `bbw`, `hma`: a blank in the source; no comparison)
   })
 })

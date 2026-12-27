@@ -65,7 +65,8 @@ const RECIPES = Object.freeze({
   },
   'ta.cmo': (a, { c, b, n }) => {
     if (a.length !== 2) return null
-    const gains = () => c('math.sum', c('math.max', c('ta.change', a[0]), n(0)), a[1])
+    // (a change that is `na` is a gain of 0 and no loss at all, as TradingView's published body reads: `hist-check-959` e5, `-960` a25)
+    const gains = () => c('math.sum', c('math.max', c('nz', c('ta.change', a[0]), n(0)), n(0)), a[1])
     const losses = () => c('math.sum', c('math.max', b('-', n(0), c('ta.change', a[0])), n(0)), a[1])
     return b('/', b('*', n(100), b('-', gains(), losses())), b('+', gains(), losses()))
   },

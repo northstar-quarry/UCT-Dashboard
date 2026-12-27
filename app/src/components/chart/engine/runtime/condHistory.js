@@ -96,9 +96,9 @@ function runPercentRankStep(st, off, bar, value, n) {
   // ⭐ ENGINE 149 — a missing value among the ones before is not one at or below this bar's: it is in the n, and not counted
   // (`hist-check-341` a2, a source blank for two bars: 80 on bar 10 and 90 on bar 11, as `percentrankAt` has it)
   const hits = sumBarsBack(st, off, cur, bar, n + 1, n, (v, q) => (q > 0 && pineLe(v, value) ? 1 : 0))
-  // ⭐ ENGINE 152 — and a run with no value has nothing at or below it: 0 (`interpret.js::percentrankAt`)
-  const held = Number.isFinite(value) || sumBarsBack(st, off, cur, bar, n + 1, n, (v) => (Number.isNaN(v) ? 0 : 1)) > 0
-  return held ? 100 * hits / n : NaN
+  // ⭐ ENGINE 152 — and a run with no value has nothing at or below it: 0 (`interpret.js::percentrankAt`); (2026-12-27) before the first value too, a run
+  // begins with the listing (`hist-check-960` a1, a2)
+  return 100 * hits / n
 }
 function runCciStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)

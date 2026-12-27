@@ -1874,7 +1874,7 @@ def _percentrank_at(series: Sequence[float], i: int, length: int,
     return 100.0 * count / length
 
 
-def _bbw_col(series: Sequence[float], n: int, mult: float) -> List[float]:
+def _bbw_col(series: Sequence[float], n: int, mult: float, policy: str = NA_PROPAGATE) -> List[float]:
     """``ta.bbw(src, length, mult)`` — the PERCENT form: ``(2 * mult *
     stdev(src, length) / sma(src, length)) * 100``, with ``stdev`` the same
     POPULATION form ``_window_stdev`` already uses.
@@ -1891,8 +1891,8 @@ def _bbw_col(series: Sequence[float], n: int, mult: float) -> List[float]:
     TradingView's true float-typed signature. The captured real evidence
     used ``mult=2`` (an integer).
     """
-    sd = _rolling(series, n, _window_stdev)
-    avg = _rolling(series, n, _window_mean)
+    sd = _rolling(series, n, _window_stdev, policy)
+    avg = _rolling(series, n, _window_mean, policy)
     out = _nan_col(len(series))
     for i in range(len(series)):
         s, a = sd[i], avg[i]
@@ -2010,7 +2010,7 @@ def _rma_col(series: Sequence[float], n: int) -> List[float]:
     return _smooth_col(series, n, 1 / n, wilder=True)
 
 
-def _hma_col(series: Sequence[float], n: int) -> List[float]:
+def _hma_col(series: Sequence[float], n: int, policy: str = NA_PROPAGATE) -> List[float]:
     """Alan Hull's average -- ``wma`` three times, mirroring ``interpret.js::hma``
     (``hullWindows``): ``wma(2 * wma(src, floor(n / 2)) - wma(src, n), floor(sqrt(n)))``.
 
@@ -2020,10 +2020,10 @@ def _hma_col(series: Sequence[float], n: int) -> List[float]:
     """
     half = max(1, int(n) // 2)
     root = max(1, int(math.floor(math.sqrt(float(n)))))
-    near = _rolling(series, half, _window_weighted_mean)
-    full = _rolling(series, n, _window_weighted_mean)
+    near = _rolling(series, half, _window_weighted_mean, policy)
+    full = _rolling(series, n, _window_weighted_mean, policy)
     raw = [2.0 * a - b for a, b in zip(near, full)]
-    return _rolling(raw, root, _window_weighted_mean)
+    return _rolling(raw, root, _window_weighted_mean, policy)
 
 
 def _window_weighted_mean(series: Sequence[float], lo: int, hi: int) -> float:
@@ -3493,10 +3493,10 @@ def _held_tr(h: Sequence[float], l: Sequence[float], c: Sequence[float], i: int)
     return max(a, b, d)
 
 
-def _fn_rsi_held(s: Sequence[float], n: int) -> List[float]:
+def _fn_rsi_held(s: Sequence[float], n: int, seed_mean=None) -> List[float]:
     """``compute_rsi_raw`` over the whole series (it holds) -- ``rsiOfSeries``."""
     out = _nan_col(len(s))
-    values = compute_rsi_raw(list(s), n)
+    values = compute_rsi_raw(list(s), n, seed_mean=seed_mean)
     for i, v in enumerate(values):
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             continue
@@ -3605,9 +3605,11 @@ FN_PINE: Dict[str, Callable[..., List[float]]] = {
     "pow": lambda a, b: _elementwise2(a, b, _pine_pow),
     # ⭐ RMA-SEED -- Pine's ``ta.rsi`` seeds its two averages as ``ta.rma`` does (``_rma_seed_mean``); ``FN["rsi"]``
     # (the formula language's, the native RSI's) keeps the running-sum seed. Twin of ``interpret.js::FN_PINE.rsi``.
-    "rsi": lambda s, n: _bind_shipped(("c",), (s,), len(s),
-                                      lambda bars: compute_rsi_raw([b["c"] for b in bars], n,
-                                                                   seed_mean=_rma_seed_mean)),
+    # ⭐ (2026-12-27) what a blank in the source does (hist-check-959, -960; the twins in ``interpret.js::FN_PINE``):
+    # ``ta.rsi`` holds, ``ta.hma``'s three averages carry the last value, ``ta.bbw`` reads the last ``n`` there are.
+    "rsi": lambda s, n: _fn_rsi_held(s, n, seed_mean=_rma_seed_mean),
+    "hma": lambda series, n: _hma_col(series, n, NA_FFILL),
+    "bbw": lambda series, n, mult: _bbw_col(series, n, mult, NA_SKIP),
     "rising": lambda series, n: _monotone_col(series, n, True, pine=True),
     "falling": lambda series, n: _monotone_col(series, n, False, pine=True),
     "percentrank": lambda series, n: [

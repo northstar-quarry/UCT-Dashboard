@@ -510,7 +510,7 @@
       "id": "GP-7",
       "mutant": "the run's percent rank of a missing value is missing",
       "file": "app/src/components/chart/engine/runtime/condHistory.js",
-      "from": "  return held ? 100 * hits / n : NaN\n",
+      "from": "  return 100 * hits / n\n",
       "to": "  return Number.isFinite(value) ? 100 * hits / n : NaN\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.vendor.test.js",
       "expectRed": "hist-check-457"

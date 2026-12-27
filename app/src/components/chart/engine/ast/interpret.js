@@ -4550,16 +4550,7 @@ export const FN = Object.freeze({
     return out
   },
   bbw: (series, n, mult) => {
-    const sd = rolling(series, n, windowStdev)
-    const avg = rolling(series, n, windowMean)
-    const out = nan(series.length)
-    for (let i = 0; i < series.length; i++) {
-      const s = sd[i], a = avg[i]
-      if (Number.isNaN(s) || Number.isNaN(a) || a === 0) continue
-      // (the two bands made first, to the last digit: `hist-check-119` a8, every bar)
-      out[i] = (((a + mult * s) - (a - mult * s)) / a) * 100
-    }
-    return out
+    return bandWidth(rolling(series, n, windowStdev), rolling(series, n, windowMean), mult)
   },
   change: (series) => {
     const out = nan(series.length)
@@ -4815,10 +4806,32 @@ const PINE_DMI = Object.freeze({ gt: pineGt })
  *  formula language's and the native chart's, keeps `computeRSI`'s running-sum seed. */
 const PINE_RSI = Object.freeze({ seedMean: rmaSeedMean })
 const FALSE_AT_LISTING = new Set(['crossOver', 'crossUnder', 'crossAny', 'rising', 'falling'])
+/** The width of the two bands over their middle, in percent. */
+function bandWidth(sd, avg, mult) {
+  const out = nan(sd.length)
+  for (let i = 0; i < sd.length; i++) {
+    const s = sd[i], a = avg[i]
+    if (Number.isNaN(s) || Number.isNaN(a) || a === 0) continue
+    // (the two bands made first, to the last digit: `hist-check-119` a8, every bar)
+    out[i] = (((a + mult * s) - (a - mult * s)) / a) * 100
+  }
+  return out
+}
 export const FN_PINE = Object.freeze({
   ...Object.fromEntries(['ln', 'log10', 'exp', 'round'].map((k) => [k, (a) => elementwise1(a, POINTWISE_PINE[k])])),
   pow: (a, b) => elementwise2(a, b, POINTWISE_PINE.pow),
-  rsi: (s, n) => bindShipped(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
+  // ⭐⭐ (2026-12-27) WHAT A BLANK IN THE SOURCE DOES, each read on NYSE:RDDT 1D over a source missing one bar in sixty and one that starts late
+  // (`hist-check-959`, `-960`). `ta.rsi` goes on from where it stood; ⚰️ it began again after the last blank, and drew nothing before it.
+  rsi: (s, n) => bindHeld(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
+  // …`ta.hma` is three `ta.wma`, and each carries the last value over a blank
+  hma: (series, n) => {
+    const { half, root } = hullWindows(n)
+    const near = rolling(series, half, windowWeightedMean, NA.FFILL)
+    const full = rolling(series, n, windowWeightedMean, NA.FFILL)
+    return rolling(near.map((v, i) => 2 * v - full[i]), root, windowWeightedMean, NA.FFILL)
+  },
+  // …`ta.bbw` is of the last `n` values there are, as `ta.stdev` and `ta.sma` are
+  bbw: (series, n, mult) => bandWidth(rolling(series, n, windowStdev, NA.SKIP), rolling(series, n, windowMean, NA.SKIP), mult),
   rising: carriedFn('rising', CARRIED_PINE),
   falling: carriedFn('falling', CARRIED_PINE),
   percentrank: (series, n) => {
@@ -11898,6 +11911,11 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // too few bars is too (`hist-check-131` c3, c1). (Where a side is missing v4 / v5 read `na`: the tree says so, `pine.js::naInfo`.)
         if (pineFn && opts && opts.historyFromListing === true && FALSE_AT_LISTING.has(n.name)) {
           for (let i = 0; i < column.length; i++) if (Number.isNaN(column[i])) column[i] = 0
+        }
+        // ⭐ (2026-12-27) …and `ta.percentrank` of a bar with no value is 0 from its `n`-th bar on, before the source's first value too (`hist-check-960` a1,
+        // a2, b4: a source that never has one is 0 throughout). `percentrankAt` cannot say it: only from the listing is it known nothing came before.
+        if (pineFn && opts && opts.historyFromListing === true && n.name === 'percentrank') {
+          for (let i = args[1]; i < column.length; i++) if (Number.isNaN(column[i])) column[i] = 0
         }
         return column
       }

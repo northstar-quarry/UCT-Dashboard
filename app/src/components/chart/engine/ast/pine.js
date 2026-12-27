@@ -1980,30 +1980,21 @@ function cogOverBudget(args, tree) {
   return fit.ok ? null : fit.error
 }
 
-/** ⛔ W1 FIX (coordinator ruling, 2026-11-02) — CAN `ta.cmo`'S SOURCE BE `na` ON A
- *  BAR AFTER ITS FIRST VALUE? `ta.cmo` is served only where the answer is no, by the
- *  engine's two existing authorities and never a list of its own: a tree that is
- *  never `na` at all (`neverNaTree`: a number, a comparison, `na(…)`, and the logic
- *  over them), or a price the bar itself holds (`isBarPriceSource`, H3's rule). Every
- *  other source is refused by name (`resolveTableCall`'s `cmo`/`cog` arm).
- *  WHY: on an `na` momentum AFTER the source's first value, TradingView's published
- *  `f_cmo` and its own v5/v6 remark ("`na` values in the `source` series are
- *  ignored") give different numbers. Read literally, the body adds 0.0 to `sm1` and
- *  `math.sum` (`NA.SKIP`) skips the bar in `sm2`, so it draws a value on that bar and
- *  on the `length` bars after it; PyneCore answers `na` there and advances neither
- *  sum. A remark does not settle it: the captures behind `interpret.js::NA` found the
- *  windowed family treating a gap three ways (`sum` skips, `dev` propagates,
- *  `highest`/`lowest` read the last n finite values, S10 2026-11-15, after the 2026-09-08 probe had read them as a restart). No capture says which `ta.cmo` computes (capture queue
- *  W1-E, rows E04/E05), and this engine never draws where TradingView may hide.
- *  ⭐ A WARM-UP IS NOT A GAP: the momentum's own `na` on bar 0 (or a source's leading
- *  `na`) gives the same values either way, because both windows begin after it, so
- *  `ta.cmo(close, n)` is unchanged (`docs/pine/evidence/2026-11-02-w1/formula-sources.md`:
- *  130 of 130 of TradingView's exported rows).
- *  ⚠️ CONSERVATIVE BY CONSTRUCTION: a computed source with no gap in fact
- *  (`ta.sma(close, 5)`, `close - open`, `close[1]`) is refused too, and `volume` (a bar
- *  may carry none). Widening the rule is a capture's decision, not this function's. */
-function cmoSourceCannotGap(source, table) {
-  return neverNaTree(source) || isBarPriceSource(source, table)
+/** (2026-12-27) A SOURCE THAT MISSES NO BAR ONCE IT HAS BEGUN: a price of the bar, and sums, averages and extremes of such. Asked where a blank inside a
+ *  window changes what is written out (`linreg`); "no" is always safe, and costs one more window. ⛔ `volume` is not one (a bar may carry none), and
+ *  neither is a division (0 / 0). */
+const UNBROKEN_CALLS = new Set(['sma', 'ema', 'rma', 'wma', 'sum', 'highest', 'lowest', 'stdev', 'median', 'atr', 'abs', 'max', 'min', 'hma', 'dev', 'sign'])
+const goesOnWithoutGap = (n, depth = 0) => {
+  if (!n || typeof n !== 'object' || depth > 64) return false
+  if (n.type === 'series') return n.name === 'open' || n.name === 'high' || n.name === 'low' || n.name === 'close'
+  if (neverNaTree(n)) return true
+  if (!Array.isArray(n.args)) return false
+  const all = () => n.args.every((a) => goesOnWithoutGap(a, depth + 1))
+  if (n.type === 'offset') return n.args.length === 1 && goesOnWithoutGap(n.args[0], depth + 1)
+  if (n.type === 'call') return UNBROKEN_CALLS.has(n.name) && all()
+  if (n.type !== 'op') return false
+  if (n.name === '/') return n.args[1] && n.args[1].type === 'num' && Number(n.args[1].value) !== 0 && goesOnWithoutGap(n.args[0], depth + 1)
+  return (n.name === '+' || n.name === '-' || n.name === '*' || n.name === 'u-') && all()
 }
 
 /** `exp(cum(cond ? ln(1 + (close - close[1]) / close[1]) : 0))` — see `nvi`/`pvi`
@@ -2919,7 +2910,13 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // the expansion uses it TWICE, so a bad window would produce two refusals
   // pointing at a function the member never wrote.
   vwma: (a) => CALL_EXPANSIONS.vwma.build(a),
-  linreg: (a) => CALL_EXPANSIONS.linreg.build(a),
+  // ⭐ (2026-12-27) …and a blank anywhere in its bars is a blank (`hist-check-959` d3, `-960` a13, a14), where the sum above reaches past it. `ta.dev`
+  // is blank exactly there, so a source that may miss a bar has nought of it added.
+  linreg: (a) => {
+    const line = CALL_EXPANSIONS.linreg.build(a)
+    if (!line || line.refusal || !line.type || goesOnWithoutGap(a[0])) return line
+    return cOp('+', [line, cOp('*', [cNum(0), cCall('dev', [a[0], a[1]])])])
+  },
   // ⭐⭐ `ta.correlation(source1, source2, length)` — THE PEARSON CORRELATION
   // COEFFICIENT, and it costs this table ZERO NEW VOCABULARY. TradingView's own
   // page: "Describes the degree to which two series tend to deviate from their
@@ -3049,10 +3046,9 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // is false, so it adds 0.0 to `sm1` and `-na` (= `na`) to `sm2`, which
   // `math.sum` SKIPS (the table's `sum`, vendor-pinned `NA.SKIP`). So `sm2` holds
   // `length` known values only from bar `length`, the first bar this answers.
-  // ⛔ W1 FIX (coordinator ruling, 2026-11-02): a hole LATER in the source would
-  // skew `sm2`'s window the same way, and there TradingView's answer is unknown,
-  // so the Resolver hands this expansion only a source that cannot be `na` after
-  // its first value and refuses every other by name (`cmoSourceCannotGap`).
+  // ⭐⭐ (2026-12-27) A HOLE LATER IN THE SOURCE does the same to the two sums, and that body read literally is what TradingView draws there, on every bar
+  // (`hist-check-959` e5, a bar in sixty missing, and `-960` a25, NYSE:RDDT 1D). ⚰️ Refused by name until it was read: its own remark ("`na` values in the
+  // `source` series are ignored") says otherwise, and is off on 82 of them.
   // `length` must be a whole number this engine can read when it builds the
   // formula (the caller records an input that reaches it). ⚠️ No capture yet
   // (capture queue W1-C; the gap rows are W1-E's E04/E05).
@@ -19266,20 +19262,6 @@ export class Resolver {
       // refuse downstream after the member was told it worked.
       if (bare === 'cmo' || bare === 'cog') {
         if (built.length === 2) for (const n of declaredInputNames(built[1])) this.windowBoundInputs.add(n)
-        // ⛔ W1 FIX (coordinator ruling, 2026-11-02) — `ta.cmo` over a source that can
-        // be `na` after its first value is REFUSED BY NAME (`cmoSourceCannotGap` says
-        // why), on every lane this Resolver serves: TradingView's answer there is
-        // unknown, and a value drawn where it may hide is the one thing never shipped.
-        if (bare === 'cmo' && built.length === 2 && !cmoSourceCannotGap(built[0], this.table)) {
-          throw new PineRefusal('pine:arity',
-            `${REFUSALS['pine:arity']} — \`${pineName}\` was given a source that can be \`na\` on a bar `
-            + 'after its first value, and what TradingView draws there is not known: its published body '
-            + 'and its own remark ("na values in the source series are ignored") give different numbers '
-            + 'on that bar and the bars after it, and no capture says which it computes, so this engine '
-            + 'draws neither. It is served over a price the bar itself holds (`close`, `open`, `high`, '
-            + '`low`, `hl2`, `hlc3`, `ohlc4`, `hlcc4`). TO UNBLOCK: give it one of those, e.g. '
-            + `\`${pineName}(close, 14)\``, locate(tok))
-        }
         const tree = BUILTIN_CALL_TREE[bare](built)
         const over = bare === 'cog' ? cogOverBudget(built, tree) : null
         if (over) {

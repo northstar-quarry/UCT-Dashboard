@@ -1,0 +1,105 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "What a blank in the source does to a built-in (hist-check-959, -960): held, carried, skipped or passed on as TradingView does, on the page, in the run and on the server.",
+  "mutants": [
+    {
+      "id": "BW1",
+      "mutant": "`ta.rsi` begins again after a blank",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  rsi: (s, n) => bindHeld(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),",
+      "to": "  rsi: (s, n) => bindShipped(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "capture 960 on the page"
+    },
+    {
+      "id": "BW2",
+      "mutant": "`ta.hma` is blank for its whole length after a blank",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "root, windowWeightedMean, NA.FFILL)",
+      "to": "root, windowWeightedMean)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "on the page"
+    },
+    {
+      "id": "BW3",
+      "mutant": "`ta.bbw` is blank for its whole length after a blank",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "bandWidth(rolling(series, n, windowStdev, NA.SKIP), rolling(series, n, windowMean, NA.SKIP), mult)",
+      "to": "bandWidth(rolling(series, n, windowStdev), rolling(series, n, windowMean), mult)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "capture 960 on the page"
+    },
+    {
+      "id": "BW4",
+      "mutant": "a percent rank before its source begins is blank from the listing",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "n.name === 'percentrank') {",
+      "to": "n.name === 'percentrank' && false) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "capture 960 on the page"
+    },
+    {
+      "id": "BW5",
+      "mutant": "a percent rank before its source begins is 0 where the listing is not known",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "opts.historyFromListing === true && n.name === 'percentrank'",
+      "to": "n.name === 'percentrank'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "away from the listing a percent rank"
+    },
+    {
+      "id": "BW6",
+      "mutant": "a regression reaches past a blank",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (!line || line.refusal || !line.type || goesOnWithoutGap(a[0])) return line",
+      "to": "    if (line) return line",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "on the page"
+    },
+    {
+      "id": "BW7",
+      "mutant": "a regression of a price asks its deviation too",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (!line || line.refusal || !line.type || goesOnWithoutGap(a[0])) return line",
+      "to": "    if (!line || line.refusal || !line.type) return line",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "a regression of a price"
+    },
+    {
+      "id": "BW8",
+      "mutant": "the run skips a blank in both halves of `ta.cmo`",
+      "file": "app/src/components/chart/engine/ast/perRunRecipes.js",
+      "from": "c('math.max', c('nz', c('ta.change', a[0]), n(0)), n(0))",
+      "to": "c('math.max', c('ta.change', a[0]), n(0))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/blanksInWindows.test.js",
+      "expectRed": "the gappy value kept by the run itself"
+    },
+    {
+      "id": "BW9",
+      "mutant": "the server's `ta.rsi` begins again after a blank",
+      "file": "api/services/ast_interpret.py",
+      "from": "    \"rsi\": lambda s, n: _fn_rsi_held(s, n, seed_mean=_rma_seed_mean),",
+      "to": "    \"rsi\": lambda s, n: _bind_shipped((\"c\",), (s,), len(s), lambda bars: compute_rsi_raw([b[\"c\"] for b in bars], n, seed_mean=_rma_seed_mean)),",
+      "rail": "python -m pytest -q tests/test_ast_blanks_in_windows_parity.py",
+      "expectRed": "a32"
+    },
+    {
+      "id": "BW10",
+      "mutant": "the server's `ta.hma` is blank after a blank",
+      "file": "api/services/ast_interpret.py",
+      "from": "_hma_col(series, n, NA_FFILL)",
+      "to": "_hma_col(series, n)",
+      "rail": "python -m pytest -q tests/test_ast_blanks_in_windows_parity.py",
+      "expectRed": "a20"
+    },
+    {
+      "id": "BW11",
+      "mutant": "the server's `ta.bbw` is blank after a blank",
+      "file": "api/services/ast_interpret.py",
+      "from": "_bbw_col(series, n, mult, NA_SKIP)",
+      "to": "_bbw_col(series, n, mult)",
+      "rail": "python -m pytest -q tests/test_ast_blanks_in_windows_parity.py",
+      "expectRed": "a36"
+    }
+  ]
+}
