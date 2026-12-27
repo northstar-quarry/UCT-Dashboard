@@ -10972,8 +10972,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // (engine 155: a line that asks for this symbol's bars is lined up with the bars of the request it is run in, `insideRequest`)
   const SLICE_DRAWS = /^((label|line|box|table|polyline|linefill|chart|strategy|ticker)\.|request\.(?!security(_lower_tf)?$))/
   /** Does this line look back: `x[1]`, a `ta.*` built-in, a function of the script's own? */
-  const looksBack = (h) => h.some((x, i) => (isPunct(x, '[') && i > 0 && (h[i - 1].kind === 'ident' || isPunct(h[i - 1], ')')))
-    || (x.kind === 'ident' && isPunct(h[i + 1], '(') && (isUserFn(String(x.value)) || definedNames.has(String(x.value))
+  // ⭐ ENGINE 160 — (a function written once whose lines look back at nothing and keep nothing, all the way down, is none: `mid(a, b) => (a + b) / 2`)
+  const plainOwn = (name, seen) => {
+    if (seen.has(name)) return false
+    const defs = (stmts || []).filter((d) => isPunct((d.header || [])[1], '(') && String(d.header[0].value) === name && findTop(d.header, (x) => isPunct(x, '=>')) > 0)
+    if (defs.length !== 1) return false
+    const quiet = (st) => !(st.header || []).some((x) => x.kind === 'ident' && (x.value === 'var' || x.value === 'varip' || x.value === 'fixnan' || LEGACY_REQUEST_CALLS.has(String(x.value))
+      || /^request\./.test(String(x.value)))) && !looksBack(st.header || [], new Set([...seen, name])) && (st.sub || []).every(quiet)
+    return quiet({ header: defs[0].header.slice(findTop(defs[0].header, (x) => isPunct(x, '=>')) + 1), sub: defs[0].sub })
+  }
+  const looksBack = (h, seen = new Set()) => h.some((x, i) => (isPunct(x, '[') && i > 0 && (h[i - 1].kind === 'ident' || isPunct(h[i - 1], ')')) && !isPunct(h[i + 1], ']'))
+    || (x.kind === 'ident' && isPunct(h[i + 1], '(') && ((isUserFn(String(x.value)) || definedNames.has(String(x.value))) && !plainOwn(String(x.value), seen)
       || /^ta\./.test(String(x.value)) || (!String(x.value).includes('.') && perRunName(`ta.${x.value}`)))))
   /** The name a line keeps a drawing in (`l := label.new(…)`), or null. */
   const keepsDrawing = (st) => {
@@ -11042,12 +11051,41 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     && (st.sub || []).every((s) => onlyAsks(s, n))
   // ⭐ ENGINE 155 — nor does a function that names the list only as a parameter or a name of its own, or reads only plain fields of the record
   // (`HB.new(bar.open, bar.index)` beside a list of its own it pushes to). ⚰️ Any function naming it and changing anything counted
+  /** ⭐ ENGINE 160 — a function that only looks something up in what it is handed (`timeOf(bars, price) =>` … `t`): written once, it moves no list and
+   *  sets no field, and hands back a name declared a number, a yes or no, a text or a colour, so nothing done with the answer reaches the list. */
+  const onlyLooksUp = (name) => {
+    const defs = (stmts || []).filter((d) => isPunct((d.header || [])[1], '(') && String(d.header[0].value) === name && findTop(d.header, (x) => isPunct(x, '=>')) > 0)
+    if (defs.length !== 1 || methodDecls.has(name) || bodyMoves(defs[0])) return false
+    const body = defs[0].sub || []
+    const last = body.length ? body[body.length - 1] : null
+    if (!last || (last.sub || []).length || (last.header || []).length !== 1 || last.header[0].kind !== 'ident') return false
+    const n = String(last.header[0].value)
+    const born = body.filter((st) => { const at = findTop(st.header || [], (x) => isPunct(x, '=')); return at > 0 && st.header[at - 1].value === n })
+    if (born.length !== 1) return false
+    const h = born[0].header
+    const at = findTop(h, (x) => isPunct(x, '='))
+    return (at > 1 && ['int', 'float', 'bool', 'string', 'color'].includes(String(h[at - 2].value)))
+      || (h.length === at + 2 && !(born[0].sub || []).length && (h[at + 1].kind === 'number' || h[at + 1].kind === 'string'))
+  }
+  /** A statement without the places a request is handed `n` itself, as its value or in a list of values, or a lookup is (`onlyLooksUp`). */
+  const besideRequests = (st, n) => {
+    let depth = 0
+    const header = (st.header || []).filter((x, i, h) => {
+      if (isPunct(x, '(')) depth = depth ? depth + 1 : i > 0 && h[i - 1].kind === 'ident' && (/^(request\.)?security$/.test(String(h[i - 1].value)) || onlyLooksUp(String(h[i - 1].value))) ? 1 : 0
+      else if (isPunct(x, ')') && depth) depth -= 1
+      return !(depth === 1 && x.kind === 'ident' && x.value === n && !isPunct(h[i + 1], '='))
+    })
+    return { ...st, header, sub: (st.sub || []).map((s) => besideRequests(s, n)) }
+  }
   const leavesAlone = (def, n, ty) => {
     // (`bar.open := 5` writes the script's `bar`, whatever the reader of its names makes of the line)
     const h = def.header || []
     const arrow = findTop(h, (x) => isPunct(x, '=>'))
     const gives = (st) => (st.header || []).some((x, i, l) => x.kind === 'ident' && x.value === n && isPunct(l[i + 1], '=')) || (st.sub || []).some(gives)
     if (h.slice(1, arrow).some((x) => x.kind === 'ident' && x.value === n) || gives({ ...def, header: h.slice(arrow + 1) })) return true
+    // ⭐ ENGINE 160 — nor one that only asks another timeframe for it (`levels(tf) =>` / `request.security(sym, tf, found)`): what comes back is that
+    // timeframe's own. ⚰️ Such a function that also pushed to any other list was taken for one that changes this one
+    if (!mentions(besideRequests(def, n), n)) return true
     const rec = ty.kind === 'udt' && udtTypes.has(ty.name) ? udtTypes.get(ty.name) : null
     if (!rec) return false
     const plain = (st) => (st.header || []).every((x, i, h) => {

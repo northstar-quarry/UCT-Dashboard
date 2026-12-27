@@ -412,6 +412,54 @@ describe('helpers and names a request goes through', () => {
       expect(r.refusal.message).toMatch(/data request whose argument is a mutable value/)
     }
   })
+  // ENGINE 160 — a helper that asks another timeframe for a list the script built, and changes others beside it
+  const KEPT = `type B
+    float h
+    int t
+type R
+    float p
+    int at
+var L = array.new<B>()
+var K = array.new<R>()
+var M = array.new<R>()
+L.unshift(B.new(high, bar_index))
+if close > open
+    K.unshift(R.new(L.get(0).h, L.get(0).t))
+look(B[] l, v) =>
+    int t = na
+    for b in l
+        if b.h >= v
+            t := b.t
+            break
+    t
+`
+  it('a helper asks for the script\'s list, and only looks up in another it was handed', () => {
+    const asks = (tf) => `request.security(syminfo.tickerid, ${tf}, K)`
+    const src = (body) => `//@version=6\nindicator("a")\n${KEPT}${body}\nplot(M.size() > 0 ? M.get(0).p : na)\nplot(M.size() > 0 ? M.get(0).at : na)\n`
+    const steps = (pad) => ['if not na(x) and x.size() > 0', '    n = R.new(x.get(0).p, 0)', '    g(n)', '    M.unshift(n)'].map((l) => pad + l).join('\n')
+    const g = 'g(R r) =>\n    r.at := look(L, r.p)\n    true\n'
+    const got = engineOf(src(`${g}f(tf) =>\n    x = ${asks('tf')}\n${steps('    ')}\n    true\nf("W")`), 2)
+    const want = engineOf(src(`${g}x = ${asks('"W"')}\n${steps('')}`), 2)
+    got.forEach((v, i) => close(v, want[i]))
+    expect(new Set(got[0].filter(Number.isFinite)).size, 'a plot that moves').toBeGreaterThan(10)
+    // the newest record of the week's own run: the high of the last week that rose, once it had begun
+    const plain = engineOf('//@version=6\nindicator("a")\nw = request.security(syminfo.tickerid, "W", ta.valuewhen(close > open, high, 0))\nplot(w)\n')
+    close(got[0], plain[0])
+  })
+  it('a helper that looks back at nothing may be called in a loop that builds the value', () => {
+    const body = (m) => `//@version=6\nindicator("a")\n${m}s = 0.0\nfor i = 0 to 2\n    s += ${m ? 'mid(close, i)' : '(close + i) / 2'}\nplot(request.security(syminfo.tickerid, "W", s))\n`
+    close(engineOf(body('mid(a, b) => (a + b) / 2\n'))[0], engineOf(body(''))[0])
+    const r = buildRuntimeIr(body('mid(a, b) => ta.sma(a, 3) + b\n'), { symbolAtBind: true, pane: true, bars: [] })
+    expect(r.ok).toBe(false)
+    expect(r.refusal.message).toMatch(/looks back inside a loop/)
+  })
+  it('⛔ a function that changes the list, or hands one of its records out, keeps the refusal', () => {
+    const ask = 'f(tf) =>\n    x = request.security(syminfo.tickerid, tf, L)\n    x\ny = f("W")\nplot(y.size() > 0 ? y.get(0).h : na)\n'
+    for (const lines of ['g(v) =>\n    L.unshift(B.new(v, 0))\n    true\ng(high)\n', 'pick(B[] l) =>\n    b = l.get(0)\n    b\ng(v) =>\n    b = pick(L)\n    b.h := v\n    true\ng(1)\n']) {
+      const r = buildRuntimeIr(`//@version=6\nindicator("a")\n${KEPT}${lines}${ask}`, { symbolAtBind: true, pane: true, bars: [] })
+      expect(r.ok).toBe(false)
+    }
+  })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
     expect(r.ok && r.plots[1].some((x) => x === 1)).not.toBe(null)
