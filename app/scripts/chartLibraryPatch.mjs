@@ -174,8 +174,12 @@ export const PATCHES = [
   // pixel), so at every minute roll (the feed's final restates the minute that closed while the series already holds the
   // new one) StockChart's append path fell back to a full `setData` of EVERY series of the chart. The refusal guards
   // nothing the library needs: every update hands the series its rows again (`series.ht`), which clears the series'
-  // conflated rows (`this.va.clear()`), so the next draw conflates the updated rows from scratch, exactly as after a full
-  // set. The historical row is written in the data layer as it is when conflation is off.
+  // conflated rows (`this.va.clear()`). ⛔ (corrected 2026-12-27, review of #6581) that alone did NOT make the next draw
+  // conflate from scratch: the ConflationEngine keeps its own merged rows per rows array, checked against a hash of the
+  // count and the first and last index, and a historical replace changes none of them, so the drawn candle stayed the
+  // pre-correction one (k = N-2 and N-40, zoomed out). Edit D ("a tick ... keeps no other conflation level") drops EVERY
+  // engine level on a historical update, the drawn one included: the next draw merges the rows as they are, as after a
+  // full set. The historical row is written in the data layer as it is when conflation is off.
   // Rail: conflationSwitch.test.js C4 (accepted; drawn byte-identical to a fresh setData of the same rows).
   {
     name: 'a historical update is applied while the library conflates (the next draw re-conflates)',
@@ -194,6 +198,10 @@ export const PATCHES = [
   //   A. the series API asks the series for the level a draw at that bar spacing uses (the library's own factor rule, `Sr`
   //      over `_getConflationParams` `ml`), builds its merged rows with the library's own routine and cache
   //      (`_precomputeConflationLevel` `gl`: nothing when held or empty), and has the pane view build that level's items;
+  //      (The items are keyed by the TIME SCALE's level, `Qc()` with its threshold; the rows by the SERIES' factor, its own
+  //      `conflationThresholdFactor` or else the time scale's. They name the same level only while no series sets its own
+  //      threshold, as the app sets none: chart/conflationSwitch.js. A level prepared and never drawn is only wasted work:
+  //      the draw takes kept items by the level it actually draws at.)
   //   B. a series answers `uctF` as its conflation factor while it is set (only inside A: the items of the coming level are
   //      built by the series' own `_fillRawPoints` from that level's merged rows);
   //   C. the pane view keeps the items of the level it leaves and of a prepared level (two at most, `uctK`), and takes them
@@ -202,6 +210,12 @@ export const PATCHES = [
   //      would rebuild). A kept level's items are the very objects `_fillRawPoints` built from the same rows: coordinates are
   //      converted again for the new view (`_makeValidImpl`, as on every view change), so what is drawn is the same.
   //      A series changed since its last draw (data or options not yet taken) prepares nothing: its draw rebuilds anyway.
+  //      A level neither kept nor prepared is built as before (`_fillRawPoints`), WITHOUT dropping the kept ones: only a
+  //      data or options change drops them (review of #6581: a miss at one level had dropped the prepared other one).
+  //      MEMORY (review of #6581, F4: an item is ~282 B for a candle, ~122 B for a line or histogram, on V8): a level is
+  //      kept only while it is small. The level LEFT is kept only when it is conflated (factor > 1: factor 1 is one item
+  //      per held row, the cheapest to rebuild for its size) and holds at most 20,000 items; a prepared level over 20,000
+  //      items is not kept either (its press rebuilds, as on the shipped build). At most two levels are kept per series.
   // A prepared level whose series a tick or a re-set changes before the press is dropped, and the draw builds it as before.
   // Rail: chartLibraryPrepareConflation.test.js (drawn identically to a draw that prepared nothing, on the patched build).
   {
@@ -213,16 +227,16 @@ export const PATCHES = [
   {
     name: 'a series can prepare its draw at a coming bar spacing (B: the factor while preparing)',
     find: 'Fa(){const{fl:t,pl:i,vl:n}=this.ml();return this.pa.Sr(t,i,n)}',
-    replace: 'Fa(){if(void 0!==this.uctF)return this.uctF;const{fl:t,pl:i,vl:n}=this.ml();return this.pa.Sr(t,i,n)}uctDrop(){const n=this.Na()?this.Fa():0,h=this.pa.br.get(this.qt.Bh());if(h)for(const k of[...h.Pr.keys()])k!==n&&h.Pr.delete(k)}',
+    replace: 'Fa(){if(void 0!==this.uctF)return this.uctF;const{fl:t,pl:i,vl:n}=this.ml();return this.pa.Sr(t,i,n)}uctDrop(a){const n=!a&&this.Na()?this.Fa():0,h=this.pa.br.get(this.qt.Bh());if(h)for(const k of[...h.Pr.keys()])k!==n&&h.Pr.delete(k)}',
     introduces: ['uctDrop'],   // (used by D)
   },
   {
     name: 'a series can prepare its draw at a coming bar spacing (C: the pane view keeps prepared levels)',
     find: 'yg(){const t=this.le.Et(),i=t.N().enableConflation?t.Qc():0;i!==this.xg&&(this.Mg=!0,this.xg=i),this.Mg&&(this.Dg(),this.Mg=!1),this.gg&&(this.Tg(),this.gg=!1),this.wg&&(this.Ig(),this.wg=!1)}',
-    replace: 'yg(){const t=this.le.Et(),i=t.N().enableConflation?t.Qc():0;if(i!==this.xg){const m=this.uctK;let c;m&&(m.set(this.xg,this.bg),c=m.get(i),m.delete(i),this.uctKeep());this.xg=i,c?this.bg=c:this.Mg=!0}this.Mg&&(this.uctK&&this.uctK.clear(),this.Dg(),this.Mg=!1),this.gg&&(this.uctK&&this.uctK.clear(),this.Tg(),this.gg=!1),this.wg&&(this.Ig(),this.wg=!1)}uctKeep(){const m=this.uctK;for(const k of m.keys()){if(m.size<=2)break;m.delete(k)}}uctPrep(k){if(this.Mg||this.gg)return;const t=this.le.Et();if(!t.N().enableConflation)return;const m=this.uctK||(this.uctK=new Map);if(k===this.xg||m.has(k))return;const b=this.bg;this.Dg(),m.set(k,this.bg),this.bg=b,this.uctKeep()}',
+    replace: 'yg(){const t=this.le.Et(),i=t.N().enableConflation?t.Qc():0;if(i!==this.xg){const m=this.uctK;let c;m&&(this.xg>1&&this.bg.length<=2e4&&m.set(this.xg,this.bg),c=m.get(i),m.delete(i),this.uctKeep());this.xg=i,c?this.bg=c:this.Mg||this.Dg()}this.Mg&&(this.uctK&&this.uctK.clear(),this.Dg(),this.Mg=!1),this.gg&&(this.uctK&&this.uctK.clear(),this.Tg(),this.gg=!1),this.wg&&(this.Ig(),this.wg=!1)}uctKeep(){const m=this.uctK;for(const k of m.keys()){if(m.size<=2)break;m.delete(k)}}uctPrep(k){if(this.Mg||this.gg)return;const t=this.le.Et();if(!t.N().enableConflation)return;const m=this.uctK||(this.uctK=new Map);if(k===this.xg||m.has(k))return;const b=this.bg;this.Dg(),this.bg.length<=2e4&&m.set(k,this.bg),this.bg=b,this.uctKeep()}',
     introduces: ['uctK', 'uctKeep'],
   },
-  // D. ⛔ A TICK THAT REPLACES THE LAST BAR KEEPS NO OTHER LEVEL'S MERGED ROWS. The library's merged rows are cached per
+  // D. ⛔ A TICK THAT REPLACES THE LAST BAR KEEPS NO OTHER LEVEL'S MERGED ROWS; A HISTORICAL UPDATE KEEPS NONE. The library's merged rows are cached per
   //    rows array and per level (`ConflationEngine`, a WeakMap keyed by the series' rows), checked against a hash of the
   //    rows' count and first and last index. `update()` on the last bar replaces it IN the same array (same count, same
   //    indices: the hash holds) and refreshes only the level drawn now (`_updateConflationForLastBar`); every other level
@@ -231,10 +245,15 @@ export const PATCHES = [
   //    same hole without any preparation (zoom out, back in, a tick, out again). Every level but the one drawn now is
   //    dropped on such a tick, before the library refreshes that one: the next draw at another level merges it from the
   //    rows as they are. (A new bar or a re-set changes the count or the array: the cache clears itself, as it did.)
+  //    A historical update (`update(p, true)`: the data layer's corrections, the feed's FINAL restate of the closed
+  //    minute, data/barStore/diffRenderer.js, chart/legacyLiveWriters.js) replaces a row inside the same array too, and
+  //    the library refreshes NO level for it (`_g` writes the row only): every level is dropped, the drawn one included.
+  //    (Review of #6581: a correction between the rest and the press drew the prepared level's old candle; the shipped
+  //    build and edit 14 had the same hole for a correction while zoomed out. Rail P9.)
   {
-    name: 'a tick that replaces the last bar keeps no other conflation level',
+    name: 'a tick that replaces the last bar keeps no other conflation level, a historical update none',
     find: 'n?this._g(t,u,h.$n):c&&t.Na()&&hs(u)?(t.Rr(u),this.ug(t,u)):this.ug(t,u)',
-    replace: 'n?this._g(t,u,h.$n):(c&&t.uctDrop(),c&&t.Na()&&hs(u)?(t.Rr(u),this.ug(t,u)):this.ug(t,u))',
+    replace: 'n?(t.uctDrop(!0),this._g(t,u,h.$n)):(c&&t.uctDrop(),c&&t.Na()&&hs(u)?(t.Rr(u),this.ug(t,u)):this.ug(t,u))',
   },
   // ⚡ (2026-12-26, the speed rig's range presses, R10: "2-4 frames between the input and the paint, no long task") A RANGE
   // PRESS'S VIEW IS THE CHART'S VIEW FROM THE PRESS ON. `setVisibleLogicalRange` only queues the range: the time scale takes

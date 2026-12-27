@@ -35,7 +35,11 @@ beforeAll(async () => {
     get: (_t, k) => {
       if (k === 'canvas') return { width: 900, height: 600 }
       if (k === 'measureText') return (text) => ({ width: 7 * String(text).length, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 })
-      if (k === 'createLinearGradient') return () => ({ addColorStop() {} })
+      // (review of #6581, F5) a gradient is recorded as drawn: its geometry and every colour stop
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') return (...a) => {
+        if (log) log.push([id, [k, ...a.map(round)].join(' ')])
+        return { addColorStop: (o, c) => { if (log) log.push([id, `stop ${round(o)} ${c}`]) } }
+      }
       if (k === 'getImageData') return () => ({ data: new Uint8ClampedArray(4) })
       return (...a) => {
         if (!log) return
@@ -71,9 +75,9 @@ beforeAll(async () => {
   SHIPPED_L = load(SHIPPED)
 })
 
-/** Run the library's animation frames until none is asked for: what each canvas shows at the end. */
-function frames() {
-  const shown = new Map()
+/** Run the library's animation frames until none is asked for: each frame's calls, canvas by canvas. */
+function framesEach() {
+  const out = []
   for (let k = 0; k < 6 && queue.length; k++) {
     frames.reset()
     const now = queue.splice(0)
@@ -82,12 +86,28 @@ function frames() {
     const by = new Map()
     for (const [id, call] of log) { if (!by.has(id)) by.set(id, []); by.get(id).push(call) }
     log = null
-    for (const [id, calls] of by) shown.set(id, calls)
+    out.push(by)
   }
+  return out
+}
+/** What each canvas shows at the end of the frames asked for. */
+function frames() {
+  const shown = new Map()
+  for (const by of framesEach()) for (const [id, calls] of by) shown.set(id, calls)
   return shown
 }
+/** A save, a font set and a restore draw nothing (the price axis sizing its labels, done once per new label set):
+ *  dropped, so that two charts with different histories compare by what they draw. */
+const drawnOnly = (calls) => {
+  const out = []
+  for (let i = 0; i < calls.length; i++) {
+    if (calls[i] === 'save' && /^font=/.test(calls[i + 1] || '') && calls[i + 2] === 'restore') { i += 2; continue }
+    out.push(calls[i])
+  }
+  return out
+}
 /** A picture with each chart's canvases numbered from its first. */
-const picture = (shown, first) => [...shown.entries()].map(([id, calls]) => [id - first, calls]).sort((a, b) => a[0] - b[0])
+const picture = (shown, first) => [...shown.entries()].map(([id, calls]) => [id - first, drawnOnly(calls)]).sort((a, b) => a[0] - b[0])
 
 const N = 8000
 const t0 = 1_700_000_000
@@ -106,27 +126,34 @@ function rig(lib = L) {
   const ma1 = chart.addSeries(lib.LineSeries, { color: '#ff9800', lineWidth: 1 })
   const ma2 = chart.addSeries(lib.LineSeries, { color: '#2196f3', lineWidth: 1 })
   const vol = chart.addSeries(lib.HistogramSeries, { priceScaleId: 'vol' }, 1)
-  const all = [candles, ma1, ma2, vol]
+  // (F5) an area: its fill is a gradient, recorded with its stops
+  const area = chart.addSeries(lib.AreaSeries, { priceScaleId: 'area', topColor: 'rgba(33,150,243,0.4)', bottomColor: 'rgba(33,150,243,0)', lineColor: '#2196f3' }, 1)
+  const all = [candles, ma1, ma2, vol, area]
   const load = (data) => {
     candles.setData(data)
     ma1.setData(data.map((r, i) => ({ time: r.time, value: r.close + Math.sin(i / 90) })))
     ma2.setData(data.map((r, i) => ({ time: r.time, value: r.close - Math.cos(i / 140) })))
     vol.setData(data.map((r, i) => ({ time: r.time, value: 1000 + (i % 23) * 40, color: r.close >= r.open ? '#26a69a' : '#ef5350' })))
+    area.setData(data.map((r) => ({ time: r.time, value: r.close })))
   }
   const view = (from, to) => chart.timeScale().setVisibleLogicalRange({ from, to })
   const prepare = (from, to) => prepareFrameConflation(chart, from, to)
   const draw = () => picture(frames(), first)
-  return { first, chart, all, load, view, prepare, draw, candles, ma1, vol }
+  return { first, chart, all, load, view, prepare, draw, candles, ma1, vol, area }
 }
-/** One run of the frames both charts asked for (they share the animation-frame queue), each chart's picture apart:
- *  the two are the same, and they are a picture (control: a draw that drew nothing would equal another). */
+/** One run of the frames both charts asked for (they share the animation-frame queue), each chart's pictures apart,
+ *  FRAME BY FRAME (review of #6581, F5: a stale first frame corrected by a second would pass a last-frame compare):
+ *  the two draw the same calls in every frame; the first frame is a picture (control: a draw that drew nothing would
+ *  equal another); and it is the only one that draws: no later frame makes a canvas call (one paint, never staged). */
 function same(a, b) {
-  const shown = frames()
-  const of = (lo, hi) => picture(new Map([...shown].filter(([id]) => id >= lo && id < hi)), lo)
-  const x = of(a.first, b.first)
-  const y = of(b.first, Infinity)
+  const each = framesEach()
+  const of = (by, lo, hi) => picture(new Map([...by].filter(([id]) => id >= lo && id < hi)), lo)
+  const x = each.map((by) => of(by, a.first, b.first))
+  const y = each.map((by) => of(by, b.first, Infinity))
   expect(x.length).toBeGreaterThan(0)
+  expect(x[0].length).toBeGreaterThan(0)
   expect(x).toEqual(y)
+  expect(x.slice(1).map((f) => f.length)).toEqual(x.slice(1).map(() => 0))
 }
 
 // a narrow view (factor 1) and the two wide ones a range press frames (6,000 bars: factor 4; 7,800 bars: factor 8)
@@ -155,7 +182,7 @@ describe('a prepared range press draws what an unprepared one draws, from what w
 
   it('P1 the press frames the prepared level: the same picture, the prepared items taken, nothing built in the draw', () => {
     const { a, b } = pair()
-    expect(a.prepare(...WIDE)).toBe(4)
+    expect(a.prepare(...WIDE)).toBe(5)
     const items = a.all.map((s) => [...paneView(s).uctK.values()][0])
     expect(items.every((x) => Array.isArray(x) && x.length > 0)).toBe(true)
     a.view(...WIDE); b.view(...WIDE)
@@ -165,16 +192,48 @@ describe('a prepared range press draws what an unprepared one draws, from what w
     b.all.forEach((s, i) => expect(paneView(s).bg).not.toBe(items[i]))
   })
 
-  it('P2 back to the level it left: the kept items are taken again, the same picture', () => {
+  it('P2 back to a conflated level it left: the kept items are taken again, the same picture; factor 1 is never kept', () => {
     const { a, b } = pair()
     a.prepare(...WIDE)
     a.view(...WIDE); b.view(...WIDE)
     same(a, b)
-    const narrowItems = a.all.map((s) => paneView(s).uctK.get(1))
-    expect(narrowItems.every((x) => Array.isArray(x))).toBe(true)
+    // (F4) the factor-1 level it left (one item per row) is not kept
+    for (const s of a.all) expect(paneView(s).uctK.has(1)).toBe(false)
+    a.prepare(...WIDER)
+    a.view(...WIDER); b.view(...WIDER)
+    same(a, b)
+    const wideItems = a.all.map((s) => paneView(s).uctK.get(4))
+    expect(wideItems.every((x) => Array.isArray(x))).toBe(true)
+    a.view(...WIDE); b.view(...WIDE)
+    same(a, b)
+    a.all.forEach((s, i) => expect(paneView(s).bg).toBe(wideItems[i]))
+    // back to factor 1: rebuilt, the same picture
     a.view(...NARROW); b.view(...NARROW)
     same(a, b)
-    a.all.forEach((s, i) => expect(paneView(s).bg).toBe(narrowItems[i]))
+    for (const s of a.all) expect(paneView(s).uctK.has(1)).toBe(false)
+  })
+
+  it('P2b a level over 20,000 items is not kept, prepared or left', () => {
+    const big = 48000
+    const a = rig(); a.load(rows(big)); a.view(big - 300, big + 3); a.draw()
+    const b = rig(); b.load(rows(big)); b.view(big - 300, big + 3); b.draw()
+    // 46,000 bars over the plot: a high factor, few items (kept); bar spacing 0.4: factor 2 = 24,000 items (over the cap)
+    a.prepare(big - 46000, big + 3)
+    for (const s of a.all) expect([...paneView(s).uctK.values()].every((x) => x.length <= 20000)).toBe(true)
+    const f2 = (bs) => a.chart.timeScale().width() / bs
+    const two = [big - Math.round(f2(0.4)), big + 3]   // bar spacing 0.4: factor 2
+    a.prepare(...two)
+    for (const s of a.all) expect([...paneView(s).uctK.values()].every((x) => x.length <= 20000)).toBe(true)
+    a.view(...two); b.view(...two)
+    same(a, b)
+    expect(a.chart.timeScale().options().barSpacing).toBeCloseTo(0.4, 2)
+    expect(paneView(a.candles).bg.length).toBe(big / 2)   // (control: the level drawn IS over the cap)
+    // a level drawn that was neither kept nor prepared is built without dropping the prepared one
+    for (const s of a.all) expect(paneView(s).uctK.has(8)).toBe(true)
+    a.view(big - 46000, big + 3); b.view(big - 46000, big + 3)
+    same(a, b)
+    for (const s of a.all) expect([...paneView(s).uctK.values()].every((x) => x.length <= 20000)).toBe(true)
+    expect(a.all.some((s) => [...paneView(s).uctK.keys()].includes(2))).toBe(false)
   })
 
   it('P3 new rows between the preparation and the press: the level is dropped and rebuilt from the new rows', () => {
@@ -246,7 +305,7 @@ describe('a prepared range press draws what an unprepared one draws, from what w
     const { a, b } = pair()
     a.load(rows(N, 9)); b.load(rows(N, 9))
     a.prepare(...WIDE)
-    expect(kept(a)).toEqual([0, 0, 0, 0])
+    expect(kept(a)).toEqual([0, 0, 0, 0, 0])
     a.view(...WIDE); b.view(...WIDE)
     same(a, b)
     for (const r of [a, b]) r.ma1.applyOptions({ color: '#00ff00' })
@@ -256,9 +315,37 @@ describe('a prepared range press draws what an unprepared one draws, from what w
     same(a, b)
   })
 
+  it('P9 a historical correction between the preparation and the press: drawn as the unprepared chart (edit D)', () => {
+    for (const k of [N - 2, N - 40]) {
+      const { a, b } = pair()
+      a.prepare(...WIDE)
+      const r = rows(N)[k]
+      const fix = { ...r, close: r.close + 9, high: r.high + 9, low: r.low - 3 }
+      for (const c of [a, b]) { c.candles.update(fix, true); c.vol.update({ time: r.time, value: 99999, color: '#ffeb3b' }, true) }
+      a.view(...WIDE); b.view(...WIDE)
+      same(a, b)
+      // and a revisit: a level drawn BEFORE the correction (narrow, then wide, a correction, narrow, wide again)
+      const c = rig(); c.load(rows(N)); c.view(...WIDE); c.draw(); c.view(...NARROW); c.draw()
+      const ref = rig(); ref.load(rows(N)); ref.view(...NARROW); ref.draw()
+      for (const x of [c, ref]) x.candles.update(fix, true)
+      c.view(...WIDE); ref.view(...WIDE)
+      // ref drew WIDE only after the correction: the engine merged the corrected rows
+      same(c, ref)
+      // and while zoomed out (edit 14's case): a correction at the level drawn now, against a chart that never merged it
+      const fix2 = { ...fix, close: fix.close - 20, low: fix.low - 20 }
+      const ref2 = rig(); ref2.load(rows(N)); ref2.view(...NARROW); ref2.draw()
+      c.candles.update(fix2, true)
+      for (const u of [fix, fix2]) ref2.candles.update(u, true)
+      // (both moved one bar, at the same level, so both draw every canvas: an update alone redraws fewer of them)
+      const MOVED = [WIDE[0] - 1, WIDE[1] - 1]
+      c.view(...MOVED); ref2.view(...MOVED)
+      same(c, ref2)
+    }
+  })
+
   it('a bar spacing at no conflation level prepares nothing, and the chart draws as the unprepared one', () => {
     const { a, b } = pair()
-    expect(a.prepare(N - 100, N + 3)).toBe(4)   // (4 series asked)
+    expect(a.prepare(N - 100, N + 3)).toBe(5)   // (5 series asked)
     for (const s of a.all) expect(paneView(s).uctK.size).toBe(0)
     a.view(N - 100, N + 3); b.view(N - 100, N + 3)
     same(a, b)
@@ -326,6 +413,9 @@ describe('a logical range applied in the call (setVisibleLogicalRangeNow) draws 
     same(a, b)
     expect(state(a)).toEqual(state(b))
   })
+  // N3 runs the render window (chart/windowedChart.js) over the PATCHED build: vitest's own library has no edit E, so
+  // StockChart's setRangeNow falls back there and nothing else can see E lost, or the facade's arm sending the call to
+  // the queued `setVisibleLogicalRange` (a merge that keeps another branch's line): either fails the "at once" below.
   it('N3 the render window passes it on, translated, and a library without it has none', () => {
     localStorage.removeItem(RENDER_WINDOW_OFF_KEY)
     const make = (lib) => {

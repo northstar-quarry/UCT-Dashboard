@@ -514,7 +514,10 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         case 'setVisibleLogicalRangeNow': return (r) => {
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
-          return raw[prop](r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          // (both names call the library's own; a listener told of the asked view goes after this call, for BOTH names:
+          // `const out = raw[prop](...); <tell>(r); return out`. Rail: chartLibraryPrepareConflation N3, on the patched build)
+          const out = raw[prop](r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          return out
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
         case 'scrollToPosition': return (...a) => { dropEnd(); return raw.scrollToPosition(...a) }
