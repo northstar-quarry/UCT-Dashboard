@@ -5621,9 +5621,21 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     && perRunVersion(node.tok)
   /** ⭐ Calls no lane of ours held at all, so they are the run's wherever they are written: `ta.variance`, `ta.mode`, the
    *  running `ta.max(x)` / `ta.min(x)`, and `ta.stdev(x, n, false)`. */
+  /** ⭐ ENGINE 159 — the factor of a Supertrend the columnar band is built from: a number, a setting, or a name for one. `factor + 0.1` and a factor
+   *  each bar gives (the reference: `series int/float`) are the run's. */
+  const plainFactor = (n, d = 0) => {
+    if (!n || typeof n !== 'object' || d > 16) return false
+    if (n.type === 'name') { const b = env.get(n.name); return !!b && b.kind === 'expr' && plainFactor(b.node, d + 1) }
+    return n.type === 'number' || (n.type === 'call' && /^input(\.|$)/.test(String(n.name)) && !isUserFn(n.name))
+  }
+  /** …and a percentile over more bars than the columnar lane's budget for one (`960`), by a length written out */
+  const RANK_OVER = 950
   const perRunAlone = (node) => {
     if (node.type !== 'call' || fnByName.has(node.name) || deferredFnRefusals.has(node.name) || !perRunVersion(node.tok)) return false
     const key = perRunKey(node)
+    const arg = (i) => { const a = (node.args || [])[i]; return a && a.value !== undefined && !a.type ? a.value : a }
+    if ((key === 'supertrendvalue' || key === 'supertrenddirection') && (node.args || []).length === 2 && !node.args.some((a) => a && a.name)) return !plainFactor(arg(0))
+    if (/^ta\.percentile_/.test(key) && (node.args || []).length === 3 && !node.args.some((a) => a && a.name)) return !!arg(1) && arg(1).type === 'number' && Number(arg(1).value) > RANK_OVER
     return key === 'ta.variance' || key === 'ta.mode' || ((key === 'ta.max' || key === 'ta.min') && (node.args || []).length === 1)
       || (key === 'ta.stdev' && (node.args || []).length === 3)
       // (the columnar table holds the money flow of `hlc3` only)

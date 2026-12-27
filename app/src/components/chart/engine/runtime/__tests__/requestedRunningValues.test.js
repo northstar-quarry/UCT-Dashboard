@@ -137,3 +137,28 @@ describe("a library's function written twice, by its number of parameters", () =
     sameAs(`import tester/over/1 as o\n${A}plot(o.h(a, 3))`, 'plot((close + 5) * 10 + close * 3 + 5)')
   })
 })
+
+describe('written another way', () => {
+  it('a line that goes on with a member of what stands above it', () => {
+    const T = 'type T\n    float p = 1.0\nmethod up(T t, float k) =>\n    t.p := t.p * k\n    t\n'
+    sameAs(`${T}x = T.new(close)\n     .up(4)\n     .up(0.5)\ny = x\n     .up(3)\nz = (x\n    .p) + 1\nplot(z)`, 'plot(close * 6 + 1)')
+  })
+  it.each([['at the margin', 'x = close\n.foo\nplot(x)'], ['at the edge of a block', 'type T\n    float p = 1.0\nq = T.new(close)\nx = 0.0\nif close > open\n    x := q\n    .p\nplot(x)']])('is refused %s', (_, body) => {
+    expect(run(body).ok).toBe(false)
+  })
+  it('an offset put together of numbers, and the whole day as a session', () => {
+    sameAs('plot(ta.linreg(close, 5, 0 + 1))', 'plot(ta.linreg(close, 5, 1))')
+    sameAs('plot(na(time(timeframe.period, "24x7")) ? 0 : close)', 'plot(close)')
+  })
+  it('the factor of a Supertrend, worked out from a setting', () => {
+    const of = (f) => `[a, b] = ta.supertrend(${f}, 10)\nplot(a)\nplot(b)`
+    sameAs(`k = input.float(3.0)\n${of('k + 0.5')}`, of('3.5'))
+  })
+  it('a percentile over a thousand bars', () => {
+    const LONG = walk(11, 1100)
+    const [r, w] = ['ta.percentile_nearest_rank(d, 1000, 100)', 'ta.highest(d, 1000)'].map((e) => paste(`//@version=6\nindicator("a")\nd = close - open\nplot(${e})\n`, { bars: LONG }))
+    expect(r.ok, r.reason).toBe(true)
+    close(Array.from(r.plots[0]).slice(-100), Array.from(w.plots[0]).slice(-100))
+    expect(Number.isFinite(r.plots[0][1099])).toBe(true)
+  })
+})

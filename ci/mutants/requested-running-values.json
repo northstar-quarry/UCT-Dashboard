@@ -136,6 +136,60 @@
       "to": "next) || v",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "a call of another library"
+    },
+    {
+      "id": "RV17",
+      "mutant": "a line that starts with a dot is no continuation",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      const closes = prev && (prev.line === line || wrapped)\n",
+      "to": "      const closes = prev && prev.line === line\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a member of what stands above it"
+    },
+    {
+      "id": "RV18",
+      "mutant": "a line of a block is glued to the one above it",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "&& (margin.replace(/\\t/g, '    ').length % 4 !== 0\n",
+      "to": "&& (true\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "at the edge of a block"
+    },
+    {
+      "id": "RV19",
+      "mutant": "an offset put together is no number",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "        if (offArg && offArg.type !== 'num' && Number.isFinite(off)) built[2] = cNum(off)\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "an offset put together"
+    },
+    {
+      "id": "RV20",
+      "mutant": "the whole day is no session",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "=== '24x7' ? '0000-0000:1234567'",
+      "to": "=== '' ? '0000-0000:1234567'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "an offset put together"
+    },
+    {
+      "id": "RV21",
+      "mutant": "a computed factor is asked of the columnar band",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!node.args.some((a) => a && a.name)) return !plainFactor(arg(0))\n",
+      "to": "!node.args.some((a) => a && a.name)) return false\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "the factor of a Supertrend"
+    },
+    {
+      "id": "RV22",
+      "mutant": "a long percentile is asked of the columnar lane",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "  const RANK_OVER = 950\n",
+      "to": "  const RANK_OVER = 1e9\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "over a thousand bars"
     }
   ]
 }

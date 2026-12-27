@@ -4053,6 +4053,8 @@ export function lexPine(src) {
     // ⛔⛔ IT IS A POSTFIX, AND THE PRECEDING TOKEN IS THE WHOLE TEST. Lexing a
     // bare `.` as punctuation everywhere would break the two neighbouring rules
     // this lexer already pays for:
+    //   · (⭐ ENGINE 159 — but for a line that STARTS with the dot, further in than the margin: `Block.new()` / `     .filter(blocks)` is
+    //     Pine's own continuation line, and a line that starts with a dot is nothing else)
     //   · `x\n.foo` MUST still refuse at the dot. A newline never joins a member
     //     to a receiver — joining one would invent a name the author never wrote,
     //     and `x` + `.foo` are two complete statements at the same indent.
@@ -4068,7 +4070,18 @@ export function lexPine(src) {
     // silently address the wrong object.
     if (ch === '.') {
       const prev = tokens[tokens.length - 1]
-      const closes = prev && prev.line === line
+      // (a line of a block stands at a multiple of four, a continuation never does, but inside a bracket)
+      const margin = text.slice(lineStart, i)
+      const wrapped = !!prev && prev.line < line && /^[ \t]+$/.test(margin) && (margin.replace(/\t/g, '    ').length % 4 !== 0
+        || tokens.reduce((n, x) => (x.kind !== 'punct' ? n : /^[([]$/.test(x.value) ? n + 1 : /^[)\]]$/.test(x.value) ? n - 1 : n), 0) > 0)
+      if (wrapped && prev.kind === 'ident' && !prev.member && prev.value !== 'in' && IDENT_START.test(text[i + 1] || '')) {
+        let j = i + 1
+        while (j < text.length && IDENT_PART.test(text[j])) j += 1
+        tokens[tokens.length - 1] = { ...prev, value: prev.value + text.slice(i, j) }
+        i = j
+        continue
+      }
+      const closes = prev && (prev.line === line || wrapped)
         && ((prev.kind === 'punct' && (prev.value === ')' || prev.value === ']'))
           // (engine 135) `"text".kind()`: written text is a value too (`hist-check-36`)
           || prev.kind === 'string' || (prev.kind === 'ident' && prev.member === true))
@@ -16194,7 +16207,8 @@ export class Resolver {
       throw no('the session has to be text this translation can read before the '
         + 'first bar — a literal like `"0930-1600"`, an input\'s default, or those joined with `+`')
     }
-    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(spec).trim())
+    // ⭐ ENGINE 159 — `"24x7"`: the whole day, every day
+    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(spec).trim() === '24x7' ? '0000-0000:1234567' : String(spec).trim())
     const windows = (halves ? halves[1].split(',') : []).map((one) => /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(one.trim()))
     if (!windows.length || windows.some((w) => !w)) {
       throw no(`\`"${spec}"\` is not a session read here — windows of \`HHMM-HHMM\` with a comma between them, `
@@ -19097,7 +19111,8 @@ export class Resolver {
         const offArg = built[2]
         const n = nArg && nArg.type === 'num' ? Number(nArg.value) : NaN
         const off = offArg === undefined ? 0
-          : (offArg && offArg.type === 'num' ? Number(offArg.value) : NaN)
+          : (offArg && offArg.type === 'num' ? Number(offArg.value) : offArg && !declaredInputNames(offArg).size ? constantValueOf(offArg) ?? NaN : NaN)   // (engine 159: `0+1` is 1)
+        if (offArg && offArg.type !== 'num' && Number.isFinite(off)) built[2] = cNum(off)
         if (built.length < 2 || !Number.isInteger(n) || n < 2) {
           throw new PineRefusal('pine:arity',
             `\`${pineName}\` fits a line through a window of bars, so it needs a `
