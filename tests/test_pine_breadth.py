@@ -94,6 +94,10 @@ def test_a_volume_or_average_name_reads_the_series_uct_holds(monkeypatch):
     monkeypatch.setattr(bh, "daily", lambda sid: tuple(zip(*held[sid])) if sid in held else ([], []))
     assert [r["c"] for r in pb.fetch_rows("nyse", "up_volume")] == [5.0, 9.0]
     assert [(r["d"], r["c"]) for r in pb.fetch_rows("nyse", "net_volume")] == [("2026-12-23", 5.0)]
+    # `INDEX:NVLU` is quoted in millions of shares
+    held["NYSE:UVOL"] = [("2026-12-23", 1_266_354_321.0)]
+    assert pb.fetch_rows(*pb.SPELLINGS["USI:NVLU"]) == [{"d": "2026-12-23", "o": None, "h": None, "l": None, "c": 1266.35}]
+    assert pb.definition("nyse", "up_volume_m").endswith("In millions of shares.")
     assert pb.fetch_rows("sp500", "above_50") == [{"d": "2026-12-23", "o": None, "h": None, "l": None, "c": 61.5}]
     asked = []
     bars = [{"t": "2026-12-22", "o": 1, "h": 3, "l": 1, "c": 2, "ohlc": 1}, {"t": "2026-12-23", "o": 2, "h": 2, "l": 2, "c": 2},

@@ -117,6 +117,9 @@ export const BREADTH_SPELLINGS = Object.freeze({
   DVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'down_volume', what: 'down volume', closeOnly: true }),
   TVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'total_volume', what: 'total volume', closeOnly: true }),
   VOLD: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'net_volume', what: 'up volume less down volume', closeOnly: true }),
+  // `INDEX:NVLU` / `INDEX:NVLD` are quoted in millions of shares (hist-check-907)
+  NVLU: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'up_volume_m', what: 'up volume, in millions', closeOnly: true }),
+  NVLD: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'down_volume_m', what: 'down volume, in millions', closeOnly: true }),
   UVOLQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'up_volume', what: 'up volume', closeOnly: true }),
   DVOLQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'down_volume', what: 'down volume', closeOnly: true }),
   TVOLQ: Object.freeze({ exchange: 'Nasdaq', universe: 'nasdaq', metric: 'total_volume', what: 'total volume', closeOnly: true }),
@@ -167,9 +170,9 @@ export const BREADTH_NAMES = Object.freeze({
   'UNCH.NQ': 'UNCH.NQ', 'INDEX:UNCQ': 'UNCH.NQ', 'INDEX:ADDQ': 'ADDQ',
   'INDEX:HIGN': 'HIGN', 'INDEX:MAHN': 'HIGN', 'INDEX:LOWN': 'LOWN', 'INDEX:MALN': 'LOWN',
   'INDEX:HIGQ': 'HIGQ', 'INDEX:MAHQ': 'HIGQ', 'INDEX:LOWQ': 'LOWQ', 'INDEX:MALQ': 'LOWQ',
-  // ⛔ a bare `DVOL` is a US listed fund, and is that fund
+  // ⛔ a bare `DVOL` is a crypto volatility index on TradingView (77.73 where NYSE down volume read 329,473,126, hist-check-904)
   'INDEX:SBTW': 'SBTW', 'INDEX:SETW': 'SETW', 'INDEX:SFTW': 'SFTW', 'INDEX:SITW': 'SITW', 'INDEX:SKTW': 'SKTW', 'INDEX:SLTW': 'SLTW', 'INDEX:SPTW': 'SPTW', 'INDEX:SSTW': 'SSTW', 'INDEX:SUTW': 'SUTW', 'INDEX:SVTW': 'SVTW', 'INDEX:SYTW': 'SYTW',
-  'INDEX:NYHL': 'NYHL', 'UVOL': 'UVOL', 'INDEX:NVLU': 'UVOL', 'INDEX:NVLD': 'DVOL', 'TVOL': 'TVOL', 'VOLD': 'VOLD', 'UVOLQ': 'UVOLQ', 'DVOLQ': 'DVOLQ', 'TVOLQ': 'TVOLQ', 'VOLDQ': 'VOLDQ', 'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ', 'UPVOL.US': 'UPVOL.US', 'DNVOL.US': 'DNVOL.US', 'ADVN.US': 'ADVN.US', 'DECL.US': 'DECL.US',
+  'INDEX:NYHL': 'NYHL', 'UVOL': 'UVOL', 'INDEX:NVLU': 'NVLU', 'INDEX:NVLD': 'NVLD', 'TVOL': 'TVOL', 'VOLD': 'VOLD', 'UVOLQ': 'UVOLQ', 'DVOLQ': 'DVOLQ', 'TVOLQ': 'TVOLQ', 'VOLDQ': 'VOLDQ', 'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ', 'UPVOL.US': 'UPVOL.US', 'DNVOL.US': 'DNVOL.US', 'ADVN.US': 'ADVN.US', 'DECL.US': 'DECL.US',
   'S5FD': 'S5FD', 'INDEX:S5FD': 'S5FD', 'S5TW': 'S5TW', 'INDEX:S5TW': 'S5TW', 'S5FI': 'S5FI', 'INDEX:S5FI': 'S5FI', 'S5OH': 'S5OH', 'INDEX:S5OH': 'S5OH', 'S5OF': 'S5OF', 'INDEX:S5OF': 'S5OF', 'S5TH': 'S5TH', 'INDEX:S5TH': 'S5TH',
   'NDFD': 'NDFD', 'INDEX:NDFD': 'NDFD', 'NDTW': 'NDTW', 'INDEX:NDTW': 'NDTW', 'NDFI': 'NDFI', 'INDEX:NDFI': 'NDFI', 'NDOH': 'NDOH', 'INDEX:NDOH': 'NDOH', 'NDOF': 'NDOF', 'INDEX:NDOF': 'NDOF', 'NDTH': 'NDTH', 'INDEX:NDTH': 'NDTH',
   'DIFD': 'DIFD', 'INDEX:DIFD': 'DIFD', 'DITW': 'DITW', 'INDEX:DITW': 'DITW', 'DIFI': 'DIFI', 'INDEX:DIFI': 'DIFI', 'DIOH': 'DIOH', 'INDEX:DIOH': 'DIOH', 'DIOF': 'DIOF', 'INDEX:DIOF': 'DIOF', 'DITH': 'DITH', 'INDEX:DITH': 'DITH',
@@ -301,7 +304,17 @@ const METRIC_SAID = Object.freeze({ add: 'that closed up, less the count that cl
   unchanged: 'that closed unchanged',
   net_new_highs: 'that traded above their 52-week high, less the count that traded below their 52-week low', new_52w_highs: 'that traded above their 52-week high', new_52w_lows: 'that traded below their 52-week low' })
 const VOLUME_SAID = Object.freeze({ up_volume: 'that closed up', down_volume: 'that closed down', total_volume: 'in all',
-  net_volume: 'that closed up, less the shares of those that closed down' })
+  net_volume: 'that closed up, less the shares of those that closed down', up_volume_m: 'that closed up, in millions',
+  down_volume_m: 'that closed down, in millions' })
+/** What a name was measured to be beside our series (hist-check-904 to -907, 693 sessions from 2024-03-21). */
+const NEAR = ' Over the 693 sessions measured the two were typically within 1% of each other.'
+const NOT_HIGHS_LESS_LOWS = ' On TradingView this name holds a figure that does not follow the new highs and lows of its own exchange names, so what '
+  + 'the script draws there differs.'
+const NAME_MEASURED = Object.freeze({ ADVN: NEAR, 'INDEX:ADVN': NEAR, DECN: NEAR, 'INDEX:DECN': NEAR, 'INDEX:ADDN': NEAR,
+  NYHL: NOT_HIGHS_LESS_LOWS, 'INDEX:NYHL': NOT_HIGHS_LESS_LOWS })
+/** NYSE volume: ours is every exchange's trades in those stocks, the exchange's own names count its own floor's. */
+const NYSE_TAPE = ' UCT counts the shares traded on every exchange, and TradingView\'s NYSE figure only those traded on the NYSE itself, about a '
+  + 'quarter as many; the share of the volume that went up reads nearly the same in both.'
 const PUT_CALL_SAID = Object.freeze({ total_put_call: 'all options (index, fund and stock)', stock_fund_put_call: 'stock and fund options',
   index_put_call: 'index options' })
 const ABOVE_WHOSE = Object.freeze({ 'S&P 500': 'the S&P 500\'s members that day', 'Nasdaq-100': 'the Nasdaq-100\'s members that day',
@@ -327,7 +340,7 @@ export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
   if (spec && VOLUME_SAID[spec.metric]) {
     return `This script reads \`${said}\`. It uses ${BREADTH_DATA_WORDS}: the shares traded that session in ${spec.exchange}-listed `
       + `operating companies (common stock and ADRs) ${VOLUME_SAID[spec.metric]}, where the exchange's figure also holds preferreds, `
-      + `funds and other issues, so the values differ from TradingView's on every bar.${CLOSE_ONLY(spec, said)}`
+      + `funds and other issues, so the values differ from TradingView's on every bar.${spec.exchange === 'NYSE' && !spec.metric.endsWith('_m') ? NYSE_TAPE : ''}${CLOSE_ONLY(spec, said)}`
   }
   const what = spec ? `the session's count of ${spec.exchange}-listed operating companies (common stock and ADRs) `
     + `${METRIC_SAID[spec.metric]}` : 'UCT\'s own breadth count'
@@ -341,7 +354,7 @@ export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
     : ' UCT counts operating companies only; the exchange counts every listed issue, so this figure differs by about '
       + `${gap.medianIssues.toLocaleString('en-US')} issues (${gap.medianPct}%)${since}.`
   return `This script reads \`${said}\`. It uses ${BREADTH_DATA_WORDS}: ${what}, where the exchange's count also holds `
-    + `preferreds, funds and other issues, so the values differ from TradingView's on every bar.${sized}`
+    + `preferreds, funds and other issues, so the values differ from TradingView's on every bar.${sized}${NAME_MEASURED[said] || ''}`
     + `${CLOSE_ONLY(spec, said)}`
 }
 

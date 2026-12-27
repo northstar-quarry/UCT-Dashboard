@@ -162,7 +162,17 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     expect(breadthSourceNote('PCCI')).toMatch(/for index options, one value/)
     for (const t of ['PCC', 'PCCE', 'PCCI']) expect(spellingUnservable(`USI:${t}`), t).toBeFalsy()
     expect(breadthNamed('', 'DVOL'), 'a listed fund').toBe(null)
-    expect(breadthNamed('INDEX', 'NVLD')).toBe('DVOL')
+    expect(breadthNamed('INDEX', 'NVLD')).toBe('NVLD')
+  })
+
+  it('⭐ (measured 2026-12-27) a name says how TradingView\'s own figure sits beside ours, and one quoted in millions is in millions', () => {
+    expect(BREADTH_SPELLINGS.NVLU.metric).toBe('up_volume_m')
+    expect(breadthSourceNote('NVLU', 'INDEX')).toMatch(/that closed up, in millions,/)
+    expect(breadthSourceNote('UVOL')).toMatch(/only those traded on the NYSE itself, about a quarter as many/)
+    for (const [t, v] of [['UVOLQ', 'USI'], ['UPVOL.US', 'USI'], ['NVLU', 'INDEX']]) expect(breadthSourceNote(t, v), t).not.toMatch(/a quarter as many/)
+    expect(breadthSourceNote('ADVN', 'INDEX')).toMatch(/typically within 1% of each other/)
+    expect(breadthSourceNote('ADVN.NY')).not.toMatch(/within 1%/)
+    expect(breadthSourceNote('NYHL', 'INDEX')).toMatch(/does not follow the new highs and lows/)
   })
 
   it('⭐ (owner 2026-12-26) a name our own series stands in for reads that series: bare, under INDEX, in one string or two', () => {

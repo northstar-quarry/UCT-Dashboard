@@ -62,7 +62,7 @@ def test_the_breadth_rows_name_b1s_door_and_are_pending():
 
 def test_new_highs_and_lows_are_our_own_series():
     assert pb.resolve("USI:HIGN")["metric"] == "new_52w_highs" and pb.resolve("USI:LOWQ")["universe"] == "nasdaq"
-    assert all(m in pb.WHAT or m in pb._VOLUME or m in pb._PUT_CALL or m.startswith("above_") for _, m in pb.SPELLINGS.values())
+    assert all(m in pb.WHAT or m in pb._VOLUME or m in pb._PUT_CALL or m in pb._MILLIONS or m.startswith("above_") for _, m in pb.SPELLINGS.values())
     assert all(WITNESSES["rows"][k].get("ruled") for k in ("USI:HIGN", "USI:LOWN", "USI:HIGQ", "USI:LOWQ", "USI:ADV"))
 
 

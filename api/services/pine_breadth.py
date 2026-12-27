@@ -90,6 +90,8 @@ SPELLINGS = {
     "USI:DVOL": ("nyse", "down_volume"),
     "USI:TVOL": ("nyse", "total_volume"),
     "USI:VOLD": ("nyse", "net_volume"),
+    "USI:NVLU": ("nyse", "up_volume_m"),
+    "USI:NVLD": ("nyse", "down_volume_m"),
     "USI:UVOLQ": ("nasdaq", "up_volume"),
     "USI:DVOLQ": ("nasdaq", "down_volume"),
     "USI:TVOLQ": ("nasdaq", "total_volume"),
@@ -143,7 +145,13 @@ _VOLUME = {"up_volume": "stocks that closed up", "down_volume": "stocks that clo
            "net_volume": "stocks that closed up, less the shares of those that closed down"}
 
 
+#: `INDEX:NVLU` / `INDEX:NVLD` are quoted in millions of shares, two decimals (hist-check-907)
+_MILLIONS = {"up_volume_m": "up_volume", "down_volume_m": "down_volume"}
+
+
 def definition(universe: str, metric: str) -> str:
+    if metric in _MILLIONS:
+        return definition(universe, _MILLIONS[metric]) + " In millions of shares."
     if metric in _PUT_CALL:
         return f"The put/call ratio Cboe publishes for {_PUT_CALL[metric][1]}, one value for each session."
     exch = EXCHANGES[universe]
@@ -256,6 +264,8 @@ def _series_rows(sid: str) -> list:
 def fetch_rows(universe: str, metric: str) -> list:
     """[{d, o, h, l, c}] by session date, oldest first. `add` = advancing - declining, OHLC from the closes only (a
     difference of two intraday ranges is not a range), so o = h = l = c."""
+    if metric in _MILLIONS:
+        return [{**r, "c": round(r["c"] / 1e6, 2)} for r in fetch_rows(universe, _MILLIONS[metric])]
     if metric == "net_volume":
         up = {r["d"]: r["c"] for r in _series_rows(series_of(universe, "up_volume"))}
         rows = [{**r, "c": up[r["d"]] - r["c"]} for r in _series_rows(series_of(universe, "down_volume")) if r["d"] in up]

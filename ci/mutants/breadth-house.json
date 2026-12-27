@@ -163,6 +163,24 @@
       "to": "if c and k else []",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k older_runner",
       "expectRed": "older_runner"
+    },
+    {
+      "id": "BH19",
+      "mutant": "a name quoted in millions reads plain shares",
+      "file": "api/services/pine_breadth.py",
+      "from": "round(r[\"c\"] / 1e6, 2)",
+      "to": "r[\"c\"]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k volume_or_average",
+      "expectRed": "volume_or_average"
+    },
+    {
+      "id": "BH20",
+      "mutant": "every volume figure is said to be the NYSE floor's quarter",
+      "file": "app/src/components/chart/engine/pineBreadth.js",
+      "from": "spec.exchange === 'NYSE' && !spec.metric.endsWith('_m') ? NYSE_TAPE : ''",
+      "to": "NYSE_TAPE",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "sits beside ours"
     }
   ]
 }
