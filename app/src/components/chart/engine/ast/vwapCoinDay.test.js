@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest'
 import { interpret } from './interpret'
 import { clockFactsOf } from '../clockMemo'
+import { headlessContextOf } from '../headlessCompute'
 import { computeVWAP } from '../../indicators'
 
 const D0 = 1794873600                             // 2026-11-17 00:00 UTC, 19:00 the evening before in New York
@@ -18,6 +19,10 @@ describe('the day a formula\'s vwap() starts over', () => {
     expect(on('NVDA', CALLS[name])).toEqual(line(price, false))
     expect(on('BTCUSD', CALLS[name])[6]).toBeCloseTo(name === 'vwapOf' ? 17 : (18 + 15 + 17) / 3, 10)
     expect(on('NVDA', CALLS[name])[6]).not.toBeCloseTo(on('BTCUSD', CALLS[name])[6], 2)
+  })
+  it('the server\'s own run of a script has it too (its context names a ticker, not `sym`)', () => {
+    const day = (ticker) => clockFactsOf(headlessContextOf({}, { symbol: { ticker } })).utcDay
+    expect([day('BTCUSD'), day('NVDA'), clockFactsOf(headlessContextOf({}, {})).utcDay]).toEqual([true, undefined, undefined])
   })
   it('the fact is handed on by whoever spreads it again (a script\'s drawings read options, not a symbol)', () => {
     expect([clockFactsOf({ sym: 'BTCUSD' }), clockFactsOf(clockFactsOf({ sym: 'BTCUSD' })), clockFactsOf({ sym: 'NVDA' })])

@@ -16,7 +16,7 @@
 // column's options over NEW bars (`runtime/runtimeColumns.js::columnsOver`): an array handed in would be the old
 // bars' clock there, and this is asked for the bars it is handed.
 import { computeClock, momentMsOf, CLOCK_NOW } from '../indicators.js'
-import { isPairShaped } from '../../../lib/pairShape.js'
+import { isPairShaped } from './coinSymbol.js'
 
 /** What a context or an options object says of the chart's clock beside `newestBarIsForming`, each only where it is said: its
  *  newest bar closed without its evening confirmation yet (`newestBarUnconfirmed: true`), and the moment the chart is
