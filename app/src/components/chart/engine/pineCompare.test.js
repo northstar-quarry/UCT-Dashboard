@@ -47,8 +47,9 @@ describe('the authority is one declaration the server can read', () => {
     expect(src.match(/^export const PINE_EQ_EPSILON = ([0-9.e+-]+)$/m)?.[1]).toBe(String(PINE_EQ_EPSILON))
     expect(src.match(/^export const PINE_EQ_INCLUSIVE = (true|false)$/m)?.[1]).toBe(String(PINE_EQ_INCLUSIVE))
   })
-  it('equality is exact first: Infinity == Infinity, and `na` falsifies all six', () => {
-    expect(pineEq(Infinity, Infinity)).toBe(true)
+  it('equality is exact first, two infinite values are not equal (`hist-check-961` to `-963`), and `na` falsifies all six', () => {
+    expect(pineEq(Infinity, Infinity)).toBe(false)
+    expect(pineEq(-Infinity, -Infinity)).toBe(false)
     expect(pineEq(-Infinity, Infinity)).toBe(false)
     for (const op of ['>', '<', '>=', '<=', '==', '!=']) {
       expect(PINE_CMP[op](NaN, NaN)).toBe(0)

@@ -72,10 +72,11 @@ def test_q_fcmp_vectors(v):
         assert P.PINE_CMP["=="](a, b) == v["eq"]
 
 
-def test_na_falsifies_all_six_and_infinity_equals_itself():
+def test_na_falsifies_all_six_and_two_infinite_values_are_not_equal():
     for op, f in P.PINE_CMP.items():
         assert f(NAN, NAN) == 0.0 and f(NAN, 1.0) == 0.0 and f(1.0, NAN) == 0.0, op
-    assert P.pine_eq(math.inf, math.inf) and not P.pine_eq(-math.inf, math.inf)
+    # hist-check-961 to -963: `x == x` and `x >= y` are false with both `close / 0`
+    assert not P.pine_eq(math.inf, math.inf) and not P.pine_eq(-math.inf, -math.inf) and not P.pine_eq(-math.inf, math.inf)
     assert P.pine_compare_ambiguous(0.0, 1e-10) and not P.pine_compare_ambiguous(0.0, 1.0000000000000002e-10)
     assert not P.pine_compare_ambiguous("a", "a") and not P.pine_compare_ambiguous(True, 1)
 

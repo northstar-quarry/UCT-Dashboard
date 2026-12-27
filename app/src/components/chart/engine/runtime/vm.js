@@ -23,7 +23,7 @@
 // screener pass over 5,000 symbols cannot let symbol 4,000 inherit 3,999's spend.
 
 import { COND_KERNELS } from './condHistory.js'
-import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
+import { BINARY, UNARY, TERNARY, POINTWISE_PINE, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
 import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, BARS_AFTER_AT, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
@@ -95,7 +95,7 @@ const LT = PINE_CMP['<'], GT = PINE_CMP['>'], LE = PINE_CMP['<='], GE = PINE_CMP
 const EQ = PINE_CMP['=='], NE = PINE_CMP['!=']
 const AND = BINARY['&&'], OR = BINARY['||']
 const NOT = UNARY['!'], NEG = UNARY['u-']
-const PW = POINTWISE_FOR_PARITY
+const PW = POINTWISE_PINE
 
 export class VmError extends Error {
   constructor(message) { super(message); this.name = 'VmError' }
@@ -1326,10 +1326,8 @@ export function execute(program, ctx, limits, opts) {
             throw new VmError(`pc ${pc - 1}: \`${plan.name}\`[${n}] reaches past its ring of depth ${plan.depth} `
               + '— the offset left the bound it was compiled under (a setting changed it?)')
           }
-          // WS-C — a committed infinity reads as `na`, as a column offset does
-          // (`interpret.js::toColumn` launders every value it shifts).
-          const hv = hist[histOffset[hi] + ((committed - n) % plan.depth)]
-          stack[sp++] = hv === Infinity || hv === -Infinity ? NaN : hv
+          // (an infinite value is remembered as it is: `hist-check-962` d11, d15; a column offset does the same)
+          stack[sp++] = hist[histOffset[hi] + ((committed - n) % plan.depth)]
           break
         }
         case 57 /* OP.READ_SERIES_HIST_DYN */: {
@@ -1411,14 +1409,9 @@ export function execute(program, ctx, limits, opts) {
           const hi = historyBase + a
           const plan = histPlan[hi]
           const cell = histOffset[hi] + ((committed - b) % plan.depth)
-          // ⭐ WS-C — AN INFINITY IS NOT HISTORY. The columnar lane launders every
-          // value it shifts (`toColumn`), so `x[1]` of a slot that held `1/0` must
-          // read `na` here too, or `x[1] > y` is true on one lane and false on the
-          // other. ⚠️ What Pine itself answers for `1/0` INSIDE a bar is not
-          // witnessed (capture queue `capture-queue-2026-10-31-wsc-history.md`), so
-          // the live value is left to EMIT's laundering, unchanged.
-          const hv = hist[cell]
-          stack[sp++] = hv === Infinity || hv === -Infinity ? NaN : hv
+          // ⭐ (2026-12-27) AN INFINITE VALUE IS REMEMBERED AS IT IS (`hist-check-962` d11, d15: `x[1] > 5` is true with `x = close / 0`). ⚰️ WS-C read it
+          // as `na`, unwitnessed then.
+          stack[sp++] = hist[cell]
           break
         }
         case 50 /* OP.LOAD_LOCAL */: stack[sp++] = locals[localsBase + a]; break

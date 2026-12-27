@@ -67,9 +67,10 @@ def _isnan(x: Any) -> bool:
 
 
 def pine_eq(a: float, b: float) -> bool:
-    """Pine ``==`` on two NUMBERS (neither ``na``): exact equality first (``inf == inf``)."""
+    """Pine ``==`` on two NUMBERS (neither ``na``): exact equality first. Two infinite values are not equal
+    (the JS module's ``pineEq``; hist-check-961 to -963)."""
     if a == b:
-        return True
+        return not (isinstance(a, float) and math.isinf(a))
     d = abs(a - b)
     return d <= PINE_EQ_EPSILON if PINE_EQ_INCLUSIVE else d < PINE_EQ_EPSILON
 

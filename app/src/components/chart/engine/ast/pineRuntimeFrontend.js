@@ -6212,7 +6212,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // listing keys) plus the clock sink, so a tick re-evaluates under the same
       // `na` rule and re-reports what the columnar lane withholds.
       const folded = foldBound(canonical, bindConsts)
-      const columnOpts = atObjectDoor ? columnInterpretOpts : { ...columnInterpretOpts, chartClockSink: clockSink }
+      const columnOpts = { ...columnInterpretOpts, keepInfinite: true, ...(atObjectDoor ? {} : { chartClockSink: clockSink }) }
       value = typeof opts.columnInterpret === 'function'
         ? opts.columnInterpret(folded, bars, inputs, columnOpts)
         : interpret(folded, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, columnOpts)   // what one column of a run may look back

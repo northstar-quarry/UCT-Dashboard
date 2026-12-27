@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Dividing by zero in a Pine script (hist-check-961 to -963): an infinite value is kept until it is drawn, on the page, in the run and on the server.",
+  "mutants": [
+    {
+      "id": "IV1",
+      "mutant": "the page looks back at a blank where an infinite value stood",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "        const src = heldColumn(evalNode(n.args[0]), length)\n        const out = nan(length)\n        // ⭐⭐ THE LEFT EDGE",
+      "to": "        const src = toColumn(evalNode(n.args[0]), length)\n        const out = nan(length)\n        // ⭐⭐ THE LEFT EDGE",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValues.test.js",
+      "expectRed": "capture 962 on the page"
+    },
+    {
+      "id": "IV2",
+      "mutant": "`math.min` and its like are handed a blank for an infinite value",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "(own(POINTWISE, n.name) || FN_KEEPS_INFINITE.has(n.name) ? heldColumn : toColumn)",
+      "to": "(FN_KEEPS_INFINITE.has(n.name) ? heldColumn : toColumn)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValues.test.js",
+      "expectRed": "capture 963 on the page"
+    },
+    {
+      "id": "IV3",
+      "mutant": "a crossing and `ta.valuewhen` are handed a blank for an infinite value",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "(own(POINTWISE, n.name) || FN_KEEPS_INFINITE.has(n.name) ? heldColumn : toColumn)",
+      "to": "(own(POINTWISE, n.name) ? heldColumn : toColumn)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValues.test.js",
+      "expectRed": "capture 963 on the page"
+    },
+    {
+      "id": "IV4",
+      "mutant": "the run is handed a column with its infinite values blanked",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "keepInfinite: true, ",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValues.test.js",
+      "expectRed": "on the bar-by-bar run"
+    },
+    {
+      "id": "IV5",
+      "mutant": "two infinite values are equal",
+      "file": "app/src/components/chart/engine/pineCompare.js",
+      "from": "  if (a === b) return a !== Infinity && a !== -Infinity\n",
+      "to": "  if (a === b) return true\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValues.test.js",
+      "expectRed": "capture 963 on the page"
+    },
+    {
+      "id": "IV6",
+      "mutant": "`math.log(0)` is blank in a Pine script",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  ln: (x) => (Number.isNaN(x) || x < 0 ? NaN : Math.log(x)),",
+      "to": "  ln: POINTWISE.ln,",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValues.test.js",
+      "expectRed": "on the bar-by-bar run"
+    },
+    {
+      "id": "IV8",
+      "mutant": "a formula of our own is given Pine's rule",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  const heldColumn = pineFn ? realColumn : toColumn",
+      "to": "  const heldColumn = realColumn",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/infiniteValues.test.js",
+      "expectRed": "a formula of our own keeps its rule"
+    },
+    {
+      "id": "IV9",
+      "mutant": "the server looks back at a blank where an infinite value stood",
+      "file": "api/services/ast_interpret.py",
+      "from": "            src = held_column(eval_node(n[\"args\"][0]), length)",
+      "to": "            src = _to_column(eval_node(n[\"args\"][0]), length)",
+      "rail": "python -m pytest -q tests/test_ast_infinite_parity.py",
+      "expectRed": "d11"
+    },
+    {
+      "id": "IV10",
+      "mutant": "the server hands `math.min` a blank for an infinite value",
+      "file": "api/services/ast_interpret.py",
+      "from": "(held_column if keeps else _to_column)",
+      "to": "(_to_column)",
+      "rail": "python -m pytest -q tests/test_ast_infinite_parity.py",
+      "expectRed": "d2"
+    },
+    {
+      "id": "IV11",
+      "mutant": "two infinite values are equal on the server",
+      "file": "api/services/pine_compare.py",
+      "from": "        return not (isinstance(a, float) and math.isinf(a))",
+      "to": "        return True",
+      "rail": "python -m pytest -q tests/test_ast_infinite_parity.py",
+      "expectRed": "d23"
+    },
+    {
+      "id": "IV12",
+      "mutant": "a formula of our own is given Pine's rule on the server",
+      "file": "api/services/ast_interpret.py",
+      "from": "    held_column = _real_column if pine_compare_on(opts) else _to_column",
+      "to": "    held_column = _real_column",
+      "rail": "python -m pytest -q tests/test_ast_infinite_parity.py",
+      "expectRed": "test_a_formula_of_our_own_keeps_its_rule"
+    },
+    {
+      "id": "IV13",
+      "mutant": "a power that runs past the largest number is blank on the server",
+      "file": "api/services/ast_interpret.py",
+      "from": "        return -INF if x < 0 and odd else INF\n",
+      "to": "        return NAN\n",
+      "rail": "python -m pytest -q tests/test_ast_infinite_parity.py",
+      "expectRed": "test_a_power_answers_as_javascripts_does"
+    }
+  ]
+}

@@ -3896,6 +3896,12 @@ function inputKindTokens(tokens, version) {
 
 /** (2026-12-27, `hist-check-929`) `timeframe.change()` asks of the timeframe it stands on, `timeframe.change(timeframe.period)`: no bar of 694 differs, on
  *  the chart or inside a weekly request */
+/** ⛔ The tokens of a script read another way still say what was typed (`written`): a member's saved settings are found by it (`scriptKey`). */
+const typedAs = (read, from) => {
+  const written = from.written || from
+  if (read !== written && read.written !== written) Object.defineProperty(read, 'written', { value: written, enumerable: false })
+  return read
+}
 const changeOfItsOwn = (tokens) => (!tokens.some((t) => t.value === 'timeframe.change') ? tokens : tokens.flatMap((t, k) => (
   k > 1 && t.kind === 'punct' && t.value === ')' && tokens[k - 1].kind === 'punct' && tokens[k - 1].value === '(' && tokens[k - 2].kind === 'ident'
     && tokens[k - 2].value === 'timeframe.change' ? [{ ...t, kind: 'ident', value: 'timeframe.period' }, t] : [t])))
@@ -4172,7 +4178,8 @@ export function lexPine(src) {
   // either lane's parser.
   const typed = stripTypeArguments(tokens)
   const v1Declared = pineV1Declared(typed, version)
-  return { tokens: changeOfItsOwn(inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version)), indents, version, v1Declared, lines, rawOffsetMap }
+  const spelled = pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared)
+  return { tokens: typedAs(changeOfItsOwn(inputKindTokens(spelled, version)), spelled), indents, version, v1Declared, lines, rawOffsetMap }
 }
 
 // --------------------------------------------------------------------------- //

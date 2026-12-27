@@ -1,0 +1,73 @@
+//@version=4
+study("Hist Check 963")
+z = close - close
+x = close / z
+float y = na
+y := close / z
+f(a) =>
+    b = a / z
+    b
+g(a) =>
+    a > 5 ? 1 : 0
+w = close > open ? close / z : 3
+float q = 0.0
+if close > open
+    q := close / z
+var float k = 1.0
+k := bar_index == 50 ? close / z : k
+[t1, t2, t3] = macd(close, 3, 5, 2)
+up = rma(max(change(close), 0), 2)
+dn = rma(-min(change(close), 0), 2) * (bar_index % 7 == 0 ? 0 : 1)
+rs = up / dn
+int i0 = 0
+plot(x > 5 ? 1 : 0, "d1")
+plot(min(5, x), "d2")
+plot(100 - 100 / (1 + x), "d3")
+plot(100 - 100 / (1 + close / z), "d4")
+plot(y > 5 ? 1 : 0, "d5")
+plot(100 - 100 / (1 + y), "d6")
+plot(f(close) > 5 ? 1 : 0, "d7")
+plot(100 - 100 / (1 + f(close)), "d8")
+plot(g(close / z), "d9")
+plot(g(x), "d10")
+plot(x[1] > 5 ? 1 : 0, "d11")
+plot(100 / (1 + x[1]), "d12")
+plot(w > 5 ? 1 : 0, "d13")
+plot(q > 5 ? 1 : 0, "d14")
+plot(q[1] > 5 ? 1 : 0, "d15")
+plot(k > 5 ? 1 : 0, "d16")
+plot(k, "d17")
+plot(100 - 100 / (1 + rs), "d18")
+plot(100 - 100 / (1 + up / dn), "d19")
+plot(close / i0 > 5 ? 1 : 0, "d20")
+plot(bar_index / i0 > 5 ? 1 : 0, "d21")
+plot(5 / (bar_index - bar_index) > 1 ? 1 : 0, "d22")
+plot(x == x > 0 ? 1 : 0, "d23")
+plot(x != 5 ? 1 : 0, "d24")
+plot(x >= 5 ? 1 : 0, "d25")
+plot(not (x > 5) ? 1 : 0, "d26")
+plot((x > 5 and close > 0) ? 1 : 0, "d27")
+plot((x > 0 ? 1 : 0), "d28")
+plot(x - x, "d29")
+plot(x > close ? x : close, "d30")
+plot(-x < 0 ? 1 : 0, "d31")
+plot(x * 0, "d32")
+plot(1 / x, "d33")
+plot((1 + x) / x, "d34")
+plot(nz(x), "d35")
+plot(nz(x, 3), "d36")
+plot((na(x) ? 1 : 0), "d37")
+plot(crossover(x, close) ? 1 : 0, "d38")
+plot(cross(w, 4) ? 1 : 0, "d39")
+plot(max(x, close), "d40")
+plot(min(x, close), "d41")
+plot(round(min(5, x)), "d42")
+plot(valuewhen(close > open, w, 0) > 5 ? 1 : 0, "d43")
+plot(barssince(x > 5), "d44")
+plot(sma(rs, 3), "d45")
+plot(highest(w, 3), "d46")
+plot(k - k, "d47")
+plot(pow(x, 0), "d48")
+plot(pow(0.5, x), "d49")
+plot(x > y ? 1 : 0, "d50")
+plot(x >= y ? 1 : 0, "d51")

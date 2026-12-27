@@ -11,7 +11,7 @@
 // explain the value code are in `vm.js`, line for line.
 /* eslint-disable */
 import { COND_KERNELS } from './condHistory.js'
-import { BINARY, UNARY, TERNARY, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
+import { BINARY, UNARY, TERNARY, POINTWISE_PINE, FINITE_WINDOW, CARRIED_PINE, CARRIED2, requestAlignment } from '../ast/interpret.js'
 import { PINE_CMP } from '../pineCompare.js'
 import { OP, OP_NAME, IMPLEMENTED, SERIES_NAMES, REQUEST_SERIES_NAMES, BARS_AFTER_AT, CLOCK_FIELDS } from './program.js'
 import { TEXT_IMPL as TEXT_FNS } from './text.js'
@@ -518,8 +518,7 @@ export function executeTainted(program, ctx, limits, opts) {
             throw new VmError(`pc ${pc - 1}: \`${plan.name}\`[${n}] reaches past its ring of depth ${plan.depth} `
               + '— the offset left the bound it was compiled under (a setting changed it?)')
           }
-          const hv = hist[histOffset[hi] + ((committed - n) % plan.depth)]
-          stack[sp++] = hv === Infinity || hv === -Infinity ? NaN : hv
+          stack[sp++] = hist[histOffset[hi] + ((committed - n) % plan.depth)]
           break
         }
         case 57 /* OP.READ_SERIES_HIST_DYN */: { const _r = stack[sp - 1]; const _n = Number.isNaN(_r) ? 0 : _r; ts[sp - 1] = ts[sp - 1] !== 0 ? 2 : !(Number.isInteger(_n) && _n >= 0) ? 0 : bar - _n >= 0 ? 0 : 2 } {
@@ -573,8 +572,7 @@ export function executeTainted(program, ctx, limits, opts) {
           const hi = historyBase + a
           const plan = histPlan[hi]
           const cell = histOffset[hi] + ((committed - b) % plan.depth)
-          const hv = hist[cell]
-          stack[sp++] = hv === Infinity || hv === -Infinity ? NaN : hv
+          stack[sp++] = hist[cell]
           break
         }
         case 50 /* OP.LOAD_LOCAL */: ts[sp] = tl[localsBase + a]; stack[sp++] = locals[localsBase + a]; break

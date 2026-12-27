@@ -1021,6 +1021,24 @@ def _number(v: Any) -> float:
     return f if math.isfinite(f) else NAN
 
 
+def _real_column(value: Any, length: int) -> List[float]:
+    """``_to_column`` with an infinite value KEPT: a Pine script's ``x / 0`` is infinite until it is drawn. The
+    twin of ``interpret.js::realColumn``, which holds the measurements (hist-check-961 to -963)."""
+    col = _to_column(value, length)
+    if _is_number(value):
+        return [float(value)] * length if math.isinf(float(value)) else col
+    if isinstance(value, (list, tuple)):
+        for i in range(min(len(value), length)):
+            v = value[i]
+            if isinstance(v, float) and math.isinf(v):
+                col[i] = v
+    return col
+
+
+#: The built-ins handed it as it is, beside every pointwise one (``interpret.js::FN_KEEPS_INFINITE``).
+_FN_KEEPS_INFINITE = frozenset({"valuewhenOccurrence", "crossOver", "crossUnder", "crossAny"})
+
+
 def _nan_col(n: int) -> List[float]:
     return [NAN] * n
 
@@ -2279,7 +2297,7 @@ def _guarded_round(x: float) -> float:
     and so does this, in both lanes, spelled the same way. `math.floor` also
     RAISES on NaN, so the guard is load-bearing rather than tidy. See
     `closedTable.json::_functions_rounding`."""
-    if math.isnan(x):
+    if not math.isfinite(x):
         return NAN
     return _guarded_sign(x) * math.floor(abs(x) + 0.5)
 
@@ -2451,15 +2469,15 @@ def _guarded_idiv(x: float, y: float) -> float:
 
 
 def _guarded_sin(x: float) -> float:
-    return NAN if _isnan(x) else math.sin(x)
+    return NAN if not math.isfinite(x) else math.sin(x)   # (Python RAISES on an infinite one; JS answers NaN)
 
 
 def _guarded_cos(x: float) -> float:
-    return NAN if _isnan(x) else math.cos(x)
+    return NAN if not math.isfinite(x) else math.cos(x)
 
 
 def _guarded_tan(x: float) -> float:
-    return NAN if _isnan(x) else math.tan(x)
+    return NAN if not math.isfinite(x) else math.tan(x)
 
 
 def _guarded_atan(x: float) -> float:
@@ -2535,6 +2553,40 @@ _POINTWISE: Mapping[str, Callable[..., float]] = {
     "asin": _guarded_asin,
     "sinh": _guarded_sinh,
 }
+
+
+# ⭐⭐⭐ (2026-12-27) THE SAME TABLE FOR A PINE SCRIPT, whose ``math.log(0)``, ``math.exp(1000)`` and
+# ``math.pow(0, -1)`` are infinite: the twin of ``interpret.js::POINTWISE_PINE`` (hist-check-961).
+def _pine_ln(x: float) -> float:
+    return -INF if x == 0 else _guarded_ln(x)
+
+
+def _pine_log10(x: float) -> float:
+    return -INF if x == 0 else _guarded_log10(x)
+
+
+def _pine_exp(x: float) -> float:
+    return INF if x > _LOG_MAX else _guarded_exp(x)
+
+
+def _pine_pow(x: float, y: float) -> float:
+    """JS's ``Math.pow`` for two known numbers, where Python's raises or answers differently."""
+    if _isnan(x) or _isnan(y):
+        return NAN
+    if math.isinf(y):
+        return NAN if abs(x) == 1 else math.pow(x, y) if x != 0 or y > 0 else INF
+    odd = math.fmod(y, 2.0) in (1.0, -1.0)
+    if x == 0 and y < 0:
+        return math.copysign(INF, x) if odd else INF
+    if math.isfinite(x) and x < 0 and y != math.floor(y):
+        return NAN
+    if math.isfinite(x) and x != 0 and y * math.log(abs(x)) >= _LOG_MAX:
+        return -INF if x < 0 and odd else INF
+    return math.pow(x, y)
+
+
+_POINTWISE_PINE: Mapping[str, Callable[..., float]] = dict(
+    _POINTWISE, ln=_pine_ln, log10=_pine_log10, exp=_pine_exp, pow=_pine_pow)
 
 #: The manifest's recurrence declarations, read ONCE at import. ⛔ Not re-derived
 #: per call: two readings of one manifest is how a lane comes to disagree with
@@ -3547,6 +3599,10 @@ def _adx_pine(k: int):
 
 
 FN_PINE: Dict[str, Callable[..., List[float]]] = {
+    "ln": lambda a: [_pine_ln(v) for v in a],
+    "log10": lambda a: [_pine_log10(v) for v in a],
+    "exp": lambda a: [_pine_exp(v) for v in a],
+    "pow": lambda a, b: _elementwise2(a, b, _pine_pow),
     # ⭐ RMA-SEED -- Pine's ``ta.rsi`` seeds its two averages as ``ta.rma`` does (``_rma_seed_mean``); ``FN["rsi"]``
     # (the formula language's, the native RSI's) keeps the running-sum seed. Twin of ``interpret.js::FN_PINE.rsi``.
     "rsi": lambda s, n: _bind_shipped(("c",), (s,), len(s),
@@ -9741,6 +9797,8 @@ def _interpret_column(ast: Any, bars: List[dict],
     # ⭐ P0G -- decided ONCE per evaluation from the caller's opts (``semantics_v2``).
     binary = binary_for(opts)
     v2_fn = semantics_v2(opts)
+    pw = _POINTWISE_PINE if pine_compare_on(opts) else _POINTWISE
+    held_column = _real_column if pine_compare_on(opts) else _to_column
     # ⭐ THE COMPUTE-TIME BUDGET, AND IT IS THE SAFETY HALF. It runs BEFORE the
     # scope is built and before a single node is walked, because the tree it
     # exists to refuse is the one that never returns. ``check_budget``'s
@@ -10111,7 +10169,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             # same, and for the same reason: a scalar child has no history
             # either, so broadcasting and THEN shifting is what makes "three bars
             # ago" mean one thing in both lanes for every child kind.
-            src = _to_column(eval_node(n["args"][0]), length)
+            src = held_column(eval_node(n["args"][0]), length)
             # ⭐⭐ THE LEFT EDGE, AND IT IS THE DEFINING RULE OF THIS ENGINE.
             # Bars before index `back` have no bar to read, so the answer is NOT
             # COMPUTABLE. ⛔ NEVER 0.0 and ⛔ NEVER ``src[0]``: a clamped first
@@ -10338,7 +10396,8 @@ def _interpret_column(ast: Any, bars: List[dict],
                 if spec["args"][i] == "int":
                     args.append(_window_literal(n, i))
                 else:
-                    args.append(_to_column(eval_node(n["args"][i]), length))
+                    keeps = n["name"] in _POINTWISE or n["name"] in _FN_KEEPS_INFINITE
+                    args.append((held_column if keeps else _to_column)(eval_node(n["args"][i]), length))
             # ⭐ THE SECOND ARM THE MANIFEST DECIDES. An entry declaring
             # ``reads: "bars"`` is handed THESE bars -- the real instants -- and
             # not a pack of argument columns whose ``t`` is a bar index. The
@@ -10605,7 +10664,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             if x["type"] == "op":
                 out_v = apply_op_step(x, values)
             else:
-                out_v = _POINTWISE[x["name"]](*values)
+                out_v = pw[x["name"]](*values)
             step_memo[sk(x)] = out_v
             return out_v
 
@@ -10714,7 +10773,7 @@ def _interpret_column(ast: Any, bars: List[dict],
                         elif n["type"] == "op":
                             v = apply_op_step(n, vals)
                         else:
-                            v = _POINTWISE[n["name"]](*vals)
+                            v = pw[n["name"]](*vals)
                     memo[key] = v
                     return v
 
@@ -10831,7 +10890,7 @@ def _interpret_column(ast: Any, bars: List[dict],
                             values = [walk(c, st) for c in n["args"]]
                             if all(not _r_is_range(x) for x in values):
                                 v = (apply_op_step(n, values) if n["type"] == "op"
-                                     else _POINTWISE[n["name"]](*values))
+                                     else pw[n["name"]](*values))
                             else:
                                 v = (_r_op(n["name"], values, binary) if n["type"] == "op"
                                      else _r_call(n["name"], values))
@@ -11069,7 +11128,7 @@ def _interpret_column(ast: Any, bars: List[dict],
             if x["type"] == "op":
                 out_v = apply_op_step(x, values)
             else:
-                out_v = _POINTWISE[x["name"]](*values)
+                out_v = pw[x["name"]](*values)
             step_memo[sk(x)] = out_v
             return out_v
 

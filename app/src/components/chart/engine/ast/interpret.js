@@ -1983,6 +1983,21 @@ function toColumn(value, length) {
   return col
 }
 
+/** `toColumn` with an infinite value KEPT. ⭐⭐⭐ (2026-12-27) A PINE SCRIPT'S `x / 0` IS INFINITE UNTIL IT IS DRAWN (`hist-check-961` to `-963`,
+ *  NYSE:RDDT, v4 and v5): held in a name, looked back at, handed to `math.min` or `ta.valuewhen` it is still larger than every number, so
+ *  `100 - 100 / (1 + up / 0)` is 100, not a gap. A plot shows nothing for it, and an average, a sum or an extreme passes it over. */
+function realColumn(value, length) {
+  const col = toColumn(value, length)
+  if (value === Infinity || value === -Infinity) return col.fill(value)
+  if (value && typeof value.length === 'number') {
+    const n = Math.min(value.length, length)
+    for (let i = 0; i < n; i++) if (value[i] === Infinity || value[i] === -Infinity) col[i] = value[i]
+  }
+  return col
+}
+/** …and the built-ins that are handed it as it is (beside every pointwise one): what they hold or compare is the value itself. */
+const FN_KEEPS_INFINITE = new Set(['valuewhenOccurrence', 'crossOver', 'crossUnder', 'crossAny'])
+
 const isColumn = (v) => v instanceof Float64Array
 
 const nan = (n) => { const c = new Float64Array(n); c.fill(NaN); return c }
@@ -3613,6 +3628,17 @@ const POINTWISE = Object.freeze({
  *  for more than any other. Nothing in the app imports it. */
 export const POINTWISE_FOR_PARITY = POINTWISE
 
+/** ⭐⭐⭐ (2026-12-27) THE SAME TABLE FOR A PINE SCRIPT, whose `math.log(0)`, `math.exp(1000)` and `math.pow(0, -1)` are infinite (`realColumn`;
+ *  `hist-check-961`). The root or the logarithm of a number below zero stays `na`, and so do `round`, `floor` and `ceil` of an infinite one. */
+export const POINTWISE_PINE = Object.freeze({
+  ...POINTWISE,
+  ln: (x) => (Number.isNaN(x) || x < 0 ? NaN : Math.log(x)),
+  log10: (x) => (Number.isNaN(x) || x < 0 ? NaN : Math.log10(x)),
+  exp: (x) => Math.exp(x),
+  pow: (x, y) => (Number.isNaN(x) || Number.isNaN(y) ? NaN : Math.pow(x, y)),
+  round: (x) => (Number.isFinite(x) ? POINTWISE.round(x) : NaN),
+})
+
 /** name → implementation. THE KEY SET IS `TABLE.functions`'s, both directions.
  *
  *  ⛔ AN IMPLEMENTED-BUT-UNDECLARED KEY HERE IS A CALLABLE OUTSIDE THE CLOSED
@@ -4790,6 +4816,8 @@ const PINE_DMI = Object.freeze({ gt: pineGt })
 const PINE_RSI = Object.freeze({ seedMean: rmaSeedMean })
 const FALSE_AT_LISTING = new Set(['crossOver', 'crossUnder', 'crossAny', 'rising', 'falling'])
 export const FN_PINE = Object.freeze({
+  ...Object.fromEntries(['ln', 'log10', 'exp', 'round'].map((k) => [k, (a) => elementwise1(a, POINTWISE_PINE[k])])),
+  pow: (a, b) => elementwise2(a, b, POINTWISE_PINE.pow),
   rsi: (s, n) => bindShipped(['c'], [s], s.length, (bars) => computeRSI(bars, n, PINE_RSI)),
   rising: carriedFn('rising', CARRIED_PINE),
   falling: carriedFn('falling', CARRIED_PINE),
@@ -11348,6 +11376,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
   const binary = binaryFor(opts)
   const v2Fn = semanticsV2(opts)
   const pineFn = pineCompareOn(opts)
+  const PW = pineFn ? POINTWISE_PINE : POINTWISE
+  const heldColumn = pineFn ? realColumn : toColumn
   // ⭐ THE COMPUTE-TIME BUDGET, AND IT IS THE SAFETY HALF. It runs BEFORE the
   // scope is built and before a single node is walked, because the tree it
   // exists to refuse is the one that never returns. `assertBudget`'s
@@ -11596,7 +11626,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // THEN shifting is what makes "three bars ago" mean the same thing for
         // every child kind in both lanes. Special-casing the scalar to itself
         // would answer a question about a bar that does not exist.
-        const src = toColumn(evalNode(n.args[0]), length)
+        const src = heldColumn(evalNode(n.args[0]), length)
         const out = nan(length)
         // ⭐⭐ THE LEFT EDGE, AND IT IS THE DEFINING RULE OF THIS ENGINE. `i <
         // back` has no bar to read, so the answer is NOT COMPUTABLE — NaN. ⛔
@@ -11849,7 +11879,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         for (let i = 0; i < n.args.length; i++) {
           args.push(spec.args[i] === 'int'
             ? windowLiteral(n, i)
-            : toColumn(evalNode(n.args[i]), length))
+            : (own(POINTWISE, n.name) || FN_KEEPS_INFINITE.has(n.name) ? heldColumn : toColumn)(evalNode(n.args[i]), length))
         }
         // ⭐ THE SECOND ARM THE MANIFEST DECIDES. An entry declaring
         // `reads: 'bars'` is handed THESE bars — the real instants — and not a
@@ -12448,7 +12478,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const kids = x.args.map(compile)
         const n = kids.length
         const isOp = x.type === 'op'
-        const pointwise = isOp ? null : POINTWISE[x.name]
+        const pointwise = isOp ? null : PW[x.name]
         const raw = directStep(x, kids, isOp, pointwise) || ((j, history) => {
           const values = new Array(n)
           for (let a = 0; a < n; a += 1) values[a] = kids[a](j, history)
@@ -12621,7 +12651,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
           } else if (values.some((u) => u === LISTING_UNKNOWN)) {
             v = LISTING_UNKNOWN
           } else {
-            v = n.type === 'op' ? applyOpStep(n, values) : POINTWISE[n.name](...values)
+            v = n.type === 'op' ? applyOpStep(n, values) : PW[n.name](...values)
           }
         }
         if (!byGuard) { byGuard = [undefined, undefined]; memo.set(nk, byGuard) }
@@ -12663,8 +12693,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         } else {
           const size = kids.length
           const held = new Array(size)
-          const plain = directStep(n, kids.map((_f, i) => () => held[i]), isOp, isOp ? null : POINTWISE[n.name])
-            || (() => (isOp ? applyOpStep(n, held.slice()) : POINTWISE[n.name](...held)))
+          const plain = directStep(n, kids.map((_f, i) => () => held[i]), isOp, isOp ? null : PW[n.name])
+            || (() => (isOp ? applyOpStep(n, held.slice()) : PW[n.name](...held)))
           raw = (j, h) => {
             const values = new Array(size)
             for (let i = 0; i < size; i += 1) values[i] = kids[i](j, h)
@@ -12727,8 +12757,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
               return t !== 0 ? yes(j, h) : no(j, h)
             }
           } else {
-            fn = directStep(n, kids, isOp, isOp ? null : POINTWISE[n.name])
-              || ((j, h) => { const values = kids.map((f) => f(j, h)); return isOp ? applyOpStep(n, values) : POINTWISE[n.name](...values) })
+            fn = directStep(n, kids, isOp, isOp ? null : PW[n.name])
+              || ((j, h) => { const values = kids.map((f) => f(j, h)); return isOp ? applyOpStep(n, values) : PW[n.name](...values) })
           }
         }
         fns.set(k, fn)
@@ -12914,8 +12944,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
           const isOp = n.type === 'op'
           const size = kids.length
           const held = new Array(size)
-          const plain = directStep(n, kids.map((_f, i) => () => held[i]), isOp, isOp ? null : POINTWISE[n.name])
-            || (() => (isOp ? applyOpStep(n, held.slice()) : POINTWISE[n.name](...held)))
+          const plain = directStep(n, kids.map((_f, i) => () => held[i]), isOp, isOp ? null : PW[n.name])
+            || (() => (isOp ? applyOpStep(n, held.slice()) : PW[n.name](...held)))
           raw = (j, st) => {
             const values = new Array(size)
             let numbers = true
@@ -13418,7 +13448,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         const kids = x.args.map(compile)
         const n = kids.length
         const isOp = x.type === 'op'
-        const pointwise = isOp ? null : POINTWISE[x.name]
+        const pointwise = isOp ? null : PW[x.name]
         const raw = (j, state) => {
           const values = new Array(n)
           for (let a = 0; a < n; a += 1) values[a] = kids[a](j, state)
@@ -13539,7 +13569,8 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
   /** Per-pass memo for `runMultiState` — one tuple run per recurrence. */
   const multiStateRuns = new Map()
 
-  return toColumn(evalNode(ast), length)
+  // (`keepInfinite`: a column of the bar-by-bar run, which goes on computing with it)
+  return (opts && opts.keepInfinite === true ? heldColumn : toColumn)(evalNode(ast), length)
 }
 
 // --------------------------------------------------------------------------- //
