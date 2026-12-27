@@ -1,0 +1,75 @@
+//@version=6
+indicator("Hist Check 948", overlay=false, max_bars_back=500)
+w(e) => request.security(syminfo.tickerid, "W", e)
+type P
+    float hi
+    float lo
+    int n = 0
+type Q
+    P p
+    array<float> xs
+f1() =>
+    var P p = P.new(high, low)
+    if high > p.hi
+        p.hi := high
+        p.n += 1
+    p
+f2() =>
+    var P p = P.new(high, low)
+    p.lo := math.min(p.lo, low)
+    [p.hi, p.lo, p.n]
+f3() =>
+    var m = map.new<string, float>()
+    m.put(close > open ? "u" : "d", close)
+    nz(m.get("u")) - nz(m.get("d"))
+f4() =>
+    var a = matrix.new<float>(2, 2, 0)
+    a.set(0, 0, a.get(0, 0) + 1)
+    a.set(1, 1, close)
+    a.get(0, 0) * a.get(1, 1)
+f5() =>
+    var Q q = Q.new(P.new(high, low), array.new<float>())
+    q.xs.push(close)
+    if q.xs.size() > 3
+        q.xs.shift()
+    q.p.hi := math.max(q.p.hi, high)
+    q.p.hi - q.xs.avg()
+f6() =>
+    var xs = array.new<float>()
+    xs.unshift(close)
+    if xs.size() > 5
+        xs.pop()
+    ys = xs.copy()
+    ys.sort()
+    ys.get(ys.size() / 2)
+f7() =>
+    s = str.format("{0,number,#.##}", close)
+    str.tonumber(s)
+f9(x, n) =>
+    float r = na
+    r := na(r[1]) ? ta.sma(x, n) : (r[1] * (n - 1) + x) / n
+f10(x) =>
+    float up = 0
+    float dn = 0
+    for [i, v] in array.from(1, 2, 3)
+        if x[i] > x[i + 1]
+            up += v
+        else
+            dn += v
+    up - dn
+p1 = w(f1())
+[h2, l2, n2] = request.security(syminfo.tickerid, "W", f2())
+plot(na(p1) ? na : p1.hi, "b1")
+plot(na(p1) ? na : p1.n, "b2")
+plot(na(p1) ? na : p1.lo, "b3")
+plot(h2, "b4")
+plot(l2, "b5")
+plot(n2, "b6")
+plot(w(f3()), "b7")
+plot(w(f4()), "b8")
+plot(w(f5()), "b9")
+plot(w(f6()), "b10")
+plot(w(f7()), "b11")
+plot(w(f9(close, 4)), "b12")
+plot(w(f10(close)), "b13")
+plot(na(p1) ? 0 : 1, "b14")

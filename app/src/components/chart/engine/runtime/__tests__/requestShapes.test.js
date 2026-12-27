@@ -1,5 +1,6 @@
 // Shapes people write inside `request.security`, against TradingView (`hist-check-942`, Pine 6, and `-943`, Pine 5: NYSE:RDDT, 1D, 694 days; `-945`, the
-// first of them on requested hours; `-946`, the clock there; `-947`, the ways a helper can end), and
+// first of them on requested hours; `-946`, the clock there; `-947`, the ways a helper can end; `-948`, records,
+// maps, matrices and lists it keeps), and
 // readings whose two roads, a formula column and the run, have to give one answer. (2026-12-27)
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -17,7 +18,7 @@ const RDDT = { ticker: 'RDDT', exchange: 'NYSE', tickerid: 'NYSE:RDDT', security
 const hours = barsOf(read('hist-check-253-rddt-60-2026-12-23.json'))
 const ask = (src, bars) => paste(src, { bars, lowerTf: new Map([['code:60', { bars: hours, status: 'available', sourceCode: '60' }]]), symbol: RDDT, exchangeOf: () => 'NYSE' })
 
-describe.each([942, 943, 945, 946, 947])('hist-check-%i, as TradingView drew it', (no) => {
+describe.each([942, 943, 945, 946, 947, 948])('hist-check-%i, as TradingView drew it', (no) => {
   const drawn = read(`hist-check-${no}-rddt-1d-2026-12-27.json`)
   const days = barsOf(drawn)
   const at = new Map(days.map((b, i) => [b.t, i]))
