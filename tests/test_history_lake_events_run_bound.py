@@ -125,3 +125,20 @@ def test_the_table_and_the_lake_agree(armed):
     firsts = [v["first"] for v in applied["DD"]["series"]["60"].values()]
     assert min(firsts) >= I.et_midnight("2019-06-03")                    # EIDP's 2016-2017 entries dropped
     assert any(f < I.et_midnight("2026-06-24") for f in firsts)          # DuPont's 2019-2026 entries kept
+
+
+def test_the_table_over_the_published_index_keeps_the_lakes_day(armed):
+    # the table reads the PUBLISHED indexes: after an armed publish DD's entries before 2019-06-03 are gone, so the run
+    # cannot be re-derived there. The table states the day the lake applied, not the event day
+    plans = P.proven_plans(lake(), RECORDS, "dry", say=lambda *_a: None)
+    published = {"DD": dd_doc()}
+    I.apply(published, plans)
+    assert published["DD"]["identity"]["since"] == "2019-06-03"
+    assert S.starts(published, RECORDS, {}, keep={})["DD"] == {"since": "2019-06-03", "proof": "events"}
+
+
+def test_the_table_over_an_index_published_off_keeps_the_event_day():
+    plans = P.proven_plans(lake(), RECORDS, "dry", say=lambda *_a: None)
+    published = {"DD": dd_doc()}
+    I.apply(published, plans)
+    assert S.starts(published, RECORDS, {}, keep={})["DD"] == {"since": "2026-06-24", "proof": "events"}
