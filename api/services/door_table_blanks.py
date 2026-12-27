@@ -77,9 +77,10 @@ def blanks(drawings: Any, bars: Any = None) -> Optional[Dict[str, Any]]:
                     rows.setdefault(c.get("row"), {})[c["col"]] = q["text"]
             tally = tally_on()
             head = header_row(rows) if tally else None
-            bar = _bar_minutes(bars) if tally else None
+            bar = _bar_minutes(bars) if (tally or unheld_on()) else None
             empty: List[Any] = []
             below: List[Any] = []
+            above: Dict[str, int] = {}
             cut = 0
             for r, cells in rows.items():
                 if head is not None and r == head:
@@ -97,6 +98,11 @@ def blanks(drawings: Any, bars: Any = None) -> Optional[Dict[str, Any]]:
                     elif (_NUMBER.search(text) or (numbered and text.strip())) and not old:
                         values += 1
                 body = [t for col, t in cells.items() if col >= 1]
+                higher = _above(str(cells.get(0) or ""), bar) if not old else None
+                if higher:                             # (2026-12-27) its n/a cells, by its timeframe (`with_unread`)
+                    n = sum(1 for t in body if _BLANK.match(t.strip()))
+                    if n:
+                        above[str(higher)] = above.get(str(higher), 0) + n
                 if tally and body and not old and all(_BLANK.match(t.strip()) for t in body):
                     label = str(cells.get(0) or "").strip()
                     empty.append((label, len(body)))
@@ -108,6 +114,7 @@ def blanks(drawings: Any, bars: Any = None) -> Optional[Dict[str, Any]]:
                 best = {"table": str(d.get("id") or "table"), "values": values, "blank": blank,
                         **({"unseen": unseen} if unseen else {}),
                         **({"below": cut, "below_rows": below} if below else {}),
+                        **({"above": above} if above else {}),
                         **_by_design(empty, blank - unseen + cut, bar)}
     except Exception:                                  # noqa: BLE001 -- nothing is read
         return None
@@ -244,10 +251,64 @@ def quiet_by_design(read: Any, said: Any) -> bool:
         return False
 
 
+# ⭐⭐ (2026-12-27, drive P6414x3, set x challenge-X050 x8) A COUNT TAKEN FROM A RUN SHORTER THAN THE CHART IS NOT
+# THE CHART'S. A daily dashboard's Monthly row read n/a in three cells on the check's 260 bars (about twelve months:
+# too few for a monthly 20/50 average, RSI 14 or ATR 14) and was filled on the member's chart (4,365 bars, from
+# 2009). The reply said "11 of the 21 values in its table read n/a" (2 of 4 candidate builds), and on a base build
+# the same three cells sent the table to repair, which wrote a reason into them; graders failed all three. The check
+# already knows which declared reads came back with no value on its bars (`door_self_verify.unread`,
+# ``facts.unread``: "M"). A row that names ONE timeframe above the run's own bars, when that timeframe is among
+# them, holds cells this run cannot judge: they are set aside (``unheld``, `with_unread`), never the finding, and
+# while any are, no count is said (the total would be the check's too). Rows below the chart's timeframe stay as
+# they were (structural, the same on the chart). Kill switch: ``DOOR_TABLE_UNHELD=off`` (every cell counted).
+UNHELD_ENV = "DOOR_TABLE_UNHELD"
+#: a read's timeframe code (`script_server_lane.read_plan`) in minutes
+_CODE_MINUTES = {"D": 1440, "W": 10080, "M": 43200}
+
+
+def unheld_on() -> bool:
+    try:
+        return on() and (os.environ.get(UNHELD_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:                                  # noqa: BLE001
+        return True
+
+
+def _above(label: str, bar: Optional[int]) -> Optional[int]:
+    """The ONE timeframe a row's label names, in minutes, when it is longer than the run's bars (``bar``); else None."""
+    tf = minutes_of(label)
+    return tf[0] if bar and len(tf) == 1 and tf[0] > bar else None
+
+
+def _code_minutes(code: Any) -> Optional[int]:
+    text = str(code or "").strip().upper()
+    return int(text) if text.isdigit() else _CODE_MINUTES.get(text)
+
+
+def with_unread(record: Any, empty: Any) -> Any:
+    """``record`` (`door_self_verify.run_record`) with ``unheld`` on its table read: the n/a cells of rows naming a
+    timeframe whose declared read had no value on the check's bars (``empty``, `door_self_verify.watched`). Unchanged
+    when there are none, when it cannot tell, and with the switch off. Never raises."""
+    try:
+        read = record["drawings"]["blank"]
+        held = read.get("above") if unheld_on() else None
+        codes = {m for m in (_code_minutes(c) for c in empty or ()) if m}
+        n = sum(int(v) for k, v in (held or {}).items() if int(k) in codes)
+        if not n:
+            return record
+        return {**record, "drawings": {**record["drawings"], "blank": {**read, "unheld": n}}}
+    except Exception:                                  # noqa: BLE001 -- the record as it was
+        return record
+
+
+def _unheld(read: Mapping[str, Any]) -> int:
+    return int(read.get("unheld") or 0) if unheld_on() else 0
+
+
 def _counted(read: Mapping[str, Any]) -> Any:
-    """(blank, values) of a table read, without the cells of rows dated before the run's first bar."""
+    """(blank, values) of a table read, without the cells of rows dated before the run's first bar, and (2026-12-27)
+    without the cells this run held too little of a higher timeframe to judge (`with_unread`)."""
     blank, values = int(read.get("blank") or 0), int(read.get("values") or 0)
-    return max(0, blank - int(read.get("unseen") or 0)), values
+    return max(0, blank - int(read.get("unseen") or 0) - _unheld(read)), values
 
 
 def mostly_blank(record: Any) -> List[Any]:
@@ -292,11 +353,18 @@ def whenever_fits(findings: Any) -> bool:
         return False
 
 
-def said_with(said: Any, record: Any) -> Any:
+def said_with(said: Any, record: Any, js: Any = None) -> Any:
     """``said`` with the one sentence (`SAID`) when the shipped build's run (``record``) has a table that is mostly n/a;
-    unchanged otherwise, and when it is already there. Never raises."""
+    unchanged otherwise, and when it is already there. ``js``: the turn's trace, marked ``table_unheld`` when cells were
+    set aside (`with_unread`). Never raises."""
     try:
-        if not isinstance(said, str) or not (mostly_blank(record) or _mostly_blank_as_shown(record)):
+        if not isinstance(said, str):
+            return said
+        if _unheld(record["drawings"]["blank"]):       # (2026-12-27) the check's count is not the chart's: none is said
+            if isinstance(js, dict):
+                js["table_unheld"] = True
+            return said
+        if not (mostly_blank(record) or _mostly_blank_as_shown(record)):
             return said
         read = record["drawings"]["blank"]
         blank, values = _counted(read)

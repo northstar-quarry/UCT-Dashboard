@@ -141,8 +141,8 @@
    "id": "TT-16",
    "mutant": "the structural rows are read on any bars (the bar length is never read)",
    "file": "api/services/door_table_blanks.py",
-   "from": "            bar = _bar_minutes(bars) if tally else None",
-   "to": "            bar = 10 ** 9 if tally else None",
+   "from": "            bar = _bar_minutes(bars) if (tally or unheld_on()) else None",
+   "to": "            bar = 10 ** 9 if (tally or unheld_on()) else None",
    "rail": "python -m pytest tests/test_door_table_tally.py -q -p no:cacheprovider -k \"STRUCTURAL_CONTROL_on_intraday\"",
    "expectRed": "failed"
   },
