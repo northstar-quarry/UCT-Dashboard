@@ -327,12 +327,16 @@ def column_facts(body: ColumnFactsRequest, user: dict = Depends(get_current_user
     fields = [f for f in dict.fromkeys(body.fields or []) if f in _FACT_FIELDS]
     if not syms or not fields:
         return {"results": {}, "missing": syms}
+    from api.services import crypto_facts
+    coins = crypto_facts.facts_for(syms, fields)      # a coin is in no nightly snapshot: its own daily candles answer
+    rows = {}
     try:
         from api.services.screener import snapshot_db
-        rows = snapshot_db.get_projected(syms, fields)
+        stocks = [s for s in syms if s not in coins]
+        rows = snapshot_db.get_projected(stocks, fields) if stocks else {}
     except Exception:
-        return {"results": {}, "missing": syms}
-    results = {sym: {f: row.get(f) for f in fields} for sym, row in rows.items()}
+        pass
+    results = {**{sym: {f: row.get(f) for f in fields} for sym, row in rows.items()}, **coins}
     return {"results": results, "missing": [s for s in syms if s not in results]}
 
 

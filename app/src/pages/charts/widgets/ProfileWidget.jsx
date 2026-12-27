@@ -35,6 +35,8 @@ import {
 } from '../../../utils/profileFormat'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
+import { isPairShaped } from '../../../lib/pairShape'
+import DockCoin from './DockCoin'
 import JournalDoor from './JournalDoor'
 import { useWidgetDoor } from '../widgetDoors'
 import { buildProfileCapture, peerSyms, profileHasContent } from './captures/profileCapture'
@@ -49,6 +51,7 @@ export default function ProfileWidget({ color, opts, onOptsChange, frozen = null
   const { setGroupSym } = useWorkspace()
   const linkedSym = useLinkedSym(color) || null
   const sym = frozen ? frozen.symbol : linkedSym
+  const coin = !frozen && isPairShaped(sym || '')      // its own card below; the name still comes from the brief
 
   // ── Appearance settings (⚙) — PER-WIDGET (this widget's own opts.settings) so one
   // Profile widget's look never touches another, or the same widget in another layout.
@@ -87,7 +90,7 @@ export default function ProfileWidget({ color, opts, onOptsChange, frozen = null
   // Slow-moving fundamentals for the Key Stats grid (own cached, never-blocking
   // endpoint) — refreshed every 10 min, no need to ride the 30s brief cadence.
   const { data: liveFund } = useMobileSWR(
-    sym && !frozen ? `/api/fundamentals/${encodeURIComponent(sym)}` : null,
+    sym && !frozen && !coin ? `/api/fundamentals/${encodeURIComponent(sym)}` : null,
     jsonFetcher,
     { refreshInterval: 600000, dedupingInterval: 60000, revalidateOnFocus: false },
   )
@@ -204,7 +207,23 @@ export default function ProfileWidget({ color, opts, onOptsChange, frozen = null
         </div>
       )}
 
-      {sym && (
+      {coin && (
+        <div className={styles.scroll}>
+          <DockCoin sym={sym} header={false} />
+          {peers.length > 0 && (
+            <div className={styles.sympWrap}>
+              <div className={styles.sectionLabel}>Other coins</div>
+              <div className={styles.chips}>
+                {peers.map(t => (
+                  <button key={t} type="button" className={styles.chip} onClick={() => setGroupSym?.(color, t)} title={`Show ${t}`}>{t}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {sym && !coin && (
         <div className={styles.scroll}>
           {/* ── Top row: three YTD stats ── */}
           <div className={styles.statRow}>

@@ -500,6 +500,10 @@ def get_fundamentals_endpoint(ticker: str = Depends(ticker_path)):
     # A snapshot persisted before the non-finite guards can still hold an inf;
     # scrub at the answer so it costs a blank field, never a 500 (json_finite).
     from api.services.json_finite import scrub
+    from api.services import crypto_facts
+    coin = crypto_facts.company(sym)               # a coin: from its own candles, no stock vendor asked
+    if coin is not None:
+        return coin
     payload = scrub(_fundamentals_payload(sym))
     # Wave-2 audit 2026-10-08: "empty" (every provider answered with nothing) for a symbol
     # that is not a ticker also carries the additive `not_found` marker
@@ -542,7 +546,8 @@ def get_fundamentals_full(ticker: str = Depends(ticker_path)):
     sym = (ticker or "").upper().strip()
     if not sym:
         return {}
-    return get_fundamentals(sym)
+    from api.services import crypto_facts
+    return crypto_facts.company(sym) or get_fundamentals(sym)
 
 
 @router.get("/api/fundamentals-statements/{ticker}")

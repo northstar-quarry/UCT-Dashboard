@@ -50,7 +50,7 @@ describe('reading the answer', () => {
     expect(v.high.map((r) => r.sym)).toEqual(['QRSX', 'TUVX'])
     expect(v.high[0]).toEqual({ key: 'QRSX', sym: 'QRSX', order: 0, ivRank: 100, ivPercentile: 97.1, word: 'High', atmIv: 0.482,
       low: 0.21, high: 0.501, sessions: 35, dte: 28, openInterest: 1_234_000 })
-    expect(v.counts).toEqual({ ranked: 4812, belowMin: 1022, flat: 3, notInLatest: 41, latestRows: 6034, latestNoIv: 156 })
+    expect(v.counts).toEqual({ ranked: 4812, loose: 0, belowMin: 1022, flat: 3, notInLatest: 41, latestRows: 6034, latestNoIv: 156 })
     expect(v.legacy).toEqual(['2026-09-30'])
     expect(v.missing).toEqual(['2026-10-01'])
     expect(v.minSessions).toBe(20)
@@ -115,6 +115,11 @@ describe('the words', () => {
     const v = ivRankRead(OK)
     expect(cutText(v, 'high')).toBe('Showing the 2 highest of 4,812; the rest are left off this list.')
     expect(cutText(v, 'low')).toBe('Showing the 1 lowest of 4,812; the rest are left off this list.')
+    // stocks quoted wide apart that day are ranked and on neither list: they are not what the list was cut from
+    const wide = ivRankRead({ ...OK, counts: { ...OK.counts, loose: 4000 } })
+    expect(cutText(wide, 'high')).toBe('Showing the 2 highest of 812; the rest are left off this list.')
+    expect(leftOutText(wide)).toMatch(/^4,000 of them are on neither list: their options were quoted wide apart on Nov 20, /)
+    expect(cutText(ivRankRead({ ...OK, counts: { ...OK.counts, loose: 4810 } }), 'high')).toBe('')
     expect(cutText(ivRankRead({ ...OK, counts: { ...OK.counts, ranked: 2 } }), 'high')).toBe('')
   })
 
