@@ -76,6 +76,7 @@ import { interpret, isBarPriceTree, POINTWISE_FOR_PARITY, FINITE_WINDOW, CARRIED
   STOCH_FLAT_WINDOW, STOCH_LEFT_EDGE, RCI_LEFT_EDGE, PERCENTILE_LEFT_EDGE, BOOL_NA_UNWITNESSED, TIE_UNWITNESSED, TF_RESAMPLABLE, isPineIntradayHtfCode as isIntradayHtfCode,
   VWAP_BEFORE_FIRST_ANCHOR } from './interpret.js'
 import { bindConstsFor, foldBound, foldScalar, NotFoldable, otherSymbolConsts, symbolConstsWithin } from './bind.js'
+import { witnessRowOf, US_EQUITY_VENUES } from '../otherSymbols.js'
 import { LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION, isLowerTfRequest, LOWER_TF_OTHERS_MAX, lowerTfListPlace, lowerTfListRefusal, lowerTfRefusal } from '../lowerTf.js'
 import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
@@ -11630,6 +11631,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // hours on NYSE:RDDT 1D, every one of 694 days)
     const named = ownSymbol || base !== 'D' || inRequestValue || lowerTfListPlace(code, base) !== 'below' || tfReachesSlot(symNode, scope) ? null
       : reads(() => reader.otherSymbolOf(symNode))
+    // ⛔ (2026-12-27) The bars inside a day are held of US listings alone. ⚰️ An index, a breadth or economic series and a coin were taken as one of those,
+    // and the list of a series nobody holds never filled. (A coin's hours follow a rule of their own, `hist-check-918`: the bars that CLOSE inside the
+    // stock's session, 09:00 among them, and no four-hour bar that ends after it.)
+    if (named && (witnessRowOf(named.venue, named.ticker) || (/^[A-Z]/.test(named.venue || '') && !US_EQUITY_VENUES.has(named.venue)))) {
+      stop(LOWER_TF_REFUSAL.OTHER_SYMBOL, `\`${named.venue ? `${named.venue}:` : ''}${named.ticker}\` at \`${code}\`, below this chart's timeframe: UCT holds bars inside a day `
+        + 'of US-listed stocks and funds, and not of this one', sent)
+    }
     if (named) {
       intradayOthers.add(named.ticker)
       if (intradayOthers.size > LOWER_TF_OTHERS_MAX) {
