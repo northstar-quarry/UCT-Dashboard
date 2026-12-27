@@ -110,7 +110,7 @@ import {
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, inputConstantsOf, foldConstantVarsIntoInputs, textInputVarsOf,
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
-import { TEXT_FNS, RUN_TEXT_FNS, FORMAT_VALUES_MAX, producesText, timeframeText } from '../runtime/text.js'
+import { TEXT_FNS, RUN_TEXT_FNS, FORMAT_VALUES_MAX, producesText, timeframeText, timeframeTextSeconds } from '../runtime/text.js'
 import { withoutUnread } from './pineUnread.js'
 import { withoutUnseenChanges } from './pineUnseenChange.js'
 import { separateCallPaths, MAX_CALL_PATHS } from '../runtime/callPaths.js'
@@ -3780,6 +3780,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   // (engine 153) `symbolTest`: a test on what the chart's symbol is (`syminfo.type == "crypto"`), 1 or 0 where the binding says it. ⛔ A
   // check of a pasted script, before any chart, takes it for a share, as every chart here is; the build with bars asks again.
   const settledFunctions = { get: (name) => settledFunctionNamed(name), alias: (name) => settledAliasNamed(name), fromSeconds: timeframeText,
+    secondsOf: (text) => { try { return text.trim() === '' ? null : timeframeTextSeconds(text.trim().toUpperCase()) } catch { return null } },
     symbolTest: (tree) => {
       try { return foldScalar(tree, opts.symbolAtBind === true && !(opts.bars || []).length ? { 'syminfo.type': 'stock', ...bindConsts } : bindConsts) } catch { return null }
     } }
@@ -10788,8 +10789,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             value = read(bodyScope.lookup(namedBlock(all[from])))
           } else {
           bodyNext = true
-          for (const s of lowerStmts(inl.body.slice(0, -1), bodyScope)) localSink.push(s)
-          const last = inl.body[inl.body.length - 1]
+          const bodyLines = endingInAName(inl.body)
+          for (const s of lowerStmts(bodyLines.slice(0, -1), bodyScope)) localSink.push(s)
+          const last = bodyLines[bodyLines.length - 1]
           const lt = last.header || []
           // ⛔ A FINAL LINE THAT BINDS IS STILL A STATEMENT, and its value is
           // the result (Pine §16) — lowered as a statement, then READ, rather
@@ -24827,6 +24829,37 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return rec
   }
 
+  /** ⭐ ENGINE 159 — `lines`, a helper's body on the requested bars, where it ends in an `if` or a `switch` whose arms each hand back one value:
+   *  that block given to a name (`r = switch p`), which is what `x = pick(p)` written with its lines would say. Else `lines` as they are. */
+  const endingInAName = (lines) => {
+    let from = lines.length - 1
+    while (from > 0 && blockKeywordOf(lines[from]) === 'else') from -= 1
+    const word = lines.length ? blockKeywordOf(lines[from]) : null
+    const h = lines.length ? lines[from].header || [] : []
+    if ((word !== 'if' && word !== 'switch') || !(lines[from].sub || []).length || !h.length) return lines
+    const token = (kind, value) => ({ ...h[0], kind, value })
+    return [...lines.slice(0, from), { ...lines[from], header: [token('ident', 'handed_back_'), token('punct', '='), ...h] }, ...lines.slice(from + 1),
+      { ...lines[from], header: [token('ident', 'handed_back_')], sub: [] }]
+  }
+  /** ⭐ ENGINE 159 — …and through a name its lines give (`g(rate) => tf = str.tostring(rate)`, then a request at `tf`): the parameters on the
+   *  lines that write it. Once a call's own copy holds them fixed, the lines are run before the bars (`textBeforeBars`). */
+  const paramsBehind = (name, out, seen = new Set()) => {
+    if (seen.has(name) || !fnLines || fnLines.owner !== owner) return
+    seen.add(name)
+    const read = (st) => {
+      for (const t of st.header || []) if (t.kind === 'ident') { if (fnLines.params.includes(t.value)) out.push(t.value); else paramsBehind(t.value, out, seen) }
+      for (const k of st.sub || []) read(k)
+    }
+    const walk = (list) => {
+      for (const st of list || []) {
+        const h = st.header || []
+        const k = h.findIndex((t) => t.kind === 'punct' && (t.value === '=' || t.value === ':='))
+        if (k > 0 && h[k - 1].kind === 'ident' && h[k - 1].value === name) read({ ...st, header: h.slice(k + 1) })
+        walk(st.sub)
+      }
+    }
+    walk(fnLines.list)
+  }
   /** The parameters of the function being compiled that `node` reads, by name (through its once-bound locals). */
   const ownParamsIn = (node, scope, depth = 0, out = []) => {
     if (owner === null || !node || typeof node !== 'object' || depth > 24) return out
@@ -24839,6 +24872,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       const slot = slots[s]
       if (slot && slot.owner === owner && Number.isInteger(slot.index) && slot.index < functions[owner].params) out.push(slot.name)
+      else if (slot && slot.owner === owner && !atObjectDoor) paramsBehind(node.name, out)
       return out
     }
     for (const [k, v] of Object.entries(node)) if (k !== 'tok' && v && typeof v === 'object') ownParamsIn(v, scope, depth + 1, out)
@@ -24912,6 +24946,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         fixed.set(both ? `${p}${IN_REQUEST}` : p, (typed.get(p) || {}).word === 'float' && !definedNames.has('float')
           ? { type: 'call', name: 'float', args: [{ name: null, value: arg, tok: arg.tok || node.tok }], tok: arg.tok || node.tok } : arg)
         keys.push(`${p}=${both ? 'inside' : 'value'}@${arg.tok ? `${arg.tok.line}:${arg.tok.column}` : keys.length}:${node.tok ? `${node.tok.line}:${node.tok.column}` : ''}`)
+      }
+      // ⭐ ENGINE 159 — an enum's member, written out or a setting (`tick(rate, profileType)`, read inside a list's value)
+      const member = needed.includes(p) && enumDecls.size ? quiet(() => settledMemberOf(arg, scope)) : null
+      if (member) {
+        fixed.set(p, { type: 'name', name: member, tok: arg.tok || node.tok })
+        keys.push(`${p}=enum:${member}`)
+        return
       }
       if (reachesSlotThroughEnv(arg, scope)) {
         const settled = needed.includes(p) ? settledTextArg(arg, scope, node) : null
@@ -25789,6 +25830,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (node.type !== 'name' || lookupReadable(node.name, scope) !== null) return null
     const b = env.get(node.name)
     return b && b.kind === 'expr' ? fixedEnumOf(b.node, scope, depth + 1) : null
+  }
+  /** …as it is written (`PT.Volume`), a main program's name no line changes read through too; null where it is not one member on every bar. */
+  const settledMemberOf = (node, scope) => {
+    const main = node && node.type === 'name' && node.tok && isMainName(node.name, scope) && root.lookup(node.name) !== null
+      ? settledNameOf(node.name, node.tok.index) : null
+    const key = fixedEnumOf(main || node, main ? root : scope)
+    if (key === null || key === undefined) return null
+    for (const d of enumDecls.values()) for (const [f, v] of d.members) if (enumValueKey(d.name, f, v) === key) return `${d.name}.${f}`
+    return null
   }
   /** An argument that has to be known before bar 0, with every settled choice in it taken: a fixed text as the text, and
    *  `zone == tz.exch ? syminfo.timezone : …` as the side it takes. Anything else comes back as it is. */

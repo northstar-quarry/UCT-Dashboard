@@ -15864,6 +15864,11 @@ export class Resolver {
       if (code === null && lit !== null) {
         const several = multipleSeconds(lit)
         if (several !== null) return cNum(several)
+        // ⭐ ENGINE 159 — …and any other whole number of minutes or seconds, by the length the run reads (`hist-check-24`)
+        if ((this.chartConsts || this.settlingNumber) && this.requestSettledFunctions && this.requestSettledFunctions.secondsOf) {
+          const read = this.requestSettledFunctions.secondsOf(lit)
+          if (read !== null) return cNum(read)
+        }
       }
     }
     if (code === null) return null

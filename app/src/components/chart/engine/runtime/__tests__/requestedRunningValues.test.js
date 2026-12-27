@@ -249,6 +249,34 @@ describe('helpers and names a request goes through', () => {
       'var n = 0\nn += 1\nplot(request.security(syminfo.tickerid, "W", close) + n)', 5)
     expect(plotsOf('n = 0\nn := nz(n[1]) + 1\nplot(timeframe.in_seconds("") + n)', 5)[0].slice(-1)).toEqual([86400 + 260])
   })
+  describe('which bars a request reads, worked out by the script', () => {
+    const W = 'plot(request.security(syminfo.tickerid, "W", close))'
+    it.each([
+      ['a name of the function that asks, given from what it is handed', 'g(simple int n) =>\n    tf = str.tostring(n) + "W"\n    request.security(syminfo.tickerid, tf, close)\nplot(g(1))'],
+      ['kept there, by a helper, through `timeframe.from_seconds`', 'ts(simple int n) =>\n    var int s = math.max(60, timeframe.in_seconds(timeframe.period) * n)\n    timeframe.from_seconds(s)\ng(simple int n) =>\n    var string tf = ts(n)\n    request.security(syminfo.tickerid, tf, close)\nplot(g(7))'],
+      ['a kept name, given on the first bar', 'rl = input.bool(false)\ng(t) =>\n    request.security(syminfo.tickerid, t, close)\nvar string tf = na\nif barstate.isfirst or rl\n    tf := "W"\nplot(g(tf))'],
+      ['a loop over lengths, two hours among them', 'f(n) =>\n    r = "M"\n    for t in array.from("60", "120", "D")\n        if timeframe.in_seconds(t) / 3600 == n\n            r := "W"\n            break\n    r\nplot(request.security(syminfo.tickerid, f(2), close))'],
+    ])('%s', (_, src) => sameAs(src, W))
+    it('a kept name the bars go on changing is not one', () => {
+      const src = 'var string tf = na\nif barstate.isfirst\n    tf := "W"\nif close > open\n    tf := "M"\nplot(request.security_lower_tf(syminfo.tickerid, tf, close).size())'
+      expect(buildRuntimeIr(`//@version=5\nindicator("a")\n${src}`, { bars: BARS, inputs: {} }).ok).toBe(false)
+    })
+  })
+  it.each([
+    ['a `switch`', '    switch p\n        "V" => volume\n        => close'],
+    ['an `if` chain, under lines of its own', '    x = high * 2\n    if p == "V"\n        volume\n    else if close > open\n        x\n    else\n        close'],
+  ])('a helper that ends in %s is run on the requested bars through another function', (_, body) => {
+    const at = (p) => `pick(string p) =>\n${body}\ntick(simple string p) =>\n    request.security(syminfo.tickerid, "W", pick(p))\npt = input.string("${p}")\nplot(tick(pt))`
+    sameAs(at('V'), 'plot(request.security(syminfo.tickerid, "W", volume))')
+    sameAs(at('C'), body.includes('high') ? 'plot(request.security(syminfo.tickerid, "W", close > open ? high * 2 : close))' : 'plot(request.security(syminfo.tickerid, "W", close))')
+  })
+  it('an enum\'s member is fixed for a call, in the value of a list too', () => {
+    const src = (v) => `enum PT\n    V = "V"\n    T = "T"\npick(PT p) =>\n    p == PT.V ? volume : close\ntick(simple PT p) =>\n    request.security_lower_tf(syminfo.tickerid, "60", pick(p))\n${v}\nplot(v.size())`
+    for (const v of ['pt = input.enum(PT.V, "x")\nv = tick(pt)', 'v = tick(PT.T)']) {
+      const r = run(src(v))
+      expect(r.ok, r.reason).toBe(true)
+    }
+  })
   it('`while` is a name before Pine 4, and the statement from Pine 4 on', () => {
     expect(plotsOf('f(x, while) => while ? x : na\nplot(f(close, close > open))', 3)[0]).toEqual(plotsOf('plot(close > open ? close : na)', 3)[0])
     expect(plotsOf('s = 0\nwhile s < 3\n    s := s + 1\nplot(s)', 5)[0].slice(-1)).toEqual([3])

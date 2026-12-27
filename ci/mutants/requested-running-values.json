@@ -631,6 +631,60 @@
       "to": "if (lit === '#' && !this.requestPeriod && (",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "an empty timeframe is the chart"
+    },
+    {
+      "id": "RV72",
+      "mutant": "a parameter behind a name of the function is not seen",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "else if (slot && slot.owner === owner && !atObjectDoor) paramsBehind(node.name, out)",
+      "to": "else if (slot && slot.owner === null) paramsBehind(node.name, out)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a name of the function that asks"
+    },
+    {
+      "id": "RV73",
+      "mutant": "a timeframe made from seconds is not worked out",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "const v = typeof n === 'number' ? timeframeText(n) : null",
+      "to": "const v = null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "kept there, by a helper"
+    },
+    {
+      "id": "RV74",
+      "mutant": "the first bar is not known where a kept name is settled",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "if (node.name === 'barstate.isfirst' && settling) return settling.first",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a kept name, given on the first bar"
+    },
+    {
+      "id": "RV75",
+      "mutant": "the length of two hours is not known before the bars",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "if (typeof held === 'string' && held !== '') { try { return timeframeTextSeconds(held.trim().toUpperCase()) } catch { return NOT_KNOWN } }",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a loop over lengths, two hours among them"
+    },
+    {
+      "id": "RV76",
+      "mutant": "a helper that ends in a block is refused on the requested bars",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const bodyLines = endingInAName(inl.body)",
+      "to": "const bodyLines = inl.body",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "is run on the requested bars through another function"
+    },
+    {
+      "id": "RV77",
+      "mutant": "an enum's member is not fixed for a call",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (member) {\n        fixed.set(p, { type: 'name', name: member",
+      "to": "if (member === 0) {\n        fixed.set(p, { type: 'name', name: member",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "is fixed for a call, in the value of a list too"
     }
   ]
 }

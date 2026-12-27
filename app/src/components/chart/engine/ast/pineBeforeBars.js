@@ -10,6 +10,7 @@
 //
 // ⛔ No bars, no drawings, no effects: a line that does not write a name asked for is not run.
 import { splitMethodName } from './ufcs.js'
+import { timeframeText, timeframeTextSeconds } from '../runtime/text.js'
 
 export const NOT_KNOWN = Symbol('not known before the first bar')
 const NA = Symbol('na')
@@ -106,6 +107,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       /** the lines that write it, in order, from what the bar before left: what it is at the place asked from, and after the last of them */
       const bar = (from) => {
         const own = { names: new Map(from === undefined ? [] : [[name, from]]), up: null }
+        settling.first = from === undefined
         let at
         for (const f of from === undefined ? all : all.slice(1)) {
           if (f.at >= here && at === undefined) at = own.names.get(name)
@@ -243,6 +245,8 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       case 'name': {
         if (node.name === 'na') return NA
         if (node.name === 'true' || node.name === 'false') return node.name === 'true'
+        // (engine 159: the first bar, then any after it, are what `settledKept` runs: `if barstate.isfirst` / `tf := pick()` is one value)
+        if (node.name === 'barstate.isfirst' && settling) return settling.first
         const at = find(scope, node.name)
         if (at) return at.names.get(node.name)
         const mine = node.name.includes('.') ? undefined : topValue(node.name)
@@ -261,8 +265,16 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     if (defs.has(name)) return callOf(defs.get(name), node, scope)
     if (/^(input|timeframe|syminfo)(\.|$)/.test(name)) {
       // (`timeframe.in_seconds(tf)` of a name these lines hold: asked of the text it holds here)
+      // (engine 159: and `timeframe.from_seconds(n)` of a number they work out)
+      if (name === 'timeframe.from_seconds' && args.length === 1) {
+        const n = value(args[0], scope)
+        const v = typeof n === 'number' ? timeframeText(n) : null
+        return typeof v === 'string' ? v : NOT_KNOWN
+      }
       const onChart = !args.length || (args[0] && args[0].type === 'name' && args[0].name === 'timeframe.period')
       const held = name === 'timeframe.in_seconds' && !onChart ? value(args[0], scope) : null
+      // (engine 159: any text the run reads a length for, "120" with them)
+      if (typeof held === 'string' && held !== '') { try { return timeframeTextSeconds(held.trim().toUpperCase()) } catch { return NOT_KNOWN } }
       const v = leaf(typeof held === 'string' ? { ...node, args: [{ ...node.args[0], value: { type: 'string', value: held, tok: node.tok } }] } : node)
       return v === undefined || v === null || (held !== null && typeof held !== 'string') ? NOT_KNOWN : v
     }
