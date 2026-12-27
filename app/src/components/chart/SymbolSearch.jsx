@@ -15,6 +15,7 @@ import { useTypedLocalReport, useTypedExactReport, typedDominant } from './typed
 import { buildingRatio, ratioRows, typedLegs, typedRatio, unfinishedRatio, COMMON_LEGS, RATIO_OPERATORS, RATIO_PRESETS } from './ratioSearch'
 import { isRatioSymbol, parseRatio } from '../../lib/ratioSymbol'
 import { noteTypedText, resetTypedText, typedGateMs } from './typedPace'
+import { LOGO_HOLD_MS, logoRowsOnScreen } from './logoHold'
 /** How long a typed ratio with a symbol this page does not know rests before it is prepared. */
 const TYPED_RATIO_REST_MS = 120
 // Re-exported: `POPULAR_RESULTS` has existing importers that reach for it here.
@@ -82,31 +83,15 @@ export function makeOriginGate(text) {
   g.cancel = () => { if (!g.done) { g.done = true; settle(false) } }
   return g
 }
-/** (2026-12-11, typed-switch requests on live production: ~71 of a typed ticker's ~186 requests were the dropdown's logos,
- *  every result row of every text typed through) The result rows' logos are asked only once the text has held this long,
- *  and only for the rows on screen (`logoRowsOnScreen`); a scroll releases the rows it brings in. */
-export const LOGO_HOLD_MS = 150
+// (2026-12-11) The result rows' logo throttle (LOGO_HOLD_MS, logoRowsOnScreen) lives in ./logoHold, shared with the
+// watchlist widget's add menu; re-exported here for this file's existing importers.
+export { LOGO_HOLD_MS, logoRowsOnScreen }
 /** ⚡ (2026-12-16, the slow-PC rig at ~4x CPU: a typed key cost ~110 ms of main thread, 60-130 ms of it style and layout,
  *  and the keys and Enter queued behind it) HOW MANY RESULT ROWS A TYPED TEXT RENDERS AT ITS KEYSTROKE. Each key replaced
  *  the whole list (up to LOCAL_SUGGESTIONS_K = 40 new rows: G*, then GL*) while the list's box shows about nine. The rows
  *  past these are rendered when the member goes looking for them: a scroll of the list, or the highlight (arrow keys, the
  *  mouse) reaching the last row shown. An empty search's list is whole as before. */
 export const TYPED_ROWS_FIRST = 12
-/** How many leading rows of `list` are on screen or above it (the list's box plus `pad` px below it). Read in a timer or a
- *  scroll, never in a keystroke's commit. */
-export function logoRowsOnScreen(list, pad = 60) {
-  if (!list) return 0
-  let bottom
-  try { bottom = list.getBoundingClientRect().bottom + pad } catch { return 0 }
-  let n = 0
-  for (const el of list.children) {
-    let top = 0
-    try { top = el.getBoundingClientRect().top } catch { top = 0 }
-    if (top >= bottom) break
-    n++
-  }
-  return n
-}
 /** (2026-11-28) The candidates are told once the text has held this long (a burst of keys, a paste in pieces: one report
  *  for the text it settles on). Below a typist's gap between keys (150-250 ms), so a typed ticker is still asked on its
  *  last key plus this. */

@@ -235,15 +235,28 @@
 
 .menuRoot .opt {
   align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 10px;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
   border-radius: 6px;
   opacity: 1;
 }
 .menuRoot .optActive { background: color-mix(in srgb, var(--signature-text) 7%, transparent); }
+/* a compact symbol-search row (SymbolSearch .resultRow, scaled down): logo · ticker · name */
+.menuRoot .optLogo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--signature-faint);
+}
+.menuRoot .optLogo > svg, .menuRoot .optLogo > svg * { stroke: currentColor !important; filter: none !important; }
+.menuRoot .optTyped { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--signature-dim); overflow: hidden; text-overflow: ellipsis; }
+.menuRoot .optTyped strong { font-weight: 600; color: var(--signature-text); }
 .menuRoot .optSym {
-  min-width: 52px;
+  min-width: 44px;
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;

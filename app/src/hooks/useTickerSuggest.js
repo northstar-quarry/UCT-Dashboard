@@ -10,6 +10,10 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { buildingRatio, ratioRows, COMMON_LEGS } from '../components/chart/ratioSearch'
 import { parseRatio } from '../lib/ratioSymbol'
+import { POPULAR_RESULTS } from '../components/chart/symbolSearchModel'
+import { localSuggestionRows, mergeServerRows, typedFirst } from '../components/chart/localSuggestions'
+import { ensureTickerUniverse, ensureCommonShares, ensureEtfs } from '../lib/tickerUniverse'
+import { historyScore } from '../lib/typedHistory'
 
 // Shown when the query is empty. Names are baked in so the dropdown is never
 // bare on a cold ticker_meta cache (same rationale as SymbolSearch's list).
@@ -36,13 +40,18 @@ const DEBOUNCE_MS = 150
  * @param {boolean} opts.enabled  skip fetching entirely when false (menu closed)
  * @param {number}  opts.limit    max server results
  * @param {boolean} opts.ratios   a ratio typed (`QQQ/SP`) searches its last symbol and lists whole formulas
+ * @param {boolean} opts.likeSymbolSearch  rows the way the chart's symbol search builds them (the watchlist widget's add
+ *   menu, owner 12-27: "a smaller version of our main symbol search"): its popular list for an empty text, the tickers
+ *   the text can become from this browser's universe AT THE KEYSTROKE (localSuggestions.js), the server's answer merged
+ *   in (names, types, what the browser does not hold) without moving the top row, and its typed-text-first order.
  * @returns {{results: Array<{ticker, name, _typed?}>, loading: boolean}}
  */
-export default function useTickerSuggest(query, { enabled = true, limit = 12, ratios = false } = {}) {
+export default function useTickerSuggest(query, { enabled = true, limit = 12, ratios = false, likeSymbolSearch = false } = {}) {
   // Only SERVER results are state. The empty-query case is derived below rather
   // than written into state — a synchronous setState in an effect body causes a
   // cascading render (and trips react-hooks/set-state-in-effect).
   const [fetched, setFetched] = useState([])
+  const [served, setServed] = useState([])           // the answer as the server gave it (likeSymbolSearch merges it)
   const [fetchedFor, setFetchedFor] = useState('')   // the query `fetched` answers: until the next answer lands it is an older one
   const [loading, setLoading] = useState(false)
   const abortRef = useRef(null)
@@ -54,6 +63,17 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12, ra
   const typed = (query || '').trim().toUpperCase()
   const building = useMemo(() => (ratios ? buildingRatio(typed) : null), [ratios, typed])
   const q = building ? building.leg : typed
+
+  // likeSymbolSearch: the universe the local rows come from (the chart's search holds it too; each loads once a page)
+  useEffect(() => {
+    if (!likeSymbolSearch || !enabled) return
+    try { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() } catch { /* the server still answers */ }
+  }, [likeSymbolSearch, enabled])
+  // ...and the rows the text can become, at the keystroke (null: no universe held, or not ticker-shaped)
+  const localRows = useMemo(
+    () => (likeSymbolSearch && q && !building ? localSuggestionRows(q, { score: historyScore, k: limit }) : null),
+    [likeSymbolSearch, q, building, limit],
+  )
 
   useEffect(() => {
     if (!enabled || !q) return
@@ -74,6 +94,7 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12, ra
           // $300M cap universe (or a brand-new listing) can still be added.
           const hasExact = arr.some(r => r.ticker === q)
           setFetched(hasExact ? arr : [...arr, { ticker: q, name: null, _typed: true }])
+          setServed(arr)
           setFetchedFor(q)
           setLoading(false)
         })
@@ -82,6 +103,7 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12, ra
           if (err?.name === 'AbortError') return
           // Network/4xx — degrade to the typed value so Enter still works.
           setFetched([{ ticker: q, name: null, _typed: true }])
+          setServed([])
           setFetchedFor(q)
           setLoading(false)
         })
@@ -101,8 +123,19 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12, ra
     return whole && !rows.some((r) => parseRatio(r.ticker)?.symbol === whole) ? [...rows, { ticker: whole, name: null, _typed: true }] : rows
   }, [building, typed, q, fetched, fetchedFor])
 
+  // likeSymbolSearch (SymbolSearch's own order): the typed text's row first, the universe's rows at the key, the answer
+  // merged in when it lands (a failed or empty answer takes nothing off the screen)
+  const searchResults = useMemo(() => {
+    if (!likeSymbolSearch || building) return null
+    if (!q) return POPULAR_RESULTS
+    const typedRow = [{ ticker: q, name: null, _typed: true }]
+    if (fetchedFor !== q) return localRows || typedRow
+    if (localRows) return mergeServerRows(localRows, served, { typed: q })
+    return served.length ? typedFirst(served, q) : typedRow
+  }, [likeSymbolSearch, building, q, fetchedFor, localRows, served])
+
   return {
-    results: ratioResults ?? (q ? fetched : POPULAR_TICKERS),
+    results: ratioResults ?? searchResults ?? (q ? fetched : POPULAR_TICKERS),
     loading: q ? loading : false,
     // the rows answer an OLDER query than the text: Enter must take the text, never their first row
     stale: !!q && fetchedFor !== q,

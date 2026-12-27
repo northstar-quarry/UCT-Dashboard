@@ -6,12 +6,17 @@
 //
 // Implements the ARIA 1.2 combobox-with-listbox pattern: the input owns
 // aria-activedescendant, the popup is a listbox, the rows are options.
-import { forwardRef, useId, useImperativeHandle, useRef, useState, useCallback, useEffect } from 'react'
+import { forwardRef, useId, useImperativeHandle, useRef, useState, useCallback, useEffect, useMemo } from 'react'
 import { unfinishedRatio } from '../chart/ratioSearch'
 import { parseRatio, RATIO_MAX_LENGTH } from '../../lib/ratioSymbol'
 import useTickerSuggest from '../../hooks/useTickerSuggest'
 import UIcon from '../ui/UIcon'
+import CompanyLogo from '../CompanyLogo'
+import { LOGO_HOLD_MS, logoRowsOnScreen } from '../chart/logoHold'
+import { POPULAR_RESULTS } from '../chart/symbolSearchModel'
 import styles from './TickerCombobox.module.css'
+
+const POPULAR_NAMES = new Map(POPULAR_RESULTS.map((r) => [r.ticker, r.name]))
 
 const TickerCombobox = forwardRef(function TickerCombobox({
   onPick,
@@ -35,7 +40,33 @@ const TickerCombobox = forwardRef(function TickerCombobox({
   const blurTimer = useRef(null)
   const listboxId = useId()
 
-  const { results, loading, stale } = useTickerSuggest(query, { enabled: open, ratios: true })
+  const { results: rawResults, loading, stale } = useTickerSuggest(query, { enabled: open, ratios: true, likeSymbolSearch: menu })
+  // menu: a row the search answered without a name takes one this page already knows (the popular list's)
+  const results = useMemo(() => (menu
+    ? rawResults.map((r) => (r && !r.name && !r._typed && POPULAR_NAMES.has(r.ticker) ? { ...r, name: POPULAR_NAMES.get(r.ticker) } : r))
+    : rawResults), [menu, rawResults])
+
+  // menu: the rows' logos the way the chart's symbol search asks for them (../chart/logoHold): only once the text has
+  // held LOGO_HOLD_MS, and only the rows on screen; a scroll releases the rows it brings in. A text typed through asks none.
+  const [logoAt, setLogoAt] = useState({ q: null, rows: 0 })
+  const logoListSig = menu && open ? results.map((r) => r && r.ticker).join(',') : ''
+  useEffect(() => {
+    if (!menu || !open) return undefined
+    const t = setTimeout(() => { setLogoAt({ q: query, rows: logoRowsOnScreen(listRef.current) }) }, LOGO_HOLD_MS)
+    return () => clearTimeout(t)
+  }, [menu, open, query, logoListSig])
+  // (SymbolSearch's resultKeys) the ticker, a second row of one ticker numbered
+  const rowKeys = useMemo(() => {
+    if (!menu) return null
+    const seen = new Map()
+    return results.map((r) => {
+      const base = `${r._typed ? 'go:' : ''}${r.ticker}`
+      const n = seen.get(base) || 0
+      seen.set(base, n + 1)
+      return n ? `${base}#${n}` : base
+    })
+  }, [menu, results])
+  const logoHeld = (i) => !(logoAt.q === query && i < logoAt.rows)
 
   useImperativeHandle(ref, () => ({
     focus: () => { inputRef.current?.focus(); setOpen(true) },
@@ -148,12 +179,18 @@ const TickerCombobox = forwardRef(function TickerCombobox({
       role="listbox"
       aria-label="Ticker suggestions"
       className={styles.list}
+      onScroll={menu ? () => {
+        if (logoAt.q !== query) return
+        const n = logoRowsOnScreen(listRef.current)
+        if (n > logoAt.rows) setLogoAt({ q: query, rows: n })
+      } : undefined}
     >
       {results.map((r, i) => {
         const already = has(r.ticker)
         return (
           <li
-            key={`${r.ticker}-${i}`}
+            // menu: keyed by the ROW (as SymbolSearch's resultKeys), so a keystroke that moves a row keeps its logo
+            key={menu ? rowKeys[i] : `${r.ticker}-${i}`}
             id={`${listboxId}-opt-${i}`}
             role="option"
             aria-selected={i === activeIdx}
@@ -167,10 +204,25 @@ const TickerCombobox = forwardRef(function TickerCombobox({
             onMouseDown={e => e.preventDefault()}  // keep focus in the input
             onClick={() => pick(r.ticker)}
           >
-            <span className={styles.optSym}>{r.ticker}</span>
-            {r._typed
+            {menu ? (
+              r._typed ? (
+                <>
+                  <span className={styles.optLogo} aria-hidden="true"><UIcon name="plus" size={12} gold={false} /></span>
+                  <span className={styles.optTyped}>Add <strong>{r.ticker}</strong></span>
+                </>
+              ) : (
+                <>
+                  <span className={styles.optLogo} aria-hidden="true">
+                    <CompanyLogo sym={r.leg || r.ticker} name={r.name || r.ticker} size={18} round deferSrc holdSrc={logoHeld(i)} />
+                  </span>
+                  <span className={styles.optSym}>{r.ticker}</span>
+                  {r.name && <span className={styles.optName}>{r.name}</span>}
+                </>
+              )
+            ) : <span className={styles.optSym}>{r.ticker}</span>}
+            {!menu && r._typed
               ? <span className={styles.optName}>Add anyway</span>
-              : r.name && <span className={styles.optName}>{r.name}</span>}
+              : !menu && r.name && <span className={styles.optName}>{r.name}</span>}
             {already && (menu ? (
               // Already in the list: a gold ✓ (the "chosen" mark, UCT Signature §2b) and a
               // plain word, so the row never reads as a mystery grey state.
