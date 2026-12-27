@@ -315,6 +315,7 @@
   "run-half:source-unbound",
   "run-half:strategy",
   "run-half:uncompared-site",
+  "run-half:unheld-symbol",
   "runtime:CollectionError",
   "runtime:INSTRUCTIONS_PER_BAR",
   "runtime:TypeError",

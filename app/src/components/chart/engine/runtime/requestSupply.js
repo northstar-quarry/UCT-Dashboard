@@ -644,6 +644,7 @@ export function requestTargetsUnservable(targets, count) {
         + 'so which bars it needs is unknown'
     }
     if (target.unread === true) return unreadOwnSentence(target, null)
+    if (target.unheld) continue   // (a symbol setting with no bars behind it: blank, and said)
     if (target.list === true) continue   // (a list of intraday bars was admitted when it was built: `lowerTfListRefusal`)
     // ⭐ RS RATING L11 — a daily read of another symbol below a weekly chart is the supply's, per chart
     if (target.below === true && ladderCode(target.code) === 'D' && target.ticker) continue
@@ -877,6 +878,13 @@ function supplyOver(requests, rows, ctx, since) {
         opts: { tf: ctx && ctx.tf } }).moments : null
       if (target.moments && !own) return refuse(momentsUnknown(site))
       supply.push({ ...read.supply, ...(own ? { moments: own } : {}), ...(target.barState ? { state: stateOf(true) } : {}) })
+      continue
+    }
+    // ⭐⭐⭐ (2026-12-27) a symbol setting that names a symbol we hold no bars of: a series with none, `na` on every bar
+    if (target.unheld) {
+      const none = { t: 0, o: NaN, h: NaN, l: NaN, c: NaN, v: NaN }
+      supply.push({ runBars: [none], index: new Int32Array(rows.length).fill(-1), ...(target.moments ? { moments: { open: [0], close: [0] } } : {}),
+        ...(target.barState ? { state: stateOf(false) || { realtime: false, unconfirmed: false } } : {}) })
       continue
     }
     if (target.coin === true) {

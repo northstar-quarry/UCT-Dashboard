@@ -1762,6 +1762,41 @@ def runtime_timeframe_moved(definition: Mapping[str, Any], params: Optional[Mapp
     return None
 
 
+#: ⭐⭐⭐ (2026-12-27) and its symbol inputs likewise (`runtime/runtimeInputs.js::withSymbolSettings`): an alert on a script whose symbol
+#: setting is moved is withheld by name, never computed at the author's symbol while the chart draws the member's.
+SYMBOL_SETTING_GUARD = "setting:symbol-moved"
+_SYM_INPUT_RX = re.compile(_TF_INPUT_RX.pattern.replace("timeframe", "symbol"), re.M)
+#: the default: the first text of the call that is its first argument or its ``defval`` (v4 may write its title first)
+_SYM_DEFAULT_RX = re.compile("(?:(?<=[(])|defval" + _SP + "*=)" + _SP + "*(['\"])(.*?)\\1")
+_SYM_LEGACY_RX = re.compile(_TF_LEGACY_RX.pattern.replace("(?:resolution|timeframe)", "symbol"), re.M)
+
+
+def runtime_symbol_moved(definition: Mapping[str, Any], params: Optional[Mapping]) -> Optional[str]:
+    """Why an alert on this runtime document is withheld for a moved symbol setting, or ``None``."""
+    src = ((definition or {}).get("compute") or {}).get("source")
+    given = dict(params or {})
+    if not isinstance(src, str) or not given:
+        return None
+    for rx in (_SYM_INPUT_RX, _SYM_LEGACY_RX):
+        for m in rx.finditer(src):
+            v = given.get(m.group(1))
+            d = _SYM_DEFAULT_RX.search(src, m.end(), src.find("\n", m.end()) if "\n" in src[m.end():] else len(src))
+            default = d.group(2) if d else None
+            if isinstance(v, str) and (default is None or v.strip().upper() != default.strip().upper()):
+                return (f"its symbol setting {m.group(1)} is set to {v.strip() or 'the chart'}: an alert computes this script at "
+                        f"its author's symbol{f' ({default})' if default else ''} only, so it is not armed at another")
+    return None
+
+
+def runtime_setting_moved(definition: Mapping[str, Any], params: Optional[Mapping]) -> Optional[tuple]:
+    """``(guard, why)`` for a moved setting this lane would run at the author's value, or ``None``."""
+    why = runtime_timeframe_moved(definition, params)
+    if why:
+        return TIMEFRAME_SETTING_GUARD, why
+    why = runtime_symbol_moved(definition, params)
+    return (SYMBOL_SETTING_GUARD, why) if why else None
+
+
 class RuntimeBarsRefused(RuntimeError):
     """A bar whose time this lane cannot state in the unit the runtime reads."""
 
@@ -2450,9 +2485,9 @@ def _make_runtime_value_fn(row: Mapping[str, Any], def_id: str, plot_key: str,
         out: list = [None] * len(bars or [])
         if k < 0:
             return out
-        tf_why = runtime_timeframe_moved(definition, params)
-        if tf_why:
-            raise rsl.ServerLaneWithheld(TIMEFRAME_SETTING_GUARD, f"{address}: {tf_why}")
+        moved = runtime_setting_moved(definition, params)
+        if moved:
+            raise rsl.ServerLaneWithheld(moved[0], f"{address}: {moved[1]}")
         run = rsl.runtime_column_fn(row, plot_key, RUNTIME_LANE, client_factory=_client_factory())
         col = run(wire, runtime_inputs_for(definition, params), tf=str(tf), ticker=str(sym),
                   history_from_listing=from_listing)
@@ -2522,9 +2557,9 @@ def _make_runtime_alert_fn(row: Mapping[str, Any], def_id: str,
             raise rsl.ServerLaneWithheld(exc.guard, exc.sentence) from exc
         if k < 0:
             return RuntimeAlertColumn([None] * len(bars or []), {})
-        tf_why = runtime_timeframe_moved(definition, params)
-        if tf_why:
-            raise rsl.ServerLaneWithheld(TIMEFRAME_SETTING_GUARD, f"{address}: {tf_why}")
+        moved = runtime_setting_moved(definition, params)
+        if moved:
+            raise rsl.ServerLaneWithheld(moved[0], f"{address}: {moved[1]}")
         run = rsl.runtime_alerts_fn(row, RUNTIME_LANE, client_factory=_client_factory())
         record = run(wire, runtime_inputs_for(definition, params), tf=str(tf), ticker=str(sym),
                      history_from_listing=from_listing)
@@ -2714,9 +2749,9 @@ def _gate_runtime_service(row: Mapping[str, Any], definition: Mapping[str, Any],
         raise _server_run_refusal(def_id, "", exc.guard, exc.sentence) from exc
     if k < 0 or not wire:
         raise AdmissionRefused("bars", f"{REFUSAL_FRAGMENTS['bars']}: {def_id} (no bar has closed)")
-    tf_why = runtime_timeframe_moved(definition, params)
-    if tf_why:
-        raise _server_run_refusal(def_id, "", TIMEFRAME_SETTING_GUARD, tf_why)
+    moved = runtime_setting_moved(definition, params)
+    if moved:
+        raise _server_run_refusal(def_id, "", moved[0], moved[1])
     keys = runtime_alert_keys(definition)
     job = prc.Job(job=f"{sym}|{tf}|arm", ticker=str(sym), tf=str(tf), bars=wire,
                   want=tuple(_runtime_want(k) for k in keys),
@@ -2801,7 +2836,7 @@ def _prime_runtime_batch(batch: RuntimeBatch, alerts: Sequence[Mapping[str, Any]
         for alert, plot in members:
             params = ev._parse_params(dict(alert))
             # a moved timeframe setting is not batched: its own call withholds it by name (`column`)
-            if runtime_timeframe_moved(definition, params):
+            if runtime_setting_moved(definition, params):
                 continue
             inputs = runtime_inputs_for(definition, params)
             ikey = json.dumps(inputs, sort_keys=True, separators=(",", ":"), ensure_ascii=False,

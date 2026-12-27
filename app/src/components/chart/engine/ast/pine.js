@@ -18037,8 +18037,27 @@ export class Resolver {
       return prefix === '?' || String(prefix).startsWith('@') ? null : `${prefix}:${inner}`
     }
     const dv = this.symbolInputDefaultOf(node)
-    if (dv) return this.rawSymbolSpellingOf(dv, depth + 1)
+    if (dv) {
+      const ia = node.args || []
+      const named = ia.find((a) => a && a.name === 'title') || ia.filter((a) => a && !a.name)[1]
+      // (one the member chose is theirs: refused by name, never left blank)
+      this.symbolSetting = dv.chosen ? null : { title: named && named.value && named.value.type === 'string' ? String(named.value.value).trim() : '' }
+      return this.rawSymbolSpellingOf(dv, depth + 1)
+    }
     return null
+  }
+
+  /** ⭐⭐⭐ (2026-12-27) THE SETTING a request's symbol comes from, for a symbol no binding can serve: `{symbol, title}`, or null where the script
+   *  writes the symbol itself. A member can choose another in the settings, so such a request reads a series with no bars instead of stopping
+   *  the script (`pineRuntimeFrontend.js::admitRequest`). */
+  symbolSettingOf(node) {
+    const placed = positionaliseSecurityArgs(node.args || [])
+    if (!placed || placed[0] === undefined) return null
+    this.symbolSetting = null
+    const symbol = this.rawSymbolSpellingOf(placed[0])
+    const set = this.symbolSetting
+    this.symbolSetting = null
+    return symbol && set ? { symbol: symbol.trim().toUpperCase(), title: set.title } : null
   }
 
   /** ⭐⭐ C23 — WHAT A `request.security(…)` ASKS FOR, without resolving its value:
@@ -18103,7 +18122,9 @@ export class Resolver {
     const lineBreakOwn = own === null && !extendedOwn && !heikinAshi && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
       ? this.lineBreakOwnTickerOf(positional[0]) : null
     if (lineBreakOwn) own = 'syminfo.tickerid'
-    const otherSym = own === null ? this.otherSymbolOf(heikinAshiOther || positional[0]) : null
+    const named = own === null ? this.otherSymbolOf(heikinAshiOther || positional[0]) : null
+    // ⭐⭐⭐ (2026-12-27) a setting that starts on a symbol we hold no bars of is read by a stock's rules, on the run's readers alone
+    const otherSym = named || own !== null || !this.requestPeriodReads || !this.symbolSettingOf(node) ? named : UNHELD_STAND_IN
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
     if (own === null && other === null) return null
@@ -20476,6 +20497,8 @@ function refuseUnmeasuredNamedArgs(pineName, args, tok, signature) {
  *  DISCARDED as long as three positional ones were present — reading a request
  *  while ignoring a parameter we cannot name is precisely the silent
  *  mistranslation this door exists against. */
+/** The listing a request of a symbol we hold no bars of stands as (`requestTargetOf`): it is never asked for (`admitRequest`, `unheld`). */
+const UNHELD_STAND_IN = Object.freeze({ ticker: 'ZZZZZ', venue: 'NYSE' })
 export function positionaliseSecurityArgs(args) {
   const slots = new Array(REQUEST_SECURITY_ARGS.length).fill(undefined)
   let positionals = 0

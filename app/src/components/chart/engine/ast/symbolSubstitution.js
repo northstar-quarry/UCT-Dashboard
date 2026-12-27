@@ -71,6 +71,19 @@ export const EVENT_SOURCE_NOTE = (family) => `This script reads \`request.${fami
   + `most ${family === 'earnings' ? 'reports' : 'events'} but not all, so values built from it can differ from TradingView's chart.`
 
 /** `[{name, note}]`, one per other symbol in `otherSymbols` (`[{ticker, spellings}]`), named by the script's own spelling. */
+/** ⭐⭐⭐ (2026-12-27) the note for each symbol setting that starts on a symbol UCT holds no bars of (a run's `requestTargets`). */
+export function unheldSymbolNotesFor(targets) {
+  const seen = new Set()
+  const out = []
+  for (const t of targets || []) {
+    const u = t && t.unheld
+    if (!u || seen.has(u.symbol)) continue
+    seen.add(u.symbol)
+    out.push({ name: u.symbol, note: `${u.title ? `The setting \`${u.title}\`` : 'A symbol setting'} starts on \`${u.symbol}\`, which UCT has no bars for. `
+      + 'What the script reads from it is blank until you choose a symbol UCT holds in the settings.' })
+  }
+  return out
+}
 export function otherSymbolSourceNotesFor(otherSymbols) {
   const out = []
   const seen = new Set()

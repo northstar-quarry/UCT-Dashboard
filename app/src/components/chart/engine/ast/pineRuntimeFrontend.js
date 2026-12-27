@@ -2416,7 +2416,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       node = { type: 'string', value: given }
     } else if (kind === 'string') {
       if (typeof given !== 'string') throw new RuntimeRefusal('runtime:statement', '`' + name + '` was given a value that is not text', at)
-      node = { type: 'string', value: given }
+      // (`chosen`: the member's own, so a symbol we hold no bars of is refused by name: `pine.js::symbolSettingOf`)
+      node = { type: 'string', value: given, ...(dv && dv.value === given ? {} : { chosen: true }) }
     } else if (kind === 'color') {
       const m = typeof given === 'string' ? /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(given) : null
       if (!m) throw new RuntimeRefusal('runtime:statement', '`' + name + '` was given a value that is not a colour', at)
@@ -12148,7 +12149,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           + `could not be read (${String((err && err.message) || err)}), so the request is refused rather than read` }
       }
     })()
-    if (hopeless) {
+    /** ⭐⭐⭐ (2026-12-27) A SYMBOL SETTING THAT STARTS ON A SYMBOL WE HOLD NO BARS OF (`input.symbol("NSE:NIFTY")`): TradingView's members change it in
+     *  the settings, and so can ours, once the script is on the chart. Its request is read as one of a listing with no bars (`na`), nothing is
+     *  fetched for it, and the note names it. ⛔ A symbol the script writes itself cannot be changed, and still stops the script by name. */
+    const unheld = hopeless && hostTarget && !list && !nested && !atObjectDoor && targetReader ? targetReader.symbolSettingOf(node) : null
+    if (hopeless && !unheld) {
       note('pine:request')
       throw new PineRefusal('pine:request', hopeless.message, at)
         .withCause('request:symbol-unservable', hopeless.code || null)
@@ -12535,8 +12540,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     requests.push({ timeframe: tfIr.value, value: valueIr, results, statements: hoisted, ...(held ? { held } : {}),
       target: hostTarget ? Object.freeze({
         own: hostTarget.own !== null,
-        ticker: hostTarget.other,
-        venue: hostTarget.venue,
+        // (a symbol we hold no bars of names no ticker: the chart fetches by this)
+        ticker: unheld ? null : hostTarget.other,
+        venue: unheld ? null : hostTarget.venue,
+        ...(unheld ? { unheld } : {}),
         code: hostTarget.code,
         live: hostTarget.live === true,
         line: node.tok ? node.tok.line : null,
