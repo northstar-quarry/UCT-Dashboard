@@ -135,20 +135,30 @@
     },
     "stage-2-breakout": {
       "published": false,
-      "sample_tickers": 3456,
-      "lift": 0.0286,
-      "ci_low": 0.0068,
-      "ci_high": 0.05,
-      "n": 1667,
-      "rate": 0.2999,
-      "baseline": 0.2713,
-      "null_max": 0.0356,
+      "sample_tickers": 3564,
+      "measured_at": "2026-12-27",
+      "direction": "long",
+      "lift": 0.0297,
+      "ci_low": 0.014,
+      "ci_high": 0.0456,
+      "n": 4255,
+      "rate": 0.3262,
+      "baseline": 0.2965,
+      "null_max": 0.0373,
       "null_trials": 5,
-      "reasons": [
-        "graded against only 5 null trials; a published row requires 30, because the null's maximum can only grow with more draws and a smaller count is a strictly easier bar (re-run with --null-trials 30)",
-        "the lift's CI lower bound +0.0068 does not exceed the random-data null (max of 5 trials = +0.0356) at n=1667"
+      "null_lifts": [
+        0.03727,
+        -0.01145,
+        0.01481,
+        0.01354,
+        0.00741
       ],
-      "direction": "long"
+      "reasons": [
+        "the same-date clustering of this structure's anchors has not been measured, so its interval is the ticker-only bootstrap's and is known to be too narrow by an unknown factor (`clustered_bounds`)",
+        "the expectancy of this structure has not been measured, so its lift cannot be shown to correspond to a profitable trade on the bracket it was measured with (`tools/measure_expectancy.py`)",
+        "graded against only 5 null trials; a published row requires 30, because the null's maximum can only grow with more draws and a smaller count is a strictly easier bar (re-run with --null-trials 30)",
+        "the lift's CI lower bound +0.0140 does not exceed the random-data null (max of 5 trials = +0.0373) at n=4255"
+      ]
     },
     "stage-4-breakdown": {
       "published": false,

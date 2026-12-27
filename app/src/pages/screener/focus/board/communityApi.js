@@ -21,8 +21,8 @@ async function call(path, method = 'GET', body) {
   return { ok: false, status: res.status, error: said || (res.status === 429 ? 'Too many requests. Try again later.' : 'That did not work. Try again.') }
 }
 
-/** `boards`: the page can draw a workspace board too (workspace/sharedBoard.js); without it, the scan board's layouts only. */
-export const listCommunity = ({ boards = false } = {}) => call(boards ? '?boards=1' : '')
+/** `kind: 'terminal'`: the UCT Terminal's shared boards, and nothing else. `boards`: the page can draw a workspace board too (workspace/sharedBoard.js); without it, the scan board's layouts only. */
+export const listCommunity = ({ boards = false, kind = null } = {}) => call(kind ? `?kind=${kind}` : boards ? '?boards=1' : '')
 export const publishLayout = (name, layout) => call('', 'POST', { name, layout })
 export const unpublishLayout = id => call(`/${encodeURIComponent(id)}`, 'DELETE')
 export const countUse = id => call(`/${encodeURIComponent(id)}/use`, 'POST', {})

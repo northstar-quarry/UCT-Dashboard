@@ -6,6 +6,7 @@ Screener's build, breadth, fundamentals, the Morning Wire). This one covers the 
 
 HOW. Each line of `CHECKS` names a source in plain words, the Terminal codes that show it, and a read of what the module
 ALREADY HOLDS (`held_answer`, `peek`, a receipt, one small SQL row). Nothing here builds, fetches from a vendor or repairs.
+The one exception is the last line, `number_watch`: a small daily sample of the numbers against a second source.
 A read gives `{newest, refreshed}`; `sessions` and `days` say how far behind each may be.
 
   * A source this server has NEVER held is not a problem (its feature is off here): it is recorded as `never`, no more.
@@ -255,12 +256,19 @@ def _screener_record():
     return {"bad": f"it has no record of {', '.join(f'{d:%b} {d.day}' for d in gaps)}"} if gaps else {"newest": newest.isoformat()}
 
 
+def _numbers():
+    """Not a source: a sample of the numbers themselves against a second source (number_watch)."""
+    from api.services import number_watch
+    return number_watch.reading()
+
+
 def _filed_fundamentals():
     from api.services import data_sync
     raw = data_sync.get_bytes("fundamentals_pit/v5/CURRENT.json")
     return {"refreshed": json.loads(raw).get("published_at")} if raw else None
 
 
+NUMBERS = "The numbers against a second source"
 CHECKS = (
     Check("Treasury yields", "RATES", _held("treasury_yields", lambda m: m.held_answer(), "as_of", "read_at"), sessions=3),
     Check("Treasury real yields", "RATES", _held("treasury_real_yields", lambda m: m._held.peek(), "as_of", "read_at"), sessions=3),
@@ -295,6 +303,7 @@ CHECKS = (
     Check("Economic releases", "ECON, LIQ", _econ, days=0.25),
     Check("Market cap history", "CAP", _market_cap, sessions=2),
     Check("Company financials from SEC filings", "FUND", _filed_fundamentals, days=5),
+    Check(NUMBERS, "CAP, FUND, SHRTS", _numbers, newest_days=2),
 )
 
 
@@ -343,17 +352,26 @@ def look(before: Optional[dict] = None, now: Optional[datetime] = None, checks=C
             continue
         why = judge(c, got, now)
         row.update({k: str(got[k]) for k in ("newest", "refreshed") if got and got.get(k) is not None})
-        out[c.name] = {**row, "state": "late" if why else "ok", "why": why, "held": True}
+        out[c.name] = {**row, "state": "late" if why else "ok", "why": why, "held": True, **({"names": got["names"]} if got and got.get("names") else {})}
     return out
 
 
 def message(rows: dict, before: Optional[dict] = None, monday: bool = False) -> Optional[str]:
     """Everything late, when something is newly late (or it is Monday); None otherwise."""
     late = [(n, r) for n, r in rows.items() if r["state"] == "late"]
-    if not late or not (monday or any(((before or {}).get(n) or {}).get("state") != "late" for n, _r in late)):
+
+    def fresh(n, r):                            # newly late, or a number newly found wrong
+        old = (before or {}).get(n) or {}
+        return old.get("state") != "late" or bool(set(r.get("names") or ()) - set(old.get("names") or ()))
+    if not late or not (monday or any(fresh(n, r) for n, r in late)):
         return None
-    head = "1 Terminal source has stopped updating" if len(late) == 1 else f"{len(late)} Terminal sources have stopped updating"
-    return head + ":\n" + "\n".join(f"- {n} ({r['codes']}): {r['why']}." for n, r in late) + "\nMembers still see the last good copy of each."
+    stopped, wrong = [(n, r) for n, r in late if n != NUMBERS], [r for n, r in late if n == NUMBERS]
+    out = []
+    if stopped:
+        out += ["1 Terminal source has stopped updating:" if len(stopped) == 1 else f"{len(stopped)} Terminal sources have stopped updating:",
+                *(f"- {n} ({r['codes']}): {r['why']}." for n, r in stopped), "Members still see the last good copy of each."]
+    out += [f"A number on the Terminal may be wrong: {r['why']}." for r in wrong]
+    return "\n".join(out)
 
 
 def morning(now: Optional[datetime] = None) -> Optional[str]:

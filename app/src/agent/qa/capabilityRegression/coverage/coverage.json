@@ -259,7 +259,8 @@
    "undo": "exact",
    "query": false,
    "surfaces": [
-    "charts"
+    "charts",
+    "terminal"
    ],
    "fast": true,
    "protections": {
@@ -336,7 +337,8 @@
    "undo": "none",
    "query": false,
    "surfaces": [
-    "charts"
+    "charts",
+    "terminal"
    ],
    "fast": true,
    "protections": {
@@ -393,7 +395,8 @@
    "undo": "none",
    "query": true,
    "surfaces": [
-    "charts"
+    "charts",
+    "terminal"
    ],
    "fast": true,
    "protections": {

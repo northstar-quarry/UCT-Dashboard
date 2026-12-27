@@ -1,9 +1,7 @@
 // UCT Terminal — the first-run orientation (Wave 2, audit 2026-10-08).
 //
-// A brand-new member used to land on one bare CAL panel with nothing but the input placeholder
-// to say what the terminal is. This is a short card under the command bar for a member with NO
-// saved board yet: how a command is shaped, where every function is listed, and how panels
-// follow each other. It is dismissible, and the dismissal is remembered on the member's account
+// A short card under the command bar for a member with NO saved board yet: "What do you want to do?", a few everyday jobs, one
+// press each (2026-12-27; it used to teach codes first and point at a button and a list the tabs shell does not have). It is dismissible, and the dismissal is remembered on the member's account
 // (`terminal_orientation_seen`), so it never returns on another device. A member who already has
 // a board never sees it. Since 2026-10-08 the board behind it is the two-panel first-visit board
 // (CAL beside an SPY overview, boardModel `firstVisitLayout`).
@@ -15,20 +13,20 @@ import styles from './TerminalShell.module.css'
 
 export const ORIENTATION_PREF = 'terminal_orientation_seen'
 
-/** The newer codes the card points a first-time member at, each run as typed (railed in
- *  FirstRunCard.test.jsx to parse to a registered code). Keep it to four. */
-export const FIRST_RUN_NEW = Object.freeze([
-  { cmd: 'BRKO', what: 'breakout setups' },
-  { cmd: 'NVDA CHK', what: 'checks a trade' },
-  { cmd: 'NVDA SIZE', what: 'sizes it' },
-  { cmd: 'REGM', what: 'the market call' },
+/** What a new member can start with, in the words they would use. `board` = a ready-made board (starterBoards.js), `cmd` = one tool. */
+export const FIRST_RUN_JOBS = Object.freeze([
+  { say: 'Find strong stocks', board: 'leaders' },
+  { say: 'See why a stock is moving', cmd: 'NVDA MOVE' },
+  { say: 'Read everything on one stock', cmd: 'NVDA PAGE' },
+  { say: 'See who reports earnings', board: 'earnings-season' },
+  { say: 'Follow big options money', board: 'options-flow' },
+  { say: 'Work out a position size', cmd: 'SIZE' },
+  { say: 'See every tool', board: 'all-tools' },
 ])
+/** Lines the card shows as examples of plain typing; each runs when pressed (FirstRunCard.test.jsx reads them through the reader). */
+export const FIRST_RUN_SAY = Object.freeze(['why is NVDA moving', 'who reports this week', 'best stocks right now'])
 
-/** The ready-made boards, as the card names them: the list's own names, so a board added to or
- *  renamed in starterBoards.js is never described here from memory. */
-export const readyBoardNames = (boards = STARTER_BOARDS) => boards.map((b) => b.name).join(', ')
-
-export default function FirstRunCard({ onTry }) {
+export default function FirstRunCard({ onTry, onStarter, plain = false }) {
   const { prefs, setPref, loading } = usePreferences()
   // Eligibility is decided ONCE, when preferences have loaded: a member with no saved board.
   // The first command saves a board, and the card must not vanish under the member's cursor.
@@ -41,22 +39,27 @@ export default function FirstRunCard({ onTry }) {
   if (!eligible || dismissed || prefs?.[ORIENTATION_PREF]) return null
   // A literal key at the write site, so the preference census can read it (S5 CP2 additions-only rail).
   const dismiss = () => { setDismissed(true); setPref('terminal_orientation_seen', '1') }
-  const tryIt = (cmd) => (
-    <button type="button" className={styles.chip} onClick={() => onTry?.(cmd)} data-testid={`terminal-firstrun-try-${cmd.replace(/\s+/g, '-')}`}>{cmd}</button>
-  )
+  const go = (job) => {
+    const starter = job.board && STARTER_BOARDS.find((b) => b.id === job.board)
+    if (starter) onStarter?.(starter)
+    else onTry?.(job.cmd)
+  }
   return (
     <section className={styles.firstRun} aria-labelledby="terminal-firstrun-title" data-testid="terminal-firstrun">
-      <h2 id="terminal-firstrun-title" className={styles.firstRunTitle}>New to the terminal? Start here</h2>
-      <ul className={styles.firstRunList}>
-        <li>Type a ticker, then a function, and press Enter: {tryIt('NVDA GP')} opens a chart, {tryIt('NVDA DES')} the company.</li>
-        <li>{tryIt('HELP')} lists every function in plain words. The list on the left does too.</li>
-        {STARTER_BOARDS.length > 0 && (
-          <li data-testid="terminal-firstrun-boards">No codes needed: the Boards button above opens a ready-made board in one click ({readyBoardNames()}).</li>
-        )}
-        <li>Panels of the same color follow each other: change the ticker in one, or click a name in a list, and the rest of its group changes with it.</li>
-        <li data-testid="terminal-firstrun-new">New: {FIRST_RUN_NEW.map((n, i) => <span key={n.cmd}>{i ? ' · ' : ''}{tryIt(n.cmd)} {n.what}</span>)}.</li>
-      </ul>
-      <button type="button" className={styles.chip} onClick={dismiss} data-testid="terminal-firstrun-dismiss">Got it, hide this</button>
+      <h2 id="terminal-firstrun-title" className={styles.firstRunTitle}>What do you want to do?</h2>
+      <button type="button" className={styles.firstRunHide} onClick={dismiss} data-testid="terminal-firstrun-dismiss">Hide this</button>
+      <div className={styles.firstRunJobs}>
+        {FIRST_RUN_JOBS.map((j) => (
+          <button key={j.say} type="button" className={styles.firstRunJob} onClick={() => go(j)} data-testid={`terminal-firstrun-${j.board || j.cmd.replace(/\s+/g, '-')}`}>{j.say}</button>
+        ))}
+      </div>
+      {plain && (
+        <p className={styles.firstRunSay}>Or type it in the box, like{' '}
+          {FIRST_RUN_SAY.map((t, i) => (
+            <span key={t}>{i ? (i === FIRST_RUN_SAY.length - 1 ? ' or ' : ', ') : ''}<button type="button" className={styles.firstRunLine} onClick={() => plain(t)} data-testid={`terminal-firstrun-say-${i}`}>{t}</button></span>
+          ))}.
+        </p>
+      )}
     </section>
   )
 }
