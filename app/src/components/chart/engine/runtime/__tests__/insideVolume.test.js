@@ -186,8 +186,8 @@ describe('engine 155: more of the language on a request\'s bars, column by colum
     }
     return titles.length
   }
-  it('hist-check-638: when a session, an hour and a week end; ⛔ not when a longer timeframe does', () => {
-    expect(served('638', ['f1', 'f2', 'h1', 'h2', 'w2', 'w3', 'w4'], /reads when a/)).toBe(15)
+  it('hist-check-638: when a session, an hour, a day in a week and a month end; ⛔ not when an hour\'s longer timeframe does', () => {
+    expect(served('638', ['h1', 'h2', 'w3'], /reads when a/)).toBe(19)
   })
   it('hist-check-639: v4\'s `tr` beside a value the function keeps', () => {
     expect(served('639', [], /./)).toBe(8)

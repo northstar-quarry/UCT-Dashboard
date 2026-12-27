@@ -87,8 +87,8 @@
       "id": "SM10",
       "mutant": "a setting's kind kept in a name is not read",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "tokens: changeOfItsOwn(inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version))",
-      "to": "tokens: changeOfItsOwn(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared))",
+      "from": "typedAs(changeOfItsOwn(inputKindTokens(spelled, version)), spelled)",
+      "to": "typedAs(changeOfItsOwn(spelled), spelled)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
       "expectRed": "hist-check-927"
     },
@@ -271,6 +271,15 @@
       "to": "if (v !== null) return v",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
       "expectRed": "a true side of an `and`"
+    },
+    {
+      "id": "SM32",
+      "mutant": "a script read in a later spelling forgets what was typed, so a member’s saved settings are no longer found",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "  if (read !== written && read.written !== written) Object.define",
+      "to": "  if (false) Object.define",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/paramIdSource.test.js",
+      "expectRed": "the script key is of what was TYPED"
     }
   ]
 }
