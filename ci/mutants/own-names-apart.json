@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A function's own name that is also the script's, kept apart where another function reads the script's.",
+  "mutants": [
+    {
+      "id": "ON1",
+      "mutant": "the two names stand for each other",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "  const given00 = ownNamesApart(given000)\n",
+      "to": "  const given00 = given000\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownNamesApart.test.js",
+      "expectRed": "whatever the function calls its own"
+    },
+    {
+      "id": "ON2",
+      "mutant": "a function that reads the script's first is renamed",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "return names.includes(n) && !(st.sub",
+      "to": "return !(st.sub",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownNamesApart.test.js",
+      "expectRed": "reads the script's first"
+    },
+    {
+      "id": "ON4",
+      "mutant": "a label of a call follows",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "return n === null || label || !clash",
+      "to": "return n === null || !clash",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownNamesApart.test.js",
+      "expectRed": "a label of a call does not"
+    },
+    {
+      "id": "ON5",
+      "mutant": "every function is renamed",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": " && defs.some((d) => d !== st && about.get(d).free.includes(n))",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownNamesApart.test.js",
+      "expectRed": "no other function reads"
+    }
+  ]
+}

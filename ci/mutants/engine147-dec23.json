@@ -24,19 +24,19 @@
    "id": "FD-1",
    "mutant": "a missing colour is faded to black",
    "file": "app/src/components/chart/engine/runtime/colours.js",
-   "from": "      return Number.isNaN(Number(a[0])) ? NaN : withTransparency(a[0], t)",
-   "to": "      return withTransparency(Number.isNaN(Number(a[0])) ? 0 : a[0], t)",
+   "from": "      if (Number.isNaN(c)) return NaN\n",
+   "to": "      if (Number.isNaN(c)) return withTransparency(0, t)\n",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
    "expectRed": "a bar whose colour is `na` stays undrawn"
   },
   {
    "id": "FD-2",
    "mutant": "a colour with its own transparency is faded too",
-   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "|| transpNode.type === 'number' || desc.colourOpaque !== true) return null",
-   "to": "|| transpNode.type === 'number') return null",
+   "file": "app/src/components/chart/engine/runtime/colours.js",
+   "from": "      return c >>> 24 ? c : withTransparency(c, t)",
+   "to": "      return withTransparency(c, t)",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine147.test.js",
-   "expectRed": "a colour that may carry its own transparency keeps the named reason"
+   "expectRed": "a colour that carries its own transparency keeps it"
   },
   {
    "id": "FD-3",

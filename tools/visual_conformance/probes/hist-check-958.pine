@@ -1,0 +1,6 @@
+//@version=4
+study("Hist Check 958", overlay=true)
+k = bar_index % 40
+bgcolor(k < 10 ? color.new(color.red, 50) : k < 20 ? color.red : na)
+plot(k >= 20 and k < 30 ? 150 : na, "a", color = color.new(color.red, 50), transp = 90, linewidth = 4, style = plot.style_linebr)
+plot(k >= 30 ? 150 : na, "b", color = color.red, transp = 90, linewidth = 4, style = plot.style_linebr)

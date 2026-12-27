@@ -272,8 +272,8 @@ export function ownNamesApart(stmts) {
     if (!a) return st
     const clash = [...a.own].filter((n) => globals.has(n) && !a.params.has(n) && defs.some((d) => d !== st && about.get(d).free.includes(n)) && (() => {
       const first = st.sub.findIndex((k) => headsIn(k).has(n))
-      const { names, at } = declares(st.sub[first])
-      return names.includes(n) && !headsOf(st.sub[first].header.slice(at + 1)).includes(n) && !(st.sub[first].sub || []).some((k) => headsIn(k).has(n))
+      const { names } = declares(st.sub[first])
+      return names.includes(n) && !(st.sub[first].sub || []).some((k) => headsIn(k).has(n))
     })())
     if (!clash.length) return st
     changed = true

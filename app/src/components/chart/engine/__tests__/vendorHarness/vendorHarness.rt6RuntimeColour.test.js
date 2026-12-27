@@ -148,24 +148,17 @@ describe('RT6 — the style-transparency rules, on fvg-trend\'s own source (v4)'
     const d = variant(', transp=90)', ')')
     expect(d.definition.paints).toEqual([expect.objectContaining({ kind: 'bgcolor', colorPacked: { transparency: 90 } })])
   })
-  it('⛔ a transparency over a colour that may carry its own is WITHHELD by name — paint and plot alike', () => {
+  it('⭐ a transparency over a colour that may carry its own is applied by the run, bar by bar — paint and plot alike (hist-check-958)', () => {
     const p = variant('bgcolor(fvgCounter > 0 ? color.green : color.red, transp=90)',
       'bgcolor(fvgCounter > 0 ? color.new(color.green, 50) : color.red, transp=90)')
-    expect(p.definition.paints).toBeUndefined()
-    expect(p.notes.map((n) => n.note).join(' | ')).toMatch(/`bgcolor` \(line \d+\) is not drawn: a transparency applies over a colour that may carry its own/)
+    expect(p.definition.paints).toEqual([expect.objectContaining({ kind: 'bgcolor', colorPacked: {} })])
     const q = variant('color=(fvgCounter > 0 ? color.green : color.red), title="fvgCounter"',
       'color=(fvgCounter > 0 ? color.new(color.green, 50) : color.red), transp=30, title="fvgCounter"', false)
-    // its one drawn row withheld, by name.
-    // ⭐ WS-E — the document no longer DECLINES for it: its `bgcolor` is a paint the
-    // run computes, and a document whose only drawn output is a carried paint is a
-    // document (`memberPaneDefinition.js`, the nothing-drawn decline counts paints).
-    // The row's withholding is unchanged, and still said in the member's notes.
+    // (its row was withheld by name until 2026-12-27)
     expect(q.ok, q.reason).toBe(true)
-    expect(q.withheld).toContain('fvgCounter')
-    expect(q.definition.plots.filter((x) => !x.hidden).map((x) => x.label)).not.toContain('fvgCounter')
+    expect(q.withheld).not.toContain('fvgCounter')
+    expect(q.definition.plots.find((x) => x.label === 'fvgCounter').colorPacked).toEqual({})
     expect(q.definition.paints).toEqual([expect.objectContaining({ kind: 'bgcolor', colorPacked: { transparency: 90 } })])
-    // (engine 58 colours: the sentence now says 'a transparency', as the `bgcolor` one above does)
-    expect(q.notes.map((n) => n.note).join(' | ')).toMatch(/`fvgCounter` is not drawn: .*a transparency applies over a colour that may carry its own/)
     // CONTROL — the same plot over fixed colours carries the transparency
     const r = variant('color=(fvgCounter > 0 ? color.green : color.red), title="fvgCounter"',
       'color=(fvgCounter > 0 ? color.green : color.red), transp=30, title="fvgCounter"')

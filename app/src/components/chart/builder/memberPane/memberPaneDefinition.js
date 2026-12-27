@@ -2245,6 +2245,9 @@ function drawingsPastNodeBudget(def) {
  *  one), so there the chart draws this document's host form instead (`engine/ordinaryForm.js`), off the main thread.
  *  ⛔ Only while the runtime pane is on for THIS viewer (`runtimePaneEnabled`): with it off nothing is
  *  asked and the answer is byte-identical to before. */
+/** The visible plots of a document whose colour is withheld whole because it could not be READ (`pine:colour-unread`). */
+const unreadColoursOf = (rows) => (rows || []).filter((r) => r && !r.hidden && r.colorWithheld && !r.colorWithheld.points && r.colorWithheld.code === COLOUR_UNREAD)
+
 function routeByCost({ host, source, id, name, t, no }) {
   if (!runtimePaneEnabled()) return host
   const cost = hostLaneCostOf(host.definition)
@@ -2259,17 +2262,22 @@ function routeByCost({ host, source, id, name, t, no }) {
   // take a changed setting on evidence alone, so the symbols could not be changed at all. Drawn whole by the run, they can.
   const bySymbol = !cost.over && !skips && !oversize && !!(host.runHalf || (host.runHalfDeclined && host.runHalfDeclined.code === 'run-half:unheld-symbol'))
     && symbolSettingsOf(source).length > 0
-  if (!cost.over && !skips && !oversize && !bySymbol) return host
+  // ⭐⭐⭐ (2026-12-27) …OR WHEN IT CANNOT READ A PLOT'S COLOUR (a choice between two gradients, a `transp` a setting gives): the line drew
+  // in the chart's text colour, and the run works the colour out bar by bar. Moved only where the run knows every one of them (below).
+  const byColour = !cost.over && !skips && !oversize && !bySymbol && unreadColoursOf(host.rows).length > 0
+  if (!cost.over && !skips && !oversize && !bySymbol && !byColour) return host
   // ⛔ The refusal `runtimeLaneDefinition` builds on a decline is never read (the host answer stands),
   // so it carries no guard of its own: a code nobody can be shown is not minted. (A HELD refusal, below, is read.)
   const { heldFull, ...run } = runtimeLaneDefinition({
     source, id, name, t, no, routed: false, hostGuard: null, keepHeldFull: true,
     hostReason: cost.over ? `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`
       : skips ? 'one of its calculations sits in code that runs on some bars only'
-        : bySymbol ? 'one of its settings is a symbol its drawings read' : 'one of its drawings reads a formula longer than its formula lane computes',
+        : bySymbol ? 'one of its settings is a symbol its drawings read'
+          : byColour ? 'the colour of one of its plots is worked out bar by bar' : 'one of its drawings reads a formula longer than its formula lane computes',
     drawnBecause: cost.over ? 'because drawn as formulas it would hold the chart for a noticeable time on every update'
       : skips ? 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars'
-        : bySymbol ? 'because its drawings read symbols you can choose in its settings' : 'because one of its drawings reads a value too long to be drawn as one formula',
+        : bySymbol ? 'because its drawings read symbols you can choose in its settings'
+          : byColour ? 'because the colour of one of its plots is worked out bar by bar' : 'because one of its drawings reads a value too long to be drawn as one formula',
   }) || {}
   // ⭐⭐ e89 — A HELD WITHHOLD NEVER DECIDES THE LANE. Whether the script moves is decided WITHOUT the list (`heldFull`:
   // the run with its held withholds ignored, the picture the host document is compared with); once it moves, the list
@@ -2277,7 +2285,8 @@ function routeByCost({ host, source, id, name, t, no }) {
   // script by name. ⚰️ The NARROWED run was compared: it lacked the held element, so the pictures differed and the
   // HOST document was kept, drawing the very element held (9 of the e88 sweep's cases), and a run narrowed to nothing
   // (`runtime:withheld-all`) kept it too (1).
-  const move = costMoveOf(host, heldFull || run, { moreDrawings: bySymbol })
+  const move = byColour && unreadColoursOf((heldFull || run).rows).length ? { ok: false, code: COLOUR_UNREAD, why: 'the run does not read that colour either' }
+    : costMoveOf(host, heldFull || run, { moreDrawings: bySymbol })
   if (!move.ok) return { ...host, costRoute: { moved: false, cost, code: move.code, why: move.why } }
   // ⭐⭐ (2026-12-12) with the host document it moved from: what a chart that does not start at the listing draws
   // (`engine/ordinaryForm.js`), built once, here. It is never stored.
@@ -2648,12 +2657,11 @@ const RUNTIME_COLOUR_KEY = (k) => `rtcolour${k + 1}`
  *  ⛔ Exact or not drawn, and decided where the colour is computed
  *  (`nativeRegistry.js::withRuntimeColours`): bars from the listing, inputs at the
  *  author's defaults, a run that completes and whose probe runs agree on every bar.
- *  ⛔ Only a `barcolor` (no style transparency) of a v4+ script, only where the host
+ *  ⛔ Only where the host
  *  withheld it for its COLOUR (`paint:colour`); every other withholding stands, and
  *  so does this one when the run cannot build the script with the colour read. */
 function runtimeReadPaints(source, t, allPaints) {
-  const version = t && t.version
-  if (!(Number.isInteger(version) && version >= 4)) return null
+  if (!t) return null
   // ⭐ BG-STATE — a `bgcolor` too (the translator marks only one with no `transp` / v4 default: `pine.js`, DIV-4)
   const picked = allPaints.filter((p) => p && (p.kind === 'barcolor' || p.kind === 'bgcolor') && p.withheld
     && p.withheld.code === 'paint:colour' && p[PAINT_RUNTIME_COLOUR] && Number.isInteger(p.line))
@@ -2662,7 +2670,7 @@ function runtimeReadPaints(source, t, allPaints) {
   if (runtimeKillOf({ source }) || runtimeNotGradedOf({ source })) return null
   const at = picked.map((p) => {
     const c = p[PAINT_RUNTIME_COLOUR]
-    return { line: c.line, column: c.column, node: c.node, kind: 'colour' }
+    return { line: c.line, column: c.column, node: c.node, kind: 'colour', ...(c.fade ? { fade: c.fade } : {}) }
   })
   let probe
   try { probe = probeObjectRuntime(source, at, { paneLane: true }) } catch { probe = null }
@@ -2844,8 +2852,10 @@ function runtimeRowPresentation(o, version, ro = null) {
   const raw = o.presentation || {}
   // ⭐ ENGINE 58 — a colour the translation withheld by name (a v1-v3 default with
   // no capture, a `transp` it cannot read) is withheld here by the same name.
-  if (raw.colorWithheld && typeof raw.colorWithheld.code === 'string') return { ok: true, p: pineRowPresentation(o) }
-  if (raw.colorDynamic || raw.colorDynamicArity !== undefined || raw.colorUp !== undefined
+  // ⭐⭐ (2026-12-27) …except a colour it could not READ and the run works out whole (a `transp` a setting gives, faded in by the run).
+  const read = raw.colorWithheld && raw.colorWithheld.code === COLOUR_UNREAD && runtimeRowColour(o, version, ro).ok
+  if (raw.colorWithheld && typeof raw.colorWithheld.code === 'string' && !read) return { ok: true, p: pineRowPresentation(o) }
+  if (read || raw.colorDynamic || raw.colorDynamicArity !== undefined || raw.colorUp !== undefined
     || raw.colorDown !== undefined || raw.colorPalette !== undefined || raw.colorGradient !== undefined) {
     const packed = runtimeRowColour(o, version, ro)
     if (!packed.ok) return packed

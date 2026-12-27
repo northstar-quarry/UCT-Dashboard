@@ -41,7 +41,7 @@ import { countStandsThird,
   legacyPeriodUndeclared, legacyPeriodRefusal,
   TEXT_FORMAT_FLAGS, canonicalTextFormat,
   selfReferencingDeclaration, blockDeclarationReadsOwnHistory, declarationCalcBars, neverNaBoolNamesOf, isBoolishTree, naInfo, boolNaValue,
-  isLegacyPineVersion,
+  isLegacyPineVersion, isPreV4PineVersion, LEGACY_PLOT_DEFAULT_TRANSP, V4_FILL_DEFAULT_TRANSP,
   chartOffsetFunctions, callsInBlocks, callsInConditionalArms, legacyCarryStatements, FN_HISTORY_IN_BLOCK, CARRY_VERSIONS,
   carryShapeVersion, beginPaletteScope, endPaletteScope, v6BoolHistoryServed,
   PINE_NAMED_FORMATS, formatTextCall,
@@ -19201,11 +19201,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   /** ⭐⭐ engine 147 — a `transp =` that is not written as a number, over a provably opaque colour, is applied by the run
    *  (`colours.js::COLOUR_STYLE_FADE`), so a setting it reads stays the member's. `desc.transp` is then 0: nothing is left
-   *  for the page to fade. Returns the faded colour, or null where the call says something else (`'unread'` stays). */
-  const fadedByRun = (transpNode, colourNode, colourIr, scope, desc) => {
-    if (desc.transp !== 'unread' || !transpNode || transpNode.type === 'number' || desc.colourOpaque !== true) return null
+   *  for the page to fade. Returns the faded colour, or null where the call says something else (`'unread'` stays).
+   *  ⭐⭐ (2026-12-27) …and any style transparency, the version's default too, over a colour that may carry its own on some bar: the
+   *  run sees each bar's colour, and one with its own transparency keeps it (`hist-check-958`, v4: `color.new(color.red, 50)` stays at
+   *  50 beside `color.red` at the default 90, in a background and in a line). ⚰️ `bgcolor(up ? color.new(c, 80) : na)` was withheld. */
+  const styleDefaultOf = (callName) => (PLOT_COLOUR_CALLS.has(callName) ? (isPreV4PineVersion(pineVersion) ? LEGACY_PLOT_DEFAULT_TRANSP : 0)
+    : callName !== 'barcolor' && isLegacyPineVersion(pineVersion) ? V4_FILL_DEFAULT_TRANSP : 0)
+  const fadedByRun = (callName, transpNode, colourIr, scope, desc) => {
+    if (desc.colourOpaque === undefined) return null
     let t
-    try { t = lowerExpr(transpNode, scope) } catch { return null }
+    if (desc.transp === 'unread') {
+      if (!transpNode || transpNode.type === 'number') return null
+      try { t = lowerExpr(transpNode, scope) } catch { return null }
+    } else {
+      const n = desc.transp !== null && desc.transp !== undefined ? desc.transp : styleDefaultOf(callName)
+      if (desc.colourOpaque === true || !(n > 0) || (desc.fixedColour && !(desc.fixedColour.t !== null && desc.transp !== null))) return null
+      t = lowerExpr({ type: 'number', value: n }, scope)
+    }
     desc.transp = 0
     delete desc.fixedColour
     return colourCall(COLOUR_STYLE_FADE, [colourIr, t])
@@ -19310,7 +19322,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       desc.transp = transpOf(callName, args)
       desc.colourOpaque = opaqueColour(colourNode, scope)
       const painted = out[out.length - 1]
-      const faded = painted && fadedByRun(transpNodeOf(callName, args), colourNode, painted.value, scope, desc)
+      const faded = painted && fadedByRun(callName, transpNodeOf(callName, args), painted.value, scope, desc)
       if (faded) painted.value = faded
       return
     }
@@ -19320,7 +19332,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     emitColourField(colourNode, scope, out, desc, 'colour')
     const last = colourEmits[colourEmits.length - 1]
     if (last && last.desc === desc) {
-      const faded = fadedByRun(transpNodeOf(callName, args), colourNode, last.stmt.value, scope, desc)
+      const faded = fadedByRun(callName, transpNodeOf(callName, args), last.stmt.value, scope, desc)
       if (faded) last.stmt.value = faded
     }
   }
@@ -19661,7 +19673,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const band = describeFill(args, positional, colourNode, scope, { call: 'fill', upper, lower, ...(hiddenByDisplay ? { hidden: true } : {}) }, at)
     outputs.push(band)
     const colourIr = lowerExpr(colourNode, scope)
-    out.push(emit(outputs.length - 1, fadedByRun(transpNodeOf('fill', args), colourNode, colourIr, scope, band) || colourIr))
+    out.push(emit(outputs.length - 1, fadedByRun('fill', transpNodeOf('fill', args), colourIr, scope, band) || colourIr))
   }
 
   // ⚰️ A REFUSAL WITH `line: null` IS NOT AN ACCEPTABLE FINAL STATE.
@@ -21688,7 +21700,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           : holdsColour(node, scope) ? 'colour'
             : holdsArray(node, scope) ? 'array' : 'num'
       objectAtKinds[k] = kind
-      const value = !node ? num(1) : (kind === want ? lowerExpr(node, scope) : naValue())
+      const plain = !node ? num(1) : (kind === want ? lowerExpr(node, scope) : naValue())
+      const value = spec.fade && kind === want ? colourCall(COLOUR_STYLE_FADE, [plain, lowerExpr(spec.fade, scope)]) : plain
       // ⭐ C20 — a text value, and every per-pass value, rides a per-ITERATION
       // buffer (the only channel that holds a string): slot 0 for a statement
       // outside any loop, the pass index inside one. `runtimeColumns` reads the
@@ -26527,6 +26540,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       k,
       node: spec.node || null,
       ...(spec.kind ? { kind: spec.kind } : {}),
+      ...(spec.fade ? { fade: spec.fade } : {}),
       ...(spec.loop ? { loop: spec.loop } : {}),
       ...(spec.passes ? { passes: true } : {}),
     })

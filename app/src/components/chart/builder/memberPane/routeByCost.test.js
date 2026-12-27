@@ -110,10 +110,11 @@ describe('route by cost — the door', () => {
 
   it('⛔ a script the runtime lane declines keeps the host answer, with the decline\'s own code', () => {
     runtimeView()
-    const built = memberPaneDefinition({ source: script(PMAX), id: 'u_member-pane-cost' })
+    expect(memberPaneDefinition({ source: script(PMAX), id: 'u_member-pane-cost' }).costRoute.moved).toBe(true)
+    // the same script with one line more, which asks for hours: the run does not read them on a daily chart
+    const built = memberPaneDefinition({ source: `${script(PMAX)}\nplot(security(syminfo.tickerid, "60", rsi(close, 14)))\n`, id: 'u_member-pane-cost' })
     expect(kindOf(built)).toBe('ast')
-    // (its twenty symbols are settings, so they open; what the run declines is the average it asks of each)
-    expect(built.costRoute).toMatchObject({ moved: false, code: 'runtime:request-with-state' })
+    expect(built.costRoute).toMatchObject({ moved: false, code: 'pine:request' })
   })
 
   it('⛔ a script not graded for the runtime lane keeps the host answer', () => {

@@ -302,8 +302,8 @@ export const COLOUR_COMPARABLE = 'color comparable'
 
 /** ⭐⭐ engine 147 — the internal step a plot's, a band's or a paint's `transp =` takes when it is read from a setting
  *  (`transp = input(40)`): the run fades the colour itself, so the member's setting is the one drawn (the page could
- *  only store its default). It is a STYLE transparency: over an OPAQUE colour only (the front end asks for it nowhere
- *  else), and a bar whose colour is `na` stays undrawn, where `color.new(na, t)` is black. ⛔ Whole and 0 to 100, as a
+ *  only store its default). It is a STYLE transparency: a colour that carries its own on this bar keeps it (`hist-check-958`),
+ *  and a bar whose colour is `na` stays undrawn, where `color.new(na, t)` is black. ⛔ Whole and 0 to 100, as a
  *  written one must be; anything else stops by name. */
 export const COLOUR_STYLE_FADE = 'style transparency'
 
@@ -315,7 +315,11 @@ export const COLOUR_FNS = Object.freeze({
       if (!Number.isInteger(t) || t < 0 || t > TRANSPARENCY_MAX) {
         throw new ColourError('a `transp =` that is not a whole number from 0 to 100')
       }
-      return Number.isNaN(Number(a[0])) ? NaN : withTransparency(a[0], t)
+      const c = Number(a[0])
+      if (Number.isNaN(c)) return NaN
+      const ref = themeColourOfPacked(c)
+      if (ref !== null) return /@/.test(ref) ? c : packedThemeColour(themeColourWithTransparency(ref, t))
+      return c >>> 24 ? c : withTransparency(c, t)
     },
   },
   [COLOUR_COMPARABLE]: {

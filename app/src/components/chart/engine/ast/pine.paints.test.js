@@ -107,9 +107,12 @@ describe('what no capture witnesses is withheld BY NAME', () => {
     expect(paintsOf(t)[0].withheld).toBeUndefined()
     expect(paintsOf(t)[0].opacity).toBeCloseTo(0.1, 6)
   })
-  it('⛔ a v3/v4 `bgcolor` with no `transp` over a colour with its OWN alpha is still withheld', () => {
-    const t = host('//@version=4\nstudy("t", overlay = true)\nplot(close)\nbgcolor(color.new(color.red, 50))\n')
-    expect(paintsOf(t)[0].withheld.code).toBe('paint:v4-default-transp')
+  it('⭐ a v3/v4 `bgcolor` over a colour with its OWN alpha keeps it, with no `transp` and with one (hist-check-958)', () => {
+    const one = (line) => paintsOf(host(`//@version=4\nstudy("t", overlay = true)\nplot(close)\n${line}\n`))[0]
+    expect(one('bgcolor(color.new(color.red, 50))')).toMatchObject({ color: '#FF5252', opacity: 0.5 })
+    expect(one('bgcolor(color.new(color.red, 50), transp = 90)')).toMatchObject({ color: '#FF5252', opacity: 0.5 })
+    expect(one('bgcolor(close > open ? color.new(color.red, 50) : color.red)')).toMatchObject({ colorUp: '#FF525280', colorDown: '#FF52521A' })
+    expect(one('bgcolor(close > open ? color.new(color.red, 50) : color.red)').opacity).toBeUndefined()
   })
   it('a colour this door cannot carry', () => {
     expect(code('bgcolor(close > open ? color.rgb(close, 0, 0) : na)')).toBe('paint:colour')

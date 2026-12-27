@@ -42,7 +42,7 @@
       "id": "BB5",
       "mutant": "a number in the third place is a zone again",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "  return !!v && ['number', 'unary', 'binary'].includes(v.type)\n",
+      "from": "  return !!v && ['number', 'unary', 'binary'].includes(v.type) && !joinsText(v)\n",
       "to": "  return false\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runBarsBack.test.js",
       "expectRed": "in the third place is the bars back"

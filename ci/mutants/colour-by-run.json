@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A colour the page cannot read is worked out by the run, and a style's transparency goes only on a colour with none of its own (hist-check-958).",
+  "mutants": [
+    {
+      "id": "CB1",
+      "mutant": "a colour with its own transparency takes the style's too",
+      "file": "app/src/components/chart/engine/runtime/colours.js",
+      "from": "      return c >>> 24 ? c : withTransparency(c, t)",
+      "to": "      return withTransparency(c, t)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourByRun.test.js",
+      "expectRed": "a band, by default"
+    },
+    {
+      "id": "CB2",
+      "mutant": "a theme colour with its own transparency takes the style's",
+      "file": "app/src/components/chart/engine/runtime/colours.js",
+      "from": "return /@/.test(ref) ? c : packed",
+      "to": "return packed",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourByRun.test.js",
+      "expectRed": "a chart theme colour"
+    },
+    {
+      "id": "CB3",
+      "mutant": "a colour that may carry its own is left for the page",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (desc.colourOpaque === true || !(n > 0)",
+      "to": "      if (!(n > 0) || desc.colourOpaque !== undefined",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourByRun.test.js",
+      "expectRed": "a band, by default"
+    },
+    {
+      "id": "CB4",
+      "mutant": "a paint has no default",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    : callName !== 'barcolor' && isLegacyPineVersion(pineVersion) ? V4_FILL_DEFAULT_TRANSP : 0)",
+      "to": "    : 0)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourByRun.test.js",
+      "expectRed": "a band, by default"
+    },
+    {
+      "id": "CB5",
+      "mutant": "bars take the default",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    : callName !== 'barcolor' && isLegacyPineVersion",
+      "to": "    : isLegacyPineVersion",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourByRun.test.js",
+      "expectRed": "bars have no default"
+    },
+    {
+      "id": "CB6",
+      "mutant": "a colour the page cannot read stays the text colour",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "&& unreadColoursOf(host.rows).length > 0",
+      "to": "&& unreadColoursOf(host.rows).length > 99",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourByRun.test.js",
+      "expectRed": "a choice between two gradients"
+    },
+    {
+      "id": "CB7",
+      "mutant": "the run stands in though it cannot read the colour",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  const read = raw.colorWithheld && raw.colorWithheld.code === COLOUR_UNREAD && runtimeRowColour(o, version, ro).ok",
+      "to": "  const read = false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/colourByRun.test.js",
+      "expectRed": "a line whose transparency is a setting"
+    },
+    {
+      "id": "CB8",
+      "mutant": "a paint's style transparency is multiplied in",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (LEGACY_DEFAULT_KINDS.has(kind) || PAINT_KINDS_FOLDED.has(kind)) foldStyleTransparency",
+      "to": "    if (LEGACY_DEFAULT_KINDS.has(kind)) foldStyleTransparency",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.paints.test.js",
+      "expectRed": "keeps it, with no"
+    }
+  ]
+}

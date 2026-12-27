@@ -143,8 +143,8 @@ describe('the clock some bars back or ahead, through a helper', () => {
     expect(intraday('f(int k) => time_close(timeframe.period, k)\nplot(f(2))\n').slice(0, 4)).toEqual([null, null, DAY[1].t * 1000, DAY[2].t * 1000])
   })
 
-  it('CONTROL: a number of bars that moves is refused', () => {
-    expect(intraday('plot(time(timeframe.period, -1 * (bar_index % 3 + 1)))\n').guard).toBeTruthy()
+  it('a number of bars that moves is read on each bar (`runBarsBack.test.js`)', () => {
+    expect(intraday('plot(time(timeframe.period, -1 * (bar_index % 3 + 1)))\n').slice(0, 5)).toEqual([1, 3, 5, 4, 6].map((k) => DAY[k].t * 1000))
   })
 })
 

@@ -91,9 +91,11 @@ describe('a `transp =` read from a setting is applied by the run', () => {
     expect(Array.from(outs(b)[i])).toEqual([NaN, NaN, NaN, LIME(40), LIME(40), LIME(40)])
   })
 
-  it('a colour that may carry its own transparency keeps the named reason, and a written number is untouched', () => {
+  it('a colour that carries its own transparency keeps it (hist-check-958), and a written number is untouched', () => {
     const own = built(V4('d = color.new(color.lime, 20)\nbgcolor(d, transp=tp)\n'))
-    expect(own.ir.outputs.find((x) => x.call === 'bgcolor').transp).toBe('unread')
+    const k = own.ir.outputs.findIndex((x) => x.call === 'bgcolor')
+    expect(own.ir.outputs[k].transp).toBe(0)
+    expect(outs(own)[k][3]).toBe(LIME(20))
     const plain = built(V4('bgcolor(c, transp=60)\n'))
     const i = plain.ir.outputs.findIndex((x) => x.call === 'bgcolor')
     expect(plain.ir.outputs[i].transp).toBe(60)

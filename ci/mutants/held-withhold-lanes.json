@@ -24,8 +24,8 @@
    "id": "L3",
    "mutant": "the cost route compares the host document with the NARROWED run (the e88 leak)",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "  const move = costMoveOf(host, heldFull || run, { moreDrawings: bySymbol })",
-   "to": "  const move = costMoveOf(host, run, { moreDrawings: bySymbol })",
+   "from": "    : costMoveOf(host, heldFull || run, { moreDrawings: bySymbol })",
+   "to": "    : costMoveOf(host, run, { moreDrawings: bySymbol })",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/heldWithholdLanes.test.js",
    "expectRed": "every case stays on the runtime lane with the element withheld"
   },

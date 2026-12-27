@@ -820,8 +820,11 @@ export const countStandsThird = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return false
   const third = (node.args || [])[2]
   const v = third && !third.name ? (third.value !== undefined ? third.value : third) : null
-  return !!v && ['number', 'unary', 'binary'].includes(v.type)
+  return !!v && ['number', 'unary', 'binary'].includes(v.type) && !joinsText(v)
 }
+/** `"GMT" + str.tostring(tz)`: a `+` that joins a text makes a text. */
+const joinsText = (v) => !!v && (v.type === 'string' || (v.type === 'call' && /^(str\.|tostring$)/.test(v.name))
+  || (v.type === 'binary' && (joinsText(v.left) || joinsText(v.right))) || (v.type === 'paren' && joinsText(v.expr)))
 export const barsBackOf = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
   const named = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
@@ -38293,6 +38296,7 @@ export function modernPineSyntaxIn(source) {
 }
 export const noVersionSentence = (form) => 'This script has no `//@version` header but uses newer Pine syntax'
   + (form ? ` (\`${form}\`)` : '') + '; add the header TradingView expects (e.g. `//@version=5`).'
+const PAINT_KINDS_FOLDED = Object.freeze(new Set(['bgcolor', 'barcolor']))
 const LEGACY_DEFAULT_KINDS = Object.freeze(new Set(['plot', 'plotshape', 'plotchar']))
 /** ⭐ ENGINE 58 — the outputs a theme reference (`chart.fg_color@85`) is carried on: a
  *  plot and (S11) the two marker calls, whose glyph wears it as the plot's line does. */
@@ -38330,21 +38334,8 @@ function paintIntLiteral(n) {
   return null
 }
 
-/** Is this colour built only of plain colours — `color.*` names, hex literals and
- *  `na`, joined by `?:` (whose tests are anything)? */
-function plainColourExpr(n, depth = 0) {
-  if (!n || depth > 32) return false
-  if (n.type === 'colour') return true
-  if (isNaColourLeaf(n)) return true
-  // ⭐ ENGINE 58 — and a v1-v3 bare name (`lime`), the spelling those versions use
-  // (S1 `vw-cs1-transp-v{1,2,3}`: `bgcolor(close > open ? lime : maroon)` reads 90).
-  if (n.type === 'name') return /^color\.[a-z_]+$/.test(String(n.name)) || isBareColourSpelling(n.name)
-  if (n.type === 'ternary') return plainColourExpr(n.yes, depth + 1) && plainColourExpr(n.no, depth + 1)
-  return false
-}
-
 /** ⭐⭐ DIV-4 — the non-enumerable key a withheld `barcolor` record carries its
- *  colour under for the runtime lane: `{line, column, node}` (`resolvePaint`). */
+ *  colour under for the runtime lane: `{line, column, node, fade?}` (`resolvePaint`). */
 export const PAINT_RUNTIME_COLOUR = Symbol.for('uct.pine.paintRuntimeColour')
 
 /** A parse node copied for a runtime `objectTreesAt` spec: tokens reduced to their
@@ -38484,16 +38475,12 @@ function resolvePaint(p, ctx) {
   // ⭐⭐ F1 — A v3/v4 `bgcolor` WITH NO `transp` TAKES 90 (CAP round 4,
   // `vw-bgcolor-v4-default-spy-1d-2026-10-02`: T1 `color.red` and T3 `cond ? color.lime
   // : na` read `styleState.transparency` 90; the control T2 `transp = 0` reads 0).
-  // ⛔ Only for a colour built of plain colours (`color.*`, a hex literal, `na`,
-  // joined by `?:`): a colour with its own alpha (`color.new`) under the default is
-  // not witnessed, and stays withheld by name.
+  // ⭐⭐ (2026-12-27) A colour with its own transparency keeps it under the default and under a written `transp`
+  // (`hist-check-958`, v4: `color.new(color.red, 50)` at 50 beside `color.red` at 90; `foldStyleTransparency`, the lines' rule).
+  // ⚰️ The paint was withheld by name, and a written `transp` was multiplied in.
   const v4DefaultTransp = legacy && p.kind === 'bgcolor' && !named.has('transp') && !isNaColourLeaf(colour)
   // ⭐ ENGINE 58 — the 90 holds at v1-v3 and unannotated too (S1 probes
   // `vw-cs1-transp-v{1,2,3}`, `tests/fixtures/vendor/transparency-defaults-by-version-rddt-1d-2026-11-14.json`: `bgcolor` transparency 90).
-  if (v4DefaultTransp && !plainColourExpr(colour)) {
-    return withhold('paint:v4-default-transp',
-      `a v${ctx.version} \`bgcolor\` with no \`transp\` over a colour with its own alpha has no capture (${PAINT_PROBE})`)
-  }
   const args = [{ name: 'color', value: colour }]
   if (named.has('transp')) args.push({ name: 'transp', value: named.get('transp') })
   else if (v4DefaultTransp) args.push({ name: 'transp', value: { type: 'number', value: V4_BGCOLOR_DEFAULT_TRANSP } })
@@ -38509,7 +38496,7 @@ function resolvePaint(p, ctx) {
     if (r) r.paramMint = minted
   }
   const carried = typeof pres.color === 'string' || !!pres.colorCondition || !!pres.colorIndex || !!pres.colorGradient
-  if (!carried || pres.colorDynamic) {
+  if (!carried || pres.colorDynamic || pres.colorWithheld) {
     const out = withhold('paint:colour', `\`${p.kind}\`'s colour is an expression this door cannot carry yet`)
     // ⭐⭐ DIV-4 — WHERE THE PER-BAR RUN CAN READ IT: the colour's parse node and the
     // statement it stands at, for a door that reads the colour from the runtime lane
@@ -38518,12 +38505,13 @@ function resolvePaint(p, ctx) {
     // WITHHELD here, and only a door that can read it exactly lifts it.
     // ⛔ `barcolor`, and (BG-STATE) a `bgcolor` that states no `transp` and takes no v4 default transparency
     // (Pine v5 / v6 has no `transp` on `bgcolor`: the colour, alpha included, is the whole answer, so the run's packed
-    // colour is exact). A `bgcolor`'s `transp` / v4 default is not read from a run here: it stays withheld by name.
-    const runnable = p.kind === 'barcolor' || (p.kind === 'bgcolor' && !named.has('transp') && !v4DefaultTransp)
-    if (runnable && p.tok && Number.isInteger(p.tok.line) && Number.isInteger(p.tok.column)) {
+    // colour is exact). ⭐ (2026-12-27) …and one with a `transp`, or the default 90: handed on as `fade`, which the run puts on the
+    // bars whose colour has no transparency of its own (`colours.js::COLOUR_STYLE_FADE`).
+    const fade = named.has('transp') ? runtimeSpecNode(named.get('transp')) : v4DefaultTransp ? { type: 'number', value: V4_BGCOLOR_DEFAULT_TRANSP } : null
+    if (p.tok && Number.isInteger(p.tok.line) && Number.isInteger(p.tok.column)) {
       try {
         Object.defineProperty(out, PAINT_RUNTIME_COLOUR, {
-          value: Object.freeze({ line: p.tok.line, column: p.tok.column, node: runtimeSpecNode(colour) }),
+          value: Object.freeze({ line: p.tok.line, column: p.tok.column, node: runtimeSpecNode(colour), ...(fade ? { fade } : {}) }),
           enumerable: false,
         })
       } catch { /* a node too deep to copy stays withheld */ }
@@ -39862,7 +39850,7 @@ function outputPresentation(args, ctx) {
   // the sheet MULTIPLIED it into an own-alpha colour (`#FF000080` at `transp = 70` drew
   // `26` where TradingView draws `80`).
   if (tr !== null && !absentColour) {
-    if (LEGACY_DEFAULT_KINDS.has(kind)) foldStyleTransparency(pres, tr, 'transp')
+    if (LEGACY_DEFAULT_KINDS.has(kind) || PAINT_KINDS_FOLDED.has(kind)) foldStyleTransparency(pres, tr, 'transp')
     else {
       pres.opacity = styleTransparencyOpacity(tr)
       stampTransparency(pres, tr, 'transp')
