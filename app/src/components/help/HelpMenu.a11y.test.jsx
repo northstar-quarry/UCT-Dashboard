@@ -179,12 +179,11 @@ describe('"What\'s new": the row\'s name, its dot and its icon', () => {
     expect(menu().querySelector('[data-help-unread]')).toBeNull()
   })
 
-  it('the sparkle is decoration: hidden from a screen reader, and not gold', () => {
+  it('no row draws an icon: the menu is words, and the gold dot is the one mark', () => {
+    mockNews = quietNews({ latest: '2026-12-21', unread: true })
     openMenu()
-    const icon = menu().querySelector('[data-help-item="whats-new"] svg')
-    expect(icon.getAttribute('aria-hidden')).toBe('true')
-    expect(icon.getAttribute('stroke')).toBe('currentColor')
-    expect(icon.querySelector('linearGradient')).toBeNull()
+    expect(menu().querySelectorAll('[role="menuitem"] svg')).toHaveLength(0)
+    expect(menu().querySelector('[data-help-item="whats-new"] [data-help-new]')).toBeTruthy()
   })
 
   it('the row says it opens a dialog; so does "Search help", and no other row does', () => {
@@ -363,8 +362,8 @@ describe('the stylesheet', () => {
     const gold = css.split('\n').filter((l) => /--ut-gold/.test(l))
     expect(gold).toHaveLength(1)
     expect(gold[0]).toMatch(/^\.unread::before/)
-    // the row's icon is the quiet grey, never gold, and nothing here is green
-    expect(/\.itemIcon \{([^}]*)\}/.exec(css)?.[1]).toMatch(/color: var\(--signature-dim\)/)
+    // no row has an icon to colour (the sparkle went 2026-12-26), and nothing here is green
+    expect(css).not.toMatch(/\.itemIcon/)
     expect(css).not.toMatch(/--set-good|--gain|green/)
   })
 

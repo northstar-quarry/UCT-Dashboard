@@ -4,7 +4,10 @@ Dark-themed HTML templates matching UCT dashboard branding.
 """
 
 import os
+import re
 import logging
+import contextlib
+import contextvars
 import concurrent.futures
 
 logger = logging.getLogger(__name__)
@@ -51,13 +54,81 @@ def is_unroutable(address: str) -> bool:
     return domain.rsplit(".", 1)[-1] in _UNROUTABLE_TLDS
 
 
+# ⛔ A SUPPORT REPLY'S LOG LINES NEVER CARRY THE MEMBER. Its subject line is made from the first line of the
+# member's own report, and the address is theirs: until 2026-12-26 both were written to the log on every reply.
+# While this is set, send_email's lines say what is set here in place of the subject and mask the address. A
+# context variable and not a parameter: send_email(to, subject, html) is called, and stood in for, with those
+# three arguments in many places. Every other email logs what it always did.
+# The value: (what the lines call the email, the member's words a provider could repeat back in an error).
+_LOGGED_AS: contextvars.ContextVar = contextvars.ContextVar("email_logged_as", default=None)
+_CONVERSATION_LABEL = re.compile(r"[A-Za-z]{1,20} [0-9]{1,12}")       # "Report 1042": a kind and a number
+# An address standing in running text (an error a provider words). The same pattern support_notices masks with
+# (EMAIL_PATTERN there), written here and not imported: this module is in the bars-api service's import closure
+# and support_notices must not be (tests/test_bars_api_closure.py). tests/test_support_finish.py holds the two
+# equal, so they cannot drift apart.
+_ADDRESS_IN_TEXT = re.compile(r"\S{1,64}@\S{1,255}")
+
+
+def masked_address(address: str) -> str:
+    """The first letter, three stars and the domain ("s***@local.dev"). Enough to tell two members apart in
+    a log, and not an address anybody could write to."""
+    local, at, domain = str(address or "").strip().strip("<>").rpartition("@")
+    if not at or not domain:
+        return "***"
+    return f"{local[:1]}***@{domain}"
+
+
+def _logged_error(e: BaseException, members_words: tuple) -> str:
+    """What a failed send says in a masked log line: the error's kind and its words, with any address in them
+    masked and the member's words taken out (a provider can repeat either back). Longest first, so the whole
+    subject line goes before the part of it the member typed."""
+    said = str(e)[:400]
+    for words in sorted({w for w in members_words if w}, key=len, reverse=True):
+        said = said.replace(words, "(subject)")
+    return f"{type(e).__name__}: {_ADDRESS_IN_TEXT.sub('(email)', said)[:200]}"
+
+
+# ⛔ A WAIT THAT RAN OUT IS NOT A SEND THAT FAILED (2026-12-26 review). send_email stops waiting after
+# _SEND_TIMEOUT_S and answers False, but the job is still in the pool and may deliver a moment later. A support
+# reply stored that False as "failed", the owner pressed "Send the email again", and the member could be sent
+# the reply twice. A caller that has to know holds still_sending() open around its send: when the wait runs out
+# the job is left there, and how the job ends is the true result (job_went). Every other caller is answered
+# what it always was: False, and nothing more.
+# A request timeout on the provider's client does not settle it, which is why this is here. Newer versions of
+# the client take one (resend.RequestsClient(timeout=...), 30 seconds unless told otherwise), but
+# requirements.txt does not pin the client to such a version, that timeout is per read and not for the whole
+# request, and the ten seconds above also cover the time a job waits for a free worker.
+_STILL_SENDING: contextvars.ContextVar = contextvars.ContextVar("email_still_sending", default=None)
+
+
+@contextlib.contextmanager
+def still_sending():
+    """Around one send. The list it gives holds that send's job when send_email's wait ran out with the job
+    still going (a concurrent.futures.Future); it is empty when the send ended in time or was never started."""
+    jobs: list = []
+    held = _STILL_SENDING.set(jobs)
+    try:
+        yield jobs
+    finally:
+        _STILL_SENDING.reset(held)
+
+
+def job_went(job) -> bool:
+    """Whether a send job that has ended delivered: the provider took it without an error."""
+    return not job.cancelled() and job.exception() is None
+
+
 def send_email(to: str, subject: str, html: str) -> bool:
-    """Send an email via Resend. Returns True on success, False on failure."""
+    """Send an email via Resend. Returns True on success, False on failure.
+
+    False is also the answer when the wait ran out and the send is still going: see still_sending."""
+    logged_as = _LOGGED_AS.get()
+    what, who = (logged_as[0], masked_address(to)) if logged_as else (f"'{subject}'", to)
     if is_unroutable(to):
-        logger.info(f"[email] Not sending '{subject}' to {to}: the domain cannot receive mail")
+        logger.info(f"[email] Not sending {what} to {who}: the domain cannot receive mail")
         return False
     if not _resend:
-        logger.warning(f"[email] Skipping email to {to} (Resend not configured)")
+        logger.warning(f"[email] Skipping email to {who} (Resend not configured)")
         return False
 
     def _do():
@@ -69,14 +140,19 @@ def send_email(to: str, subject: str, html: str) -> bool:
         })
 
     try:
-        _SEND_POOL.submit(_do).result(timeout=_SEND_TIMEOUT_S)
-        logger.info(f"[email] Sent '{subject}' to {to}")
+        job = _SEND_POOL.submit(_do)        # inside the try, as it always was: a pool that takes no more is a False
+        job.result(timeout=_SEND_TIMEOUT_S)
+        logger.info(f"[email] Sent {what} to {who}")
         return True
     except concurrent.futures.TimeoutError:
-        logger.error(f"[email] Timed out (>{_SEND_TIMEOUT_S}s) sending '{subject}' to {to}")
+        logger.error(f"[email] Timed out (>{_SEND_TIMEOUT_S}s) sending {what} to {who}")
+        jobs = _STILL_SENDING.get()
+        if jobs is not None:
+            jobs.append(job)        # the caller asked for it: the job goes on, and its end is the true result
         return False
     except Exception as e:
-        logger.error(f"[email] Failed to send '{subject}' to {to}: {e}")
+        logger.error(f"[email] Failed to send {what} to {who}: "
+                     f"{_logged_error(e, (subject, *logged_as[1])) if logged_as else e}")
         return False
 
 
@@ -207,7 +283,10 @@ def send_support_reply_email(email: str, display_name: str, ticket_subject: str,
     written here. (The frame every email shares, _wrap_html, is not this function's to change.)
 
     `fixed` (Release 5): this reply closed the report as fixed. The subject line is then "Fixed: Report 1042"
-    and the heading "Your report is fixed"; the reply's words, the button and the link are what they always are."""
+    and the heading "Your report is fixed"; the reply's words, the button and the link are what they always are.
+
+    ⛔ The log never carries this email's subject or the member's address (_LOGGED_AS): a line reads
+    "Sent support reply (Report 1042) to s***@local.dev"."""
     import html as _html
     from api.services.support_notices import subject_from_words
     greeting = _html.escape(display_name or "there")
@@ -226,9 +305,17 @@ def send_support_reply_email(email: str, display_name: str, ticket_subject: str,
 {_button_html(url, "Open the conversation")}
 <p style="font-size:12px;color:#6b6a60;text-align:center;margin:16px 0 0 0;">Reply in the app. We don&rsquo;t read replies to this email.</p>""")
     if fixed:
-        return send_email(email, f"Fixed: {label or 'your report'}", html)
-    about = ": ".join(part for part in (label, plain_subject) if part) or "your message"
-    return send_email(email, f"Re: {about}", html)
+        subject_line = f"Fixed: {label or 'your report'}"
+    else:
+        about = ": ".join(part for part in (label, plain_subject) if part) or "your message"
+        subject_line = f"Re: {about}"
+    # The number, when the label is one ("Report 1042"); a label of any other shape is not written to the log.
+    numbered = f" ({label})" if _CONVERSATION_LABEL.fullmatch(label or "") else ""
+    logged = _LOGGED_AS.set(("support reply" + numbered, (plain_subject, str(ticket_subject or "").strip())))
+    try:
+        return send_email(email, subject_line, html)
+    finally:
+        _LOGGED_AS.reset(logged)
 
 
 def send_subscription_confirmation(email: str, display_name: str) -> bool:

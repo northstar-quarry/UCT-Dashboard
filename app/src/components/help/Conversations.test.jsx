@@ -118,7 +118,7 @@ describe('the list', () => {
     const onNavigate = vi.fn()
     const onClose = vi.fn()
     render(<Harness onWrite={onWrite} onNavigate={onNavigate} onClose={onClose} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New report' }))
     expect(onWrite).toHaveBeenCalledWith('problem')
     const link = screen.getByRole('link', { name: 'Open the Support page' })
     expect(link.getAttribute('href')).toBe('/support')
@@ -149,12 +149,12 @@ describe('one conversation', () => {
     expect(within(ours).queryByText(/Seen by support/)).toBeNull()
   })
 
-  it('what the report carried about the page folds away under "Diagnostic info"', async () => {
+  it('what the report carried about the page folds away under "What we sent"', async () => {
     supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
     render(<Harness />)
     await openThread()
     expect(screen.queryByText('page: /charts')).toBeNull()
-    const fold = screen.getByRole('button', { name: 'Diagnostic info' })
+    const fold = screen.getByRole('button', { name: 'What we sent' })
     fireEvent.click(fold)
     expect(fold.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('page: /charts')).toBeTruthy()
@@ -167,14 +167,14 @@ describe('one conversation', () => {
     expect(localStorage.getItem('uct.support.seen.t1')).toBe('2026-12-25 11:00:00')
   })
 
-  it('a screenshot sent with a message opens larger in place', async () => {
+  it('a picture sent with a message opens larger in place', async () => {
     supportServer({
       tickets: [T1()], threads: { t1: THREAD1() },
       atts: { t1: [{ id: 'a1', message_id: 'm1', url: '/api/auth/attachments/a1', filename: 'shot.png' }] },
     })
     render(<Harness />)
     await openThread()
-    const shot = await screen.findByRole('button', { name: 'Screenshot shot.png' })
+    const shot = await screen.findByRole('button', { name: 'Picture shot.png' })
     expect(shot.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(shot)
     expect(shot.getAttribute('aria-expanded')).toBe('true')

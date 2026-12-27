@@ -23,6 +23,7 @@ let recording
 
 beforeEach(() => {
   __resetNotebookFlags()
+  window.localStorage.clear()   // a reply and a new message are kept on this device as they are typed
   posts = []
   responseTime = { median_minutes: null, sample: 0 }
   recording = null
