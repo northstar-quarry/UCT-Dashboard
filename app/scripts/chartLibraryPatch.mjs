@@ -1,10 +1,10 @@
-// Nineteen exact edits to lightweight-charts' production build, applied at BUILD time by
+// Twenty-one exact edits to lightweight-charts' production build, applied at BUILD time by
 // `patchChartLibrary()` in vite.config.js. Nothing in node_modules is changed. Edits 1-3 are the
 // data layer (below); edits 4-5 stop the series markers plugin copying the whole series on every
 // redraw and every data change; edit 6 stops `setData` rebuilding the time scale when no time
 // point was added or removed; edit 7 paints what a draw's own layout raised in that draw, and edits
 // 8-10 stop a canvas the paint resized asking for a second paint (see their entries in PATCHES).
-// Three let a series prepare a coming draw (a range press: its conflated rows and items), one keeps a tick from leaving
+// Three let a series prepare a coming draw (a range press: its conflated rows and items), two give the objects those edits write to their fields from birth, one keeps a tick from leaving
 // another level's merged rows stale, one applies a range in the call. The last two change what is DRAWN: TradingView's own
 // dashes, and a scale number under a value tag.
 //
@@ -235,6 +235,24 @@ export const PATCHES = [
     find: 'yg(){const t=this.le.Et(),i=t.N().enableConflation?t.Qc():0;i!==this.xg&&(this.Mg=!0,this.xg=i),this.Mg&&(this.Dg(),this.Mg=!1),this.gg&&(this.Tg(),this.gg=!1),this.wg&&(this.Ig(),this.wg=!1)}',
     replace: 'yg(){const t=this.le.Et(),i=t.N().enableConflation?t.Qc():0;if(i!==this.xg){const m=this.uctK;let c;m&&(this.xg>1&&this.bg.length<=2e4&&m.set(this.xg,this.bg),c=m.get(i),m.delete(i),this.uctKeep());this.xg=i,c?this.bg=c:this.Mg||this.Dg()}this.Mg&&(this.uctK&&this.uctK.clear(),this.Dg(),this.Mg=!1),this.gg&&(this.uctK&&this.uctK.clear(),this.Tg(),this.gg=!1),this.wg&&(this.Ig(),this.wg=!1)}uctKeep(){const m=this.uctK;for(const k of m.keys()){if(m.size<=2)break;m.delete(k)}}uctPrep(k){if(this.Mg||this.gg)return;const t=this.le.Et();if(!t.N().enableConflation)return;const m=this.uctK||(this.uctK=new Map);if(k===this.xg||m.has(k))return;const b=this.bg;this.Dg(),this.bg.length<=2e4&&m.set(k,this.bg),this.bg=b,this.uctKeep()}',
     introduces: ['uctK', 'uctKeep'],
+  },
+  // B2 / C2. ⚡ (2026-12-27, the cloud A/B of #6581: the ticker click's p90 read worse; no work of A-D runs on a click, so the
+  //    one candidate left) ONE SHAPE FROM BIRTH. A and C wrote `uctF` (the series) and `uctK` (its pane view) only at the
+  //    first preparation, so every prepared series and pane view changed hidden class mid-session, and the library's hot
+  //    functions then saw two shapes of each (polymorphic inline caches, a deopt per function on the first one). The
+  //    constructors now set both, as the library's own fields are set: `uctF` undefined (Fa: "not preparing"), `uctK` null
+  //    (C: "nothing kept"; uctPrep makes the map on first use). No behaviour changes: every reader already treats an
+  //    absent value as these. (The names are introduced by A and C, checked there; these run after them.)
+  //    Rail: chartLibraryPatch.test.js "both objects carry the preparation's fields from birth".
+  {
+    name: 'a series carries the preparation factor from birth (B2: uctF in the series constructor)',
+    find: 'this.pa=new Ct,this.va=new Map,this.ma=null,',
+    replace: 'this.pa=new Ct,this.uctF=void 0,this.va=new Map,this.ma=null,',
+  },
+  {
+    name: 'a pane view carries its kept levels from birth (C2: uctK in the pane view constructor)',
+    find: 'this.Sg=null,this.xg=-1,this.ae=t,this.le=i,this.Cg=n}',
+    replace: 'this.Sg=null,this.xg=-1,this.uctK=null,this.ae=t,this.le=i,this.Cg=n}',
   },
   // D. ⛔ A TICK THAT REPLACES THE LAST BAR KEEPS NO OTHER LEVEL'S MERGED ROWS; A HISTORICAL UPDATE KEEPS NONE. The library's merged rows are cached per
   //    rows array and per level (`ConflationEngine`, a WeakMap keyed by the series' rows), checked against a hash of the
