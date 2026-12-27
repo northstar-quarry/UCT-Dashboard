@@ -1011,8 +1011,10 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
                     {stuck.map(p => (
                       <li key={p.id} className={s.pick}>
                         <img src={p.previewUrl} alt="" />
-                        <span className={s.pickName}>{p.file.name}</span>
-                        {p.why ? <span className={s.pickWhy} data-picture-why="">{p.why}</span> : null}
+                        <span className={s.pickWords}>
+                          <span className={s.pickName}>{p.file.name}</span>
+                          {p.why ? <span className={s.pickWhy} data-picture-why="">{p.why}</span> : null}
+                        </span>
                         <button type="button" className={s.pickRemove} onClick={() => removeStuck(p.id)} aria-label={`Remove ${p.file.name}`}
                           aria-disabled={retrying ? 'true' : undefined}>
                           <UIcon name="x" size={12} gold={false} />
