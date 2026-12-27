@@ -12541,6 +12541,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         live: hostTarget.live === true,
         line: node.tok ? node.tok.line : null,
         ...(nestedAhead || hostTarget.ahead === true ? { ahead: true } : {}),
+        ...(hostTarget.coin === true ? { coin: true } : {}),
         // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars (`requestSupply.js::heikinAshiRows`)
         ...(hostTarget.chartType ? { chartType: hostTarget.chartType } : {}),
         // ⭐⭐ RENKO-OWN — the style and the box (`requestSupply.js` serves "Traditional" and refuses the rest by name)

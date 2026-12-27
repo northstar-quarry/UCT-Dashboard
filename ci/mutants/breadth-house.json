@@ -186,8 +186,8 @@
       "id": "BH21",
       "mutant": "a bare index name is refused again",
       "file": "app/src/components/chart/engine/otherSymbols.js",
-      "from": "if (!v && t) return _witnessAliases[t] || null",
-      "to": "if (!v && t) return null",
+      "from": "if (!v && t) return _witnessAliases[t] || coinRowOf('', t)",
+      "to": "if (!v && t) return coinRowOf('', t)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/indexNames.test.js",
       "expectRed": "a bare SPX is SP:SPX"
     },

@@ -106,6 +106,7 @@ import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, B
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
 import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
+import { coinNamed } from '../pineCrypto.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
 import { eventCallParts, eventOtherSymbolTicker, eventReadOf, EVENT_VENUE } from '../pineEvents.js'
@@ -6048,7 +6049,7 @@ function smaOfBareObv(node) {
  *  keeps its `!` and fails `TICKER_SHAPE` at the caller, which is the right answer:
  *  a continuous futures contract is not a ticker this store holds.
  */
-const VENUE_QUALIFIED = /^([A-Z][A-Z0-9_.]{0,15}):([A-Z][A-Z0-9.-]{0,9})$/
+const VENUE_QUALIFIED = /^([A-Z][A-Z0-9_.]{0,15}):([A-Z][A-Z0-9.-]{0,13})$/
 
 function tickerWithoutVenue(raw) {
   const found = VENUE_QUALIFIED.exec(raw)
@@ -17226,7 +17227,7 @@ export class Resolver {
     if (!venue || venue.type !== 'string' || !name) return false
     const t = this.otherSymbolOf(name)
     const row = t ? witnessRowOf(venue.value, t.ticker) : null
-    return !!row && row.kind === 'breadth'
+    return !!row && (row.kind === 'breadth' || row.kind === 'crypto')
   }
 
   tickerCallArg(node) {
@@ -17842,6 +17843,8 @@ export class Resolver {
     // ⛔ HA-OWN — a transformed series of the chart's own bars is the run's alone: the host holds no such series
     if (target.chartType) return null
     const { other, code, live } = target
+    // ⭐⭐ (2026-12-27) a coin is the run's to read: its bars are placed by when they open and close, not by this chart's dates (`coinRequest.js`)
+    if (target.coin) return null
     const positional = target.positional
     // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
     // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.
@@ -18176,6 +18179,7 @@ export class Resolver {
       // The identity has no step-back: it emits the child unwrapped. `D` stays out
       // of `TF_RESAMPLABLE`; what changed is that a literal naming the base is
       // recognised as the base instead of as a resample of it.
+      if (other && coinNamed(venue || '', other)) return this.coinTargetOf(args, placed, { own, other, venue, code, positional })
       if (code === this.basePeriod) {
         // ⛔ THE GUARD THE RULING ASKS FOR, AND IT CAN FIRE. On an INTRADAY base a
         // literal `'D'` is genuinely the last completed SESSION, not the bars in
@@ -18245,6 +18249,7 @@ export class Resolver {
       }
     }
 
+    if (other && coinNamed(venue || '', other)) return this.coinTargetOf(args, placed, { own, other, venue, code: null, positional })
     // 3. `lookahead`, wherever it appears.
     //
     // ⭐⭐ `lookahead_on` NOW TRANSLATES — TO `tf_live`, WHICH IS A DIFFERENT NODE
@@ -18279,6 +18284,22 @@ export class Resolver {
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
     return { own, other, venue, code, live, positional, folded, ...(heikinAshi ? { chartType: 'heikinashi' } : {}), ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
+  }
+
+  /** ⭐⭐ (2026-12-27) A READ OF A COIN (`pineCrypto.js`): its own timeframe or a longer one (the day, week and month on any chart; on a weekly or
+   *  monthly chart its days too), look-ahead off or on. Which of its bars each chart bar reads is the run's (`runtime/coinRequest.js`). ⛔ A timeframe
+   *  below a daily chart's, or one the chart's minutes do not divide, is declined as another symbol's is. */
+  coinTargetOf(args, placed, read) {
+    const { code } = read
+    const base = this.basePeriod || 'D'
+    if (code !== null && !['D', 'W', 'M'].includes(code)) {
+      if (!isIntradayHtfCode(code) && code !== base) return null
+      if (code !== base && !(isIntradayTf(base) && Number(code) % Number(base) === 0)) return null
+    }
+    const ahead = this.requestLookaheadOf(args, placed)
+    if (ahead === null) return null
+    const gapsOn = this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
+    return { ...read, code: code === base ? null : code, live: false, folded: null, coin: true, ...(ahead ? { ahead: true } : {}), ...(gapsOn ? { gapsOn: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a
