@@ -62,12 +62,12 @@ function dayBars(tfMin, d, uptoMs) {
   return out
 }
 /** The server's answer at `nowMs`: today's session only (a few bars), developing bar included. */
-const ETH = { on: false }   // (FC7) the 5m answer carries both sessions' rows of five days: ~1,060 stored, ~420 drawn
+const ETH = { on: false, days: null }   // (FC7) the 5m answer carries both sessions' rows of five days: ~1,060 stored, ~420 drawn (`days`: LB1-LB3's own)
 function answer(tfMin, nowMs) {
   const bars = []
   if (ETH.on && tfMin === 5) {
     const eth = (from, to) => { const out = []; for (let b = from; b < to; b += 300) { const a = agg(5, b, nowMs); if (a) out.push(a) } return out }
-    for (const d of [8, 9, 10, 11, 12]) bars.push(...eth(utc(d, 9, 0) / 1000, OPEN(d)), ...dayBars(5, d, nowMs), ...eth(OPEN(d) + 390 * 60, utc(d, 25, 0) / 1000))
+    for (const d of ETH.days || [8, 9, 10, 11, 12]) bars.push(...eth(utc(d, 9, 0) / 1000, OPEN(d)), ...dayBars(5, d, nowMs), ...eth(OPEN(d) + 390 * 60, utc(d, 25, 0) / 1000))
     bars.push(...eth(utc(13, 9, 0) / 1000, OPEN(13)))
   }
   for (let b = OPEN(13); b * 1000 <= nowMs; b += tfMin * 60) { const a = agg(tfMin, b, nowMs); if (a) bars.push(a) }
@@ -154,7 +154,7 @@ function params(over) {
 
 
 
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null; ETH.on = false; clearForcedCommit(SYM, '5') })
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(SWITCH - 2000); S.saved60 = null; ETH.on = false; ETH.days = null; clearForcedCommit(SYM, '5') })
 afterEach(() => { S.store?.dispose(); vi.useRealTimers(); S.saved60 = null })
 
 
@@ -450,6 +450,44 @@ describe('an intraday timeframe press never paints a page short of the view it w
     expect(paintedAt).toBeLessThan(200)
     expect(seen.map((x) => x.st), 'counted the stored rows, not the drawn ones').toEqual(['blank', 'first', 'none'])
     expect(seen[2].at, 'the note left before the depth landed').toBeGreaterThanOrEqual(1400)
+  })
+  // ⭐ (2026-12-26, the rig's R5: `hold prep:short:561/600`) THE CHART ASKS THE SWITCH'S OWN NEED. A narrow view whose drawing
+  // reads at most VIEW_LOOKBACK_ROWS back of its left edge (`historyLookback`, StockChart's chart/historyLookback) needs its width
+  // plus 400 rows, and two whole sessions (paintLog viewNeedOfSpan `relax`), not the 600-row floor: the hand-off shows such a
+  // switch at once, and the chart must not then call the same rows short. The FC7 world over six weekday sessions (496 drawn 5m
+  // rows: 6 x 78 and today's 28) under the 5m default view, 78 bars across: the floor (600) calls them short, the known
+  // lookback (need 478) does not.
+  async function relaxPaint(historyLookback) {
+    ETH.on = true
+    ETH.days = [5, 6, 9, 10, 11, 12]
+    world({ lakeDelayMs: 1500, restDelayMs: 80 })
+    noteForcedCommit(SYM, '5', Date.now())
+    const p = params({ _chartRef: chartShowing(78), _shownTfRef: { current: { sym: 'OLD', tf: '5' } }, historyLookback })
+    const h = renderHook((pp) => useBarSnapshotBars(pp), { initialProps: p })
+    const seen = []
+    let rows = 0
+    for (let t = 0; t < 1000; t += 20) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+      h.rerender(p)
+      const r = h.result.current
+      if (!rows && r.bars?.length) { rows = r.bars.length; p._shownTfRef.current = { sym: SYM, tf: '5' } }
+      const st = r.bars?.length ? (r._historyUnavailable ? 'unavailable' : r._historyPartial || 'none') : 'blank'
+      if (seen.at(-1) !== st) seen.push(st)
+    }
+    return { seen, rows }
+  }
+  it('LB1 a known lookback (252: HVC) under a 78-bar view: the 496 drawn rows cover it, no note while the lake is due', async () => {
+    const { seen, rows } = await relaxPaint(252)
+    expect(rows, 'non-vacuity: it painted').toBeGreaterThan(0)
+    expect(seen, 'the chart called a covering first paint short').toEqual(['blank', 'none'])
+  })
+  it('LB2 CONTROL an unknown lookback (null): the 600-row floor, the same rows are short (the note, as FC7)', async () => {
+    const { seen } = await relaxPaint(null)
+    expect(seen).toEqual(['blank', 'first'])
+  })
+  it('LB3 CONTROL a lookback over VIEW_LOOKBACK_ROWS (401): the floor stands', async () => {
+    const { seen } = await relaxPaint(401)
+    expect(seen).toEqual(['blank', 'first'])
   })
   it('F9 the lake rejects (600 ms): the unavailable note at once, never the loading note', async () => {
     const { seen, states } = await firstPaint(600, { lakeFail: true })

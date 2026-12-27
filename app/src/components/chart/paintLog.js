@@ -61,6 +61,18 @@ export function pageViewNeed(tf) {
 export function memberViewSpan(member) {
   return member && typeof member === 'object' ? (_views.get(member) ?? null) : null
 }
+// ⭐ (2026-12-26, R5) HOW FAR BACK OF ITS LEFT EDGE THE MEMBER'S CHART READS (chart/historyLookback historyLookbackOf, written by
+// the SHOWN chart, StockChart): a number of rows, or absent / null for "unknown". Kept per identity, weakly, as the view is.
+const _lookbacks = new WeakMap()
+/** The chart painting under `member` reads `rows` back of its view's left edge (null: it cannot say). */
+export function noteMemberLookback(member, rows) {
+  if (!member || typeof member !== 'object') return
+  if (Number.isFinite(rows) && rows >= 0) _lookbacks.set(member, rows); else _lookbacks.delete(member)
+}
+/** The rows the chart painting under `member` reads back of its left edge, or null (never written, or unknown). */
+export function memberLookback(member) {
+  return member && typeof member === 'object' ? (_lookbacks.get(member) ?? null) : null
+}
 /** The rows the default view assumes besides its visible bars: the longest average's lookback and a margin (COVER_ROWS
  *  is ~200 visible bars plus these). */
 export const VIEW_LOOKBACK_ROWS = COVER_ROWS - 200
@@ -73,7 +85,9 @@ export const VIEW_LOOKBACK_ROWS = COVER_ROWS - 200
  */
 export function viewNeed(member, tf = null, nowMs = Date.now()) {
   const span = memberViewSpan(member)
-  const base = viewNeedOfSpan(span)
+  // (R5: the floor of a narrow intraday view whose chart's lookback is known, viewNeedOfSpan `relax`; never at a member date:
+  // a dated intraday view reads a window sized on this number, coverRows windowReadRows)
+  const base = viewNeedOfSpan(span, memberViewDate(member) ? null : { tf, lookback: memberLookback(member) })
   // ⛔⛔ (2026-11-28, cloud A/B 46156650194: a dated typed D flip painted the cover page, framed at its EARLIEST bars, and
   // jumped -3,208 bars to the date when the deep history landed) AT A DATE, A D/W/M VIEW DRAWS THE ROWS FROM THE NEWEST BACK
   // THROUGH THE DATE'S FRAME: the plain key is read at a date (only intraday reads a window there), so its first paint
@@ -88,10 +102,30 @@ export function viewNeed(member, tf = null, nowMs = Date.now()) {
 }
 /** The rows a view `span` bars across (the right margin included) draws: its width plus the lookback the averages draw
  *  from, never fewer than COVER_ROWS (the default view); no width known: COVER_ROWS. ONE rule for the symbol switch
- *  (viewNeed) and a timeframe press onto D/W/M (useBarSnapshotBars, the view-short hold). */
-export function viewNeedOfSpan(span) {
-  return Number.isFinite(span) && span > 0 ? Math.max(COVER_ROWS, Math.ceil(span) + VIEW_LOOKBACK_ROWS) : COVER_ROWS
+ *  (viewNeed) and a timeframe press onto D/W/M (useBarSnapshotBars, the view-short hold).
+ *
+ *  ⭐ (2026-12-26, the rig's R5: `hold prep:short:561/600`, ~100 switches of 200-1,200 ms, 60m panes 65 bars across) ...AND
+ *  THE FLOOR IS LIFTED ONLY WHERE NOTHING DRAWN COULD MOVE. `relax` = `{ tf, lookback }`: on a native intraday timeframe
+ *  (RELAX_TFS) whose chart says how far back of its left edge it reads (chart/historyLookback: `lookback`, a number no
+ *  larger than VIEW_LOOKBACK_ROWS), the rows asked are the view's width plus VIEW_LOOKBACK_ROWS, the same 400 rows left of
+ *  the edge the default 200-bar view is given, and at least NEWEST_SESSIONS whole sessions back of the newest row (the
+ *  marks anchored there: the previous day's high / low / close, the pre-market levels). Never more than without it.
+ *  Everything else (no `relax`, D/W/M, a custom code, no width, a lookback unknown or over 400) is the rule above,
+ *  unchanged: the floor is the default view's for a chart that cannot say what it reads. */
+export function viewNeedOfSpan(span, relax = null) {
+  const base = Number.isFinite(span) && span > 0 ? Math.max(COVER_ROWS, Math.ceil(span) + VIEW_LOOKBACK_ROWS) : COVER_ROWS
+  const lb = relax ? relax.lookback : null
+  const tf = relax ? _tfOf(relax.tf) : null
+  if (!(Number.isFinite(span) && span > 0) || !RELAX_TFS.has(tf) || !(Number.isFinite(lb) && lb >= 0 && lb <= VIEW_LOOKBACK_ROWS)) return base
+  return Math.min(base, Math.max(Math.ceil(span) + VIEW_LOOKBACK_ROWS, NEWEST_SESSIONS * SESSION_ROWS_MAX[tf]))
 }
+/** (viewNeedOfSpan `relax`) the native intraday timeframes whose floor a known lookback may lift. */
+const RELAX_TFS = new Set(['1', '5', '15', '30', '60'])
+/** The rows of one whole session at each of them, counted the widest way (extended hours: 04:00-20:00, 960 minutes),
+ *  so a regular-hours view, which counts fewer, is asked at least as many. */
+const SESSION_ROWS_MAX = { 1: 960, 5: 192, 15: 64, 30: 32, 60: 16 }
+/** The whole sessions back of the newest row a first paint holds (the previous day's marks need it and today's). */
+export const NEWEST_SESSIONS = 2
 /** (re-review of #3081) THE ROWS A DATED FRAME DRAWS AT AND BEFORE ITS DATE (the date is the right edge): the frame's width and
  *  the indicators' lookback. One rule: viewNeed adds it to the bars since the date; useBarSnapshotBars counts the held rows
  *  at or before the date against it. */

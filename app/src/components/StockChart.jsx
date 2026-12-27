@@ -11,7 +11,8 @@ import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
-import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
+import { recordPaint, PaintMemberContext, noteMemberView, noteMemberLookback, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
+import { historyLookbackOf } from './chart/historyLookback'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
@@ -1574,10 +1575,13 @@ function drawnBindingsReader(engineRef) {
  *  noteMemberView). ⛔ (review of #3137, F2) never from a hidden layer: the double buffer's shadow pane paints under the
  *  same member, and its view is not the member's; `shown` reads the BOARD's handle (a slot's parent), so a flip inside a
  *  shown board never drops the member while a hidden kept board still does. Out here, as the debug handle is: it holds
- *  the refs it reads and nothing else (StockChart.closureChains). */
-function noteChartView(lr, memberRef, tfRef, visRef) {
+ *  the refs it reads and nothing else (StockChart.closureChains).
+ *  (2026-12-26, R5) ...and how far back of that view's left edge the chart reads (`lookbackRef`: historyLookbackOf), which
+ *  viewNeed reads beside the width: written with it, from the same shown chart only. */
+function noteChartView(lr, memberRef, tfRef, visRef, lookbackRef = null) {
   if (!lr || boardHiddenNow(visRef.current)) return
   noteMemberView(memberRef.current, lr.to - lr.from, { tf: tfRef.current, shown: () => { const v = visRef.current; return !boardHiddenNow(v?.parent ?? v) } })
+  noteMemberLookback(memberRef.current, lookbackRef ? lookbackRef.current : null)
 }
 
 /** Run `fn` in a task of its own, soon (a MessageChannel message: no 4 ms clamp of nested timers, never inside the
@@ -5684,6 +5688,17 @@ function StockChartBody({
     },
     [overlaysProp, cs.overlays, showSma5, canvasTheme]
   )
+  // ⭐ (2026-12-26, the rig's R5) HOW FAR BACK OF ITS VIEW'S LEFT EDGE THIS CHART'S DRAWING READS: the longest lookback of what
+  // it computes from the rows (chart/historyLookback, an allow-list: null for anything it cannot say). The member's switch
+  // and this chart's own view-short rules (paintLog viewNeedOfSpan `relax`) lift the 600-row floor of a narrow intraday view
+  // only on a number no larger than VIEW_LOOKBACK_ROWS. Unknown for a host's bars, a replay, a comparison or an index pane.
+  const historyLookback = useMemo(
+    () => (replayCutoff || barsOverrideProp != null ? null
+      : historyLookbackOf({ cs, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null })),
+    [cs, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp],
+  )
+  const historyLookbackRef = useRef(historyLookback)
+  historyLookbackRef.current = historyLookback
 
   const containerRef = useRef(null)
   /** The OUTER wrapper — the element that holds the chart container AND the
@@ -10163,6 +10178,8 @@ function StockChartBody({
     _setIntradayDeepArmed, axisWidthRatchetRef, _sinceBaseRef, _loadSeqRef, barsMutateRef,
     _timingIdRef, activeTfRef, _onScreenSrcRef, _shownTfRef, _chartRef: chartRef, _switchSrcRef, lastBarRef, lastBarSymRef,
     tfSwitchHoldRef, provisionalStaleRef,
+    // (2026-12-26, R5) how far back of its left edge this chart reads: its view-short rules use the switch's own need
+    historyLookback,
     // (2026-12-02) the listing read this render holds (`_meta`, no subscription): a D / W / M series that starts at the
     // listing is whole however short, so a press onto it never waits for the deep history (useBarSnapshotBars)
     _listingInfo: ipoInfo || null,
@@ -11729,7 +11746,7 @@ function StockChartBody({
       let lr = null
       try { lr = ts.getVisibleLogicalRange() } catch { return }
       // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
-      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
+      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef, historyLookbackRef)
       const N = barCountRef.current
       if (!lr || N < 1) return
       const lastIdx = N - 1
@@ -21794,7 +21811,7 @@ function StockChartBody({
       if (!hidden && splitApplyRef.current) splitApplyRef.current.flush()
       // ...and a layer shown (a flip, a kept show) writes its view at once: a timeframe flip hands the member its new
       // timeframe's view before any range change, so the next press's rows ahead are deepened for it (paintLog pageViewNeed)
-      if (!hidden) { let lr = null; try { lr = chart.timeScale().getVisibleLogicalRange() } catch { /* no view yet */ } noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef) }
+      if (!hidden) { let lr = null; try { lr = chart.timeScale().getVisibleLogicalRange() } catch { /* no view yet */ } noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef, historyLookbackRef) }
       if (hidden && _layerRegisteredRef.current) {
         _layerRegisteredRef.current = false
         dropOwnDebugHandle()

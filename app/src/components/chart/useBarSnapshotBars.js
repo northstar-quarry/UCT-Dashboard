@@ -362,6 +362,9 @@ export function useBarSnapshotBars({
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
   axisWidthRatchetRef, barsMutateRef, _timingIdRef, activeTfRef,
   _onScreenSrcRef, _shownTfRef = null, _chartRef = null, tfSwitchHoldRef, _developingBarISO, _effLivePrice,
+  // (2026-12-26, R5) how far back of its view's left edge this chart reads (chart/historyLookback; null: unknown): its view-short
+  // rules ask the switch's own need (paintLog viewNeedOfSpan `relax`), so a switch the hand-off shows is never a short one here
+  historyLookback = null,
   // (2026-12-02) the symbol's listing read as the chart holds it (`{ list_date, first_trade_date, first_trade_final }`, the
   // shell's metadata feed), or null: a series that starts at the listing is whole however short (`wholeFromListing`)
   _listingInfo = null,
@@ -640,6 +643,9 @@ export function useBarSnapshotBars({
     _lakeSwitchRef.current = { key, t0: Date.now(), done: false }
   }
   const [, _setLakeTick] = useState(0)
+  // (2026-12-26, R5) the switch's own need for this view (paintLog viewNeed): its floor lifted only on a native intraday
+  // timeframe whose drawing reads no more than VIEW_LOOKBACK_ROWS back of its left edge; never at a date or in a replay
+  const _needRelax = viewWindow || replayCutoff ? null : { tf: resolvedTf, lookback: historyLookback }
   const _lakeDue = _isTfSwitch && !!key && _lakeSwitchRef.current.key === key
     && !_lakeSwitchRef.current.done && !!store.lakePending?.(key)
   // eslint-disable-next-line react-hooks/purity
@@ -656,7 +662,7 @@ export function useBarSnapshotBars({
   // heldRows -> prefetch._viewRows -> barTime.rthRowCount on a regular-hours view, the pack's whole-series name included),
   // the one the double buffer's press uses too. A 5m key holding 1,152 rows of which a regular-hours view draws 468 is
   // short of a 600-row view: it holds for the lake as before.
-  const _lakeNeed = _lakeDue && Array.isArray(chosen) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _lakeNeed = _lakeDue && Array.isArray(chosen) ? viewNeedOfSpan(_shownWidthOf(_chartRef), _needRelax) : 0
   const _lakeCovers = _lakeNeed > 0 && heldRows(sym, resolvedTf, { showExtended, viewWindow, upTo: _lakeNeed }) >= _lakeNeed
   const _lakeHold = _lakeDue && !_lakeCovers && _lakeAge >= 0 && _lakeAge < LAKE_JOIN_WAIT_MS
   useEffect(() => {
@@ -851,7 +857,7 @@ export function useBarSnapshotBars({
   // ⛔ (StockChart.switchStateRenders: 4 renders per daily switch, the bound is 3) WATCHED ONLY WHILE SHORT OF THE VIEW: a
   // first paint that covers it subscribed the depth's settle anyway, and the join landing after the paint flipped the state
   // ('due' -> 'done') and re-rendered the whole chart for nothing on screen
-  const _viewNeedRows = (_pressShort || _firstShort) ? viewNeedOfSpan(_shownWidthOf(_chartRef)) : 0
+  const _viewNeedRows = (_pressShort || _firstShort) ? viewNeedOfSpan(_shownWidthOf(_chartRef), _needRelax) : 0
   const _rowsNow = Array.isArray(chosen) ? chosen.length : 0
   // ⛔⛔ (2026-12-09) DO THE ROWS HELD COVER THE VIEW? The symbol switch's own question (useSymbolHandoff paintsWholeNow /
   // dailyHoldNeeded): a regular-hours view counts the rows it DRAWS (1,152 stored 5m rows can draw 468), and a thin name
