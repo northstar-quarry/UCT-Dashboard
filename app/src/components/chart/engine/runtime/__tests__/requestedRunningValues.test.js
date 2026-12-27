@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
 import { fixtureLibrary } from '../../ast/__tests__/libraryFixture.js'
 import { clearPineLibraries, registerPineLibrary } from '../../ast/pineLibraryStore.js'
+import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 
 vi.setConfig({ testTimeout: 120000 })
 beforeEach(openDoor)
@@ -241,6 +242,29 @@ describe('helpers and names a request goes through', () => {
   it('a parameter whose default is one of the script\'s own choices, or a session', () => {
     sameAs('enum E\n    one\n    two\nf(float a, E k = E.two) =>\n    k == E.two ? a : a * 2\nplot(f(close))\nplot(f(close, E.one))', 'plot(close)\nplot(close * 2)')
     sameAs('f(float a, string s = session.regular) =>\n    na(time(timeframe.period, s)) ? 0 : a\nplot(f(close))', 'plot(na(time(timeframe.period, session.regular)) ? 0 : close)')
+  })
+  const O = 'type O\n    line l\n    float t = na\n'
+  const MADE = 'O.new(l = line.new(bar_index, high, bar_index + 1, high), t = high)'
+  it('a record chosen by `?:` that makes its own drawing, written over a name', () => {
+    sameAs(`${O}var O o = O.new()\no := close > open ? ${MADE} : o\nplot(o.t)`, 'plot(ta.valuewhen(close > open, high, 0))')
+  })
+  it('the same, the choice of a new name', () => {
+    sameAs(`${O}x = close > open ? ${MADE} : O.new(t = low)\nplot(x.t)`, 'plot(close > open ? high : low)')
+    // ⛔ and it is a build of its own, not only the page's
+    expect(buildRuntimeIr(`//@version=6\nindicator("a")\n${O}x = close > open ? ${MADE} : O.new(t = low)\nplot(x.t)`, { objectsInRun: true, symbolAtBind: true, pane: true, bars: [] }).ok).toBe(true)
+  })
+  it('a message pattern the run chooses, or puts together', () => {
+    const len = (e) => `plot(str.length(${e}) + close)`
+    sameAs(len('str.format(close > open ? "{0}--" : "-{0}", "x")'), 'plot((close > open ? 3 : 2) + close)')
+    sameAs(`fmt(float v, int d = 2) => str.format("{0,number,0." + str.tostring(d) + "}x", v)\n${len('fmt(close)')}`, len('str.format("{0,number,0.2}x", close)'))
+  })
+  it('a colour setting compared with a colour', () => {
+    sameAs('c = input.color(#D1D4DC, "t")\nplot(c == #D1D4DC ? close : open, color = c)', 'plot(close)')
+  })
+  it('an arm the symbol\'s type leaves out keeps nothing', () => {
+    const src = '//@version=6\nindicator("a")\ns = syminfo.type == "futures" ? close > open and na(close)[1] : open > close\nplot(s ? 1 : 0)'
+    const r = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+    expect(r.ok, r.refusal && r.refusal.message).toBe(true)
   })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')

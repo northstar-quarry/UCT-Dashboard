@@ -8,6 +8,7 @@
 //   `c.d := switch …`  →  `given = switch …`, then `c.d := given` (⭐ ENGINE 159; an `if` chain alike, its `else` lines with it)
 //   `T[] x = na`  →  `array<T> x = na`
 //   `r = switch i` / `0 => m.a := 1`, where nothing below reads `r`  →  `switch i` / `0 => m.a := 1`: the arms are run for what they write
+//   `o := up ? Zone.new(edge = line.new(…), top = high) : o`  →  `if up` / `o := Zone.new(…)`: the drawing is made where the arm is taken
 //   a list of values that ends a block nothing reads (`if na(x)` / `[na, na]`, with lines below it) is left out; and a function that ends in a
 //   loop handing back several (`for …` / `[sum, i]`) keeps them in names of its own, as the loop's last finished pass leaves them
 // ⛔ `[a, b] = [x, y]` is no Pine: TradingView answers "Syntax error at input '['" (read on 2026-12-25), so nothing is written for it.
@@ -88,6 +89,46 @@ function listNotMadeYet(st) {
   return { ...st, header: [{ ...h[0], value: 'array', typeArgs: [String(h[0].value)] }, ...h.slice(3)] }
 }
 
+/** `c ? a : b` at the top of `toks`: its three parts, or null. */
+function choiceOf(toks) {
+  let depth = 0
+  let ask = -1
+  let nested = 0
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i]
+    if (t.kind !== 'punct') continue
+    if (OPEN.has(t.value)) depth += 1
+    else if (SHUT.has(t.value)) depth -= 1
+    else if (depth === 0 && t.value === '?') { if (ask < 0) ask = i; else nested += 1 }
+    else if (depth === 0 && t.value === ':' && ask >= 0) { if (nested === 0) return [toks.slice(0, ask), toks.slice(ask + 1, i), toks.slice(i + 1)]; nested -= 1 }
+  }
+  return null
+}
+/** Is a drawing made inside a call that is not the drawing's own (`Zone.new(edge = line.new(…))`)? */
+const drawsInside = (toks) => toks.some((t, i) => i > 0 && word(t) !== null && DRAWS.test(word(t)) && isP(toks[i + 1], '('))
+  && !(DRAWS.test(word(toks[0]) || '') && isP(toks[1], '('))
+/** `x := c ? a : b` with such an arm, as the `if` it is: the lines, or null. */
+function ifOfAChoice(st) {
+  const h = st.header || []
+  if ((st.sub || []).length || word(h[0]) === null) return null
+  const at = (value) => ({ ...h[0], value })
+  if (isP(h[1], '=') && !isField(h[0])) {
+    const two = choiceOf(h.slice(2))
+    return two && (drawsInside(two[1]) || drawsInside(two[2])) && !choiceOf(two[2]) && !choiceOf(two[1])
+      ? [{ ...st, header: [h[0], h[1], at('if'), ...two[0]], sub: [{ ...st, header: two[1], sub: [] }] }, { ...st, header: [at('else')], sub: [{ ...st, header: two[2], sub: [] }] }] : null
+  }
+  if (!isP(h[1], ':=')) return null
+  const lines = (toks, first) => {
+    const c = choiceOf(toks)
+    if (!c) return toks.length === 1 && word(toks[0]) === word(h[0]) ? [] : null
+    const taken = { ...st, header: [...(first ? [] : [at('else')]), at('if'), ...c[0]], sub: [{ ...st, header: [h[0], h[1], ...c[1]], sub: [] }] }
+    const rest = choiceOf(c[2]) ? lines(c[2], false) : c[2].length === 1 && word(c[2][0]) === word(h[0]) ? []
+      : [{ ...st, header: [at('else')], sub: [{ ...st, header: [h[0], h[1], ...c[2]], sub: [] }] }]
+    return rest && [taken, ...rest]
+  }
+  const c = choiceOf(h.slice(2))
+  return c && (drawsInside(c[1]) || drawsInside(c[2])) ? lines(h.slice(2), true) : null
+}
 const isDefinition = (st) => (st.header || []).some((t) => isP(t, '=>'))
 const BLOCKS = new Set(['if', 'else', 'for', 'while', 'switch'])
 /** `[a, b, c]` and nothing else, which calls nothing: its parts, or null. */
@@ -184,6 +225,8 @@ export function withSplitLines(given0) {
         changed = true
         return [{ ...st, sub }]
       }
+      const chosen = ifOfAChoice(st)
+      if (chosen) { changed = true; return chosen }
       const lines = pushOfAnArm(st.header || [], `__pushed_${seq}`)
       if (!lines) return [st]
       seq += 1

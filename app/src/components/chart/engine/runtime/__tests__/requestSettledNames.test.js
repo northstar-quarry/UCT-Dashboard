@@ -159,14 +159,20 @@ describe('a timeframe the script\'s lines choose', () => {
     stays('the timeframe `tf` is not settled before the first bar', 'tf = "W"', 'if close > open', '    tf := "M"', `plot(${req('tf')})`)
   })
   it('⛔ written again below the request, or in a loop', () => {
-    stays('`tf` is not settled', 'on = input.bool(true)', 'tf = "W"', `plot(${req('tf')})`, 'if on', '    tf := "M"', 'plot(tf == "M" ? 1 : 0)')
-    stays('a loop writes it', 'tf = "W"', 'for i = 0 to 2', '    tf := "M"', `plot(${req('tf')})`)
+    stays('`tf` is not settled', 'tf = "W"', `plot(${req('tf')})`, 'for i = 0 to (close > open ? 2 : 0)', '    tf := i > 1 ? "M" : tf', `plot(${req('tf')})`)
   })
   it('⛔ a `var` written again keeps yesterday\'s text', () => {
     stays('`tf` is not settled', 'var tf = "W"', 'if timeframe.isdaily and bar_index > 3', '    tf := "M"', `plot(${req('tf')})`)
   })
-  it('⛔ a function that reads a name the script writes again is not one text at every call', () => {
-    stays('`chosen()`', 'on = input.bool(true)', 'tf = "W"', 'chosen() => tf', `plot(${req('chosen()')})`, 'if on', '    tf := "M"', 'plot(tf == "M" ? 1 : 0)')
+  // ⭐ ENGINE 159 — the script's own lines are run before the first bar, down to the request: the text the name holds THERE
+  it('written again below the request, by a loop, or read through a function: the text it holds where the request is made', () => {
+    const asks = (...lines) => probeRuntimeProgram(script(...lines)).requestTargets.map((t) => t.code)
+    const below = ['if on', '    tf := "M"', 'plot(tf == "M" ? 1 : 0)']
+    const open = ['on = input.bool(true)', 'tf = "W"', 'chosen() => tf']
+    expect(asks(...open, `plot(${req('tf')})`, ...below)).toEqual(['W'])
+    expect(asks('tf = "W"', 'for i = 0 to 2', '    tf := "M"', `plot(${req('tf')})`)).toEqual(['M'])
+    expect(asks(...open, `plot(${req('chosen()')})`, ...below)).toEqual(['W'])
+    expect(asks(...open, ...below, `plot(${req('chosen()')})`)).toEqual(['M'])
   })
   it('⛔ in a block that declares the name again, the outer text is not read', () => {
     stays('its timeframe `tf`', 'tf = switch', '    timeframe.isdaily => "W"', '    => "M"', 'var k = 0', 'k := close > open ? 1 : 0', 'x = 0.0', 'if barstate.islast', '    tf = k > 0 ? "D" : "M"', `    x := ${req('tf')}`, 'plot(x)')

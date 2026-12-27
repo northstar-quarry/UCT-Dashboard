@@ -110,7 +110,7 @@ import {
   timeInputDefaultOf, isTimeValue, isSessionString, constantVarsOf, inputConstantsOf, foldConstantVarsIntoInputs, textInputVarsOf,
   isTimeframeText, movedTimeframeServed, movedTimeframeRefusal, pickOf, awaitingPickSentence,
 } from '../runtime/runtimeInputs.js'
-import { TEXT_FNS, RUN_TEXT_FNS, producesText, timeframeText } from '../runtime/text.js'
+import { TEXT_FNS, RUN_TEXT_FNS, FORMAT_VALUES_MAX, producesText, timeframeText } from '../runtime/text.js'
 import { withoutUnread } from './pineUnread.js'
 import { withoutUnseenChanges } from './pineUnseenChange.js'
 import { separateCallPaths, MAX_CALL_PATHS } from '../runtime/callPaths.js'
@@ -5396,6 +5396,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       throw err
     }
+    // ⭐ ENGINE 159 — an arm the settings or the symbol leave out keeps no history: only the one taken is asked (`syminfo.type == "futures" ? … : …`)
+    if (deep && node.type === 'ternary' && !atObjectDoor && (lexArmHistory(node.yes) || lexArmHistory(node.no))) {
+      const taken = fixedTestOf(node.test, scope)
+      if (taken !== null) { armHistoryGuard(taken ? node.yes : node.no, scope, true, d + 1, opaque); return true }
+    }
     let split = own()
     if (!deep) return split
     for (const k of Object.keys(node)) {
@@ -6705,6 +6710,19 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       && node.args.some((a) => holdsColourNaCast(a && a.value !== undefined ? a.value : a, scope, depth + 1))
   }
 
+  const setsAColour = /\binput\.color\b/.test(source)
+  const isSetColour = (node, scope, d = 0) => !!node && d < 8 && (node.type === 'name' ? scope.lookup(node.name) === null && !!env.get(node.name)
+    && env.get(node.name).kind === 'expr' && isSetColour(env.get(node.name).node, scope, d + 1)
+    : node.type === 'call' && node.name === 'input.color' && !definedNames.has(node.name))
+  // (each part and each name's own value is asked once: a tower of names that read each other twice would double at every step)
+  const comparesASetColour = (node, scope, seen = new Set()) => {
+    if (!node || typeof node !== 'object' || seen.has(node)) return false
+    seen.add(node)
+    if (Array.isArray(node)) return node.some((x) => comparesASetColour(x, scope, seen))
+    if (node.type === 'binary' && (node.op === '==' || node.op === '!=') && (isSetColour(node.left, scope) || isSetColour(node.right, scope))) return true
+    if (node.type === 'name') { const b = scope.lookup(node.name) === null ? env.get(node.name) : null; return !!b && b.kind === 'expr' && comparesASetColour(b.node, scope, seen) }
+    return Object.keys(node).some((k) => k !== 'tok' && node[k] && typeof node[k] === 'object' && comparesASetColour(node[k], scope, seen))
+  }
   /** ⭐ TC — the immutable bindings `holdsColour` is reading through right now (its cycle guard; see
    *  the name arm below). `touchesColour` and `fractionalColourIn` keep their own sets. */
   const colourNamesInFlight = new Set()
@@ -14945,7 +14963,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // own fold (`pine.js::constantTestValue`, which refuses anything per-bar and
     // anything holding `na`)
     const folded = constantTestValue(canonical)
-    return folded === null ? null : folded !== 0
+    if (folded !== null) return folded !== 0
+    // ⭐ ENGINE 159 — and a test on what the chart's symbol is, as a request's own choice reads it (`symbolTest`)
+    if (atObjectDoor || !(test.type === 'binary' && (test.op === '==' || test.op === '!=') && [test.left, test.right].some((x) => x && x.type === 'name' && x.name === 'syminfo.type'))) return null
+    const kind = settledFunctions.symbolTest(canonical)
+    return kind === null || !Number.isFinite(kind) ? null : kind !== 0
   }
 
   /** ⭐⭐ Q-BH0 (engine 92) — A PINE v6 `bool`'S HISTORY BEFORE HISTORY BEGINS READS `false` (captures
@@ -15392,6 +15414,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         && !holdsDrawingCast(node, scope)
         // ⭐ U-BUILTIN B4 — nor a colour cast (`color(na)`), read the same way
         && !holdsColourNaCast(node, scope)
+        // ⭐ ENGINE 159 — nor a colour the member sets compared with another (`pick == #D1D4DC ? chart.fg_color : pick`): that lane holds no such setting
+        && !(!atObjectDoor && setsAColour && comparesASetColour(node, scope))
         && !(node.type === 'name' && runtimeEnumValue(node.name) !== undefined)
         // ⭐ RT5 — nor is a drawing family's live list (`label.all`), nor text
         // this run prints (`str.tostring`), which the columnar lane refuses.
@@ -17246,6 +17270,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const given = (node.args || []).map(argNode)
           const pattern = given[0] ? fixedFormatOf(given[0], scope) : null
           const text = given[0] && given[0].type === 'string' ? String(given[0].value) : pattern && typeof pattern.text === 'string' ? pattern.text : null
+          if (text === null && given[0] && holdsText(given[0], scope) && given.length > 1 && given.length <= FORMAT_VALUES_MAX + 1) {
+            return textCall(`str.format/of${given.length - 1}`, [heldText(given[0], scope),
+              ...given.slice(1).map((x) => (isBoolValue(x, scope) ? boolText(x, scope) : shownValue(x, scope)))])
+          }
           const read = text === null ? { ok: false, why: 'format:pattern-not-fixed' } : compileMessagePattern(text, given.length - 1, { dates: true })
           if (!read.ok) throw new RuntimeRefusal('runtime:call-text-state', `\`str.format\`: this pattern is not read (${read.why})`, locate(node.tok))
           return read.parts.map((p) => {

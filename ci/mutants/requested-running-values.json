@@ -442,6 +442,60 @@
       "to": "timeframe|chart|barstate|barmerge|math",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "a parameter whose default"
+    },
+    {
+      "id": "RV51",
+      "mutant": "a record chosen by a condition makes its drawing whichever is chosen",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "      if (chosen) { changed = true; return chosen }",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "written over a name"
+    },
+    {
+      "id": "RV52",
+      "mutant": "the same for a new name",
+      "file": "app/src/components/chart/engine/ast/pineStatementSplits.js",
+      "from": "  if (isP(h[1], '=') && !isField(h[0])) {",
+      "to": "  if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "the choice of a new name"
+    },
+    {
+      "id": "RV53",
+      "mutant": "a pattern the run chooses is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "given.length > 1 && given.length <= FORMAT_VALUES_MAX + 1",
+      "to": "given.length > 1 && given.length < 0",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a message pattern the run chooses"
+    },
+    {
+      "id": "RV54",
+      "mutant": "a colour setting compared with a colour goes to the lane that holds none",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        && !(!atObjectDoor && setsAColour && comparesASetColour(node, scope))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a colour setting compared"
+    },
+    {
+      "id": "RV55",
+      "mutant": "an arm the symbol leaves out is asked for its history",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (taken !== null) { armHistoryGuard(",
+      "to": "if (false) { armHistoryGuard(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "leaves out keeps nothing"
+    },
+    {
+      "id": "RV56",
+      "mutant": "what the symbol is does not settle a choice",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return kind === null || !Number.isFinite(kind) ? null : kind !== 0",
+      "to": "return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "leaves out keeps nothing"
     }
   ]
 }
