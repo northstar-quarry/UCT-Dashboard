@@ -13,7 +13,10 @@
 // still inside the task that asked: the facade tells the asked view in a microtask of it), every tag already holds the value the moved view needs.
 //   T1 a move that puts the newest bar off screen (Origin's shape): every tag that was on is off before the frame;
 //   T2 the move back to the present: the tags are on again before the frame, as the later frames leave them;
-//   T3 non-vacuity: with the facade's `onTarget` taken away the same move leaves the tags on until a later frame.
+//   T3 non-vacuity: with the facade's `onTarget` taken away the same move leaves the tags on until a later frame;
+//   T4 a press run from a TIMER (no event: a pending Origin, the date chain): the state behind the Pre/Post tags and the
+//      to-present button (`lastBarOff`) is COMMITTED before the library's frame, so the button is in the DOM when the moved
+//      view is drawn (flushSync on the asked-view path; a Default-priority update would land after it).
 // Mutation-checked (the PR body): `onTarget` unsubscribed, the newest index off by the window, the candle's tag left to
 // its effect alone: each turns a case red.
 import { describe, it, expect, vi, afterAll } from 'vitest'
@@ -182,7 +185,7 @@ describe('a view the app moves is drawn once with its final axis tags', () => {
     expect(onCount()).toBe(back)                                   // (what the frames after it settle on: nothing more moves)
     cleanup()
     vi.unstubAllGlobals()
-  }, 30000)
+  }, 90000)   // (a cold first transform of StockChart can take most of 30 s)
 
   it('T3: without the facade telling of the asked view, the same move still shows the tags when the library draws it', async () => {
     R.noTarget = true
@@ -204,5 +207,25 @@ describe('a view the app moves is drawn once with its final axis tags', () => {
       cleanup()
       vi.unstubAllGlobals()
     }
-  }, 30000)
+  }, 90000)
+
+  it('T4: a press from a timer commits the to-present button before the library draws the moved view', async () => {
+    const { n } = await mount()
+    const ts = R.facade.timeScale()
+    act(() => { ts.setVisibleLogicalRange({ from: n - 64, to: n + 3 }) })
+    act(() => { R.ts.paint() })
+    await wait(60)
+    const btn = () => document.querySelector('[aria-label="Scroll to present day"]')
+    expect(btn()).toBe(null)                                       // (at the present: no button)
+    // the press, from a timer: no event, so React would give a plain state update Default priority
+    await new Promise((res) => setTimeout(() => { expect(window.event).toBe(undefined); ts.setVisibleLogicalRange({ from: -33.5, to: 33.5 }); res() }, 0))
+    await Promise.resolve(); await Promise.resolve()               // (the asking task's microtasks only; no act, no frame)
+    expect(R.ts.pending).not.toBe(null)                            // (the library has not drawn it yet)
+    expect(btn()).not.toBe(null)                                   // committed before the frame
+    act(() => { R.ts.paint() })
+    await wait(60)
+    expect(btn()).not.toBe(null)
+    cleanup()
+    vi.unstubAllGlobals()
+  }, 90000)
 })

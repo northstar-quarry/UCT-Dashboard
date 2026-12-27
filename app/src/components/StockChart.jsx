@@ -24,7 +24,7 @@ import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { markChartLayoutPresentational } from '../utils/chartLayoutTable'
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useCallback, useState, useMemo, useId, useSyncExternalStore, startTransition } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import isModalOpen from '../utils/modalOpen'
 import { uid } from '../utils/uid'
 import { anchorsForDrawing, boundIdFor, positionLevelDirection } from './chart/drawingAlertAnchors'
@@ -6284,8 +6284,6 @@ function StockChartBody({
   // is read by updateChart so a data-poll can't re-enable the tags.
   const [lastBarOff, setLastBarOff] = useState(false)
   const lastBarOffRef = useRef(false)
-  // (2026-12-26) off -> is the candle's own last-value tag on (the candle-tag effect's rule, read by a view the app asked for)
-  const candleTagOnRef = useRef(null)
   const barCountRef = useRef(0)
   // ⭐ (2026-11-22) the newest shown bar's time: its KIND says which timeframe the shown rows belong to (`heldRowsFor`)
   const heldNewestTRef = useRef(null)
@@ -11727,10 +11725,9 @@ function StockChartBody({
     // lastBarOff), which also carries the session-tag suppression — so we must NOT
     // toggle it here or the off→on restore double-shows it beside the 'rth' chip.
     // This effect owns only the MA + volume tags (no session-tag suppression there).
-    const tagsFor = (off) => {
+    const tagsFor = (off, asked = false) => {
       if (off == null || off === lastBarOffRef.current) return
       lastBarOffRef.current = off
-      setLastBarOff(off)   // drives the candle-tag effect + drops the session tags
       overlaySeriesRefs.current.forEach((s) => { try { s?.applyOptions({ lastValueVisible: off ? false : !!cs.showMaLabels }) } catch { /* */ } })
       // ⭐ The averages that are instances now obey the same rule; the next
       // `updateChart` re-derives it from `lastBarOffRef` via `averageLook`.
@@ -11738,8 +11735,12 @@ function StockChartBody({
         try { b.series.applyOptions({ lastValueVisible: off ? false : !!cs.showMaLabels }) } catch { /* */ }
       })
       try { volumeSeriesRef.current?.applyOptions?.({ lastValueVisible: off ? false : defaultVolTag() }) } catch { /* */ }
-      // the candle's own tag in the same task too (its effect, keyed on `lastBarOff`, re-asserts the same value after the commit)
-      try { const on = candleTagOnRef.current?.(off); if (on != null) cSeries.applyOptions({ lastValueVisible: on }) } catch { /* */ }
+      // the state: the candle's own tag (its effect, keyed on `lastBarOff`), the Pre/Post session tags, the to-present
+      // button. For a view the app ASKED for it is committed now, with its effects (a Sync render flushes them in the
+      // commit), before the library's frame, whatever ran the press: a real click's microtask is still Sync priority in React, but
+      // a press from an effect or a timer (a pending Origin, the date chain) is a Default update that could land after the
+      // frame. (`onTarget` runs in the facade's microtask: outside any render or commit, where flushSync is allowed.)
+      if (asked) { try { flushSync(() => setLastBarOff(off)) } catch { setLastBarOff(off) } } else setLastBarOff(off)
     }
     const apply = () => {
       let lr = null
@@ -11755,11 +11756,11 @@ function StockChartBody({
     // frame; `onRange` below then waits one more frame, and the options it sets are drawn in the frame after that. So an
     // Origin / go-to-date / year / range press drew its new view with the newest bar's price, average and volume tags
     // still on the axis, and took them off two frames later (and a press back to the present drew the newest bar without
-    // its tags, then added them): every such press painted twice. The render window's facade tells of every view asked for
-    // (`window.onTarget`, full indices, in the same task), so the tags are set from that view, before the library's frame,
-    // and the moved view is drawn once with its final tags. The newest index is the one the library holds now (the series
-    // set before the frame that moves it), `barCountRef` where it cannot say. `apply` still reads the range the library
-    // REPORTS (a clamped view, a pan, a resize): the same rule, so it changes nothing where the asked view landed.
+    // its tags, then added them): every such press painted twice. The render window's facade tells of the view asked for
+    // (`window.onTarget`, full indices, once, in a microtask of the asking task; nothing when the same task corrected it with
+    // another view move), so the tags are set from that view, before the library's frame, and the moved view is drawn once
+    // with its final tags. `apply` still reads the range the library REPORTS (a clamped view, a pan, a resize, a corrected
+    // frame): the same rule. The to-present button's animated scroll is not told (no single range): late by design.
     // ONE newest bar for both readers (review of #6577, F2): the library's own logical index of the newest real candle,
     // the candle count only where it cannot say. The view and the newest bar are then in the same index space whatever
     // else the axis holds (a compare series' extra times, a series of the last symbol still on it).
@@ -11768,7 +11769,9 @@ function StockChartBody({
       const last = newestLogicalIndex(chart, cSeries, barCountRef.current)
       return Number.isFinite(last) && last >= 0 ? r.to < last - 0.5 : null
     }
-    const onTarget = (r) => { const off = offFor(r); if (off != null) tagsFor(off) }
+    // (a microtask the facade queued before this effect was torn down tells nothing to it)
+    let disposed = false
+    const onTarget = (r) => { if (disposed) return; const off = offFor(r); if (off != null) tagsFor(off, true) }
     let offTarget = null
     try { offTarget = chart.window?.onTarget?.(onTarget) || null } catch { offTarget = null }
     const onRange = () => {
@@ -11781,6 +11784,7 @@ function StockChartBody({
     return () => {
       cancelAnimationFrame(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(onRange) } catch { /* */ }
+      disposed = true
       try { offTarget?.() } catch { /* */ }
       if (lastBarOffRef.current) {
         lastBarOffRef.current = false
@@ -17190,10 +17194,8 @@ function StockChartBody({
   // exactly one price label. Gated on the tag actually existing (a pre-market
   // session with no prints yet has none) — otherwise the scale would go bare.
   const intradayExtTagActive = !!intradaySessionTagLines?.length
-  // THE candle tag's rule, ONE copy: this effect's and the tags effect's `onTarget` (set before the library's frame). The ref
-  // is handed it in a layout effect: a render React throws away never leaves its props' rule behind.
+  // THE candle tag's rule, ONE copy (the tags effect's asked-view path reaches it through the flushSync'd `lastBarOff`).
   const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !off
-  useLayoutEffect(() => { candleTagOnRef.current = candleTagOn })
   useEffect(() => {
     if (!chartReady || !candleSeriesRef.current) return
     // lastBarOff: the whole-axis hide when the latest bar is scrolled off-screen.
