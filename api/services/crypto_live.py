@@ -439,6 +439,9 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         from api.services import coingecko
         t = _now() if now is None else now
         feed = _fmp_feed()
+        if crypto_bars.gecko_id(crypto_bars.normalize(pair)):
+            from api.services import crypto_gecko
+            return crypto_gecko.connecting(crypto_bars.normalize(pair))
         if feed and feed.connecting(crypto_bars.normalize(pair), t):
             return True                           # FMP's first read of this pair is in flight
         if not active() or coingecko.stream_allowance(t) <= 0:

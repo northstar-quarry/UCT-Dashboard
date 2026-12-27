@@ -125,14 +125,17 @@ export default function ChartIdentityRow({
   // The day change / after-hours readout (or the Delisted badge in its place).
   // (its ink is ChartsWorkspace.module.css `[data-source-note]`: without one it took the page's text colour, white on a
   // light chart header)
+  // With `href` it is a link (the credit CoinGecko's plan requires); a click on it never drags the widget.
+  const NoteTag = sourceNote?.href ? 'a' : 'span'
   const noteEl = sourceNote ? (
-    <span className={styles.chartDayGain} data-source-note="" data-testid="chart-source-note"
+    <NoteTag className={`${styles.chartDayGain}${sourceNote.href ? ' charts-no-drag' : ''}`} data-source-note=""
+      {...(sourceNote.href ? { href: sourceNote.href, target: '_blank', rel: 'noopener noreferrer' } : {})} data-testid="chart-source-note"
       // Longer than a day change, so unlike it this may shrink and clip on a narrow
       // header (the text is whole for a screen reader, and the hover text has it too).
-      style={{ display: 'block', flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}
+      style={{ display: 'block', flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', textDecoration: 'none' }}
       title={sourceNote.title || sourceNote.text}>
       {sourceNote.text}
-    </span>
+    </NoteTag>
   ) : null
   const gainEl = (
         delistedLabel ? (

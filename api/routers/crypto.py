@@ -125,7 +125,7 @@ def pair_history_response(ticker, tf="D", bars=60000) -> JSONResponse:
     settled = settled[-want:]
     out = {"ticker": crypto_bars.asked(ticker), "tf": tf_s, "bars": settled,
            "sealed": bool(settled), "last_sealed": settled[-1]["t"] if settled else "",
-           "count": len(settled), "source": crypto_bars.SOURCE}
+           "count": len(settled), "source": crypto_bars.source_of(ticker)}
     if not settled and body.get("reason"):
         out["reason"] = body["reason"]
     return _no_store(JSONResponse(content=out))
@@ -165,6 +165,8 @@ async def standin_bars(kind, ticker, tf="D", bars=200, since="", to="") -> JSONR
 
     from api.services import crypto_standin
     crypto_standin.arm()
+    if crypto_standin.web_only(ticker):
+        return _no_store(JSONResponse(status_code=503, content={"detail": "web alone has this coin"}))
 
     async def run(fn, *args):
         t0 = time.monotonic()
@@ -197,7 +199,7 @@ def pairs(access: dict = Depends(require_bars_access), symbol: str = Query(defau
     if _on_follower() and (one is None or not crypto_bars.is_pair(crypto_bars.normalize(one))):
         return _to_leader()                       # the whole list is ranked by the leader's market read; and a No is its
     return _no_store(JSONResponse(content={"pairs": crypto_bars.pairs_public(one),
-                                           "source": crypto_bars.SOURCE}))
+                                           "source": crypto_bars.source_of(one) if one else crypto_bars.SOURCE}))
 
 
 @router.get("/markets")

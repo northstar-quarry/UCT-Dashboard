@@ -245,7 +245,15 @@ def starts(indexes: Dict[str, dict], records: Iterable[dict], holders: Dict[str,
             skipped.extend(skip)
     for t, p in plans.items():
         if p["cut"] and any(first < identity.et_midnight(p["since"]) for first, _l in identity._own_spans(indexes[t])):
-            out[t] = {"since": p["since"], "proof": p.get("proof") or "events"}
+            since = p["since"]
+            ident = indexes[t].get("identity") or {}
+            if (identity.EVENTS_RUN_BOUND and not p.get("proof") and not p["segments"] and ident.get("cut")
+                    and isinstance(ident.get("since"), str) and ident["since"] < since):
+                # (2026-12-27, DD) an events cut a lake writer started at the bars' run (identity._events_cut_day,
+                # from the UN-cut indexes it builds): the published index no longer holds the bars before that day,
+                # so the run cannot be re-derived here. The index's day is the lake's: the table states the same
+                since = ident["since"]
+            out[t] = {"since": since, "proof": p.get("proof") or "events"}
             if p["segments"]:
                 out[t]["from"] = p["segments"][0]["from"]      # the lake stitches a predecessor in from this day
     stale = sorted(t for t, doc in indexes.items() if _index_cut_released(t, doc.get("identity") or {}, keep, liquid))
