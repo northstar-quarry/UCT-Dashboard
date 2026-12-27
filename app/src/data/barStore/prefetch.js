@@ -60,6 +60,7 @@
 
 import { getBarStore } from './index'
 import { COVER_ROWS, windowReadRows, windowDrawnRows } from './coverRows'
+import { drawnWithLookback, pageWindowLookback } from './windowLookback'
 import { keyOf, parseKey, normTf, isIntradayTf, isDateTf, isBreadthSymbol, PERIOD_SEC, STATUS, ACTION, unixToDateLabel } from './types'
 import { bucketOf } from './reducer'
 import { DAILY_POLL_MS, barsCountFor } from './network'
@@ -1879,11 +1880,14 @@ export function createPrefetch(o = {}) {
       // join (a join that proved the series whole, or covered the view, reports at once). A copy that covers the view, the
       // whole series held (a thin name, reloaded too: reducer `wholeFrom`), or no need named: no request.
       const stillShort = () => short() && !_wholeSeries(key)
-      // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once and never scrolls back, so a wide
-      // view read at the first-paint count (600 rows under a 5,800-bar zoom) stayed part empty for good
+      // ⭐ (2026-12-10) A DATED WINDOW IS ASKED FOR THE ROWS ITS VIEW DRAWS: it is read once, so a wide view read at the
+      // first-paint count (600 rows under a 5,800-bar zoom) stayed part empty until a scroll-back (the chart's own, or its
+      // dwell re-landing: useBarSnapshotBars `_histPrependOn`) brought the rest
       const depth = viewWindow && !date ? windowReadRows(need, extOf(showExtended)) : 0
-      // ⚡ (2026-12-26, R4) ...and lands only the drawn rows that view needs (coverRows windowDrawnRows; network `_trimWindow`)
-      const drawn = viewWindow && !date ? windowDrawnRows(need, extOf(showExtended)) : 0
+      // ⚡ (2026-12-26, R4) ...and lands only the drawn rows that view needs (coverRows windowDrawnRows; network `_trimWindow`),
+      // raised by the page's charts' studies' lookback (review of #6571 F1: windowLookback; no chart mounted, or a study it
+      // cannot bound: whole)
+      const drawn = viewWindow && !date ? drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback()) : 0
       const dr = drawn > 0 ? { drawn } : {}
       const shortAsk = (from) => (stillShort()
         ? ensure(key, { depth, ...dr, until: ASK_AGAIN, priority: 'visible', signal, warm: false, local: false, _s0: from, session: session(showExtended), own: true, full: true })

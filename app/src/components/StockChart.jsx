@@ -12,6 +12,7 @@ import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
+import { chartWindowLookback, setChartLookback } from '../data/barStore/windowLookback'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
@@ -10142,6 +10143,13 @@ function StockChartBody({
     showExtended, replayCutoff, viewWindow: _anchorViewWindow, warm: backgroundWarm, devRef: _storeDevRef, devPaintRef: _storeDevPaintRef })
   const barsOverride = _ratioId ? ratioPrimary.bars : _hostBars
   const barsOverridePending = _ratioId ? ratioPrimary.pending : _hostBarsPending
+  // ⛔⛔ (2026-12-26, review of #6571 F1) how far left of a dated view this chart's studies read (fails closed: NO_TRIM
+  // for any study it cannot bound): the rows its window lands (useBarSnapshotBars `_windowLookback`), and, while it is
+  // mounted, the page's (`setChartLookback`: the switch's prepare and the date box's read-ahead ask before this chart has
+  // the key, so they use the largest lookback on the page)
+  const _windowLookback = useMemo(() => chartWindowLookback(cs), [cs])
+  const [_lookbackId] = useState(() => ({}))
+  useEffect(() => setChartLookback(_lookbackId, _windowLookback), [_lookbackId, _windowLookback])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
@@ -10157,6 +10165,9 @@ function StockChartBody({
     viewWindow: _anchorViewWindow,
     // (review of #3081) ...and on D/W/M the date itself: a chart at a date is never painted short of it (useBarSnapshotBars)
     anchorDate: anchorWidth > 0 && !replayCutoff ? anchorDate : null, anchorWidth: anchorWidth > 0 ? anchorWidth : null,
+    // (2026-12-26, review of #6571 F1) ...and how far left of it this chart's studies read: a dated window lands only the
+    // rows they need (network `_trimWindow`), or whole (windowLookback NO_TRIM)
+    _windowLookback,
     compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,

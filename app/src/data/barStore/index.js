@@ -284,7 +284,7 @@ export function createBarStore(o = {}) {
     peek: (key) => registry.peek(key),
     /** (2026-12-26) The depth a dated window's held rows stand for (network `windowStands`: its answer trimmed to its views'
      *  drawn rows), 0 for any other key. */
-    windowStands: (key) => network.windowStands?.(key) ?? 0,
+    windowStands: (key, drawn = 0) => network.windowStands?.(key, drawn) ?? 0,
     // `hydrated`: the caller already hydrated the key (prefetch.js) — never read the caches twice.
     // `warm` / `front`: the request's shed-ability (`&warm=1`) and its place in its lane rank. `full`: no `since=` delta.
     // ⭐ An answer is PERSISTED whether or not anyone subscribes: with no subscriber (no
@@ -297,8 +297,9 @@ export function createBarStore(o = {}) {
     } = {}) {
       registry.acquire(key)
       try {
-        // (2026-12-26) a dated window landed as its views' drawn rows stands for the read it trimmed (network `windowStands`)
-        const ok = (s) => until.includes(s.status) && (!depth || s.depth >= depth || s.status === STATUS.UNAVAILABLE || (session !== 'eth' && (network.windowStands?.(key) ?? 0) >= depth))
+        // (2026-12-26) a dated window landed as its views' drawn rows stands for the read it trimmed (network `windowStands`),
+        // for an ask of no more drawn rows than it kept (review of #6571, F7)
+        const ok = (s) => until.includes(s.status) && (!depth || s.depth >= depth || s.status === STATUS.UNAVAILABLE || (session !== 'eth' && (network.windowStands?.(key, drawn) ?? 0) >= depth))
         if (!active.has(key) && !hydrated) await persist.hydrate(key)
         let s = registry.getSnapshot(key)
         if (ok(s) && s.restSeen) return s

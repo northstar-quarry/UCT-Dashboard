@@ -32,3 +32,15 @@ export function windowKeepFrom(bars, drawn, keep, isDrawn) {
   const floor = n - Math.max(0, Math.floor(Number(keep) || 0))
   return Math.max(0, Math.min(i, floor))
 }
+
+/**
+ * ⛔ (review of #6571, F6) Did a trimmed landing come out short? `rows`: the entry as landed; `firstT`: the first kept row's
+ * time; `count(rows, cap)`: the drawn rows in `rows`, up to `cap` (barTime.rthRowCount). Counted on the KEPT SUFFIX only
+ * (rows at or after `firstT`): rows the entry held older than it (a staged deeper join) would hide a suffix the reducer cut.
+ */
+export function keptFellShort(rows, firstT, drawn, count) {
+  if (!Array.isArray(rows)) return false
+  let i = rows.length
+  while (i > 0 && rows[i - 1]?.t >= firstT) i--
+  return count(i > 0 ? rows.slice(i) : rows, drawn) < drawn
+}

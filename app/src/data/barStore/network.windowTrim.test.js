@@ -10,6 +10,12 @@
 //       holding fewer drawn rows than the view needs, a narrow view;
 //   T4  the store counts the trimmed rows as the read they stand for: the same ask again reads nothing (store.ensure);
 //   T5  windowKeepFrom / windowDrawnRows, pure.
+// (review of #6571)
+//   T6  F1 the chart's studies' lookback: a year-anchored AVWAP on a 60m grid lands whole (its line the whole read's); a
+//       trimmed chart with a 200 SMA, a 20 EMA and a 300 EMA (whose reach passes the 400 rows) draws every visible value
+//       of each as the whole read does; windowLookback's rules, failing closed;
+//   T7  F3 a second, wider view on a key landed trimmed is read again; F7 the held rows stand only for asks of no more drawn
+//       rows than they kept; F6 an answer the reducer folds after the count lands whole (the guard after the landing).
 // Synthetic prices only.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { createRegistry } from './registry'
@@ -22,7 +28,10 @@ import { rowsLeftOfDate } from '../../components/chart/paintLog'
 import { keepRthBars, drawnInRth } from '../../components/chart/barTime'
 import { etMidnightEpoch } from '../historyLake/adjust'
 import { windowReadRows, windowDrawnRows, COVER_ROWS, WINDOW_PAGE_DRAWN } from './coverRows'
-import { windowKeepFrom } from './windowTrim'
+import { windowKeepFrom, keptFellShort } from './windowTrim'
+import { chartWindowLookback, drawnWithLookback, pageWindowLookback, setChartLookback, NO_TRIM, _resetChartLookbacksForTests } from './windowLookback'
+import { computeAVWAP } from '../../components/chart/indicators'
+import { maSeries } from '../../components/chart/movingAverages'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -84,13 +93,15 @@ function originOf(rows) {
     return { ticker: decodeURIComponent(u.pathname.split('/').pop()), tf: u.searchParams.get('tf'), bars: at.slice(Math.max(0, at.length - bars)) }
   })
 }
-function net(source, rows) {
+function net(source, rows, { timers = false } = {}) {
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }), frame: (fn) => fn() })
   // (the origin answers what the lake cannot: a window the lake answers whole never asks it, its head start never runs out)
   const request = originOf(rows)
   const network = createNetwork({
     registry, request, history: createHistoryFeed({ source }), idle: (fn) => { fn(); return () => {} },
-    setTimer: () => ({}), clearTimer: () => {}, isHidden: () => false, onVisible: () => () => {},
+    // (`timers`: a subscriber's loop runs, `start`'s read included)
+    setTimer: timers ? (fn, ms) => setTimeout(fn, ms) : () => ({}), clearTimer: timers ? (h) => clearTimeout(h) : () => {},
+    isHidden: () => false, onVisible: () => () => {},
   })
   return { registry, network, request }
 }
@@ -99,13 +110,14 @@ const ohlcv = (rows) => rows.map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v }
 
 /** One window read of `sym` `tf` at `iso` for a view `width` bars across: `{ rows, changes, loads }`. `drawn` false: today's
  *  full read of the same window (the same depth, no drawn rows named). */
-async function read({ sym = 'ABC', tf, rows, iso, width, drawn = true, session = 'rth', extended = false, plain = 0 }) {
+async function read({ sym = 'ABC', tf, rows, iso, width, drawn = true, session = 'rth', extended = false, plain = 0, lookback = null }) {
   const source = lake(sym, tf, rows)
   const { registry, network, request } = net(source, rows)
   const K = keyOf({ sym, tf: String(tf), session, window: viewWindowOfDate(iso, String(tf)) })
   const need = rowsLeftOfDate(width)
   const depth = windowReadRows(need, extended)
-  const dr = drawn ? windowDrawnRows(need, extended) : 0
+  // (`lookback`: the chart's studies' reach, windowLookback chartWindowLookback, as the askers raise the drawn rows by it)
+  const dr = !drawn ? 0 : lookback == null ? windowDrawnRows(need, extended) : drawnWithLookback(windowDrawnRows(need, extended), lookback)
   let changes = 0
   let last = null
   const off = registry.subscribe(K, (s) => { if (s.bars !== last) { last = s.bars; if (s.bars.length) changes++ } })
@@ -171,7 +183,8 @@ describe('T1b — the guard: rows the store refuses never leave the view short',
     const cut = await read({ ...cs, rows: twice })
     expect(ohlcv(viewOf(cut.rows, cut.need))).toEqual(ohlcv(viewOf(full.rows, cut.need)))
     expect(cut.rows.length, 'the whole answer landed').toBeGreaterThan(full.rows.length * 0.45)
-    expect(cut.changes, 'one change seen by the chart').toBeLessThanOrEqual(2)
+    // (review of #6571, F6) refused before any landing: the chart never sees a short entry between two dispatches
+    expect(cut.changes, 'one change seen by the chart').toBe(1)
   })
 })
 
@@ -255,15 +268,23 @@ describe('T4 — the store counts the trimmed rows as the read they stand for', 
     await store.ensure(K, ask)
     const held = store.peek(K).bars
     expect(held.length).toBeLessThan(ask.depth)
-    expect(store.windowStands(K)).toBe(ask.depth)
+    expect(store.windowStands(K, ask.drawn)).toBe(ask.depth)
+    // (review of #6571, F7) ...only for an ask of a view's drawn rows, no more than it kept
+    expect(store.windowStands(K), 'an ask naming rows only').toBe(0)
+    expect(store.windowStands(K, ask.drawn + 1), 'a wider view').toBe(0)
     const loads = source.loads
     const again = await store.ensure(K, ask)
     expect(source.loads, 'no second read').toBe(loads)
     expect(again.bars).toBe(held)
+    // ...and a wider view's ask of the same key is read again, and lands its own drawn rows
+    const wide = await store.ensure(K, { ...ask, drawn: ask.drawn + 500 })
+    expect(keepRthBars(wide.bars).length).toBeGreaterThanOrEqual(ask.drawn + 500)
     // the rows change (another answer lands): they no longer stand for the read, and the same ask reads again
-    store.registry.dispatch(K, { type: 'rest-full', key: K, gen: store.registry.getSnapshot(K).gen, payload: { ticker: 'ABC', tf: '1', bars: held.map((b) => ({ ...b, c: b.c + 0.01, h: b.h + 0.01 })) } })
-    expect(store.peek(K).bars).not.toBe(held)
-    expect(store.windowStands(K)).toBe(0)
+    const held2 = store.peek(K).bars
+    expect(store.windowStands(K, ask.drawn + 500), 'NON-VACUITY: the wider landing stands for its read').toBe(ask.depth)
+    store.registry.dispatch(K, { type: 'rest-full', key: K, gen: store.registry.getSnapshot(K).gen, payload: { ticker: 'ABC', tf: '1', bars: held2.map((b) => ({ ...b, c: b.c + 0.01, h: b.h + 0.01 })) } })
+    expect(store.peek(K).bars).not.toBe(held2)
+    expect(store.windowStands(K, ask.drawn)).toBe(0)
     // ...and an extended-hours ask of the same depth is not answered by the regular view's rows
     expect(request).not.toHaveBeenCalled()
     store.dispose?.()
@@ -291,9 +312,129 @@ describe('T5 — the pure rules', () => {
       expect(windowDrawnRows(r, true)).toBe(0)
     }
   })
+  it('keptFellShort counts the kept suffix only, never rows held older than it (review of #6571, F6)', () => {
+    const count = (rs, cap) => Math.min(cap, rs.filter((b) => b.d).length)
+    const held = rows('rrrrrr')                                     // older rows the entry kept (t 0-5)
+    const suffix = [...'rrerr'].map((ch, i) => ({ t: 10 + i, d: ch === 'r' }))
+    expect(keptFellShort([...held, ...suffix], 10, 4, count)).toBe(false)
+    expect(keptFellShort([...held, ...suffix], 10, 5, count), 'the suffix holds 4: short, whatever is older').toBe(true)
+    expect(keptFellShort(suffix, 10, 5, count)).toBe(true)
+    expect(keptFellShort(null, 10, 5, count)).toBe(false)
+  })
   it('drawnInRth is the rule the trim counts by (the chart\'s own view)', () => {
     const m0 = etMidnightEpoch('2016-06-15')
     expect(drawnInRth({ t: m0 + 9.5 * 3600 })).toBe(true)
     expect(drawnInRth({ t: m0 + 8 * 3600 })).toBe(false)
+  })
+})
+
+describe('T6 — the chart\'s studies\' lookback (review of #6571, F1)', () => {
+  const avwap = (anchor) => ({ indicatorInstances: [{ instanceId: 'a', defId: 'avwap', inputs: { anchor } }], overlays: [] })
+  it('a year-anchored AVWAP on a 60m grid: NO_TRIM, the first paint is the whole read and so is its line', async () => {
+    const cs = CASES[3]
+    const rows = cs.rows()
+    const full = await read({ ...cs, rows, drawn: false })
+    const lookback = chartWindowLookback(avwap('year'))
+    expect(lookback).toBe(NO_TRIM)
+    const asked = await read({ ...cs, rows, lookback })
+    expect(asked.drawn).toBe(NO_TRIM)
+    expect(ohlcv(asked.rows)).toEqual(ohlcv(full.rows))
+    const line = (r) => computeAVWAP(keepRthBars(r), 'year').slice(-cs.width)
+    expect(line(asked.rows)).toEqual(line(full.rows))
+    // CONTROL (the rail can fail): a session AVWAP on the same chart is trimmed, and the year's line on those rows differs
+    const session = await read({ ...cs, rows, lookback: chartWindowLookback(avwap('session')) })
+    expect(session.rows.length).toBeLessThan(full.rows.length * 0.5)
+    expect(line(session.rows)).not.toEqual(line(full.rows))
+  })
+  it('a trimmed chart with a 200 SMA, a 20 EMA and a 300 EMA: every visible value of each is the whole read\'s', async () => {
+    const cs = CASES[0]
+    const rows = cs.rows()
+    const full = await read({ ...cs, rows, drawn: false })
+    const chart = {
+      overlays: [{ enabled: true, type: 'SMA', period: 200 }, { enabled: true, type: 'EMA', period: 20 }],
+      indicatorInstances: [{ instanceId: 'm', defId: 'movingAverage', inputs: { source: 'close', period: 300, maType: 'ema' } }],
+    }
+    const lookback = chartWindowLookback(chart)
+    expect(lookback, 'the 300 EMA reads 1,800 rows back').toBe(1800)
+    const cut = await read({ ...cs, rows, lookback })
+    expect(cut.rows.length, 'NON-VACUITY: trimmed').toBeLessThan(full.rows.length * 0.5)
+    expect(cut.drawn).toBe(windowDrawnRows(cut.need) + 1400)
+    // (an average's seed weighs e^-12 at its reach: equal far below a displayed digit; read 400 rows back, the 300 EMA's
+    // first visible values were off by ~1e-5)
+    for (const [type, period] of [['sma', 200], ['ema', 20], ['ema', 300]]) {
+      const vis = (r) => maSeries(type, keepRthBars(r).map((b) => b.c), period).slice(-cs.width)
+      const a = vis(cut.rows), b = vis(full.rows)
+      expect(a.length).toBe(b.length)
+      for (let i = 0; i < b.length; i++) expect(a[i], `${type} ${period} at ${i}`).toBeCloseTo(b[i], 7)
+    }
+  })
+  it('windowLookback fails closed', () => {
+    const ma = (inputs, extra = {}) => ({ indicatorInstances: [{ instanceId: 'x', defId: 'movingAverage', inputs, ...extra }] })
+    expect(chartWindowLookback({ overlays: [{ enabled: true, type: 'SMA', period: 200 }] })).toBe(200)
+    expect(chartWindowLookback({})).toBe(0)
+    expect(chartWindowLookback(avwap('session'))).toBeLessThanOrEqual(400)
+    for (const anchor of ['week', 'month', 'quarter', 'year', 'swingHigh', 'swingLow']) expect(chartWindowLookback(avwap(anchor)), anchor).toBe(NO_TRIM)
+    expect(chartWindowLookback({ indicatorInstances: [{ instanceId: 'r', defId: 'rsMansfield', inputs: {} }] })).toBe(NO_TRIM)
+    expect(chartWindowLookback({ indicatorInstances: [{ instanceId: 'p', defId: 'pine:user:abc', inputs: {} }] }), 'a Pine script').toBe(NO_TRIM)
+    expect(chartWindowLookback(ma({ period: 401 })), 'a length above 400').toBe(NO_TRIM)
+    expect(chartWindowLookback(ma({ period: 50, source: 'rsi:x' })), 'an average of another study').toBe(NO_TRIM)
+    expect(chartWindowLookback(ma({ period: 50 }, { calculationTimeframe: 'D' })), 'another timeframe').toBe(NO_TRIM)
+    expect(chartWindowLookback(ma({ period: 50, maType: 'nope' }))).toBe(NO_TRIM)
+    expect(chartWindowLookback(ma({ period: 50 }, { deleted: true }))).toBe(0)
+    expect(chartWindowLookback({ swingLabels: { enabled: true } })).toBe(NO_TRIM)
+    expect(chartWindowLookback({ indicators: { volumeProfile: { enabled: true } } })).toBe(NO_TRIM)
+    expect(chartWindowLookback(null)).toBe(NO_TRIM)
+    expect(drawnWithLookback(8000, NO_TRIM)).toBe(NO_TRIM)
+    expect(drawnWithLookback(0, NO_TRIM), 'a narrow view of an unbounded chart: never trimmed by another view\'s drawn rows').toBe(NO_TRIM)
+    expect(drawnWithLookback(8000, 200)).toBe(8000)
+    expect(drawnWithLookback(8000, 600)).toBe(8200)
+    expect(drawnWithLookback(0, 200)).toBe(0)
+  })
+  it('the page\'s lookback: the largest of the charts mounted, none mounted NO_TRIM', () => {
+    _resetChartLookbacksForTests()
+    expect(pageWindowLookback()).toBe(NO_TRIM)
+    const a = setChartLookback('a', 200)
+    const b = setChartLookback('b', 600)
+    expect(pageWindowLookback()).toBe(600)
+    const c = setChartLookback('c', NO_TRIM)
+    expect(pageWindowLookback()).toBe(NO_TRIM)
+    c(); b()
+    expect(pageWindowLookback()).toBe(200)
+    a()
+    expect(pageWindowLookback()).toBe(NO_TRIM)
+  })
+})
+
+describe('T7 — later asks of a trimmed key (review of #6571, F3, F6)', () => {
+  it('F3 a second, wider view joining a key landed trimmed is read again, and lands its own drawn rows', async () => {
+    const cs = CASES[0]
+    const rows = cs.rows()
+    const source = lake('ABC', 1, rows)
+    const { registry, network } = net(source, rows, { timers: true })
+    const K = keyOf({ sym: 'ABC', tf: '1', session: 'rth', window: viewWindowOfDate(cs.iso, '1') })
+    const narrow = rowsLeftOfDate(4000), wide = rowsLeftOfDate(WIDE)
+    const stop1 = network.start(K, { session: 'rth', depth: windowReadRows(narrow), drawn: windowDrawnRows(narrow) })
+    await flush()
+    const first = registry.peek(K).bars
+    expect(keepRthBars(first).length, 'NON-VACUITY: landed trimmed for the narrow view').toBe(windowDrawnRows(narrow))
+    const stop2 = network.start(K, { session: 'rth', depth: windowReadRows(wide), drawn: windowDrawnRows(wide) })
+    await flush()
+    expect(keepRthBars(registry.peek(K).bars).length).toBeGreaterThanOrEqual(windowDrawnRows(wide))
+    // CONTROL: a view no wider reads nothing more
+    const held = registry.peek(K).bars
+    const stop3 = network.start(K, { session: 'rth', depth: windowReadRows(narrow), drawn: windowDrawnRows(narrow) })
+    await flush()
+    expect(registry.peek(K).bars).toBe(held)
+    stop3(); stop2(); stop1()
+  })
+  it('F6 an answer the reducer folds after the count (every bar has an off-grid twin) lands whole', async () => {
+    const cs = CASES[0]
+    const rows = cs.rows()
+    const twins = rows.flatMap((b) => [b, { ...b, t: b.t + 30 }])
+    const full = await read({ ...cs, rows, drawn: false })
+    const cut = await read({ ...cs, rows: twins })
+    expect(keepRthBars(cut.rows).length, 'NON-VACUITY: the store folds the twins').toBeLessThan(twins.length / 2 + 10)
+    expect(keepRthBars(cut.rows).length).toBeGreaterThanOrEqual(Math.min(cut.drawn, keepRthBars(full.rows).length))
+    expect(cut.rows.at(-1).t).toBe(full.rows.at(-1).t)
   })
 })

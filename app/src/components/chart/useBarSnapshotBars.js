@@ -29,6 +29,7 @@ import { useBarSnapshot, sameNonBarFields } from '../../data/barStore/useBarSnap
 import { barsContentEqual } from './doubleBuffer'
 import { rowsLeftOfDate, viewNeedOfSpan } from './paintLog'
 import { windowReadRows, windowDrawnRows, WINDOW_ROWS_STEP } from '../../data/barStore/coverRows'
+import { drawnWithLookback, NO_TRIM } from '../../data/barStore/windowLookback'
 import { windowHeldPastEnd } from '../../data/barStore/historyFeed'
 import { listingStartOf } from './engine/listingSeed'
 import { forwardWhileShown, useLayerBoard, boardHiddenNow, whileBoardShown } from './boardVisibility'
@@ -357,6 +358,8 @@ export function useBarSnapshotBars({
   roundTheClock = false,
   // (review of #3081) the date box's anchor ('YYYY-MM-DD'): a D/W/M chart at a date is never painted short of it
   anchorDate = null, anchorWidth = null,
+  // (2026-12-26, review of #6571 F1) the rows left of the view its studies read (windowLookback chartWindowLookback)
+  _windowLookback = NO_TRIM,
   compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane,
   // (`_intradayDeepArmed` / `_setIntradayDeepArmed` are the legacy source's; this one arms by deadline, below)
   _gridQ, instFetcher, _pinnedFull, _overlayActive, barCount,
@@ -398,8 +401,12 @@ export function useBarSnapshotBars({
   // ...in whole steps, as every window's read (coverRows windowReadRows): under one step, the first-paint count.
   // ⚡ (2026-12-26, R4) ...and the drawn rows that view needs (coverRows windowDrawnRows): the read lands only those
   // (network `_trimWindow`). Per key, as the depth is: a new value would subscribe the key again.
-  const _subDrawn = useMemo(() => (_windowDepth && !_isCustomTf ? windowDrawnRows(rowsLeftOfDate(anchorWidth), !!showExtended) : 0),
-    [key])  // eslint-disable-line react-hooks/exhaustive-deps
+  // ⛔⛔ (review of #6571, F1) ...RAISED BY THE CHART'S OWN STUDIES' LOOKBACK (`_windowLookback`: windowLookback
+  // chartWindowLookback; none named: NO_TRIM, the read lands whole). A study added that reads further is a new value: the
+  // key is subscribed again with it, and a read the held rows fall short of is asked (network `start`, F3).
+  const _lookback = Number.isFinite(_windowLookback) ? _windowLookback : NO_TRIM
+  const _subDrawn = useMemo(() => (_windowDepth && !_isCustomTf ? drawnWithLookback(windowDrawnRows(rowsLeftOfDate(anchorWidth), !!showExtended), _lookback) : 0),
+    [key, _lookback])  // eslint-disable-line react-hooks/exhaustive-deps
   const _subDepth = useMemo(() => {
     if (!_windowDepth || _isCustomTf) return _wantDepth
     let held = null
