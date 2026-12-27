@@ -311,9 +311,9 @@ describe('every clause the five carry reads as words, never as a stored code', (
       .toEqual([{ kind: 'check', label: 'Setup not Extended, Below its 50-day line', value: 'None' }])
   })
   test('the stocks-only clause still reads as it did (only the two code enums changed)', () => {
-    expect(focusChipLabel(defs.security_type, { op: 'not_in', values: ['ETF'] })).toBe('Type: not ETFs')
+    expect(focusChipLabel(defs.security_type, { op: 'not_in', values: ['ETF'] })).toBe('Not an ETF')
     expect(whyItsHere({ filters: { security_type: { op: 'not_in', values: ['ETF'] } }, metaFilters: SERVED.meta.filters, row: { security_type: null } }).items)
-      .toEqual([{ kind: 'note', label: 'Type not ETF', value: '—' }])
+      .toEqual([{ kind: 'note', label: 'Not an ETF', value: '—' }])
     // a code the registry does not offer is printed as it is held, never dropped
     expect(chipLabel(defs.rs_setup, { op: 'not_in', values: ['extended', 'made_up'] })).toBe('Setup: not Extended, made_up')
   })

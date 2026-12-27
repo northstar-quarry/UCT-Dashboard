@@ -78,6 +78,7 @@ describe('B10: the phone toolbar is one scrolling row', () => {
     expect(rule(TOUCH, '.seal')).toMatch(/min-height:\s*var\(--tap-min, 44px\)/)
     // the saved-view tabs: on every touch width, not the phone only (styles/tapFloor.test.js)
     expect(rule(TOUCH, '.presetTab')).toMatch(/min-height:\s*var\(--tap-min, 44px\)/)
+    expect(TOUCH).toMatch(/\.presetChip, \.presetManageBtn\s*\{\s*min-height:\s*var\(--tap-min, 44px\)/)
     expect(rule(TOUCH, '.presetDel')).toMatch(/min-width:\s*var\(--tap-min, 44px\)/)
   })
 

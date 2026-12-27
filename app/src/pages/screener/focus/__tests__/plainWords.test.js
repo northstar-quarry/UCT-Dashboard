@@ -118,11 +118,41 @@ test('a distance from a line and the weekly rules read as a trader says them, an
   expect(says('weekly_vol_ratio', { op: 'gte', min: 1.5 })).toBe('Weekly volume 1.5×+ its 10-week average')
   expect(says('weekly_close_pos', { op: 'gte', min: 70 })).toBe("Closed in the top 30% of the week's range")
   // A rule the sentences do not fit is said by its chip, never by a sentence that means something else.
-  for (const [k, spec] of [['pct_vs_40wk', { op: 'gt', min: 5 }], ['pct_vs_10wk', { op: 'between', min: -2, max: 2 }], ['pct_vs_10wk', { op: 'lte', max: 5 }],
+  for (const [k, spec] of [['pct_vs_40wk', { op: 'gt', min: 5 }], ['pct_vs_10wk', { op: 'between', min: 1, max: 2 }], ['pct_vs_10wk', { op: 'lte', max: 5 }],
     ['weeks_up', { op: 'lte', max: 1 }], ['weeks_up', { op: 'gte', min: 0 }], ['weekly_close_pos', { op: 'gte', min: 100 }], ['weekly_close_pos', { op: 'between', min: 70, max: 90 }], ['rs_rank', { op: 'gte', min: 80 }]]) {
     expect(wholeWords(k, spec), `${k} ${JSON.stringify(spec)}`).toBeNull()
   }
   expect(says('pct_vs_40wk', { op: 'gt', min: 5 })).toContain('vs 40-week line')
+  for (const [k, spec, words] of [
+    ['pct_vs_ema20', { op: 'between', min: -3, max: 1 }, '3% below to 1% above the 20-day exp. avg'],
+    ['base_pivot_dist_pct', { op: 'between', min: -5, max: 0 }, 'Up to 5% below the buy point'],
+    ['dist_52w_high_pct', { op: 'gte', min: -10 }, 'Within 10% of the 52-week high'],
+    ['dist_20d_high_pct', { op: 'gte', min: -3 }, 'Within 3% of the 20-day high'],
+    ['dist_52w_low_pct', { op: 'gte', min: 30 }, '30%+ above the 52-week low'],
+    ['eps_yoy_last', { op: 'gte', min: 25 }, 'EPS up 25%+ in the last report'],
+    ['eps_yoy_low_3', { op: 'gte', min: 25 }, 'EPS up 25%+ in each of the last 3 reports'],
+    ['sales_yoy_last', { op: 'gte', min: 20 }, 'Sales up 20%+ in the last report'],
+    ['eps_accel_reports', { op: 'gte', min: 2 }, 'EPS growth rising 2+ reports in a row'],
+    ['dollar_vol_30d', { op: 'gte', min: 20000000 }, 'Trades $20M+ a day'],
+    ['market_cap', { op: 'gt', min: 250000000 }, 'Market cap over $250M'],
+    ['market_cap', { op: 'gte', min: 1e10 }, 'Market cap $10B+'],
+    ['min_volume_3d_prior', { op: 'gt', min: 600000 }, 'Over 600K shares on each of the 3 days before'],
+    ['close_cv_pct', { op: 'lte', max: 1.5 }, 'Closes vary 1.5% or less over 10 days'],
+    ['gap_pct', { op: 'gte', min: 2 }, 'Gapped up 2%+'],
+    ['chg_from_open_pct', { op: 'gt', min: 0 }, 'Up from the open'],
+    ['days_to_earnings', { op: 'between', min: 0, max: 7 }, 'Earnings within 7 days'],
+    ['security_type', { op: 'not_in', values: ['ETF'] }, 'Not an ETF'],
+  ]) expect(says(k, spec)).toBe(words)
+  // The other side of each keeps its chip: "down 25% or worse" is not "up", a list of two types is not one.
+  for (const [k, spec] of [['dist_52w_high_pct', { op: 'gte', min: 0 }], ['dist_52w_high_pct', { op: 'lte', max: -10 }], ['dist_52w_low_pct', { op: 'lte', max: 5 }], ['eps_yoy_last', { op: 'gte', min: 0 }],
+    ['eps_yoy_last', { op: 'lte', max: -25 }], ['eps_accel_reports', { op: 'gte', min: 1 }], ['dollar_vol_30d', { op: 'lte', max: 1e6 }], ['market_cap', { op: 'lte', max: 2e9 }], ['gap_pct', { op: 'lte', max: -2 }],
+    ['days_to_earnings', { op: 'between', min: 3, max: 7 }], ['close_cv_pct', { op: 'gte', min: 4 }], ['security_type', { op: 'not_in', values: ['ETF', 'ADR'] }], ['security_type', { op: 'in', values: ['ETF'] }]]) {
+    expect(wholeWords(k, spec), `${k} ${JSON.stringify(spec)}`).toBeNull()
+  }
+  // a yes/no rule is its name, never "…: Yes"
+  const yes = { key: 'above_50sma', label: 'Above SMA50', type: 'bool', presets: [{ label: 'Yes', op: 'eq', value: 1 }] }
+  expect(focusChipLabel(yes, { op: 'eq', value: 1 })).toBe('Above 50-day avg')
+  expect(focusChipLabel(yes, { op: 'eq', value: 0 })).toBe('Not above 50-day avg')
   expect(checkLabel({ key: 'pct_vs_40wk', label: 'vs 40-week line', type: 'range', presets: [] }, { op: 'gt', min: 0 })).toBe('Above the 40-week line')
   const { items } = whyItsHere({ filters: { weekly_vol_ratio: { op: 'gte', min: 1.5 }, weeks_up: { op: 'gte', min: 1 } }, row: { weekly_vol_ratio: 2.01, weeks_up: 2 },
     metaFilters: [{ key: 'weeks_up', label: 'Up Weeks in a Row', type: 'range', presets: [] }, { key: 'weekly_vol_ratio', label: 'Weekly Volume vs 10 Weeks', type: 'range', unit: 'x', presets: [] }] })

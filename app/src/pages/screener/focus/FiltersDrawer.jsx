@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import FilterRail from '../shell/FilterRail'
 import CriteriaBox from '../shell/CriteriaBox'
 import Menu, { MenuItem } from './Menu'
-import { plainMeta } from './plainWords'
+import { logicWords, plainMeta } from './plainWords'
 import useDescribe from './useDescribe'
 import Input from '../../../components/ui/Input'
 import FilterControl from '../shell/FilterControl'
@@ -173,8 +173,8 @@ export default function FiltersDrawer({ open, onClose, meta: serverMeta, filters
               </span>
             ))}
             {logic && (
-              <span className={styles.pill}>Custom criteria
-                <button type="button" className={styles.pillX} aria-label="Remove Custom criteria" onClick={() => onSetLogic(null)}>×</button>
+              <span className={styles.pill}>{logicWords(logic)}
+                <button type="button" className={styles.pillX} aria-label={`Remove ${logicWords(logic)}`} onClick={() => onSetLogic(null)}>×</button>
               </span>
             )}
             {(pills.length > 0 || logic) && <button type="button" className={styles.linkBtn} onClick={clearAll}>Clear all</button>}

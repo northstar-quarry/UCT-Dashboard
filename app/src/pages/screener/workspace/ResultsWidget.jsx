@@ -60,7 +60,7 @@ const PastDay = lazy(() => import('./PastDay')) // the Charts scanner's past-dat
 const NO_ROWS = Object.freeze([])
 const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
 
-// "7 new · 7 dropped" stands beside the list's name where there is room for both, and among the controls where there is not: a
+// "7 new · 7 dropped" stands beside the list's name where there is room for both, and under the list where there is not: a
 // long name is never cut for it. Read before the first paint, and only that yes or no is kept, so a drag draws the list twice at most.
 const ROOM_BESIDE = 286, PER_LETTER = 7.2
 function useRoomBeside(ref, name) {
@@ -324,8 +324,13 @@ function OpenScreen({ id, color, opts, setOpts }) {
         {phone && <><MenuDivider /><MenuItem onSelect={() => phone.widget(id)}>Move, copy or remove</MenuItem></>}
       </Menu>
   )
-  const counts = !past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn)
+  // A live screen has no count to show until the overnight build; the data note under the list says so, and the name keeps its room.
+  const counts = !past && x.listShowing && x.newLineShows && !x.newWaits && (!narrowed || x.newOnlyOn)
   const beside = counts && !!row && room && !touch && !phone
+  // With no room beside the name they stand under the list, where they never push the controls onto a second line. A list
+  // that asks "Why isn't a stock here?" there, the charts, and a finger keep them among the controls.
+  const under = counts && !beside && !touch && !phone && !asCharts && !x.rsRow?.list
+  const among = counts && !beside && !under
   const bar = (
     <div className={css.bar}>
       <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
@@ -335,8 +340,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
       {x.listShowing && x.sortMenu}
       {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={pickCols}
         btn={chooseBtn} drawn={!!tableCols} setup={asLine || !!opts.setup} onSetup={setSetup} />}
-      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={counts && !beside ? css.beforeCounts : ''} />}
-      {counts && !beside && x.newLine}
+      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={among ? css.beforeCounts : ''} />}
+      {among && x.newLine}
       <span className={css.ends}>
       {main && <FlaggedActions />}
       <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={!past && x.doors.promote && x.hasResult && !pending && x.total > 0}
@@ -349,7 +354,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const receipt = <>
     {market.small && main && !past && <button type="button" className={css.market} aria-label="Market note" title={x.marketLine.text} onClick={market.open}><UIcon name="warning" size={13} gold={false} /></button>}
     <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
-      notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, checked.run.unsure, ...x.drops].filter(Boolean)} />
+      notes={[x.newWaits && 'New and dropped names are counted after the overnight build.', x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, checked.run.unsure, ...x.drops].filter(Boolean)} />
   </>
   let body
   if (past) {
@@ -388,6 +393,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
         showCompany={!!opts.company} pending={pending} structures={x.structures} newSet={x.newSet} rsRow={x.rsRowShown} themes={x.rsRow ? x.themeData : null}
         board={list} title={current?.name || 'Custom screen'}
         headBelow={<>
+          {under && <span className={css.under}>{x.newLine}</span>}
           {x.rsRow?.list && (
             <WhyNotHere screenKey={rowsKey} filters={x.shown.filters} logic={x.shown.logic} rank={x.shown.rank}
               filterList={x.shown.baseSpec?.filters || s.baseSpec.filters} metaFilters={x.meta?.filters}

@@ -65,6 +65,28 @@ describe('above the first stock', () => {
     await first()
     expect(list()).toContainElement(await screen.findByRole('button', { name: '2 dropped' }))
   })
+  test('a plain list with a long name says it under the stocks, never among the controls', async () => {
+    const PLAIN = { id: 'starter_long', name: 'A rather long name for a ready-made screen', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] } }
+    net.starters = [PLAIN]
+    net.prefs = { [WORKSPACE_PREF]: net.prefs[WORKSPACE_PREF].split(JSON.stringify(LEADERS.spec)).join(JSON.stringify(PLAIN.spec)).replaceAll(LEADERS.id, PLAIN.id).replaceAll(LEADERS.name, PLAIN.name) }
+    wide = 430
+    open()
+    await first()
+    const dropped = await screen.findByRole('button', { name: '2 dropped' })
+    const bar = within(list()).getByRole('button', { name: /^Filters/ }).parentElement
+    expect(list()).toContainElement(dropped)
+    expect(bar).not.toContainElement(dropped)
+    expect(bar.compareDocumentPosition(dropped) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(dropped.compareDocumentPosition(await screen.findByTestId(`focus-row-${RS_ROWS.at(-1).ticker}`)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  })
+  test('a live screen has no count yet: its name keeps the room, and the data note under the list says when they come', async () => {
+    net.diff = { state: 'live_screen' }
+    open()
+    await first()
+    expect(screen.queryByText(/New markers follow/)).toBeNull()
+    fireEvent.click(within(list()).getByRole('button', { name: /close|data|live/i, expanded: false }))
+    expect(await screen.findByText('New and dropped names are counted after the overnight build.')).toBeInTheDocument()
+  })
   test('the market sentence is read once: then a button at the foot says it again', async () => {
     const { unmount } = open()
     await first()
