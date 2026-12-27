@@ -469,6 +469,8 @@ export function createNetwork({
   const lakeSettled = new Map()
   /** (2026-11-28) key -> the depth at which a lake load proved it holds ALL the lake's history (historyFeed `complete`) */
   const lakeComplete = new Map()
+  /** (2026-12-27) key -> the oldest row that complete lake load gave (absent: it gave none): `historyComplete` */
+  const lakeCompleteFirst = new Map()
   /** (follow-up of #3391, F1) keys whose last lake load FAILED (not aborted): nothing more is coming from it now, which is
    *  not "the lake has no more" (lakeUnavailable). Cleared when a load settles or a new one starts. */
   const lakeFailed = new Set()
@@ -2913,6 +2915,7 @@ export function createNetwork({
       let failed = false
       let complete = false
       let joined = false
+      let lakeOldest = null     // (the oldest row the load gave: historyComplete's `lakeCompleteFirst`)
       const p = Promise.resolve()
         .then(() => history.olderBars(key, Math.floor(now() / 1000) + 1, { bars: target, yieldTask, wanted: () => lakeWanted.has(key), rank: () => _lakeRank(key), ...(loadSignal ? { signal: loadSignal } : {}) }))
         // ⚡ (2026-12-08) a load nothing waits on builds its rows BEFORE the quiet gate, in short tasks (reducer
@@ -2934,6 +2937,7 @@ export function createNetwork({
         .then((got) => { if (aborted()) throw new Error('aborted'); return got })
         .then((got) => {
           complete = got?.complete === true
+          lakeOldest = Array.isArray(got?.bars) && got.bars.length && finite(got.bars[0]?.t) ? got.bars[0].t : null
           const cur = registry.peek(key)
           if (!got || !Array.isArray(got.bars) || !got.bars.length || !cur) { joined = !!cur && !!got && Array.isArray(got.bars); return false }
           // ⚡ (2026-11-27) A LOAD THAT PROVABLY ADDS NOTHING IS NOT INGESTED (reducer.lakeCopyAddsNothing): the chart's
@@ -2991,11 +2995,16 @@ export function createNetwork({
           if (joined) lakeAllHeld.add(key)
           if (lakeAllHeld.size > LAKE_SETTLED_MAX) lakeAllHeld.delete(lakeAllHeld.values().next().value)
           lakeComplete.delete(key)
+          lakeCompleteFirst.delete(key)
           // complete only when the rows joined (or added nothing new) on an entry the server answered in this life: a
           // seed before the answer can be discarded by it (another basis), so it never stamps the key
           if (complete && joined && cur.restSeen) {
             lakeComplete.set(key, held)
             if (lakeComplete.size > LAKE_SETTLED_MAX) lakeComplete.delete(lakeComplete.keys().next().value)
+            if (lakeOldest != null) {
+              lakeCompleteFirst.set(key, lakeOldest)
+              if (lakeCompleteFirst.size > LAKE_SETTLED_MAX) lakeCompleteFirst.delete(lakeCompleteFirst.keys().next().value)
+            }
           }
           _noteSettled(key)
         })
@@ -3108,7 +3117,20 @@ export function createNetwork({
       }
       if (!isIntradayTf(p.tf) || !cur.restSeen) return false
       const at = lakeComplete.get(key)
-      return at != null && held >= at && !api.lakePending(key)
+      if (!(at != null && held >= at && !api.lakePending(key))) return false
+      // ⛔⛔ (2026-12-27, DD 60m Origin, 6 cloud A/B sides) "ALL THE LAKE HOLDS" IS NOT "ALL THERE IS". The lake's DD 60e
+      // series starts later than the server's (`held_from` 2014-12-23): the lake settled complete, each REST scroll-back
+      // page then landed OLDER rows (3,103 -> 5,098 -> 7,093 rows, back to 2024-04-30), the depth only grew, and
+      // `held >= at` read whole at every new first row. Origin framed that row in the click; the next page landed 161 ms
+      // later into the blank half. So the proof stands only where nothing held contradicts it:
+      //   * the server stated the first row it holds (`heldFrom`, its last full answer): the held rows reach it;
+      //   * no such statement: no held row is older than the oldest the complete lake load gave (one older is history the
+      //     lake lacked, so its "complete" says nothing about where the series starts).
+      const first = cur.bars[0].t
+      const from = heldFrom.get(key)
+      if (finite(from)) return first <= from
+      const lakeFirst = lakeCompleteFirst.get(key)
+      return !finite(lakeFirst) || first >= lakeFirst
     },
     /**
      * ⛔ (follow-up of #3381, F1) D/W/M: is the deep history UNAVAILABLE for `key` now, as opposed to settled? deepPending
