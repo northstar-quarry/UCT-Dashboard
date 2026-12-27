@@ -102,6 +102,11 @@ _PLAIN = {
     "dist_20d_high_pct": r"\b20 day high\b",
     "dist_52w_low_pct": r"\b52 week low\b",
     "base_pivot_dist_pct": r"\bbuy point\b",
+    "eps_yoy_last": r"\bEPS (up|growth)\b", "eps_yoy_low_3": r"\bEPS up 25%\+ in each of the last 3 reports\b",
+    "eps_accel_reports": r"\brising 2\+ reports in a row\b", "sales_yoy_last": r"\bsales up\b",
+    "turned_profit_last": r"\bin profit last report after a loss the year before\b",
+    "pct_vs_10wk": r"\b10-week line\b", "pct_vs_40wk": r"\b40-week line\b",
+    "weeks_up": r"\bup last week\b", "weekly_vol_ratio": r"\bweekly volume\b", "weekly_close_pos": r"\bclosing near its high\b",
     "chg_pct_1d": r"\btoday\b",
 }
 # A named structure or pattern is one condition; its words come from the value.

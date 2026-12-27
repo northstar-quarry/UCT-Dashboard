@@ -133,6 +133,8 @@ The ``_read_*`` wrappers reuse data we ALREADY store — NO yfinance:
                 high and its before-price reading, on completed weeks, for rows
                 on the RS liquid floor only. Same flags as the six daily measures.
                 The receipt carries ``weekly_rows`` / ``weekly_ms_per_row``.
+  - weekly chart columns -> ``weekly_chart.weekly_fields`` in the ``bars_weekly_chart``
+                step (2026-12-27), for every row with bars.
   - UCT RS bar columns -> ``rs_columns.collect_one`` (Phase 2a, unit 2a-05),
                 the ``bars_rs`` step. DARK unless ``registry_defs.RS_V2_ENABLED``:
                 a dark pod reads no RSP, settles no benchmark and pays no CPU
@@ -165,7 +167,7 @@ from . import (snapshot_db, candles, bar_character, bases, technicals, enrich, s
               context_joins, finviz_universe, earnings_dates, earnings_context,
               analyst_pass, insider_capture, pattern_join, darkpool_agg, opt_flow,
               archive_join, rs_columns, rs_setup, short_columns, fund_trends,
-              volume_volatility, beats_insiders_funds, store_columns, row_columns)
+              volume_volatility, beats_insiders_funds, store_columns, row_columns, weekly_chart)
 
 log = logging.getLogger(__name__)
 
@@ -986,6 +988,10 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
         if _seam_cols:
             _withhold(row, identity_state, "series_contradicts_itself",
                       sorted(_seam_cols))
+        # The weekly chart (2026-12-27), from the same daily bars. A series the scan above refuses gets none of it: its
+        # weeks would span the same two price regimes.
+        row.update(_step("bars_weekly_chart",
+                         lambda: weekly_chart.weekly_fields([] if _seam_cols else bars_full)))
         # ⭐ VOLUME & VOLATILITY (2026-11-23): STAT's realized volatility, VFP's
         # accumulation / distribution net and pocket pivots, and STAT's drawdown against
         # the S&P 500 in the newest completed MKTH decline, from THIS row's bars (the

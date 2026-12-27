@@ -322,6 +322,8 @@
 
 /* One-click preset-scan chips in the scan bar (PresetChips). */
 .presetChips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* No box of its own above the phone: the chips wrap with Edit after the last one. */
+.presetChipList { display: contents; }
 .presetChip { font-family: inherit; font-size: 11.5px; padding: 4px 11px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text-muted);
   cursor: pointer; white-space: nowrap; transition: color .1s, border-color .1s, background .1s; }
@@ -476,6 +478,15 @@
     padding-right: 0;
   }
   .toolbar::-webkit-scrollbar { display: none; }
+  /* It never shrinks: a scroller may, and a full page above left 13 px of each 44 px button showing (2026-12-27). */
+  .toolbar { flex-shrink: 0; }
+  /* The ready-made screens are one row that scrolls sideways, with Edit held at its end. Wrapped, 34 of them filled the
+     phone and left the results no room. */
+  .presetChips { flex-wrap: nowrap; width: 100%; min-width: 0; }
+  .presetChipList { display: flex; gap: 6px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .presetChipList::-webkit-scrollbar { display: none; }
+  .presetChip, .presetManageWrap { flex: 0 0 auto; }
+  .presetManageMenu { left: auto; right: 0; }
   .toolbar > *,
   .viewTabs > *,
   .toolGroup > * { flex: 0 0 auto; }

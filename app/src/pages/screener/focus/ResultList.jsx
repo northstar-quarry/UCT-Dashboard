@@ -1,5 +1,6 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { setupLine, buyPointWords } from './setupLine'
+import { factWords } from './rowFact'
+import { setupLine } from './setupLine'
 import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
 import useSparks from './useSparks'
@@ -235,7 +236,7 @@ const ResultList = forwardRef(function ResultList(
             const tag = d ? d.tag : (newSet && newSet.has(r.ticker) ? 'New' : null)
             if (!d && (!table || board.setup)) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
             const lead = table ? null : leadOf(r)
-            const near = !d && !table && structures.near ? buyPointWords({ ...r, price }) : null
+            const near = !d && !table && structures.fact ? factWords(structures.fact, { ...r, price }) : null
             const Row = table ? table.Row : BoardRow
             const gh = labels && (i === 0 || labels[i] !== labels[i - 1])
               ? <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">{labels[i]}<span className={boardStyles.groupN}>{groupCounts[labels[i]]}</span></div> : null

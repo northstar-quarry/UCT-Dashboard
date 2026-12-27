@@ -125,20 +125,29 @@ describe('the ready-made "Board" with a taller list', () => {
 })
 
 describe('a screen about the buy point', () => {
-  const openScreen = async filters => {
+  const openScreen = async (filters, onScan) => {
     const spec = { filters, sort: { key: 'rs_rank', dir: 'desc' }, view: 'bases' }
     const NEAR = { id: 'starter_near_buy_point', name: 'Near a buy point', description: 'x', spec }
     net.starters = [NEAR]
-    net.scan = () => [{ ...RS_ROWS[0], rs_setup: null, base_render: 'Double Bottom', price: 97, base_pivot_px: 100 }]
+    net.scan = body => { onScan?.(body); return [{ ...RS_ROWS[0], rs_setup: null, base_render: 'Double Bottom', price: 97, base_pivot_px: 100, eps_yoy_last: 60 }] }
     net.prefs = { [WORKSPACE_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: {}, boards: [{ id: 'b-1', name: 'Mine', preset: null, changed: true,
       widgets: [W('w-r', RESULTS, 0, 0, 10, 10, { spec, screen: { id: NEAR.id, name: NEAR.name, kind: 'starter', spec } })] }] }) }
     open()
     return first()
   }
+  const heads = () => screen.getByRole('group', { name: 'Columns of the list' })
   test('its rows say how far each stock is from it', async () => {
     expect(await openScreen([{ key: 'base_pivot_dist_pct', op: 'between', min: -5, max: 0 }])).toHaveTextContent('3.0% below')
   })
+  test('a screen about earnings says the growth, and asks for it when no filter does', async () => {
+    let asked
+    const row = await openScreen([{ key: 'eps_yoy_low_3', op: 'gte', min: 25 }], body => { asked = body })
+    expect(row).toHaveTextContent('EPS +60%')
+    expect(heads()).toHaveTextContent('SetupEPS growth') // the number has its own heading
+    expect(asked.columns).toContain('eps_yoy_last')
+  })
   test('another screen\'s rows do not', async () => {
     expect(await openScreen([{ key: 'price', op: 'gte', min: 5 }])).not.toHaveTextContent('3.0% below')
+    expect(heads()).toHaveTextContent('SetupRS')
   })
 })

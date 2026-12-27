@@ -324,6 +324,15 @@ COLUMNS = [
     # year-ago quarter, EPS and sales (REAL, percent); the company's guided EPS for it against the consensus (REAL,
     # percent). NULL when the copy has no figure, never a guessed 0. Additive: ALTER-added on init.
     "sales_surprise_last", "sales_beat_streak", "eps_growth_next_q", "sales_growth_next_q", "guide_eps_vs_est",
+    # ⭐ REPORTED GROWTH COLUMNS (2026-12-27), the same pass: each reported quarter against the year before, as analysts
+    # count it (`beats_insiders_funds.growth_fields`). REAL percents, INTEGER counts, `turned_profit_last` INTEGER 0/1.
+    # NULL when the copy has no figure, never a guessed 0. Additive: ALTER-added on init.
+    "eps_yoy_last", "eps_yoy_prior", "eps_yoy_low_3", "eps_accel_reports", "sales_yoy_last", "sales_yoy_low_3",
+    "sales_accel_reports", "turned_profit_last",
+    # ⭐ WEEKLY CHART COLUMNS (2026-12-27), from the row's own daily bars (`weekly_chart.weekly_fields`): distance from the
+    # 10-, 30- and 40-week lines, weekly RSI, and what the last finished weeks did. REAL, `weeks_up` INTEGER. NULL when
+    # there is not enough history, never a guessed 0. Additive: ALTER-added on init.
+    "pct_vs_10wk", "pct_vs_30wk", "pct_vs_40wk", "rsi14_weekly", "weeks_up", "weekly_tight_pct", "weekly_vol_ratio", "weekly_close_pos",
     # ⭐ HELD-STORE COLUMNS (2026-11-23). Four writers, one per store, each a `_read_market_source` peer read
     # ONCE per build (`store_columns`): OSCR's IV rank and IV percentile (REAL, 0-100) from the IV rank build's
     # full per-symbol map; GRPS's industry group rank, how many industries it ranked, and the places moved over 4
@@ -466,6 +475,7 @@ _INT = {"uct_composite", "rs_rank", "inside_bar_run", "higher_lows_run",
         "ad_net_25", "pocket_pivots_20", "days_since_pocket_pivot",
         # Beats, insiders & funds: a count of quarters, a count of filings, a signed count of funds.
         "eps_beat_streak", "insider_buys_30d", "fund_net_adds", "sales_beat_streak",
+        "eps_accel_reports", "sales_accel_reports", "turned_profit_last", "weeks_up",
         # Held-store columns: GRPS's place, the industries ranked, the places moved; the days to the next
         # ex-dividend date; EEHSC's up / down (0/1) and their net (-1 / 0 / +1). The IV pair and the short
         # interest change are REAL.

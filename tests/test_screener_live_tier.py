@@ -64,6 +64,7 @@ def _nightly_row(ticker="AAA", price=100.0, **over):
         "pattern_stop_dist_pct": -5.0,    # stop  = 95
         "pt_target": 150.0,
         "base_pivot_px": 125.0,
+        "pct_vs_10wk": 5.0, "pct_vs_30wk": 10.0, "pct_vs_40wk": 25.0,   # weekly lines ~95.24, ~90.91, 80
         "pt_upside_pct": 50.0,
         "gap_pct": 0.5,
         "chg_from_open_pct": 0.25,
@@ -550,10 +551,10 @@ def test_the_receipt_names_the_carried_forward_columns_never_only_a_count(
         r = live_tier.sweep_job()
     # 18 price-anchored columns + `rvol_live` (the fixture stores a curve and it is
     # 10:42) + the five stored-base columns (1w/1m/1y, MINV3.1, market cap, 2026-11-10)
-    # + the distance from the base's pivot (2026-12-27).
+    # + the distance from the base's pivot + the three weekly lines (2026-12-27).
     # Derived from the declarations, not retyped: every live column except
     # the feed-dependent ones this feed cannot answer for.
-    assert r["cols_recomputed_total"] == 25 == (
+    assert r["cols_recomputed_total"] == 28 == (
         len(live_tier.LIVE_COLUMNS) - len(live_tier.FEED_FIELD_DEPENDENCIES))
     assert "not_live=" in caplog.text
     for col in ("gap_pct", "new_ath"):

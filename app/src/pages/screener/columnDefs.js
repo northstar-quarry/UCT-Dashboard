@@ -105,6 +105,7 @@ const heatSign = v => v == null ? '' : v > 0 ? 'g' : v < 0 ? 'r' : ''
 // Fundamental trends: a count of quarters, and a change in percentage points (a margin moving
 // from 10% to 12% is +2.0 pts, never "+20%"). A change that rounds to zero carries no sign.
 const quarters = v => v == null ? '—' : `${v} qtr${v === 1 ? '' : 's'}`
+const weeks = v => v == null ? '—' : `${v} wk${v === 1 ? '' : 's'}`
 const points = v => {
   if (v == null) return '—'
   const body = formatNumber(Math.abs(v), { decimals: 1 })
@@ -786,6 +787,39 @@ export const COLUMN_DEFS = {
     desc: 'The analysts\' revenue consensus for the next quarter against the same quarter a year before, in percent. A forecast, not a result. Blank when there is no revenue consensus or no revenue from a year before, or a newer report is due and has not reached UCT yet.' },
   guide_eps_vs_est: { label: 'EPS Guide', fmt: pct, heat: heatSign,
     desc: 'The middle of the company\'s own EPS range for the next quarter against the analysts\' consensus, in percent: +5% means the company guided 5% above it. From the Trade Exchange newswire, kept only when it matches the company\'s report. Blank for the many companies that give no quarterly EPS range, when the consensus is under 5 cents, or a newer report is due and has not reached UCT yet.' },
+  eps_yoy_last: { label: 'EPS Growth Q', fmt: pct, heat: heatSign,
+    desc: 'The newest report\'s EPS against the same quarter a year before, in percent, as analysts count it: +25% means 25% above last year\'s. Blank when last year\'s quarter was a loss, this one is a loss, or a newer report is due and has not reached UCT yet.' },
+  eps_yoy_prior: { label: 'EPS Growth Q-1', fmt: pct, heat: heatSign,
+    desc: 'The same EPS growth one report earlier, in percent. Blank when that quarter is missing or has no growth figure.' },
+  eps_yoy_low_3: { label: 'EPS Low 3Q', fmt: pct, heat: heatSign,
+    desc: 'The lowest EPS growth among the last three reports, as analysts count it: at 25% or more, each of the three grew 25% or more. Blank unless all three have a growth figure and follow one another.' },
+  eps_accel_reports: { label: 'EPS Rising', fmt: quarters,
+    desc: 'How many reports in a row EPS growth was higher than the report before; 0 when the newest was not. Blank when the newest two reports cannot be compared.' },
+  sales_yoy_last: { label: 'Sales Growth Q', fmt: pct, heat: heatSign,
+    desc: 'The newest report\'s revenue against the same quarter a year before, in percent. Blank when there is no revenue for either quarter, or a newer report is due and has not reached UCT yet.' },
+  sales_yoy_low_3: { label: 'Sales Low 3Q', fmt: pct, heat: heatSign,
+    desc: 'The lowest revenue growth among the last three reports, in percent. Blank unless all three have a growth figure and follow one another.' },
+  sales_accel_reports: { label: 'Sales Rising', fmt: quarters,
+    desc: 'How many reports in a row revenue growth was higher than the report before; 0 when the newest was not. Blank when the newest two reports cannot be compared.' },
+  // ── The weekly chart (2026-12-27), from the row's own daily bars resampled to weeks (`weekly_chart`) ──
+  pct_vs_10wk: { label: 'vs 10-wk', fmt: pct, heat: heatPos,
+    desc: 'How far the price is above or below its 10-week line, the average of the last 10 weekly closes with the current week at the newest price. Follows the live price during the session. Blank under 10 weeks of history.' },
+  pct_vs_30wk: { label: 'vs 30-wk', fmt: pct, heat: heatPos,
+    desc: 'How far the price is above or below its 30-week line, the one Stan Weinstein reads his stages from. Follows the live price during the session. Blank under 30 weeks of history.' },
+  pct_vs_40wk: { label: 'vs 40-wk', fmt: pct, heat: heatPos,
+    desc: 'How far the price is above or below its 40-week line. Follows the live price during the session. Blank under 40 weeks of history.' },
+  rsi14_weekly: { label: 'RSI Wk', fmt: num(0),
+    desc: 'The 14-period RSI of the weekly closes, with the current week at the last close. 0 to 100. Set overnight.' },
+  weeks_up: { label: 'Up Weeks', fmt: weeks,
+    desc: 'How many finished weeks in a row closed above the week before; 0 when the newest one did not. A week counts once its last trading day has closed.' },
+  weekly_tight_pct: { label: 'Tight 3W', fmt: v => v == null ? '—' : `${v.toFixed(1)}%`,
+    desc: 'How far apart the last three finished weeks closed: the highest close over the lowest, in percent. Small means tight, 1.5% or less is what traders call three weeks tight.' },
+  weekly_vol_ratio: { label: 'Wk Vol×', fmt: v => v == null ? '—' : `${v.toFixed(1)}×`,
+    desc: 'The last finished week\'s volume against the ten weeks before it, by the average day, so a week with a holiday is not read as a quiet one. 1.5× is 50% more than usual.' },
+  weekly_close_pos: { label: 'Wk Close', fmt: v => v == null ? '—' : `${v.toFixed(0)}%`,
+    desc: 'Where the last finished week closed between its low (0%) and its high (100%). A close near the high means buyers held the week.' },
+  turned_profit_last: { label: 'Turned Profit', fmt: bool,
+    desc: 'Whether the newest report is a profit where the same quarter a year before was a loss. Blank when there is no year-ago quarter to compare.' },
   insider_buys_30d: { label: 'Ins Buys 30D', fmt: num(0),
     desc: 'How many SEC Form 4 filings reported an open-market purchase in the last 30 days (filed in the 30 calendar days ending on the last session), matched by the trading symbol the filing names. Every Form 4 in the SEC\'s daily index is read each night, so 0 means none was filed. Purchases only: sales are not counted. Blank while UCT\'s filing store does not reach back the whole 30 days.' },
   insider_buy_value_30d: { label: 'Ins Buy $ 30D', fmt: dollarVol,
