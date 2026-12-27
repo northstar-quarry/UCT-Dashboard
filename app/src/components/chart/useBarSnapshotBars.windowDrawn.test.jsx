@@ -107,7 +107,7 @@ describe('wiring (review of #6571, F1): every asker raises the drawn rows by the
     const s = src('src/components/StockChart.jsx')
     // (review of #6578, F3: the page asks each chart at the read's timeframe and session, so it registers a function of them)
     expect(s).toContain('(tf, extended) => trimLookback(replayCutoff || barsOverrideProp != null ? null')
-    expect(s).toMatch(/historyLookbackOf\(\{\s*cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol \|\| indexPaneSymbol \|\| null,\s*tf, extended: !!extended,/)
+    expect(s).toMatch(/historyLookbackOf\(\{\s*cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol \|\| indexPaneSymbol \|\| null,\s*tf, session: _pairId \? 'allDay' : extended \? 'extended' : 'rth',/)
     expect(s).toContain('const _windowLookback = useMemo(() => _lookbackAt(resolvedTf, showExtended), [_lookbackAt, resolvedTf, showExtended])')
     expect(s).toContain('useEffect(() => setChartLookback(_lookbackId, _lookbackAt), [_lookbackId, _lookbackAt])')
     expect(s).toMatch(/\} = useChartBars\(\{[^}]*?\r?\n {4}_windowLookback,\r?\n/)

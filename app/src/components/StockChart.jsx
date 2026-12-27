@@ -10153,14 +10153,15 @@ function StockChartBody({
   // the READ VIEW `csView` so a studio preview's script counts; null, unknown: NO_TRIM, windowLookback trimLookback)
   // ⛔ (review of #6578, F3) PER CHART, FOR THE KEY READ: the page's registry asks each chart what IT reads at the read's
   // timeframe and session (a session AVWAP is 78 rows on 5m, 390 on 1m), never one number taken at this chart's own tf
-  // (coins: a coin's window is never trimmed at all, network `_trimWindow` sessionClampApplies, so its 24h AVWAP reach holds)
+  // (#6578 ef0cba1849: the session KIND sizes a session AVWAP: a coin's is the 24-hour day, 'allDay', as #6576's floor
+  // passes it; and a coin's window is never trimmed at all, network `_trimWindow` sessionClampApplies)
   const _lookbackAt = useCallback(
     (tf, extended) => trimLookback(replayCutoff || barsOverrideProp != null ? null
       : historyLookbackOf({
         cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null,
-        tf, extended: !!extended,
+        tf, session: _pairId ? 'allDay' : extended ? 'extended' : 'rth',
       })),
-    [csView, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp],
+    [csView, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp, _pairId],
   )
   const _windowLookback = useMemo(() => _lookbackAt(resolvedTf, showExtended), [_lookbackAt, resolvedTf, showExtended])
   const [_lookbackId] = useState(() => ({}))

@@ -360,7 +360,7 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1; #6578 the
     const cs = CASES[3]
     const rows = cs.rows()
     const full = await read({ ...cs, rows, drawn: false })
-    const lookback = lb(avwap('year'), { tf: '60' })
+    const lookback = lb(avwap('year'), { tf: '60', session: 'rth' })
     expect(lookback).toBe(NO_TRIM)
     const asked = await read({ ...cs, rows, lookback })
     expect(asked.drawn).toBe(NO_TRIM)
@@ -368,7 +368,7 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1; #6578 the
     const line = (r) => computeAVWAP(keepRthBars(r), 'year').slice(-cs.width)
     expect(line(asked.rows)).toEqual(line(full.rows))
     // CONTROL (the rail can fail): a session AVWAP on the same chart is trimmed, and the year's line on those rows differs
-    const session = await read({ ...cs, rows, lookback: lb(avwap('session'), { tf: '60' }) })
+    const session = await read({ ...cs, rows, lookback: lb(avwap('session'), { tf: '60', session: 'rth' }) })
     expect(session.rows.length).toBeLessThan(full.rows.length * 0.5)
     expect(line(session.rows)).not.toEqual(line(full.rows))
   })
@@ -377,7 +377,7 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1; #6578 the
     const rows = cs.rows()
     const full = await read({ ...cs, rows, drawn: false })
     const chart = { indicatorInstances: [{ instanceId: 'm', defId: 'movingAverage', inputs: { source: 'close', period: 300, maType: 'ema' } }] }
-    const lookback = lb(chart, { overlays: [{ type: 'SMA', period: 200 }, { type: 'EMA', period: 20 }], tf: '1' })
+    const lookback = lb(chart, { overlays: [{ type: 'SMA', period: 200 }, { type: 'EMA', period: 20 }], tf: '1', session: 'rth' })
     expect(lookback, 'the 300 EMA: its seed and the rows to e^-12').toBe(2100)
     const cut = await read({ ...cs, rows, lookback })
     expect(cut.rows.length, 'NON-VACUITY: trimmed').toBeLessThan(full.rows.length * 0.6)
@@ -405,13 +405,17 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1; #6578 the
   it('the page\'s lookback, per chart for the key read (review of #6578, F3): a 5m chart never bounds a 1m read', () => {
     _resetChartLookbacksForTests()
     expect(pageWindowLookback('1')).toBe(NO_TRIM)
-    const at = (cs) => (tf, extended) => trimLookback(historyLookbackOf({ cs, tf, extended }))
+    const at = (cs) => (tf, extended) => trimLookback(historyLookbackOf({ cs, tf, session: extended ? 'extended' : 'rth' }))
     const sess = { indicatorInstances: [{ instanceId: 'v', defId: 'avwap', inputs: { anchor: 'session' } }] }
     const a = setChartLookback('a', at(sess))                                     // a session AVWAP chart (on 5m)
     const b = setChartLookback('b', at({ indicatorInstances: [{ instanceId: 'm', defId: 'movingAverage', inputs: { period: 200, maType: 'sma' } }] }))
     expect(pageWindowLookback('5'), 'at 5m: the AVWAP\'s 78 rows, the SMA\'s 200').toBe(200)
     expect(pageWindowLookback('1'), 'a 1m read: the session AVWAP\'s 390, not the 5m 78').toBe(390)
     expect(pageWindowLookback('1', true), 'extended: the 04:00-20:00 day').toBe(960)
+    // (a coin's chart names its 24-hour day, as StockChart does for a pair: `_pairId` -> 'allDay')
+    const coin = setChartLookback('coin', (tf) => trimLookback(historyLookbackOf({ cs: sess, tf, session: 'allDay' })))
+    expect(pageWindowLookback('1'), 'a coin chart on the page: its 1,440-row day').toBe(1440)
+    coin()
     const c = setChartLookback('c', at({ indicatorInstances: [{ instanceId: 'y', defId: 'avwap', inputs: { anchor: 'year' } }] }))
     expect(pageWindowLookback('5')).toBe(NO_TRIM)
     c(); b()
