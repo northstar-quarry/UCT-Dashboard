@@ -14664,6 +14664,10 @@ export class Resolver {
           && this.chartConsts().isdaily === 1) return cNum(0)
       // ⭐ 2026-11-17 — and the regular session's two (`BUILTIN_SESSION_ALIAS`), the same way
       if (own(BUILTIN_SESSION_ALIAS, name)) {
+        // ⭐ (2026-12-27) every bar of a daily chart or longer, and of a request of one, opens its day: the oldest too, which the column
+        // leaves blank (`hist-check-917` `first`, 1 on 694 of 694 days; `vw-bi-session-isfirstbar-spy-1d` F1, 8,511 of 8,511)
+        const days = this.requestPeriod ? ['D', 'W', 'M'].includes(this.requestPeriod) : !!this.chartConsts && this.chartConsts().isintraday === 0
+        if (name === 'session.isfirstbar' && days) return cNum(1)
         return { type: 'series', name: BUILTIN_SESSION_ALIAS[name] }
       }
       // ⭐⭐ (2026-12-27) the last bar of a session, by its clock (`interpret.js::lastBarNode`, `hist-check-917`). In a request of a day, a week or

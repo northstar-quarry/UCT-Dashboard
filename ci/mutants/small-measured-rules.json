@@ -1,6 +1,6 @@
 {
   "schema": "uct.ci-mutants/v1",
-  "about": "Small rules read on TradingView one by one (`hist-check-894`, `-895`, `-897`, `-919` to `-927`).",
+  "about": "Small rules read on TradingView one by one (`hist-check-894`, `-895`, `-897`, `-917`, `-919` to `-927`).",
   "mutants": [
     {
       "id": "SM1",
@@ -100,6 +100,15 @@
       "to": "return halves.includes(decides) ? null :",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
       "expectRed": "hist-check-926"
+    },
+    {
+      "id": "SM12",
+      "mutant": "the oldest daily bar opens no session",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (name === 'session.isfirstbar' && days) return cNum(1)",
+      "to": "if (name === 'session.isfirstbar' && days) return { type: 'series', name: 'sessionfirst' }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-917"
     }
   ]
 }

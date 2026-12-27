@@ -8,6 +8,7 @@
 //   925  a name given an enum's value by a `switch`, an `if` or a list of values handed back holds that enum: compared, switched over, printed
 //   926  a function's request at a timeframe it works out from the one it is handed, several values of it
 //   927  before Pine 5, a setting's kind kept in a name (`string_ = input.string`, then `type=string_`)
+//   917  the first and the last bar of a session: every day is both, the oldest too
 //   923  a name starting with a dollar sign is no symbol: blank where the script says to ignore those
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -35,7 +36,7 @@ export function gradeCapture(cap, tf = 'D') {
 }
 
 describe('small rules, each beside TradingView', () => {
-  for (const n of [894, 895, 897, 919, 920, 921, 922, 923, 924, 925, 926, 927]) {
+  for (const n of [894, 895, 897, 917, 919, 920, 921, 922, 923, 924, 925, 926, 927]) {
     it(`hist-check-${n}`, () => {
       const cap = read(n)
       // (a listing nobody has ever heard of is asked of the store when the script meets its chart: refused there, not here)
