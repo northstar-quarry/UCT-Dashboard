@@ -16,15 +16,18 @@
 // column's options over NEW bars (`runtime/runtimeColumns.js::columnsOver`): an array handed in would be the old
 // bars' clock there, and this is asked for the bars it is handed.
 import { computeClock, momentMsOf, CLOCK_NOW } from '../indicators.js'
+import { isPairShaped } from '../../../lib/pairShape.js'
 
 /** What a context or an options object says of the chart's clock beside `newestBarIsForming`, each only where it is said: its
  *  newest bar closed without its evening confirmation yet (`newestBarUnconfirmed: true`), and the moment the chart is
- *  computed (`momentMs`, Pine's `timenow`: `chartMoment.js`). Spread beside `newestBarIsForming` wherever that is handed on. */
+ *  computed (`momentMs`, Pine's `timenow`: `chartMoment.js`); and that its bars are a coin's, whose day begins at 00:00 UTC
+ *  (`utcDay`: a formula's `vwap()` starts over where the shipped VWAP line does). Spread beside `newestBarIsForming` wherever that is handed on. */
 export const clockFactsOf = (from) => {
   const momentMs = momentMsOf(from ? from.momentMs : null)
   return {
     ...(from && from.newestBarUnconfirmed === true ? { newestBarUnconfirmed: true } : {}),
     ...(momentMs !== null ? { momentMs } : {}),
+    ...(from && (from.utcDay === true || isPairShaped(from.sym)) ? { utcDay: true } : {}),
   }
 }
 

@@ -245,8 +245,35 @@ def serving() -> bool:
     return _stands_in or enabled()
 
 
-def normalize(symbol) -> str:
+#: ⭐ (2026-12-27) COINS THAT CHANGED THEIR NAME, WHICH FMP STILL LISTS UNDER THE OLD ONE: FMP's pair -> (the coin's ticker
+#: today, its name today). Both spellings open the same chart: RENDERUSD found nothing while RNDRUSD was charted. Each was
+#: checked against CoinGecko's coin and price that day. Once FMP lists the new symbol itself, that listing is the pair.
+RENAMED: Dict[str, Tuple[str, str]] = {
+    "RNDRUSD": ("RENDER", "Render"),
+    "TONUSD": ("GRAM", "Gram (prev. Toncoin)"),
+}
+_NEW_NAMES = {base + "USD": pair for pair, (base, _name) in RENAMED.items()}
+
+
+def _spelled(symbol) -> str:
     return symbol.strip().upper() if isinstance(symbol, str) else ""
+
+
+def normalize(symbol) -> str:
+    s = _spelled(symbol)
+    return _NEW_NAMES[s] if s in _NEW_NAMES and s not in _listed else s
+
+
+def asked(symbol) -> str:
+    """The symbol to answer under: the caller's own spelling of a renamed coin, else the pair."""
+    s = _spelled(symbol)
+    return s if s in _NEW_NAMES else normalize(s)
+
+
+def _as_asked(symbol, body: dict, field: str) -> dict:
+    """`body` naming the pair the way the caller spelled it: a page drops an answer that names another symbol."""
+    s = _spelled(symbol)
+    return {**body, field: s} if s in _NEW_NAMES else body
 
 
 def is_pair(symbol) -> bool:
@@ -271,8 +298,12 @@ def pair_info(symbol) -> Optional[dict]:
     row = _listed.get(s)
     if row is None or _is_site_ticker(s):
         return None
-    return {"fmp": s, "name": row["name"], "base": row["base"], "quote": row["quote"],
+    return {"fmp": s, "name": _name_now(s, row), "base": row["base"], "quote": row["quote"],
             "history_start": None}
+
+
+def _name_now(pair: str, row: dict) -> str:
+    return RENAMED[pair][1] if pair in RENAMED else row["name"]
 
 
 def listed_name(symbol) -> str:
@@ -283,7 +314,7 @@ def listed_name(symbol) -> str:
         return PAIRS[s]["name"]
     if not _listed:
         _load_list_disk()
-    return (_listed.get(s) or {}).get("name") or ""
+    return _name_now(s, _listed[s]) if s in _listed else ""
 
 
 def stock_facts(kind: str, symbol) -> Optional[dict]:
@@ -383,7 +414,7 @@ def _parse_list(raw) -> Dict[str, dict]:
     for r in raw if isinstance(raw, list) else []:
         if not isinstance(r, dict):
             continue
-        sym = normalize(r.get("symbol"))
+        sym = _spelled(r.get("symbol"))
         if not _PAIR_SHAPE.match(sym):
             continue
         name = r.get("name") if isinstance(r.get("name"), str) else ""
@@ -512,11 +543,17 @@ def _words(text: str) -> List[str]:
     return [w for w in re.split(r"[^a-z0-9]+", text.lower()) if w]
 
 
+def _shown(pair: str) -> str:
+    """The ticker a coin goes by today: its own, unless it changed its name and FMP does not list the new one yet."""
+    now = RENAMED[pair][0] + "USD" if pair in RENAMED else pair
+    return pair if now in _listed else now
+
+
 def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
     """[(tier, row)] for the symbol search, best first. Tier 0: the pair's own symbol, its coin
     ("btc", "eth") or its whole name ("bitcoin") typed; tier 1: a symbol, coin or name word that
     starts with the text (two letters at least). Rows: the ticker search's shape, typed "crypto"."""
-    text = normalize(q)
+    text = _spelled(q)
     if not text or not enabled():
         return []
     _ensure_list()
@@ -526,12 +563,13 @@ def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
         table.setdefault(s, r)
     hits = []
     for sym, r in table.items():
-        name = r.get("name") or sym
+        name = _name_now(sym, r) if r.get("name") else sym
         base = sym[:-3]
+        now = _shown(sym)                         # a renamed coin answers to both its tickers
         nwords = " ".join(_words(name))
-        if text in (sym, base) or (qn and qn == nwords):
+        if text in (sym, base, now, now[:-3]) or (qn and qn == nwords):
             tier = 0
-        elif len(text) >= 2 and (sym.startswith(text) or (qn and (nwords.startswith(qn)
+        elif len(text) >= 2 and (sym.startswith(text) or now.startswith(text) or (qn and (nwords.startswith(qn)
                                  or any(w.startswith(qn) for w in nwords.split())))):
             tier = 1
         else:
@@ -553,7 +591,7 @@ def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
                     if sym not in hidden or text == sym)
     out = []
     for tier, _r, sym, name in ranked[:max(0, int(limit))]:
-        row = {"ticker": sym, "name": name, "type": "crypto", "exchange": "Crypto",
+        row = {"ticker": _shown(sym), "name": name, "type": "crypto", "exchange": "Crypto",
                "entity_id": None, "crypto": True}
         if logos.get(sym):
             row["logo"] = logos[sym]               # CoinGecko's coin image URL (their host)
@@ -606,14 +644,14 @@ def pairs_public(symbol=None) -> List[dict]:
     if symbol is not None:
         s = normalize(symbol)
         p = pair_info(s) if is_pair(s) else None
-        return [_row(s, p)] if p else []
+        return [_as_asked(symbol, _row(s, p), "symbol")] if p else []
     out = [_row(sym, p) for sym, p in PAIRS.items()]
     if enabled():
         _ensure_list()
         ranks = _market_view()[0]
         for sym in sorted(_listed, key=lambda x: _rank(x, ranks)):
             if sym not in PAIRS and not _is_site_ticker(sym):
-                out.append(_row(sym, _listed[sym]))
+                out.append(_row(sym, {**_listed[sym], "name": _name_now(sym, _listed[sym])}))
     return out
 
 
@@ -1855,9 +1893,10 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None, viewed: bool = Tru
     """
     pair = normalize(symbol)
     tf_s = tf if isinstance(tf, str) else "D"
-    head = {"ticker": pair, "tf": tf_s}
+    head = _as_asked(symbol, {"ticker": pair, "tf": tf_s}, "ticker")
     if tf_s in INTRADAY:
-        return _serve_intraday(pair, tf_s, bars, since, to, viewed)
+        status, body = _serve_intraday(pair, tf_s, bars, since, to, viewed)
+        return status, _as_asked(symbol, body, "ticker")
     if tf_s not in DAILY_TFS:
         return 200, {**head, "bars": [], "no_data": True, "reason": "timeframe_not_carried",
                      "source": SOURCE}
@@ -2346,7 +2385,8 @@ def _kick_quote(pair: str) -> threading.Event:
 
 def quote(symbol) -> dict:
     """The quote for one pair, with `state`: "fresh" (read within `QUOTE_TTL_S`), "stale"
-    (older: the read this call started or joined did not land within `QUOTE_STALE_WAIT_S`),
+    (older: the read this call started or joined did not land within `QUOTE_STALE_WAIT_S`, or the coin has
+    not traded for `OLD_PRICE_S`: `old` is then true),
     "failed" (the newest read got nothing; `price` is the
     last one read, or None when there has never been one) or "warming" (the first read has
     not landed yet). `as_of` is the vendor's own time for the price, never this server's."""
@@ -2357,7 +2397,7 @@ def quote(symbol) -> dict:
     if live_now(pair):
         from api.services import crypto_live
         q = {**q, "live_poll_ms": crypto_live.live_poll_ms()}      # the header moves on its charts' beat
-    return q
+    return _as_asked(symbol, q, "symbol")
 
 
 def _utc_day(pair: str, q: dict) -> dict:
@@ -2366,7 +2406,37 @@ def _utc_day(pair: str, q: dict) -> dict:
     if _stands_in:
         from api.services import crypto_standin
         q = crypto_standin.with_web_open(pair, q)
-    return q
+    return _aged(q)
+
+
+#: A coin that has not traded for this long shows WHEN it last did, and no move of a day. (2026-12-27, all 1,992 coins
+#: read on production: 1,730 had traded within five minutes, 13 within the hour and 249 not for hours, days or months,
+#: so the line falls in a gap.)
+OLD_PRICE_S = 3600
+
+
+def old_since(pair: str) -> Optional[float]:
+    """When `pair` last traded, when that was over `OLD_PRICE_S` before the newest price read of it; else None (traded since,
+    or not known). Memory only: a list of coins asks it (`crypto_board`)."""
+    try:
+        from api.services import crypto_fmp_live
+        row = crypto_fmp_live.last_read(pair)
+    except Exception:                             # noqa: BLE001 - nothing is said of its age
+        row = None
+    at, read = _num((row or {}).get("as_of")), _num((row or {}).get("received_at"))
+    return at if at is not None and read is not None and read - at > OLD_PRICE_S else None
+
+
+def _aged(q: dict) -> dict:
+    """`q` with its last trade's age told. ⭐⭐ (2026-12-27) `state` said how long ago THIS SERVER read the quote, and FMP goes
+    on sending a dead coin's last price: CLOUDUSD's from 38 days before read "fresh", with that day's -6% as today's move.
+    `old` marks such a price: nothing of its day (open, range, move, volume) is today's, so none of it is answered."""
+    at, read = _num(q.get("as_of")), _num(q.get("fetched_at"))
+    # judged when it was READ: a held quote nobody re-read for an hour is this server's age, not the coin's
+    if at is None or _num(q.get("price")) is None or (_now() if read is None else read) - at <= OLD_PRICE_S:
+        return q
+    return {**q, "old": True, "state": "failed" if q.get("state") == "failed" else "stale", "change": None,
+            "change_pct": None, "open": None, "prev_close": None, "day_high": None, "day_low": None, "volume": None}
 
 
 def _partial_from(tf: str, rows: List[dict], saved_at, forming: bool):

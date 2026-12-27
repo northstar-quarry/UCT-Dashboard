@@ -62,8 +62,9 @@ COIN_EVERY_S = 5
 #: A coin outside the recorded list costs FMP bytes while it is followed: at most this many at a time, a minute each.
 MAX_UNRECORDED_COINS = 40
 UNRECORDED_TURN_S = 60
-#: A coin whose last trade is older than this has no price to compare: FMP goes on sending a dead pair's last one.
-COIN_TRADED_S = 24 * 3600
+#: A coin whose last trade is older than this has no price to compare: FMP goes on sending a dead pair's last one. The same
+#: hour as the header's "Last traded" (`crypto_bars.OLD_PRICE_S`; 24 h until 2026-12-27).
+COIN_TRADED_S = 3600
 
 _monotonic = time.monotonic
 _cycle_lock = threading.Lock()

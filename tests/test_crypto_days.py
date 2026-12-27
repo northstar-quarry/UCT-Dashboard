@@ -202,16 +202,53 @@ def test_the_header_measures_the_day_from_its_own_open(monkeypatch, clock):
     store("60", NOW - 600, today_hours())
     quoted(clock, **ROLLING)
     for q in (cb.quote(PAIR), cb.list_quote(PAIR)):
-        assert (q["open"], q["prev_close"], q["day_high"], q["day_low"]) == (109, 109, 112, 104)
-        assert q["change"] == -2 and q["change_pct"] == pytest.approx(-200 / 109)
+        assert (q["open"], q["prev_close"], q["day_high"], q["day_low"]) == (109, 110, 112, 104)
+        assert q["change"] == -3 and q["change_pct"] == pytest.approx(-300 / 110)
     quoted(clock, **TODAY)
-    assert cb.quote(PAIR)["open"] == 109.1 and cb.quote(PAIR)["change"] == pytest.approx(-2.1)
+    assert cb.quote(PAIR)["open"] == 109.1 and cb.quote(PAIR)["change"] == -3
+
+
+def test_the_headers_move_is_the_daily_candles_against_the_one_before_it(monkeypatch, clock):
+    """(2026-12-27) ETH's header and its daily candle were 35 cents apart: FMP's previous close is its own day's open."""
+    feed(monkeypatch, clock, price=107.0, per_read=0.0)
+    record(clock, 3000)
+    store("D", NOW - 60, dailies())
+    store("60", NOW - 600, today_hours())
+    quoted(clock, **TODAY)
+    rows, q = daily(), cb.quote(PAIR)
+    was, now = rows["2026-11-16"]["c"], rows["2026-11-17"]["c"]
+    assert (q["prev_close"], q["change"]) == (was, now - was) == (110, -3)
+    assert board._live_price(PAIR, {"price": 107.0, "change_pct": 1.0})[1] == pytest.approx(100 * (now - was) / was, abs=1e-4)
+
+
+def test_CONTROL_without_yesterdays_every_candle_the_vendors_move_stands(monkeypatch, clock):
+    feed(monkeypatch, clock, price=107.0, per_read=0.0)
+    record(clock, 3000)
+    store("60", NOW - 600, [b for b in today_hours() if b["t"] != D0 - 5 * 3600])
+    quoted(clock, **TODAY)
+    assert cb.quote(PAIR)["prev_close"] == TODAY.get("previousClose", cb.quote(PAIR)["prev_close"])
+    assert cd._held_close(PAIR) is None
+
+
+def test_a_close_far_from_todays_open_is_another_spans(monkeypatch, clock):
+    monkeypatch.setattr(cd, "_held_close", lambda pair: 80.0)
+    monkeypatch.setattr(cd, "_held_day", lambda pair: None)
+    q = {"price": 107.0, "open": 109.0, "prev_close": 109.0, "change": -2.0, "change_pct": -1.8}
+    assert cd.quote_day(PAIR, q) == q and cd.open_of(PAIR, 109.0) == 109.0
+
+
+def test_yesterdays_close_is_read_once_and_again_after_midnight(monkeypatch, clock):
+    asked = []
+    monkeypatch.setattr(cd, "ended", lambda pair, start: asked.append(start) or {"c": 5.0})
+    assert [cd._held_close(PAIR) for _ in range(3)] == [5.0] * 3 and asked == [D0 - DAY]
+    clock.now += DAY
+    assert cd._held_close(PAIR) == 5.0 and asked == [D0 - DAY, D0]
 
 
 def test_the_board_row_moves_from_the_same_open(monkeypatch, clock):
     feed(monkeypatch, clock, price=107.0, per_read=0.0)
     record(clock, 3000)
     store("60", NOW - 600, today_hours())
-    assert board._live_price(PAIR, {"price": 107.0, "change_pct": 7.0})[1] == pytest.approx(-1.8349)
-    assert board._live_price(PAIR, {"price": 107.0, "change_pct": -1.92})[1] == pytest.approx(-1.92, abs=1e-3)
+    assert board._live_price(PAIR, {"price": 107.0, "change_pct": 7.0})[1] == pytest.approx(-2.7273)
+    assert board._live_price(PAIR, {"price": 107.0, "change_pct": -1.92})[1] == pytest.approx(-2.7273)
     assert board._live_price(PAIR, {"price": 107.0, "change_pct": None})[1] is None

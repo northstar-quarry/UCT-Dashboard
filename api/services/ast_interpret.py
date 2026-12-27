@@ -3594,7 +3594,8 @@ def _fn_vwap(bars: List[dict], args: Sequence[Any]) -> List[MaybeNum]:
     the one the chart draws, which is worse than the caveat; it belongs to
     ``compute_vwap_raw`` and to whoever changes it, in both lanes at once.
     """
-    return compute_vwap_raw(bars)
+    # a coin's bars (the alert lane marks them ``utc_day``): its day begins at 00:00 UTC. ``interpret.js``: ``opts.utcDay``
+    return compute_vwap_raw(bars, utc_day=bars[:1] != [] and bars[0].get("utc_day") is True)
 
 
 def _fn_vwap_of(bars: List[dict], args: Sequence[Any]) -> List[MaybeNum]:
@@ -3603,7 +3604,8 @@ def _fn_vwap_of(bars: List[dict], args: Sequence[Any]) -> List[MaybeNum]:
     ``source`` instead of the typical price. Mirrors ``interpret.js::barVwapOf``.
     """
     src = args[0] if args else None
-    return compute_vwap_raw(bars, list(src) if src is not None else [None] * len(bars))
+    return compute_vwap_raw(bars, list(src) if src is not None else [None] * len(bars), 
+                            utc_day=bars[:1] != [] and bars[0].get("utc_day") is True)
 
 
 def _fn_avwap(bars: List[dict], args: Sequence[Any]) -> List[MaybeNum]:
