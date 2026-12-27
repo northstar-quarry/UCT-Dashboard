@@ -180,6 +180,44 @@ describe('until it is asked', () => {
   })
 })
 
+// 2026-12-27: on the live site the one-time "Meet Compass" tip sat across the middle of the report panel. The host
+// holds the first-run stage (components/firstRun/firstRunStage.js) exactly while the menu or the panel is up, so a
+// tip waits. (The fresh host has its own copy of that module, like the door above.)
+describe('a one-time tip waits while Help is open', () => {
+  it('the stage is held while the panel is open, and let go when it closes', async () => {
+    await mount()
+    const stage = await import('../firstRun/firstRunStage')
+    expect(stage.isFirstRunStageHeld()).toBe(false)
+    openReport({ kind: 'problem' })
+    await panel('problem')
+    expect(stage.isFirstRunStageHeld()).toBe(true)
+    fireEvent.click(screen.getByText('close panel'))
+    await waitFor(() => expect(stage.isFirstRunStageHeld()).toBe(false))
+  })
+
+  it('the same for the Help menu, and from the menu into the panel it is never let go', async () => {
+    await mount()
+    const stage = await import('../firstRun/firstRunStage')
+    openFeedback('menu', one())
+    await screen.findByRole('menu')
+    expect(stage.isFirstRunStageHeld()).toBe(true)
+    fireEvent.click(screen.getByText('Share an idea'))
+    await panel('idea')
+    expect(stage.isFirstRunStageHeld()).toBe(true)
+    fireEvent.click(screen.getByText('close panel'))
+    await waitFor(() => expect(stage.isFirstRunStageHeld()).toBe(false))
+  })
+
+  it('a host that goes away while open lets go', async () => {
+    const { unmount } = await mount()
+    const stage = await import('../firstRun/firstRunStage')
+    openReport({ kind: 'problem' })
+    await panel('problem')
+    unmount()
+    expect(stage.isFirstRunStageHeld()).toBe(false)
+  })
+})
+
 describe('the report panel', () => {
   it('openReport opens it with the kind, the prefill, the context and the opener', async () => {
     await mount()

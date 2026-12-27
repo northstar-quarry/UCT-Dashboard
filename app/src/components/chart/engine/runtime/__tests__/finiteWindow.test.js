@@ -372,13 +372,15 @@ describe('⭐ length semantics and resources', () => {
     // suite green. A window of 2.5 bars is not a thing to round; it is a thing
     // to refuse.
     // ⭐ ENGINE 141 — a length of 0 compiles and stops the script where the call runs, as on TradingView (`Hist Check 68`,
-    // `smallBuiltinReadings.test.js`): it is no longer in this list
-    for (const bad of ['2.5', '-3']) {
+    // `smallBuiltinReadings.test.js`): it is no longer in this list.
+    // ⭐ ENGINE 159 — nor is a negative whole number, which stops it there too (`Hist Check 887` to `891`)
+    for (const bad of ['2.5']) {
       const src = `${head}var x = 0.0\nx := close\nplot(ta.sma(x, ${bad}))\n`
       const b = buildRuntimeIr(src, { bars: BARS, inputs: {} })
       expect(b.ok, `length ${bad} must not compile`).toBe(false)
     }
     expect(() => runPine(`${head}var x = 0.0\nx := close\nplot(ta.sma(x, 0))\n`)).toThrow(/argument \(0\) in the 'sma' function/)
+    expect(() => runPine(`${head}var x = 0.0\nx := close\nplot(ta.sma(x, -3))\n`)).toThrow(/argument \(-3\) in the 'sma' function/)
   })
   it('⭐ the ring is sized to span-1, not to the whole history', () => {
     const { program } = runPine(`${head}var x = 0.0\nx := close\nplot(ta.sma(x, 8))\n`)

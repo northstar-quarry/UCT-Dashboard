@@ -329,6 +329,8 @@ def record(pair: str, price, ts=None, change_pct=None, received: Optional[float]
     p = _num(price)
     if not pair or p is None or p <= 0:
         return False
+    from api import crypto_bars
+    source = crypto_bars.source_of(pair)
     rcv = _now() if received is None else received
     t = _num(ts)
     if t is None or t <= 0 or t > rcv + 5:
@@ -350,7 +352,7 @@ def record(pair: str, price, ts=None, change_pct=None, received: Optional[float]
                 del times[:drop]
                 del prices[:drop]
         _latest[pair] = {"price": p, "as_of": t, "received_at": rcv, "change_pct": _num(change_pct),
-                         "source": SOURCE}
+                         "source": source}
     return True
 
 
@@ -393,6 +395,9 @@ def accept_row(row, received: float, full: bool = True) -> Optional[tuple]:
     if not isinstance(row, dict) or not isinstance(row.get("symbol"), str):
         return None
     pair = row["symbol"].strip().upper()
+    from api import crypto_bars
+    if crypto_bars.gecko_id(pair):                # FMP's coin of that ticker is another one (an answer under way as it was taken)
+        return None
     settle_row(pair, row, received)
     price, vol = row.get("price"), row.get("volume")
     ts = row.get("timestamp")
@@ -507,11 +512,28 @@ def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
     `STALE_TRADE_S` of that, else None. Never starts anything."""
     with _lock:
         row = _latest.get(pair)
+    if row and row["source"] != SOURCE:           # a coin of CoinGecko's (`crypto_gecko`) is read at its own, slower pace
+        from api.services import crypto_gecko
+        max_age_s = max(max_age_s, crypto_gecko.FRESH_S)
     if not row or _now() - row["received_at"] > max_age_s:
         return None
     if row["received_at"] - row["as_of"] > STALE_TRADE_S:
         return None
     return dict(row)
+
+
+def last_read(pair: str) -> Optional[dict]:
+    """The newest price read of `pair` whatever its age (`latest` answers only a price that is current), or None."""
+    with _lock:
+        row = _latest.get(pair)
+    return dict(row) if row else None
+
+
+def forget(pair: str) -> None:
+    """Drop every price held of `pair`: the ticker is another coin's from now on (`crypto_gecko`)."""
+    with _lock:
+        for held in (_t, _p, _latest, _vt, _vv, _vraw, _vrun):
+            held.pop(pair, None)
 
 
 def ticks(pair: str, since: float) -> List[Tuple[float, float]]:
@@ -599,6 +621,9 @@ def _poll(pairs: List[str], now: float, short: bool = False) -> bool:
     got nothing."""
     from api import crypto_bars
     from api.services import fmp_client
+    pairs = [p for p in pairs if not crypto_bars.gecko_id(p)]       # FMP's coin of that ticker is another one
+    if not pairs:
+        return True
     try:
         rows = fmp_client.get_crypto_quotes(pairs, short=short, timeout=FMP_TIMEOUT_S).value
     except Exception as e:                        # noqa: BLE001 - type only, never the text

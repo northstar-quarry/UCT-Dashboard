@@ -115,7 +115,7 @@ def test_THE_GATE_T300_a_neighbouring_index_is_never_called_vix():
 
 def test_THE_FINDING_T298_the_pine_lane_is_told_no_lane_reads_an_unlisted_fred_id():
     line = sc.formula_only_data_line()
-    assert "ONLY these FRED ids" in line and "CPIAUCSL" in line and "FRED:CPIAUCSL" not in {
+    assert "ONLY these FRED ids" in line and "CPILFESL" in line and "FRED:CPILFESL" not in {
         r["ticker"] for r in dc.fred_data_reads()}
 
 

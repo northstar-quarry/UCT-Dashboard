@@ -6328,6 +6328,8 @@ async def lifespan(app: FastAPI):
             from api.services import crypto_mirror as _crypto_mirror
             _crypto_mirror.start()          # first: it empties the files the followers read (nothing with one process)
             _crypto_recorder.start()
+            from api.services import crypto_gecko as _crypto_gecko      # the coins FMP does not carry (2026-12-27)
+            _crypto_gecko.start()
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to start the crypto recorder")
 
@@ -8999,6 +9001,11 @@ async def lifespan(app: FastAPI):
                     breadth_putcall_backfill.fill()
                 except Exception as _e:
                     logging.getLogger(__name__).warning("[putcall-backfill] failed: %s", _e)
+                try:      # Cboe's TOTAL ratio and those of two kinds, series of their own (`CBOE:PCC`, `:PCCE`, `:PCCI`)
+                    from api.services.market_indicators import cboe_store
+                    logging.getLogger(__name__).info("[total-putcall] %s", cboe_store.fill_put_call())
+                except Exception as _e:
+                    logging.getLogger(__name__).warning("[total-putcall] fill failed: %s", _e)
                 # (2026-10-10) AAII and NAAIM read on the server, on the same clock: the
                 # PC collector's AAII reader broke with AAII's 2026-09 redesign, and the
                 # owner wants the breadth row independent of the PC.

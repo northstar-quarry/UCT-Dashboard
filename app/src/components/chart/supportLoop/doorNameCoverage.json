@@ -3,8 +3,8 @@
  "version": 1,
  "counts": {
   "call-unmapped": 388,
-  "name-unknown": 194,
-  "reachable": 172,
+  "name-unknown": 192,
+  "reachable": 174,
   "unprobed": 1
  },
  "names": {
@@ -1849,12 +1849,12 @@
    "probe": "session.isfirstbar_regular"
   },
   "session.islastbar": {
-   "status": "name-unknown",
-   "guard": "pine:builtin"
+   "status": "reachable",
+   "probe": "session.islastbar"
   },
   "session.islastbar_regular": {
-   "status": "name-unknown",
-   "guard": "pine:builtin"
+   "status": "reachable",
+   "probe": "session.islastbar_regular"
   },
   "session.ismarket": {
    "status": "reachable",

@@ -69,6 +69,10 @@
       "byOurs": {
         "Technology": "Electronic Technology"
       }
+    },
+    "description": {
+      "byClass": {},
+      "byOurs": {}
     }
   },
   "cases": [
@@ -192,6 +196,26 @@
       },
       "values": {},
       "substituted": []
+    },
+    {
+      "id": "the_company_name_is_our_own_text_beside_a_witnessed_class_row",
+      "symbol": {
+        "ticker": "SPY",
+        "exchange": "NYSE Arca",
+        "securityType": "ETF",
+        "description": " SPDR S&P 500 ETF Trust "
+      },
+      "values": {
+        "syminfo.industry": "Investment Trusts/Mutual Funds",
+        "syminfo.description": "SPDR S&P 500 ETF Trust"
+      },
+      "substituted": [
+        {
+          "name": "syminfo.description",
+          "source": "uct:ticker_meta",
+          "vendorValueFrom": "capture.symbol.description"
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A coin read on a stock's chart (engine 160): which names are one, which of its bars each bar reads, and what is refused.",
+  "mutants": [
+    {
+      "id": "CN1",
+      "mutant": "an exchange whose day opens at another hour is read as if it were the coin's",
+      "file": "app/src/components/chart/engine/pineCrypto.js",
+      "from": "MEXC CRYPTO '",
+      "to": "MEXC CRYPTO HTX '",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "HTX:BTCUSDT is not"
+    },
+    {
+      "id": "CN2",
+      "mutant": "a bare perpetual is read as the coin",
+      "file": "app/src/components/chart/engine/pineCrypto.js",
+      "from": " || (m[3] && v === '')) return null",
+      "to": ") return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "BTCUSDT.P is not"
+    },
+    {
+      "id": "CN3",
+      "mutant": "a stock's Monday reads Friday's coin: the day of a coin's bar is not over until two days on",
+      "file": "app/src/components/chart/engine/runtime/coinRequest.js",
+      "from": "periods[k + 1].to <= close",
+      "to": "periods[k + 1].to <= close - DAY",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "a daily chart: the coin's day before"
+    },
+    {
+      "id": "CN4",
+      "mutant": "look-ahead reads the bar that was over",
+      "file": "app/src/components/chart/engine/runtime/coinRequest.js",
+      "from": "if (ahead) while (k",
+      "to": "if (false) while (k",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "look-ahead reads the day"
+    },
+    {
+      "id": "CN5",
+      "mutant": "a week of the coin begins on a Sunday",
+      "file": "app/src/components/chart/engine/runtime/coinRequest.js",
+      "from": "(new Date(day).getUTCDay() + 6) % 7",
+      "to": "new Date(day).getUTCDay()",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "a week: the one that ended"
+    },
+    {
+      "id": "CN6",
+      "mutant": "a bar still moving reads yesterday's coin",
+      "file": "app/src/components/chart/engine/runtime/coinRequest.js",
+      "from": "forming && i === n - 1 && periods.length ?",
+      "to": "false ?",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "a bar still moving"
+    },
+    {
+      "id": "CN7",
+      "mutant": "a weekly chart's bar closes on its Friday, holiday or not",
+      "file": "app/src/components/chart/engine/runtime/coinRequest.js",
+      "from": "while (b > a && !isSession(b)) b -= DAY",
+      "to": "while (b > a && [0, 6].includes(new Date(b).getUTCDay())) b -= DAY",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "a weekly chart: the day before its last session"
+    },
+    {
+      "id": "CN8",
+      "mutant": "a coin day that has not arrived is answered with an older one",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "if (read.stale >= 0) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "a coin bar that should be over"
+    },
+    {
+      "id": "CN9",
+      "mutant": "a page that ends early reads as a coin with no price yet",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "if (asked !== null && read.early > 0) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "before the coin's first bar"
+    },
+    {
+      "id": "CN10",
+      "mutant": "a chart asks for as many of a coin's bars as of a stock's",
+      "file": "app/src/components/chart/engine/pineCrypto.js",
+      "from": "  if (coinNamed('', symbol) === null || !(bars > 0)) return bars\n",
+      "to": "  if (bars) return bars\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "a coin has more bars than a stock"
+    },
+    {
+      "id": "CN11",
+      "mutant": "a coin's volume is read in dollars",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "{ ...b, v: b.v / b.c }",
+      "to": "b",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "its volume is in coins"
+    },
+    {
+      "id": "CN12",
+      "mutant": "a coin's own chart reads the day before",
+      "file": "app/src/components/chart/engine/runtime/coinRequest.js",
+      "from": "  if (coinChart) return [from, to]\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "on a coin's own chart"
+    },
+    {
+      "id": "CN13",
+      "mutant": "a coin's name longer than a listing's cannot be read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "const longName = (venue, ticker) => ticker.length > 10 && (coinNamed(venue, ticker) !== null || breadthNamed(venue, ticker) !== null)",
+      "to": "const longName = (venue, ticker) => false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "a pasted script that reads two coins"
+    },
+    {
+      "id": "CN14",
+      "mutant": "an average over a coin's price is asked of the page's columns",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (!this.requestPeriodReads && (target.coin || (target.other && !TICKER_SHAPE.test(target.other)))",
+      "to": "    if (target.coin || (target.other && !TICKER_SHAPE.test(target.other))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "an average of it, asked for first"
+    },
+    {
+      "id": "CN15",
+      "mutant": "the hours of a coin, an index or a breadth series are asked for as a stock's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (named && (witnessRowOf(named.venue, named.ticker) || (",
+      "to": "if (named && ((",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "other timeframes, charts, symbols"
+    },
+    {
+      "id": "CN16",
+      "mutant": "the hours of a series on another kind of exchange are asked for as a stock's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& !US_EQUITY_VENUES.has(named.venue)))) {",
+      "to": "&& false))) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayLists.test.js",
+      "expectRed": "other timeframes, charts, symbols"
+    }
+  ]
+}

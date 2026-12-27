@@ -402,7 +402,7 @@ describe('engine 155 — `timeframe.*` in a request is the requested one\'s, nev
     }
   })
   it('… and so is what is not held of another symbol, in a function of one line', () => {
-    const b = built('f() => str.length(syminfo.description)\nplot(request.security("NASDAQ:AAPL", "W", f()))', 'D')
+    const b = built('f() => str.length(syminfo.isin)\nplot(request.security("NASDAQ:AAPL", "W", f()))', 'D')
     expect(b.ok).toBe(false)
   })
   it('CONTROL: on a daily chart, where three days are read, each is served', () => {

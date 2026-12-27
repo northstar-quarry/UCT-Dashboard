@@ -58,11 +58,11 @@ afterEach(() => { vi.restoreAllMocks() })
 const HOPELESS = [
   ['bare XAUUSD (not a US listing shape)', '"XAUUSD"', R.BARE, 'XAUUSD'],
   ['bare EURUSD (a pair)', '"EURUSD"', R.BARE, 'EURUSD'],
-  ['bare ADVN (also an index: BARE_AMBIGUOUS, breadth)', '"ADVN"', R.BARE, 'ADVN'],
-  ['bare SPX (also an index)', '"SPX"', R.BARE, 'SPX'],
-  ['bare VIX (also an index)', '"VIX"', R.BARE, 'VIX'],
+  ['bare TICK (also an index: BARE_AMBIGUOUS, breadth)', '"TICK"', R.BARE, 'TICK'],
+  ['bare DJI (also an index)', '"DJI"', R.BARE, 'DJI'],
+  ['bare VXN (also an index)', '"VXN"', R.BARE, 'VXN'],
   ['bare DXY (also an index)', '"DXY"', R.BARE, 'DXY'],
-  ['bare ADVDEC.NY (punctuation)', '"ADVDEC.NY"', R.CLASS_SHARE, 'ADVDEC.NY'],
+  ['bare ADVDEC.AM (punctuation)', '"ADVDEC.AM"', R.CLASS_SHARE, 'ADVDEC.AM'],
   ['NYSE:BRK-B (a hyphen names no listing)', '"NYSE:BRK-B"', R.CLASS_SHARE, 'BRK-B'],
 ]
 const venueOf = (spelled) => (spelled.includes(':') ? spelled.slice(1, spelled.indexOf(':')) : '')
@@ -104,7 +104,7 @@ describe('⭐⭐ L1 / review M1 — a spelling no binding serves refuses ONLY th
   })
 
   it('the breadth sentence says "not available yet", never "never"', () => {
-    const why = staticallyUnservable('ADVN', '')
+    const why = staticallyUnservable('TICK', '')
     expect(why.reason).toMatch(/this breadth symbol is not available yet/)
     expect(why.reason).not.toMatch(/\bnever\b/)
     expect(staticallyUnservable('XAUUSD', '').reason).not.toMatch(/breadth/)
@@ -127,7 +127,7 @@ describe('⭐⭐ L1 / review M1 — a spelling no binding serves refuses ONLY th
 })
 
 describe('⭐⭐ review M1 — two correct plots and one unservable read: the two are drawn, exact; the third is refused by name', () => {
-  const THIRD = ['XAUUSD', 'SPX', 'VIX', 'DXY']
+  const THIRD = ['XAUUSD', 'DJI', 'VXN', 'DXY']
   const srcOf = (t) => pine(['plot(close, "own")', 'plot(ta.sma(close, 5), "sma")', `plot(request.security("${t}", timeframe.period, close), "third")`])
 
   const check = (def, t) => {
@@ -163,7 +163,7 @@ describe('⭐⭐ review M1 — two correct plots and one unservable read: the tw
   })
 
   it('a script whose ONLY plots read unservable tickers is withheld BY NAME, never drawn blank', () => {
-    const d = door(pine(['plot(request.security("XAUUSD", timeframe.period, close), "a")', 'plot(request.security("SPX", timeframe.period, close), "b")']))
+    const d = door(pine(['plot(request.security("XAUUSD", timeframe.period, close), "a")', 'plot(request.security("DJI", timeframe.period, close), "b")']))
     expect(d.ok, d.reason).toBe(true)
     const cols = computeFor(d.definition, BARS, undefined, CTX)
     const errs = columnErrors(cols)
@@ -201,12 +201,12 @@ describe('⭐⭐ review L5 — a spelling the host cannot turn into a listing: O
 })
 
 describe('⭐ review L6 — only a real breadth spelling gets the breadth sentence', () => {
-  it('ADVN, TICK.NY and USI:ADDQ are breadth; DECKXX, ADDYYX and TSX:ADDYY are not', () => {
-    expect(staticallyUnservable('ADVN', '').reason).toMatch(/breadth/)
+  it('TICK, TICK.NY and USI:UPVOL.AM are breadth; DECKXX, ADDYYX and TSX:ADDYY are not', () => {
+    // (owner 2026-12-26: ADVN and USI:ADDQ are served from UCT's own counts, `requestBreadth.test.js`)
+    expect(staticallyUnservable('TICK', '').reason).toMatch(/breadth/)
     expect(staticallyUnservable('TICK.NY', '').reason).toMatch(/breadth/)
-    // (B2 W-B1, 2026-11-22: USI:ADD is witnessed and served, so it is refused by no sentence; USI:ADDQ, not in the
-    // probe, still refuses with the breadth sentence)
-    expect(spellingUnservable('USI:ADDQ').reason).toMatch(/breadth/)
+    // (B2 W-B1, 2026-11-22: USI:ADD is witnessed and served, so it is refused by no sentence; the volume does)
+    expect(spellingUnservable('USI:UPVOL.AM').reason).toMatch(/breadth/)
     expect(spellingUnservable('USI:ADD')).toBeFalsy()
     for (const [t, v] of [['DECKXX', ''], ['ADDYYX', '']]) {
       const why = staticallyUnservable(t, v)
@@ -224,19 +224,19 @@ describe('⭐ review L6 — only a real breadth spelling gets the breadth senten
 // paint reading one is named on the strip by its kind and line. The import screen, the member
 // door (`staticRefusals`) and the bind say the same per plot.
 describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is refused by name, never drawn in a default colour', () => {
-  const SPX = 'request.security("SPX", timeframe.period, close)'
-  const spx = staticOtherSymbolMessage('SPX', staticallyUnservable('SPX', ''))
+  const DJI = 'request.security("DJI", timeframe.period, close)'
+  const dji = staticOtherSymbolMessage('DJI', staticallyUnservable('DJI', ''))
   const doorOf = (lines) => memberPaneDefinition({ source: ['//@version=5', 'indicator("f1", overlay=true)', ...lines].join(LF), id: 'u_e55f1', name: 'f1' })
   const screenOf = (lines) => inspectSource(['//@version=5', 'indicator("f1", overlay=true)', ...lines].join(LF), 'pine').outcome
   const keyOf = (def, label) => def.plots.find((p) => p.label === label).key
 
-  it('the reviewer\'s probe: plot(close, "own", color = SPX > 100 ? green : red) — `own` is refused by name at every door', () => {
-    const lines = [`plot(close, "own", color = ${SPX} > 100 ? color.green : color.red)`]
+  it('the reviewer\'s probe: plot(close, "own", color = DJI > 100 ? green : red) — `own` is refused by name at every door', () => {
+    const lines = [`plot(close, "own", color = ${DJI} > 100 ? color.green : color.red)`]
     const d = doorOf(lines)
     expect(d.ok, d.reason).toBe(true)
     const own = keyOf(d.definition, 'own')
-    const want = { guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`own`', spx) }
-    expect(want.message).toMatch(/^`own` is not drawn: its colour reads `SPX`: other-symbol:bare — /)
+    const want = { guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`own`', dji) }
+    expect(want.message).toMatch(/^`own` is not drawn: its colour reads `DJI`: other-symbol:bare — /)
     expect(want.message).not.toMatch(/out2/)
     // the bind: refused, NOT drawn in the default colour
     const cols = computeFor(d.definition, BARS, undefined, CTX)
@@ -250,12 +250,12 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
   })
 
   it('a band whose COLOUR reads the refused symbol: its owner is refused by name; the other plot is drawn', () => {
-    const lines = ['a = plot(close, "own")', 'b = plot(open, "o")', `fill(a, b, color = ${SPX} > 100 ? color.new(color.blue, 80) : color.new(color.red, 80))`]
+    const lines = ['a = plot(close, "own")', 'b = plot(open, "o")', `fill(a, b, color = ${DJI} > 100 ? color.new(color.blue, 80) : color.new(color.red, 80))`]
     const d = doorOf(lines)
     expect(d.ok, d.reason).toBe(true)
     const cols = computeFor(d.definition, BARS, undefined, CTX)
     const errs = columnErrors(cols)
-    const want = { guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`own`', spx) }
+    const want = { guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`own`', dji) }
     expect(errs[keyOf(d.definition, 'own')]).toEqual(want)
     expect(Array.from(cols[keyOf(d.definition, 'o')]).some(Number.isFinite)).toBe(true)
     expect(d.staticRefusals[keyOf(d.definition, 'own')]).toEqual(want)
@@ -263,22 +263,22 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
   })
 
   it('a band whose PARTNER reads the refused symbol: the partner is refused by name and the owner\'s own line is drawn', () => {
-    const d = doorOf(['a = plot(close, "own")', `b = plot(${SPX}, "spx")`, 'fill(a, b, color=color.new(color.blue, 80))'])
+    const d = doorOf(['a = plot(close, "own")', `b = plot(${DJI}, "dji")`, 'fill(a, b, color=color.new(color.blue, 80))'])
     expect(d.ok, d.reason).toBe(true)
     const cols = computeFor(d.definition, BARS, undefined, CTX)
     const errs = columnErrors(cols)
-    expect(errs[keyOf(d.definition, 'spx')]).toEqual({ guard: 'pine:request', code: R.BARE, message: spx })
-    expect(cols[keyOf(d.definition, 'spx')]).toBeUndefined()            // the band has no edge to draw
+    expect(errs[keyOf(d.definition, 'dji')]).toEqual({ guard: 'pine:request', code: R.BARE, message: dji })
+    expect(cols[keyOf(d.definition, 'dji')]).toBeUndefined()            // the band has no edge to draw
     expect(Array.from(cols[keyOf(d.definition, 'own')]).some(Number.isFinite)).toBe(true)
   })
 
   it.each(['bgcolor', 'barcolor'])('a %s whose colour reads the refused symbol is named on the strip by its kind and line, never by the helper row', (kind) => {
     const colour = kind === 'bgcolor' ? 'color.new(color.green, 80)' : 'color.green'
-    const d = doorOf(['plot(close, "own")', `${kind}(${SPX} > 100 ? ${colour} : na)`])
+    const d = doorOf(['plot(close, "own")', `${kind}(${DJI} > 100 ? ${colour} : na)`])
     expect(d.ok, d.reason).toBe(true)
     const cols = computeFor(d.definition, BARS, undefined, CTX)
     const notes = externalReadNotices(d.definition, cols)
-    expect(notes).toContainEqual({ code: R.BARE, reason: colourReaderMessage(`\`${kind}\` (line 4)`, spx) })
+    expect(notes).toContainEqual({ code: R.BARE, reason: colourReaderMessage(`\`${kind}\` (line 4)`, dji) })
     expect(notes.some((n) => /out2/.test(n.reason))).toBe(false)
     expect(Array.from(cols[keyOf(d.definition, 'own')]).some(Number.isFinite)).toBe(true)
   })
@@ -290,9 +290,9 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
   // are). A value that is na only at RUN time (`mode == "B" ? close : na` with mode a live input)
   // is still refused: the member can choose the branch without a retranslation.
   const HIDDEN_BY_SCRIPT = 'hidden by the script itself, so not offered'
-  const QUIET = (value) => [`plot(${value}, "quiet", color = ${SPX} > 100 ? color.green : color.red)`, 'plot(open, "o")']
+  const QUIET = (value) => [`plot(${value}, "quiet", color = ${DJI} > 100 ? color.green : color.red)`, 'plot(open, "o")']
 
-  it('a plot whose value is na on every bar and whose colour reads SPX is NOT refused by the bind or the member door, and draws nothing', () => {
+  it('a plot whose value is na on every bar and whose colour reads DJI is NOT refused by the bind or the member door, and draws nothing', () => {
     const lines = QUIET('na')
     const d = doorOf(lines)
     expect(d.ok, d.reason).toBe(true)
@@ -314,7 +314,7 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
   // member's setting (`mode == "B" ? close : na`, mode a live input) is decided per BINDING now: at the default "A" the
   // bound value IS the na literal (TradingView draws nothing there either), so it is not refused; set to "B" it reads
   // `close` and is refused by name exactly as the plain `close` control is.
-  it('a plot whose value is na at the member setting and whose colour reads SPX is refused only when the setting draws it', () => {
+  it('a plot whose value is na at the member setting and whose colour reads DJI is refused only when the setting draws it', () => {
     const lines = ['mode = input.string("A", "Mode", options = ["A", "B"])', ...QUIET('mode == "B" ? close : na')]
     const d = doorOf(lines)
     expect(d.ok, d.reason).toBe(true)
@@ -325,7 +325,7 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
     expect(Array.from(atDefault[quiet]).some(Number.isFinite)).toBe(false)
     expect((d.staticRefusals || {})[quiet]).toBeUndefined()
     const atB = computeFor(d.definition, BARS, { mode: 'B' }, CTX)
-    expect(columnErrors(atB)[quiet]).toEqual({ guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`quiet`', spx) })
+    expect(columnErrors(atB)[quiet]).toEqual({ guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`quiet`', dji) })
   })
 
   it.each(['close'])('CONTROL: the same plot with value `%s` (drawable) is refused by name at every door', (value) => {
@@ -334,7 +334,7 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
     expect(d.ok, d.reason).toBe(true)
     const quiet = keyOf(d.definition, 'quiet')
     expect(plotValueIsNaLiteral(d.definition.compute.trees[quiet])).toBe(false)
-    const want = { guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`quiet`', spx) }
+    const want = { guard: 'pine:request', code: R.BARE, message: colourReaderMessage('`quiet`', dji) }
     const cols = computeFor(d.definition, BARS, undefined, CTX)
     expect(columnErrors(cols)[quiet]).toEqual(want)
     expect(cols[quiet]).toBeUndefined()
@@ -350,9 +350,9 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
     for (const lines of [
       QUIET('na'),
       QUIET('close'),
-      [`plot(close, "own", color = ${SPX} > 100 ? color.green : color.red)`],
-      ['plot(close, "own")', `plot(${SPX}, "spx")`],
-      ['x = ' + SPX, 'plot(close - x, "diff")', 'plot(close, "own")'],
+      [`plot(close, "own", color = ${DJI} > 100 ? color.green : color.red)`],
+      ['plot(close, "own")', `plot(${DJI}, "dji")`],
+      ['x = ' + DJI, 'plot(close - x, "diff")', 'plot(close, "own")'],
     ]) {
       const d = doorOf(lines)
       expect(d.ok, d.reason).toBe(true)
@@ -364,11 +364,11 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
 })
 
 describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY NAME, never an all-na column', () => {
-  // `ADVQ` is shaped like a US listing (so the translator lets it through) and our store holds no
+  // `ZQZQ` is shaped like a US listing (so the translator lets it through) and our store holds no
   // such listing: the bind refuses it (`other-symbol:bare`), settled — not a fetch still pending.
-  const d = door(pine(['plot(close, "own")', 'plot(request.security("ADVQ", timeframe.period, close), "q")']))
+  const d = door(pine(['plot(close, "own")', 'plot(request.security("ZQZQ", timeframe.period, close), "q")']))
   const ctx = { tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' }, newestBarIsForming: false,
-    secondary: new Map([['ADVQ', { bars: [], status: 'no_data' }]]), exchangeOf: () => null }
+    secondary: new Map([['ZQZQ', { bars: [], status: 'no_data' }]]), exchangeOf: () => null }
 
   it('the door attaches; the bind refuses the reading plot in columnErrors and draws the other', () => {
     expect(d.ok).toBe(true)
@@ -378,7 +378,7 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
     const refusedKeys = Object.keys(errs)
     expect(refusedKeys.length).toBe(1)
     expect(errs[refusedKeys[0]].guard).toBe(R.BARE)
-    expect(errs[refusedKeys[0]].message).toContain('ADVQ')
+    expect(errs[refusedKeys[0]].message).toContain('ZQZQ')
     expect(cols[refusedKeys[0]]).toBeUndefined()
     const other = keys.find((k) => k !== refusedKeys[0])
     expect(Array.from(cols[other]).some(Number.isFinite)).toBe(true)
@@ -388,7 +388,7 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
     const cols = computeFor(d.definition, BARS, undefined, ctx)
     const notes = externalReadNotices(d.definition, cols)
     expect(notes.map((n) => n.code)).toContain(R.BARE)
-    expect(notes.find((n) => n.code === R.BARE).reason.startsWith('This indicator reads `ADVQ`')).toBe(true)
+    expect(notes.find((n) => n.code === R.BARE).reason.startsWith('This indicator reads `ZQZQ`')).toBe(true)
   })
 
   it('a read still WAITING for its bars is not refused yet (pending is not a settled no); once answered "no data", it is', () => {
@@ -406,18 +406,18 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
 
   it('a SINGLE-tree Pine document reading a refused ticker is refused by name too', () => {
     const single = { id: 'u_e55one', version: 1, plots: [{ key: 'v', style: 'line' }],
-      compute: { kind: 'ast', fn: 'u_e55one', source: 'x', ast: { type: 'sym', value: 'ADVQ', args: [{ type: 'series', name: 'close' }] } },
-      meta: { recurrenceOrigin: 'pine', otherSymbols: [{ ticker: 'ADVQ', spellings: [''] }] } }
+      compute: { kind: 'ast', fn: 'u_e55one', source: 'x', ast: { type: 'sym', value: 'ZQZQ', args: [{ type: 'series', name: 'close' }] } },
+      meta: { recurrenceOrigin: 'pine', otherSymbols: [{ ticker: 'ZQZQ', spellings: [''] }] } }
     const cols = computeFor(single, BARS, undefined, ctx)
     const errs = columnErrors(cols)
     expect(Object.keys(errs)).toEqual(['v'])
     expect(errs.v.guard).toBe(R.BARE)
-    expect(errs.v.message.startsWith('This indicator reads `ADVQ`')).toBe(true)
+    expect(errs.v.message.startsWith('This indicator reads `ZQZQ`')).toBe(true)
   })
 
   it('an OBJECT tree reading the refused ticker is refused by name in the object lane', () => {
     const od = door(pine([
-      'x = request.security("ADVQ", timeframe.period, close)',
+      'x = request.security("ZQZQ", timeframe.period, close)',
       'if barstate.islast',
       '    label.new(bar_index, high, str.tostring(x))',
       'plot(close)',
@@ -427,6 +427,6 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
     expect(reader).toBeTruthy()
     const named = (reader.refusals || []).filter((r) => r.guard === R.BARE)
     expect(named.length).toBeGreaterThan(0)
-    expect(named[0].message).toContain('ADVQ')
+    expect(named[0].message).toContain('ZQZQ')
   })
 })

@@ -59,7 +59,7 @@ import { runtimeFamilyLedger, FAMILY_WORDS } from './runtimeFamilyLedger'
 // ⭐⭐ ENGINE 53 — ONE row pairing for both lanes (the runtime document and the run half).
 import { pairRunRows } from './runRowPairing'
 import { outputDrawArgPlan } from './outputDrawArgs'
-import { runtimeInputSpecsOf, plotColourInputAt } from '../../engine/runtime/runtimeInputs'
+import { runtimeInputSpecsOf, plotColourInputAt, SYMBOL_SKIP, symbolSettingsOf } from '../../engine/runtime/runtimeInputs'
 import { runtimeKillOf, runtimeNotGradedOf, runtimeAdmissionOf, runtimeSourceHash, runtimeFormingRefusalOf } from '../../engine/runtimeKill'
 import { hostKnownDivergenceOf } from '../../engine/hostKnownDivergence'
 import { heldWithholdsOf, heldWithholdSentence, heldDrawingsNote, objectFamiliesOf, HELD_DIVERGENCE_GUARD,
@@ -102,7 +102,7 @@ import { runFillPlan } from './runFills.js'
 // ⭐ e98 E3 — a displacement setting keyed where the old parameter's projected setting was (no member edit is lost)
 import { paramInputKey } from '../../engine/paramInputs.js'
 // ⭐ RS RATING L3 — the substituted-value disclosure (`syminfo.industry` / `sector` from UCT data).
-import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../../engine/ast/symbolSubstitution'
+import { substitutionNotesFor, otherSymbolSourceNotesFor, unheldSymbolNotesFor } from '../../engine/ast/symbolSubstitution'
 import { randomNotesFor } from '../../engine/ast/pineBuiltinSources'
 import { CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from '../../engine/calcBarsWindow.js'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
@@ -2255,17 +2255,21 @@ function routeByCost({ host, source, id, name, t, no }) {
   // ⭐⭐ ENGINE 152 — …OR WHEN A DRAWING READS A FORMULA PAST THE SIZE ONE MAY HAVE HERE (`budget:nodes`): the formula lane withholds
   // that drawing on every chart, and the run holds the list it came from (`w.max()` over a window of 20).
   const oversize = !cost.over && !skips && drawingsPastNodeBudget(host.definition)
-  if (!cost.over && !skips && !oversize) return host
+  // ⭐⭐⭐ (2026-12-27) …OR WHEN ITS DRAWINGS COME FROM THE RUN AND ONE OF ITS SETTINGS IS A SYMBOL (a screener's list): a run half's drawings
+  // take a changed setting on evidence alone, so the symbols could not be changed at all. Drawn whole by the run, they can.
+  const bySymbol = !cost.over && !skips && !oversize && !!(host.runHalf || (host.runHalfDeclined && host.runHalfDeclined.code === 'run-half:unheld-symbol'))
+    && symbolSettingsOf(source).length > 0
+  if (!cost.over && !skips && !oversize && !bySymbol) return host
   // ⛔ The refusal `runtimeLaneDefinition` builds on a decline is never read (the host answer stands),
   // so it carries no guard of its own: a code nobody can be shown is not minted. (A HELD refusal, below, is read.)
   const { heldFull, ...run } = runtimeLaneDefinition({
     source, id, name, t, no, routed: false, hostGuard: null, keepHeldFull: true,
     hostReason: cost.over ? `its formula lane would hold the chart for about ${cost.stepsPerBar} steps a bar`
       : skips ? 'one of its calculations sits in code that runs on some bars only'
-        : 'one of its drawings reads a formula longer than its formula lane computes',
+        : bySymbol ? 'one of its settings is a symbol its drawings read' : 'one of its drawings reads a formula longer than its formula lane computes',
     drawnBecause: cost.over ? 'because drawn as formulas it would hold the chart for a noticeable time on every update'
       : skips ? 'because one of its calculations sits in code that runs on some bars only, and is counted over those bars'
-        : 'because one of its drawings reads a value too long to be drawn as one formula',
+        : bySymbol ? 'because its drawings read symbols you can choose in its settings' : 'because one of its drawings reads a value too long to be drawn as one formula',
   }) || {}
   // ⭐⭐ e89 — A HELD WITHHOLD NEVER DECIDES THE LANE. Whether the script moves is decided WITHOUT the list (`heldFull`:
   // the run with its held withholds ignored, the picture the host document is compared with); once it moves, the list
@@ -2273,7 +2277,7 @@ function routeByCost({ host, source, id, name, t, no }) {
   // script by name. ⚰️ The NARROWED run was compared: it lacked the held element, so the pictures differed and the
   // HOST document was kept, drawing the very element held (9 of the e88 sweep's cases), and a run narrowed to nothing
   // (`runtime:withheld-all`) kept it too (1).
-  const move = costMoveOf(host, heldFull || run)
+  const move = costMoveOf(host, heldFull || run, { moreDrawings: bySymbol })
   if (!move.ok) return { ...host, costRoute: { moved: false, cost, code: move.code, why: move.why } }
   // ⭐⭐ (2026-12-12) with the host document it moved from: what a chart that does not start at the listing draws
   // (`engine/ordinaryForm.js`), built once, here. It is never stored.
@@ -2330,13 +2334,13 @@ function withDrawingForm(run, { source, id, name, t, enumInputs }) {
 
 /** Does the cost route move the host document onto this runtime answer? `{ok}`, or `{ok: false, code, why}` for the
  *  census: the run's own decline, or `costRoute.js::sameDrawnSurface`'s difference. */
-function costMoveOf(host, run) {
+function costMoveOf(host, run, opts = {}) {
   const doc = run && run.ok ? run.definition : null
   if (!doc || !doc.compute || doc.compute.kind !== 'runtime') {
     const declined = run && run.runtimeDeclined
     return { ok: false, code: (declined && declined.code) || null, why: (declined && declined.why) || null }
   }
-  return sameDrawnSurface(host, run)
+  return sameDrawnSurface(host, run, opts)
 }
 
 /** The guard an install refusal that is NOT a budget cap is named by: the document this door
@@ -2499,6 +2503,8 @@ function hostPartialRunHalf({ source, id, t, objectsGate, drawable, definition, 
     return declined(r.guard || 'runtime', `${r.guard || 'runtime'}${r.message ? ` — ${r.message}` : ''}`)
   }
   if (!(probe.objectOps > 0)) return declined('run-half:no-object-ops', 'the run lowered no drawing operation')
+  // (2026-12-27) blank until the member chooses another symbol, which a run half's drawings take on evidence alone: the whole run does
+  if ((probe.requestTargets || []).some((r) => r && r.unheld)) return declined('run-half:unheld-symbol', 'a symbol setting starts on a symbol UCT has no bars for')
   // ⭐⭐ RS RATING L5 (d) — the run is handed its requested bars by the host's rules
   // (`runtime/requestSupply.js`), so a run half is minted when every request is one those rules
   // can serve on some chart (the host's reading of it settled, look-ahead off, the chart's own
@@ -3968,10 +3974,12 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   if (probe.broker !== true && ((t && t.declaration === 'strategy') || declaresStrategy(source))) {
     notes.push(strategyBacktestNote(strategyRunDeclinedWhy(probe)))
   }
-  if (runtimeInputs.skipped.length) {
+  // (a symbol setting is offered where the document is loaded: `runtimeInputs.withSymbolSettings`)
+  const keptAtDefault = runtimeInputs.skipped.filter((x) => x.reason !== SYMBOL_SKIP)
+  if (keptAtDefault.length) {
     notes.push({
       name: 'Settings',
-      note: `Kept at the author's default: ${runtimeInputs.skipped.map((x) => `\`${x.key}\` (${x.reason})`).join('; ')}.`,
+      note: `Kept at the author's default: ${keptAtDefault.map((x) => `\`${x.key}\` (${x.reason})`).join('; ')}.`,
     })
   }
   // ⭐ ENGINE 58 — a colour withheld by name on a drawn row (see the host lane's).
@@ -4083,6 +4091,7 @@ function runtimeLaneDocument({ source, id, name, t, hostReason, hostGuard = null
   notes.push(...randomNotesFor(source, { lexPine }))
   // ⭐⭐ (2026-11-20) — and an other symbol's bars are UCT's own, said by name, as the host document says it
   notes.push(...otherSymbolSourceNotesFor(otherSymbols))
+  notes.push(...unheldSymbolNotesFor(probe.requestTargets))
   if (drawingNote) notes.unshift(drawingNote)
   if (!ownObjects && own.hostWithheld && hostWouldDraw) {
     notes.push({

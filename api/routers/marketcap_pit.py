@@ -10,7 +10,9 @@ CONTRACT (the dark reader's, api/services/marketcap/serve.py, plus two additive 
                "gaps": [{"start", "end", "reason", "n_days"}, ...],      # every missing day reason-coded, never 0
                "structure": [...], "authority": {...}, "currentness": {...}}
     latest -> {"ticker", "issuer_id", "date", "company_market_cap", "security_market_cap", "build_id",
-               ["reason"], "authority", "currentness"}
+               ["reason"], ["screener"], "authority", "currentness"}
+    `screener` {"market_cap", "as_of"}: only when this history has no value for the last week (a foreign listing, several
+    share classes): the Screener's own figure, so a company is never shown with an old value alone. NEVER part of the history.
 
 DARK BY DEFAULT: every route answers 404 unless MCAP_PIT_ENABLED=1 -- a ROUTER dependency, so it answers before
 entitlement and before parameter validation (a dark feature does not reveal its shape).
@@ -38,7 +40,7 @@ DB, never builds, never writes.
 from __future__ import annotations
 
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Path, Query, Request
@@ -53,6 +55,7 @@ _TICKER = r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,15}$"
 
 
 PREVIEW_HEADER = "X-MCAP-Preview"
+OLD_DAYS = 7                          # past this the newest valued day no longer stands for "now"
 
 
 def mode() -> str:
@@ -117,6 +120,20 @@ def _date(name: str, value: Optional[str]) -> Optional[str]:
     return value
 
 
+def _screener_figure(ticker: str, body: dict) -> Optional[dict]:
+    """The Screener's own market cap (the vendor's share count) when this history's newest value is missing or old."""
+    try:
+        if body.get("company_market_cap") and (datetime.now(timezone.utc).date() - date.fromisoformat(body["date"])).days <= OLD_DAYS:
+            return None
+        from api.services.screener import snapshot_db
+        row = snapshot_db.get_row(ticker.upper()) or {}
+        cap, day = row.get("market_cap"), str(row.get("bars_asof") or row.get("snapshot_date") or "")
+    except Exception:  # noqa: BLE001 -- an extra beside the answer, never a reason to refuse it
+        return None
+    day = f"{day[:4]}-{day[4:6]}-{day[6:8]}" if day.isdigit() and len(day) == 8 else day[:10]
+    return {"market_cap": float(cap), "as_of": day} if cap and cap > 0 and day else None
+
+
 @router.get("/api/marketcap/pit-status")
 def marketcap_pit_status(request: Request, _access: dict = Depends(_reader_access)):
     status, body, etag = pit_serving.status()
@@ -127,6 +144,10 @@ def marketcap_pit_status(request: Request, _access: dict = Depends(_reader_acces
 def marketcap_pit_latest(request: Request, ticker: str = Path(..., pattern=_TICKER),
                          _access: dict = Depends(_reader_access)):
     status, body, etag = pit_serving.latest(ticker)
+    if status == 200:
+        beside = _screener_figure(ticker, body)
+        if beside:
+            body, etag = {**body, "screener": beside}, etag and f'{etag[:-1]}-{beside["as_of"]}-{beside["market_cap"]:.0f}"'
     return _answer(request, status, body, etag)
 
 

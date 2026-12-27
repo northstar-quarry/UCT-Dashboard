@@ -70,6 +70,27 @@
   scrollbar-width: none;
 }
 .tools::-webkit-scrollbar { display: none; }
+
+/* ── Narrow bar: the drawing tools keep their room (owner 2026-12-27) ─────────────────────────────────────────────
+   The actions group never shrinks (its popovers hang off it, so it cannot scroll), and on a narrow chart — a 4-wide
+   Multi Chart cell, a small widget — it took the whole bar: the drawing tools were squeezed to zero width and simply
+   gone. Below these widths the secondary actions step aside (each is still on a wider chart and in the chart's menus),
+   so the tools always show. The bar's width is set by its left/right insets, so size containment changes nothing else. */
+.toolbar { container-type: inline-size; }
+@container (max-width: 640px) {
+  .actions [aria-label^="OHLCV legend"],
+  .actions [aria-label^="Repeat drawing"],
+  .actions [aria-label="Share chart"],
+  .actions [aria-label="Show keyboard shortcuts"],
+  .actions [aria-label^="Line width"],
+  .actions [aria-label="Delete selected"],
+  .actions [aria-label^="Clear all drawings"] { display: none; }
+}
+@container (max-width: 420px) {
+  .actions [aria-label^="Magnet"],
+  .actions [aria-label="Redo"],
+  .actions [aria-label$="drawings"] { display: none; }
+}
 /* said twice: a widget's frame (ChartsWorkspace `.widgetBody *`) gives everything in it a thin bar, and won by load order */
 .toolbar .tools { scrollbar-width: none; }
 

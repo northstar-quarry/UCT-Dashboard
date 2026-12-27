@@ -45,6 +45,8 @@ export const PAIR_TFS = Object.freeze(['1', '5', '15', '30', '60', 'D', 'W', 'M'
 export const PAIR_QUOTE_POLL_MS = 2 * 1000
 /** The credit CoinGecko's paid plan requires wherever its price is shown (`coingecko.ATTRIBUTION` on the server). */
 export const COINGECKO_CREDIT = 'Data provided by CoinGecko'
+/** Where that credit links to (`coingecko.ATTRIBUTION_URL`). */
+export const COINGECKO_URL = 'https://www.coingecko.com'
 /** The words a surface shows for a quote's source: CoinGecko's own credit for a CoinGecko price, else the name. */
 export const pairSourceName = (source) => (source === 'CoinGecko' ? COINGECKO_CREDIT : source)
 
@@ -143,6 +145,22 @@ export function pairAsOfText(asOf) {
   return `${d.toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} ET`
 }
 
+/** `38-day-old price`: the same for a narrow header, which cut the other to "Last traded 3…". */
+export function agedPriceText(at, now = Date.now()) {
+  const m = /^Last traded (\d+) (\w+?)s? ago$/.exec(lastTradedText(at, now) || '')
+  return m ? `${m[1]}-${m[2]}-old price` : null
+}
+
+/** `Last traded 38 days ago`, from the coin's last trade (seconds or milliseconds); null when that time is not known. */
+export function lastTradedText(at, now = Date.now()) {
+  const n = fin(at)
+  if (n == null || n <= 0) return null
+  const hours = Math.max(1, Math.floor((now - (n < 1e12 ? n * 1000 : n)) / 3600000))
+  const days = Math.floor(hours / 24)
+  const [count, unit] = days < 1 ? [hours, 'hour'] : days < 60 ? [days, 'day'] : days < 730 ? [Math.floor(days / 30.4), 'month'] : [Math.floor(days / 365), 'year']
+  return `Last traded ${count} ${unit}${count === 1 ? '' : 's'} ago`
+}
+
 /** Pure: what a surface says about a quote. `kind` is `price` (there is one to show), `waiting`
  *  (the server is reading it) or `none` (the last read got no price). `stale` is true when the
  *  price on screen is older than the server's own hold or the last read failed. */
@@ -159,9 +177,29 @@ export function pairQuoteView(quote) {
     dir: pairDirection(quote.change_pct),
     source,
     asOf,
+    // (2026-12-27) a coin FMP does not carry: its candles are CoinGecko's too (`api/services/crypto_gecko.py`)
+    ...(source === 'CoinGecko' && quote.bars_source !== 'FMP' ? { own: true } : {}),
     stale: state === 'stale' || state === 'failed',
     failed: state === 'failed',
+    // (2026-12-27) the server says the coin itself has not traded for an hour or more (`crypto_bars.OLD_PRICE_S`): its last
+    // price stands, and nothing is said of today
+    ...(quote.old === true ? { old: true, lastTraded: lastTradedText(quote.as_of), aged: agedPriceText(quote.as_of) } : {}),
   }
+}
+
+/** Pure: the note after a chart header's change. `tight` (a narrow row): only what must be said, the age of an old price or
+ *  the credit CoinGecko's plan requires; null when there is neither. */
+export function pairNoteText(view, tight = false) {
+  if (!view || view.kind !== 'price') return null
+  const credit = view.source === 'CoinGecko' ? COINGECKO_CREDIT : null
+  if (view.lastTraded) return [...(tight ? [view.aged] : [view.price, view.lastTraded]), credit].filter(Boolean).join(' · ')
+  if (tight) return credit
+  return `${view.price} · ${pairSourceName(view.source)}${view.asOf ? `, ${view.asOf}` : ''}`
+}
+
+/** Pure: a chart header's source note, `{ text, title, href }`; the credit links to CoinGecko, as its plan asks. Null: no text. */
+export function pairNote(view, text) {
+  return text ? { text, title: pairSourceTitle(view), href: view?.source === 'CoinGecko' ? COINGECKO_URL : null } : null
 }
 
 /** Pure: a pair's day change for a chart header, `{ abs, pct, up, digits }` in the price's own decimals, or null when
@@ -177,6 +215,7 @@ export function pairDayGain(quote) {
 export function pairSourceLine(view) {
   const lead = view?.source === 'CoinGecko' ? COINGECKO_CREDIT : `Source: ${view?.source || 'FMP'}`
   if (!view || view.kind !== 'price') return lead
+  if (view.lastTraded) return `${lead}. ${view.lastTraded} (${view.asOf})`
   if (!view.asOf) return `${lead}, which sent no time for this price`
   return `${lead}, price as of ${view.asOf}${view.failed ? ' (the last read failed)' : ''}`
 }
@@ -185,6 +224,11 @@ export function pairSourceLine(view) {
  *  and how the newest candle is kept. (2026-12-07) It no longer names CoinGecko for every pair: the price is FMP's own
  *  quote first, and CoinGecko's credit (`pairSourceLine` leads with it) shows only when CoinGecko priced it. */
 export function pairSourceTitle(view) {
+  if (view?.lastTraded) return `${pairSourceLine(view)}. This is the coin's last price, not today's: it has not traded since.`
+  if (view?.own) {
+    return `${pairSourceLine(view)}. Trades around the clock. The price is read again about every ten seconds while you watch. `
+      + 'Charts under 30 minutes are made of those readings, so a quick spike between two of them can be missing. CoinGecko has no volume per candle.'
+  }
   return `${pairSourceLine(view)}. Trades around the clock: every hour of every day is charted, weekends included. `
     + 'The price is read again every second or two, and the newest candle follows it.'
 }

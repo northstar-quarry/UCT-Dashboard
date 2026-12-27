@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 158,
+ "scriptEngineVersion": 160,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -12,7 +12,7 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 1171,
+  "hostRefused": 1179,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
@@ -1813,8 +1813,14 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `USI:UVOL`: other-symbol:breadth-not-held — `USI:UVOL` is an exchange's up, down or total VOLUME breadth series, which UCT does not hold (a formula reads UCT's own up and down volume over its breadth universe, `VOL:UVOL` and `VOL:DVOL`, UCT's count, not the exchange's), so what this indicator draws from it is not computed.",
-   "ourNotes": []
+   "reason": "refused on our side: the supply this grade needs is not recorded — other symbol ADD: UCT breadth rows (USI~ADD) were not recorded beside this capture; other symbol DVOL: UCT breadth rows (USI~DVOL) were not recorded beside this capture; other symbol DVOLQ: UCT breadth rows (USI~DVOLQ) were not recorded beside this capture; other symbol UVOL: UCT breadth rows (USI~UVOL) were not recorded beside this capture; other symbol UVOLQ: UCT breadth rows (USI~UVOLQ) were not recorded beside this capture",
+   "ourNotes": [
+    "other symbol ADD: no committed capture of ADD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DVOL: no committed capture of DVOL at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DVOLQ: no committed capture of DVOLQ at 1D — the vendor bars (and listing) this read would need",
+    "other symbol UVOL: no committed capture of UVOL at 1D — the vendor bars (and listing) this read would need",
+    "other symbol UVOLQ: no committed capture of UVOLQ at 1D — the vendor bars (and listing) this read would need"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/4c-nyse-market-breadth-ratio-spy-1d-2026-11-15.json",
@@ -1827,8 +1833,14 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `USI:UVOL`: other-symbol:breadth-not-held — `USI:UVOL` is an exchange's up, down or total VOLUME breadth series, which UCT does not hold (a formula reads UCT's own up and down volume over its breadth universe, `VOL:UVOL` and `VOL:DVOL`, UCT's count, not the exchange's), so what this indicator draws from it is not computed.",
-   "ourNotes": []
+   "reason": "refused on our side: the supply this grade needs is not recorded — other symbol ADD: UCT breadth rows (USI~ADD) were not recorded beside this capture; other symbol DVOL: UCT breadth rows (USI~DVOL) were not recorded beside this capture; other symbol DVOLQ: UCT breadth rows (USI~DVOLQ) were not recorded beside this capture; other symbol UVOL: UCT breadth rows (USI~UVOL) were not recorded beside this capture; other symbol UVOLQ: UCT breadth rows (USI~UVOLQ) were not recorded beside this capture",
+   "ourNotes": [
+    "other symbol ADD: no committed capture of ADD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DVOL: no committed capture of DVOL at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DVOLQ: no committed capture of DVOLQ at 1D — the vendor bars (and listing) this read would need",
+    "other symbol UVOL: no committed capture of UVOL at 1D — the vendor bars (and listing) this read would need",
+    "other symbol UVOLQ: no committed capture of UVOLQ at 1D — the vendor bars (and listing) this read would need"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/absorbing-system-d4786a-rddt-1d-2026-12-23.json",
@@ -34112,7 +34124,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `BINANCE:BTCUSDTPERP`: other-symbol:venue-foreign — `BINANCE:BTCUSDTPERP` names the exchange `BINANCE`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `security`: its symbol `sym`, timeframe `timeframe.period` and look-ahead each fold, and this combination of them is not one this door serves",
    "ourNotes": []
   },
   {
@@ -34126,7 +34138,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `BINANCE:BTCUSDTPERP`: other-symbol:venue-foreign — `BINANCE:BTCUSDTPERP` names the exchange `BINANCE`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `security`: its symbol `sym`, timeframe `timeframe.period` and look-ahead each fold, and this combination of them is not one this door serves",
    "ourNotes": []
   },
   {
@@ -50160,7 +50172,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:arity): `ta.linreg`'s offset is how many bars back on the fitted line to read, so it must be a plain number too",
+   "reason": "refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `array.percentile_linear_interpolation`",
    "ourNotes": []
   },
   {
@@ -137061,6 +137073,62 @@
    "ourNotes": []
   },
   {
+   "file": "tests/fixtures/vendor/harness/hist-check-866-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-866-rddt-1d-2026-12-26",
+   "script": "Hist Check 866",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `o`: the symbol argument `r` is `ticker.renko(…)`, which asks for Renko bricks, a series computed from the candles rather than the candles themselves, and this engine reads a symbol's standard candles only",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-867-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-867-rddt-1d-2026-12-26",
+   "script": "Hist Check 867",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `ao`: the symbol argument `a` is `ticker.linebreak(…)`, which asks for Line Break bars, a series computed from the candles rather than the candles themselves, and this engine reads a symbol's standard candles only",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-868-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-868-rddt-1d-2026-12-26",
+   "script": "Hist Check 868",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `security`: the symbol argument `h` is `heikenashi(…)`, which this door does not fold to one symbol",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-869-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-869-rddt-1d-2026-12-26",
+   "script": "Hist Check 869",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `security`: the symbol argument `h` is `heikinashi(…)`, which this door does not fold to one symbol",
+   "ourNotes": []
+  },
+  {
    "file": "tests/fixtures/vendor/harness/hist-check-87-rddt-1d-2026-12-22.json",
    "format": "harness-v1",
    "id": "hist-check-87-rddt-1d-2026-12-22",
@@ -137072,6 +137140,34 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:no-output): the pasted script offers no plot and no alert condition to filter on",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-870-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-870-rddt-1d-2026-12-26",
+   "script": "Hist Check 870",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `security`: the symbol argument `t` is `renko(…)`, which this door does not fold to one symbol",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-871-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-871-rddt-1d-2026-12-26",
+   "script": "Hist Check 871",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `timeframe.isseconds` read inside a `request.security` at `W` answers for that request's context, which no capture has measured, so it is not folded to this chart's own timeframe",
    "ourNotes": []
   },
   {
@@ -137464,6 +137560,34 @@
     "refusedBy": "door",
     "refusal": "the member door refused the script, so nothing was run"
    },
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-885-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-885-rddt-1d-2026-12-26",
+   "script": "Hist Check 885",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:type): a user-defined type is outside the node shapes this engine stores — `hours.indexof`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-886-rddt-1d-2026-12-26.json",
+   "format": "harness-v1",
+   "id": "hist-check-886-rddt-1d-2026-12-26",
+   "script": "Hist Check 886",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:block): a Pine block spans several statements and this engine stores a single expression — `switch`, and this one's subject is not a value the script fixes, so every arm would have to exist at once",
    "ourNotes": []
   },
   {
@@ -138083,6 +138207,62 @@
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
    "reason": "refused on our side: member door refused (pine:collection): an array, a matrix or a map is outside the expression grammar this engine runs — `array.get`",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-15-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-15-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "15",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-1d-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-1d-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-60-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-60-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "60",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-60x-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-60x-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "60",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
    "ourNotes": []
   },
   {
@@ -164052,698 +164232,15 @@
    "script": "Mkt Internals",
    "symbol": "NYSE:RDDT",
    "timeframe": "1D",
-   "plots": [
-    {
-     "id": "plot_0",
-     "title": "Osc",
-     "ours": "value",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for value (pine:request) — This indicator reads `ADVN`: other-symbol:bare — `\"ADVN\"` names no exchange, and those letters also name a market index or commodity outside our bar store, so which instrument TradingView resolves it to cannot be settled here; what this indicator draws from it is not computed. It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet."
-    },
-    {
-     "id": "plot_2",
-     "title": "MSI",
-     "ours": "out2",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_3",
-     "title": "MSI EMA",
-     "ours": "out3",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_5",
-     "title": "MSI Cross Up",
-     "ours": "out4",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_6",
-     "title": "MSI Cross Down",
-     "ours": "out5",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_7",
-     "title": "MSI RSI",
-     "ours": "out6",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_9",
-     "title": "RSI Hook Down",
-     "ours": "out7",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_10",
-     "title": "RSI Hook Up",
-     "ours": "out8",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_11",
-     "title": "MACD",
-     "ours": "out9",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_12",
-     "title": "MACD Signal Line",
-     "ours": "out10",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_13",
-     "title": "MACD Histogram",
-     "ours": "out11",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_16",
-     "title": "MACD Cross Up",
-     "ours": "out12",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_17",
-     "title": "MACD Cross Down",
-     "ours": "out13",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "632 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "capture starts at bar 0 — no warm-up excuse",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 632,
-      "compared": 632,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 632,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 632,
-       "compared": 632,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    }
-   ],
-   "notCompared": [
-    {
-     "id": "plot_4",
-     "title": "MSI Signal Shading",
-     "type": "bg_colorer",
-     "why": "plot type bg_colorer is not compared by v1"
-    },
-    {
-     "id": "plot_15",
-     "title": "MACD Signal Shading",
-     "type": "bg_colorer",
-     "why": "plot type bg_colorer is not compared by v1"
-    }
-   ],
+   "plots": [],
+   "notCompared": [],
    "notMeasured": [],
-   "tolerance": {
-    "rel": 1e-9,
-    "abs": 1e-8,
-    "absReason": "1e-6 of the tick (pricescale 100)"
-   },
-   "objects": {
-    "verdict": "MATCH",
-    "reason": "neither side draws an object"
-   },
-   "paints": {
-    "verdict": "MATCH",
-    "reason": "2 paints agree bar for bar",
-    "agreeing": 2,
-    "differing": 0,
-    "withheld": 0,
-    "undrawn": 0,
-    "undecodable": 0,
-    "unpaired": [],
-    "rows": [
-     {
-      "id": "plot_4",
-      "kind": "bgcolor",
-      "state": "naBoth",
-      "line": 47,
-      "title": "MSI Signal Shading",
-      "differs": false
-     },
-     {
-      "id": "plot_15",
-      "kind": "bgcolor",
-      "state": "naBoth",
-      "line": 72,
-      "title": "MACD Signal Shading",
-      "differs": false
-     }
-    ]
-   },
    "verdict": "INCONCLUSIVE",
-   "reason": "1 of 15 items could not be compared",
-   "verdictWithoutPaints": "INCONCLUSIVE",
+   "reason": "refused on our side: the supply this grade needs is not recorded — other symbol ADVN: UCT breadth rows (USI~ADVN.NY) were not recorded beside this capture; other symbol DECN: UCT breadth rows (USI~DECL.NY) were not recorded beside this capture",
    "ourNotes": [
     "other symbol ADVN: no committed capture of ADVN at 1D — the vendor bars (and listing) this read would need",
-    "other symbol DECN: no committed capture of DECN at 1D — the vendor bars (and listing) this read would need",
-    "plots/objects: bar0: the capture starts at the listing (history.startsAtBar0, or its witness); there is no history before bar 0",
-    "paints: bar0: the capture starts at the listing (history.startsAtBar0, or its witness); there is no history before bar 0",
-    "other symbol ADVN: refused (other-symbol:bare) — `\"ADVN\"` names no exchange, and those letters also name a market index or commodity outside our bar store, so which instrument TradingView resolves it to cannot be settled here; what this indicator draws from it is not computed. It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet.",
-    "other symbol DECN: refused (other-symbol:bare) — `\"DECN\"` names no exchange, and those letters also name a market index or commodity outside our bar store, so which instrument TradingView resolves it to cannot be settled here; what this indicator draws from it is not computed. It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet."
-   ],
-   "ourDoor": "host",
-   "objectsV2": {
-    "verdict": "MATCH",
-    "verdictWithoutX": "MATCH",
-    "v1": "MATCH",
-    "pairedNothing": true,
-    "x": null,
-    "reason": "no record was paired; v1: neither side draws an object",
-    "families": [],
-    "ungraded": {
-     "lines": [
-      "xloc",
-      "force_overlay"
-     ],
-     "labels": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "boxes": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "tables": [
-      "force_overlay"
-     ],
-     "tableCells": [
-      "width",
-      "height",
-      "text_formatting",
-      "colspan",
-      "rowspan"
-     ],
-     "linefills": [],
-     "polylines": [
-      "xloc",
-      "force_overlay"
-     ]
-    }
-   }
+    "other symbol DECN: no committed capture of DECN at 1D — the vendor bars (and listing) this read would need"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/mcclellan-indicators-spy-1d-2026-10-03.json",
@@ -164752,702 +164249,15 @@
    "script": "Mkt Internals",
    "symbol": "AMEX:SPY",
    "timeframe": "1D",
-   "plots": [
-    {
-     "id": "plot_0",
-     "title": "Osc",
-     "ours": "value",
-     "rule": "M1-title",
-     "verdict": "INCONCLUSIVE",
-     "reason": "our side produced no column for this plot — computeFor returned no column for value (pine:request) — This indicator reads `ADVN`: other-symbol:bare — `\"ADVN\"` names no exchange, and those letters also name a market index or commodity outside our bar store, so which instrument TradingView resolves it to cannot be settled here; what this indicator draws from it is not computed. It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet."
-    },
-    {
-     "id": "plot_2",
-     "title": "MSI",
-     "ours": "out2",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_3",
-     "title": "MSI EMA",
-     "ours": "out3",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_5",
-     "title": "MSI Cross Up",
-     "ours": "out4",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_6",
-     "title": "MSI Cross Down",
-     "ours": "out5",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_7",
-     "title": "MSI RSI",
-     "ours": "out6",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "colorWarmupBars": 58,
-     "colorWarmupSource": "derived: the colour rule's own maxLookback (58)",
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_9",
-     "title": "RSI Hook Down",
-     "ours": "out7",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_10",
-     "title": "RSI Hook Up",
-     "ours": "out8",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_11",
-     "title": "MACD",
-     "ours": "out9",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_12",
-     "title": "MACD Signal Line",
-     "ours": "out10",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_13",
-     "title": "MACD Histogram",
-     "ours": "out11",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "colorWarmupBars": 75,
-     "colorWarmupSource": "derived: the colour rule's own maxLookback (75)",
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_16",
-     "title": "MACD Cross Up",
-     "ours": "out12",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    },
-    {
-     "id": "plot_17",
-     "title": "MACD Cross Down",
-     "ours": "out13",
-     "rule": "M1-title",
-     "verdict": "MATCH",
-     "reason": "1800 steady-state bars agree",
-     "warmupBars": 0,
-     "warmupSource": "derived: our evaluator's maxLookback for this plot",
-     "derivedLookback": 0,
-     "color": "nothing drawn on any bar — no colour to compare",
-     "stats": {
-      "bars": 1800,
-      "compared": 1800,
-      "oursUnread": 0,
-      "withheldBars": 0,
-      "withheldVendorValued": 0,
-      "withheldWarmupVendorValued": 0,
-      "floatOrderFloorUsed": 0,
-      "matching": 1800,
-      "vendorRowsMissing": 0,
-      "naMismatches": 0,
-      "valueMismatches": 0,
-      "colorMismatches": 0,
-      "colorCompared": 0,
-      "colorWithheld": 0,
-      "colorComparable": 0,
-      "valued": 0,
-      "maxAbs": 0,
-      "maxRel": 0,
-      "firstDivergence": null,
-      "warmup": {
-       "bars": 0,
-       "compared": 0,
-       "divergent": 0,
-       "first": null
-      },
-      "steady": {
-       "bars": 1800,
-       "compared": 1800,
-       "divergent": 0,
-       "first": null,
-       "last": null,
-       "pattern": null
-      },
-      "vendorRowGapsAfterStart": 0
-     }
-    }
-   ],
-   "notCompared": [
-    {
-     "id": "plot_4",
-     "title": "MSI Signal Shading",
-     "type": "bg_colorer",
-     "why": "plot type bg_colorer is not compared by v1"
-    },
-    {
-     "id": "plot_15",
-     "title": "MACD Signal Shading",
-     "type": "bg_colorer",
-     "why": "plot type bg_colorer is not compared by v1"
-    }
-   ],
+   "plots": [],
+   "notCompared": [],
    "notMeasured": [],
-   "tolerance": {
-    "rel": 1e-9,
-    "abs": 1e-8,
-    "absReason": "1e-6 of the tick (pricescale 100)"
-   },
-   "objects": {
-    "verdict": "MATCH",
-    "reason": "neither side draws an object"
-   },
-   "paints": {
-    "verdict": "MATCH",
-    "reason": "2 paints agree bar for bar",
-    "agreeing": 2,
-    "differing": 0,
-    "withheld": 0,
-    "undrawn": 0,
-    "undecodable": 0,
-    "unpaired": [],
-    "rows": [
-     {
-      "id": "plot_4",
-      "kind": "bgcolor",
-      "state": "naBoth",
-      "line": 47,
-      "title": "MSI Signal Shading",
-      "differs": false
-     },
-     {
-      "id": "plot_15",
-      "kind": "bgcolor",
-      "state": "naBoth",
-      "line": 72,
-      "title": "MACD Signal Shading",
-      "differs": false
-     }
-    ]
-   },
    "verdict": "INCONCLUSIVE",
-   "reason": "1 of 15 items could not be compared",
-   "verdictWithoutPaints": "INCONCLUSIVE",
+   "reason": "refused on our side: the supply this grade needs is not recorded — other symbol ADVN: UCT breadth rows (USI~ADVN.NY) were not recorded beside this capture; other symbol DECN: UCT breadth rows (USI~DECL.NY) were not recorded beside this capture",
    "ourNotes": [
     "other symbol ADVN: no committed capture of ADVN at 1D — the vendor bars (and listing) this read would need",
-    "other symbol DECN: no committed capture of DECN at 1D — the vendor bars (and listing) this read would need",
-    "plots/objects: cold: a proved supplier exists (vw-object-gc-b-spy-1d-2026-09-28.json) but the script also reads another symbol whose prehistory is not supplied, cold replay",
-    "paints: warm: 6677 bars of prehistory from vw-object-gc-b-spy-1d-2026-09-28.json (which starts at the listing: historyFromListing on), every overlapping window bar equal on time/open/high/low/close/volume",
-    "other symbol ADVN: refused (other-symbol:bare) — `\"ADVN\"` names no exchange, and those letters also name a market index or commodity outside our bar store, so which instrument TradingView resolves it to cannot be settled here; what this indicator draws from it is not computed. It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet.",
-    "other symbol DECN: refused (other-symbol:bare) — `\"DECN\"` names no exchange, and those letters also name a market index or commodity outside our bar store, so which instrument TradingView resolves it to cannot be settled here; what this indicator draws from it is not computed. It is a market breadth series (advancing / declining issues or volume), and this breadth symbol is not available yet."
-   ],
-   "ourDoor": "host",
-   "objectsV2": {
-    "verdict": "MATCH",
-    "verdictWithoutX": "MATCH",
-    "v1": "MATCH",
-    "pairedNothing": true,
-    "x": null,
-    "reason": "no record was paired; v1: neither side draws an object",
-    "families": [],
-    "ungraded": {
-     "lines": [
-      "xloc",
-      "force_overlay"
-     ],
-     "labels": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "boxes": [
-      "xloc",
-      "text_font_family",
-      "text_formatting",
-      "force_overlay"
-     ],
-     "tables": [
-      "force_overlay"
-     ],
-     "tableCells": [
-      "width",
-      "height",
-      "text_formatting",
-      "colspan",
-      "rowspan"
-     ],
-     "linefills": [],
-     "polylines": [
-      "xloc",
-      "force_overlay"
-     ]
-    }
-   }
+    "other symbol DECN: no committed capture of DECN at 1D — the vendor bars (and listing) this read would need"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/mgi-levels-suite-rddt-1d-2026-11-15.json",
@@ -179712,7 +178522,7 @@
    "objects": {
     "verdict": "DIVERGE",
     "withheld": "pine:object-ops-refused",
-    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)"
+    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)"
    },
    "verdict": "DIVERGE",
    "reason": "1 of 8 compared items diverge",
@@ -179734,10 +178544,7 @@
     "other symbol AAPL: bars from the committed capture vw-deadband-ticks-aapl-1d-2026-09-28.json",
     "other symbol ABNB: no committed capture of ABNB at 1D — the vendor bars (and listing) this read would need",
     "other symbol AMZN: bars from the committed capture rs-syminfo-industry-listing-amzn-1d-2026-11-20.json",
-    "other symbol AVAXUSDT: no committed capture of AVAXUSDT at 1D — the vendor bars (and listing) this read would need",
-    "other symbol BTCUSDT: no committed capture of BTCUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol ETHBTC: no committed capture of ETHBTC at 1D — the vendor bars (and listing) this read would need",
-    "other symbol ETHUSDT: no committed capture of ETHUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol EURUSD: bars from the committed capture vw-req-w-closure-day-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-v4-eurusd-1d-2026-11-20.json",
@@ -179764,10 +178571,7 @@
     "other symbol AMZN: served",
     "other symbol TSLA: served",
     "other symbol ABNB: refused (other-symbol:bare) — `\"ABNB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
-    "other symbol AVAXUSDT: refused (other-symbol:bare) — `\"AVAXUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol BTCUSDT: refused (other-symbol:bare) — `\"BTCUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol ETHBTC: refused (other-symbol:bare) — `\"ETHBTC\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol ETHUSDT: refused (other-symbol:bare) — `\"ETHUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol EURUSD: refused (other-symbol:bare) — `\"EURUSD\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol GARAN: refused (other-symbol:bare) — `\"GARAN\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
     "other symbol HALKB: refused (other-symbol:bare) — `\"HALKB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
@@ -179788,7 +178592,7 @@
     "v1": "DIVERGE",
     "pairedNothing": true,
     "x": null,
-    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)",
+    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)",
     "families": [],
     "ungraded": {
      "lines": [
@@ -180230,7 +179034,7 @@
    "objects": {
     "verdict": "DIVERGE",
     "withheld": "pine:object-ops-refused",
-    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)"
+    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)"
    },
    "verdict": "DIVERGE",
    "reason": "1 of 8 compared items diverge",
@@ -180252,10 +179056,7 @@
     "other symbol AAPL: bars from the committed capture vw-deadband-ticks-aapl-1d-2026-09-28.json",
     "other symbol ABNB: no committed capture of ABNB at 1D — the vendor bars (and listing) this read would need",
     "other symbol AMZN: bars from the committed capture rs-syminfo-industry-listing-amzn-1d-2026-11-20.json",
-    "other symbol AVAXUSDT: no committed capture of AVAXUSDT at 1D — the vendor bars (and listing) this read would need",
-    "other symbol BTCUSDT: no committed capture of BTCUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol ETHBTC: no committed capture of ETHBTC at 1D — the vendor bars (and listing) this read would need",
-    "other symbol ETHUSDT: no committed capture of ETHUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol EURUSD: bars from the committed capture vw-req-w-closure-day-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-v4-eurusd-1d-2026-11-20.json",
@@ -180282,10 +179083,7 @@
     "other symbol AMZN: served",
     "other symbol TSLA: served",
     "other symbol ABNB: refused (other-symbol:bare) — `\"ABNB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
-    "other symbol AVAXUSDT: refused (other-symbol:bare) — `\"AVAXUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol BTCUSDT: refused (other-symbol:bare) — `\"BTCUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol ETHBTC: refused (other-symbol:bare) — `\"ETHBTC\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol ETHUSDT: refused (other-symbol:bare) — `\"ETHUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol EURUSD: refused (other-symbol:bare) — `\"EURUSD\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol GARAN: refused (other-symbol:bare) — `\"GARAN\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
     "other symbol HALKB: refused (other-symbol:bare) — `\"HALKB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
@@ -180306,7 +179104,7 @@
     "v1": "DIVERGE",
     "pairedNothing": true,
     "x": null,
-    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)",
+    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)",
     "families": [],
     "ungraded": {
      "lines": [
@@ -231649,8 +230447,39 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `INDEX:SLTW`: other-symbol:venue-foreign — `INDEX:SLTW` names the exchange `INDEX`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.",
-   "ourNotes": []
+   "reason": "refused on our side: the supply this grade needs is not recorded — other symbol DIFD: UCT breadth rows (USI~DIFD) were not recorded beside this capture; other symbol DIFI: UCT breadth rows (USI~DIFI) were not recorded beside this capture; other symbol DIOH: UCT breadth rows (USI~DIOH) were not recorded beside this capture; other symbol DITH: UCT breadth rows (USI~DITH) were not recorded beside this capture; other symbol DITW: UCT breadth rows (USI~DITW) were not recorded beside this capture; other symbol MMFI: UCT breadth rows (USI~MMFI) were not recorded beside this capture; other symbol MMOH: UCT breadth rows (USI~MMOH) were not recorded beside this capture; other symbol MMTH: UCT breadth rows (USI~MMTH) were not recorded beside this capture; other symbol MMTW: UCT breadth rows (USI~MMTW) were not recorded beside this capture; other symbol NDFD: UCT breadth rows (USI~NDFD) were not recorded beside this capture; other symbol NDFI: UCT breadth rows (USI~NDFI) were not recorded beside this capture; other symbol NDOH: UCT breadth rows (USI~NDOH) were not recorded beside this capture; other symbol NDTH: UCT breadth rows (USI~NDTH) were not recorded beside this capture; other symbol NDTW: UCT breadth rows (USI~NDTW) were not recorded beside this capture; other symbol S5FD: UCT breadth rows (USI~S5FD) were not recorded beside this capture; other symbol S5FI: UCT breadth rows (USI~S5FI) were not recorded beside this capture; other symbol S5OH: UCT breadth rows (USI~S5OH) were not recorded beside this capture; other symbol S5TH: UCT breadth rows (USI~S5TH) were not recorded beside this capture; other symbol S5TW: UCT breadth rows (USI~S5TW) were not recorded beside this capture; other symbol SBTW: UCT breadth rows (USI~SBTW) were not recorded beside this capture; other symbol SETW: UCT breadth rows (USI~SETW) were not recorded beside this capture; other symbol SFTW: UCT breadth rows (USI~SFTW) were not recorded beside this capture; other symbol SITW: UCT breadth rows (USI~SITW) were not recorded beside this capture; other symbol SKTW: UCT breadth rows (USI~SKTW) were not recorded beside this capture; other symbol SLTW: UCT breadth rows (USI~SLTW) were not recorded beside this capture; other symbol SPTW: UCT breadth rows (USI~SPTW) were not recorded beside this capture; other symbol SSTW: UCT breadth rows (USI~SSTW) were not recorded beside this capture; other symbol SUTW: UCT breadth rows (USI~SUTW) were not recorded beside this capture; other symbol SVTW: UCT breadth rows (USI~SVTW) were not recorded beside this capture; other symbol SYTW: UCT breadth rows (USI~SYTW) were not recorded beside this capture",
+   "ourNotes": [
+    "other symbol DIFD: no committed capture of DIFD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DIFI: no committed capture of DIFI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DIOH: no committed capture of DIOH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DITH: no committed capture of DITH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DITW: no committed capture of DITW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMFI: no committed capture of MMFI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMOH: no committed capture of MMOH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMTH: no committed capture of MMTH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMTW: no committed capture of MMTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDFD: no committed capture of NDFD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDFI: no committed capture of NDFI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDOH: no committed capture of NDOH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDTH: no committed capture of NDTH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDTW: no committed capture of NDTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5FD: no committed capture of S5FD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5FI: no committed capture of S5FI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5OH: no committed capture of S5OH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5TH: no committed capture of S5TH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5TW: no committed capture of S5TW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SBTW: no committed capture of SBTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SETW: no committed capture of SETW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SFTW: no committed capture of SFTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SITW: no committed capture of SITW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SKTW: no committed capture of SKTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SLTW: no committed capture of SLTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SPTW: no committed capture of SPTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SSTW: no committed capture of SSTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SUTW: no committed capture of SUTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SVTW: no committed capture of SVTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SYTW: no committed capture of SYTW at 1D — the vendor bars (and listing) this read would need"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/sub-spy-1d-2026-11-15.json",
@@ -231663,8 +230492,39 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `INDEX:SLTW`: other-symbol:venue-foreign — `INDEX:SLTW` names the exchange `INDEX`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.",
-   "ourNotes": []
+   "reason": "refused on our side: the supply this grade needs is not recorded — other symbol DIFD: UCT breadth rows (USI~DIFD) were not recorded beside this capture; other symbol DIFI: UCT breadth rows (USI~DIFI) were not recorded beside this capture; other symbol DIOH: UCT breadth rows (USI~DIOH) were not recorded beside this capture; other symbol DITH: UCT breadth rows (USI~DITH) were not recorded beside this capture; other symbol DITW: UCT breadth rows (USI~DITW) were not recorded beside this capture; other symbol MMFI: UCT breadth rows (USI~MMFI) were not recorded beside this capture; other symbol MMOH: UCT breadth rows (USI~MMOH) were not recorded beside this capture; other symbol MMTH: UCT breadth rows (USI~MMTH) were not recorded beside this capture; other symbol MMTW: UCT breadth rows (USI~MMTW) were not recorded beside this capture; other symbol NDFD: UCT breadth rows (USI~NDFD) were not recorded beside this capture; other symbol NDFI: UCT breadth rows (USI~NDFI) were not recorded beside this capture; other symbol NDOH: UCT breadth rows (USI~NDOH) were not recorded beside this capture; other symbol NDTH: UCT breadth rows (USI~NDTH) were not recorded beside this capture; other symbol NDTW: UCT breadth rows (USI~NDTW) were not recorded beside this capture; other symbol S5FD: UCT breadth rows (USI~S5FD) were not recorded beside this capture; other symbol S5FI: UCT breadth rows (USI~S5FI) were not recorded beside this capture; other symbol S5OH: UCT breadth rows (USI~S5OH) were not recorded beside this capture; other symbol S5TH: UCT breadth rows (USI~S5TH) were not recorded beside this capture; other symbol S5TW: UCT breadth rows (USI~S5TW) were not recorded beside this capture; other symbol SBTW: UCT breadth rows (USI~SBTW) were not recorded beside this capture; other symbol SETW: UCT breadth rows (USI~SETW) were not recorded beside this capture; other symbol SFTW: UCT breadth rows (USI~SFTW) were not recorded beside this capture; other symbol SITW: UCT breadth rows (USI~SITW) were not recorded beside this capture; other symbol SKTW: UCT breadth rows (USI~SKTW) were not recorded beside this capture; other symbol SLTW: UCT breadth rows (USI~SLTW) were not recorded beside this capture; other symbol SPTW: UCT breadth rows (USI~SPTW) were not recorded beside this capture; other symbol SSTW: UCT breadth rows (USI~SSTW) were not recorded beside this capture; other symbol SUTW: UCT breadth rows (USI~SUTW) were not recorded beside this capture; other symbol SVTW: UCT breadth rows (USI~SVTW) were not recorded beside this capture; other symbol SYTW: UCT breadth rows (USI~SYTW) were not recorded beside this capture",
+   "ourNotes": [
+    "other symbol DIFD: no committed capture of DIFD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DIFI: no committed capture of DIFI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DIOH: no committed capture of DIOH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DITH: no committed capture of DITH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol DITW: no committed capture of DITW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMFI: no committed capture of MMFI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMOH: no committed capture of MMOH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMTH: no committed capture of MMTH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol MMTW: no committed capture of MMTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDFD: no committed capture of NDFD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDFI: no committed capture of NDFI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDOH: no committed capture of NDOH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDTH: no committed capture of NDTH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol NDTW: no committed capture of NDTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5FD: no committed capture of S5FD at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5FI: no committed capture of S5FI at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5OH: no committed capture of S5OH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5TH: no committed capture of S5TH at 1D — the vendor bars (and listing) this read would need",
+    "other symbol S5TW: no committed capture of S5TW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SBTW: no committed capture of SBTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SETW: no committed capture of SETW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SFTW: no committed capture of SFTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SITW: no committed capture of SITW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SKTW: no committed capture of SKTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SLTW: no committed capture of SLTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SPTW: no committed capture of SPTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SSTW: no committed capture of SSTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SUTW: no committed capture of SUTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SVTW: no committed capture of SVTW at 1D — the vendor bars (and listing) this read would need",
+    "other symbol SYTW: no committed capture of SYTW at 1D — the vendor bars (and listing) this read would need"
+   ]
   },
   {
    "file": "tests/fixtures/vendor/harness/supertrend-relative-volume-kernel-optimized-flux-charts-rddt-1d-2026-11-15.json",
@@ -258690,7 +257550,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.islastbar`",
+   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.ispremarket`",
    "ourNotes": []
   },
   {
@@ -258704,7 +257564,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.islastbar`",
+   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.ispremarket`",
    "ourNotes": []
   },
   {
@@ -258718,7 +257578,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.islastbar`",
+   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.ispremarket`",
    "ourNotes": []
   },
   {

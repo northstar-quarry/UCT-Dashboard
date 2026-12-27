@@ -162,7 +162,7 @@ def test_the_route_answers_a_member_and_never_waits(app, as_caller, monkeypatch,
     assert r.status_code == 200
     assert r.headers["cache-control"] == "no-store, must-revalidate"
     body = r.json()
-    assert body["rows"][0]["pair"] == "BTCUSD" and set(body["sources"]) == {"list", "price"}
+    assert body["rows"][0]["pair"] == "BTCUSD" and set(body["sources"]) == {"list", "price", "coingecko"}
     assert calls == []
 
 

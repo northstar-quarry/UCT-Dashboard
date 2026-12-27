@@ -1,0 +1,126 @@
+{
+ "market-page": {
+  "v": 3,
+  "count": 1,
+  "arr": "1a",
+  "panels": [
+   {
+    "code": "FRONT"
+   }
+  ]
+ },
+ "all-tools": {
+  "v": 3,
+  "count": 1,
+  "arr": "1a",
+  "panels": [
+   {
+    "code": "TOOLS"
+   }
+  ]
+ },
+ "market-open": {
+  "v": 3,
+  "count": 4,
+  "arr": "4a",
+  "panels": [
+   {
+    "code": "HILO"
+   },
+   {
+    "code": "SCTR"
+   },
+   {
+    "code": "UPDG"
+   },
+   {
+    "code": "TROT"
+   }
+  ]
+ },
+ "leaders": {
+  "v": 3,
+  "count": 4,
+  "arr": "4a",
+  "panels": [
+   {
+    "code": "LEAD"
+   },
+   {
+    "code": "H52"
+   },
+   {
+    "code": "RSS"
+   },
+   {
+    "code": "PCHG",
+    "args": [
+     "QTD"
+    ]
+   }
+  ]
+ },
+ "earnings-season": {
+  "v": 3,
+  "count": 4,
+  "arr": "4a",
+  "panels": [
+   {
+    "code": "ERNS"
+   },
+   {
+    "code": "EMOV"
+   },
+   {
+    "code": "CAL"
+   },
+   {
+    "code": "TSRC"
+   }
+  ]
+ },
+ "options-flow": {
+  "v": 3,
+  "count": 4,
+  "arr": "4a",
+  "panels": [
+   {
+    "code": "FLWL"
+   },
+   {
+    "code": "ACCUM"
+   },
+   {
+    "code": "CONFL"
+   },
+   {
+    "code": "TOPF"
+   }
+  ]
+ },
+ "short-interest": {
+  "v": 3,
+  "count": 4,
+  "arr": "4a",
+  "panels": [
+   {
+    "code": "SHRTS"
+   },
+   {
+    "code": "SHRTS",
+    "args": [
+     "UP"
+    ]
+   },
+   {
+    "code": "SHRTS",
+    "args": [
+     "FLOAT"
+    ]
+   },
+   {
+    "code": "UNVOL"
+   }
+  ]
+ }
+}

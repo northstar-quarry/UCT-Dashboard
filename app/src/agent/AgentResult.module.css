@@ -145,3 +145,5 @@
   .foot { gap: 6px; }
   .chartAction { padding: 3px 8px; }
 }
+/* "Open as a table" stands beside the answer's own link */
+.asTable { margin-right: 10px; }

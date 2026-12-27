@@ -434,6 +434,8 @@ export function overloadsByKind(stmts, builtin = () => null) {
     readCalls(st.header, own, d.at)
     walk(st.sub, own)
   }
+  /** ⭐ ENGINE 159 — the one method whose lines are being read: a name is declared by the end of its line, so `l.last()` in the script's own `last` is the list's */
+  let inBodyOf = null
   /** a method told apart by the word of its number: the call that hands a whole one takes that one's name */
   const wholeCall = (toks, k, names) => {
     const t = toks[k]
@@ -460,6 +462,7 @@ export function overloadsByKind(stmts, builtin = () => null) {
     else { const c = argsOf(toks, k + 1); given = c && c.args[0] ? kindOf(c.args[0], names) : null }
     const word = given && wordOf(given)
     if (whole.get(name).beside) {
+      if (inBodyOf === name && whole.get(name).length === 1) return
       if (!given || String(given).endsWith('null')) open.add(name)
       else if (whole.get(name).some((d) => goesInto(given, d.takes))) put.set(t, { from: name, to: `${t.value}__own` })
       return
@@ -519,8 +522,10 @@ export function overloadsByKind(stmts, builtin = () => null) {
       if (m) {
         const own = known(top)
         for (const p of m.params) if (p.name) own.set(p.name, p.kind)
+        inBodyOf = m.name
         readCalls(h, own, h.indexOf(m.tok))
         walk(st.sub, own)
+        inBodyOf = null
         continue
       }
       readCalls(h, names)

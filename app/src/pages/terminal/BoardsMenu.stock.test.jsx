@@ -12,7 +12,7 @@ import { DEFAULT_LAYOUT, emptyLibrary, saveBoard } from './boardModel'
 import { STARTER_BOARDS } from './starterBoards'
 import { STOCK_BOARDS } from './stockBoards'
 import HelpPanel from './panels/HelpPanel'
-import { readyBoardNames } from './FirstRunCard'
+import { FIRST_RUN_JOBS } from './FirstRunCard'
 import { expectNoAxeViolations } from '../journal-2-0/a11y/axeHarness'
 
 function props(over = {}) {
@@ -188,9 +188,9 @@ describe('HELP and the welcome card: what they say about ready-made boards stays
     expect(screen.queryByTestId('terminal-help-stock-boards')).toBeNull()
   })
 
-  it('the welcome card still names the market boards only (it needs no ticker to be true)', () => {
-    for (const s of STARTER_BOARDS) expect(readyBoardNames()).toContain(s.name)
-    for (const b of STOCK_BOARDS) expect(readyBoardNames()).not.toContain(b.name)
+  it('the welcome card opens market boards only (they need no ticker)', () => {
+    const market = new Set(STARTER_BOARDS.map((s) => s.id))
+    for (const j of FIRST_RUN_JOBS.filter((x) => x.board)) expect(market.has(j.board), j.say).toBe(true)
   })
 })
 

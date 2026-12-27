@@ -1,9 +1,8 @@
-// Is this symbol a coin, by its shape alone ("ETHUSD")? No imports: the indicator engine's worker reads it too. `cryptoPairs`
-// re-exports both. (The server's twin: `api/services/crypto_rows.pair_shaped`.)
-export const PAIR_SHAPE = /^[A-Z0-9]{1,20}USD$/
+// Is this symbol a coin, by its shape alone ("ETHUSD")? `cryptoPairs` re-exports both. The rule itself is the engine's
+// (`components/chart/engine/coinSymbol.js`), a file with no imports.
+import { PAIR_SHAPE, isPairShaped } from '../components/chart/engine/coinSymbol.js'
 
-/** Reads as a currency pair by its shape alone: at least two characters before USD. */
-export const isPairShaped = (s) => typeof s === 'string' && s.length > 4 && PAIR_SHAPE.test(s)
+export { PAIR_SHAPE, isPairShaped }
 
 /** What traded, in dollars, from a live quote row. ⭐ (2026-12-26) A coin's volume arrives in DOLLARS already (FMP: Bitcoin
  *  26 billion a day), so price x volume read 1,300 trillion. */
