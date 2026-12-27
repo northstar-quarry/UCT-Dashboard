@@ -5,7 +5,7 @@
 // item comes back (`_untag_note_source_reappeared`). Until this notice the tag chip was the only
 // sign. Presentational only: the note view renders it when `noteIsSourceRemoved(note)`.
 import UIcon from '../../../../components/ui/UIcon'
-import { NOTE_CONNECTOR_PROVIDERS } from '../../hooks/useNoteConnectors'
+import { NOTE_CONNECTOR_PROVIDERS } from '../../hooks/noteConnectorProviders'
 import styles from './SourceRemovedNotice.module.css'
 
 export const SOURCE_DELETED_TAG = 'source-deleted'
