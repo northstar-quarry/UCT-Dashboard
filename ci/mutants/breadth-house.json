@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The breadth creation engine's own columns for everyone (2026-12-26): up / down / total volume per exchange and the share of an index above its averages, with the index's members of that day. Every rule, broken once, must turn its test red.",
+ "mutants": [
+  {
+   "id": "BH1",
+   "mutant": "the site offers a column whose history is not held yet",
+   "file": "api/services/breadth_house.py",
+   "from": "        if st.get(\"state\") == \"done\" and st.get(\"last\"):",
+   "to": "        if True:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k offered_only_once",
+   "expectRed": "offered_only_once"
+  },
+  {
+   "id": "BH2",
+   "mutant": "a volume total adds up volume restated by later splits",
+   "file": "api/services/breadth_custom_daily.py",
+   "from": "\"traded\": v if traded is None else traded}",
+   "to": "\"traded\": v}",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k volume_total",
+   "expectRed": "volume_total"
+  },
+  {
+   "id": "BH3",
+   "mutant": "an index is read with today's members on every past day",
+   "file": "api/services/index_history.py",
+   "from": "                cur.discard(added)",
+   "to": "                pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k an_index_reads_its_members",
+   "expectRed": "an_index_reads_its_members"
+  },
+  {
+   "id": "BH4",
+   "mutant": "a renamed member is looked for under its latest ticker only",
+   "file": "api/services/index_history.py",
+   "from": "        if d < until:",
+   "to": "        if False:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k walks_back",
+   "expectRed": "walks_back"
+  },
+  {
+   "id": "BH5",
+   "mutant": "a day on which a third of an index is missing still has a value",
+   "file": "api/services/index_history.py",
+   "from": "if len(out) >= MATCHED_MIN * len(want) else None",
+   "to": "if out else None",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k walks_back",
+   "expectRed": "walks_back"
+  },
+  {
+   "id": "BH6",
+   "mutant": "a member's column waits for the site's own",
+   "file": "api/services/breadth_custom_daily.py",
+   "from": "(x[0] in house, x[0] not in kept, -x[2])",
+   "to": "(x[0] not in kept, -x[2])",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k wait_for_every",
+   "expectRed": "wait_for_every"
+  },
+  {
+   "id": "BH7",
+   "mutant": "an index whose past members could not be read is marked done, empty for good",
+   "file": "api/services/breadth_custom_backfill.py",
+   "from": "if rule.get(\"universe\") in bcd.INDEX_UNIVERSES and not",
+   "to": "if False and not",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k unread_index",
+   "expectRed": "unread_index"
+  },
+  {
+   "id": "BH8",
+   "mutant": "the runner sends the whole history again every day",
+   "file": "api/services/breadth_custom_backfill.py",
+   "from": "cube, after=r[\"last\"])",
+   "to": "cube)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k carries_the_sites",
+   "expectRed": "carries_the_sites"
+  },
+  {
+   "id": "BH9",
+   "mutant": "a formula reads a column that is not built",
+   "file": "api/services/formula_data_reads_uct.py",
+   "from": "    if t not in mi.EXCHANGE_SERIES_IDS | mi.HOUSE_SERIES_IDS:",
+   "to": "    if t not in mi.EXCHANGE_SERIES_IDS:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k a_formula_may_read",
+   "expectRed": "a_formula_may_read"
+  }
+ ]
+}

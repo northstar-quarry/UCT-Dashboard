@@ -10,7 +10,9 @@ import csv
 import datetime as dt
 import gzip
 import json
+import math
 import os
+from statistics import NormalDist
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -40,10 +42,10 @@ def trading_days(start: str, n: int) -> list:
     return out
 
 
-def row(sym, iv, *, call_oi=100, put_oi=50, dte=30):
+def row(sym, iv, *, call_oi=100, put_oi=50, dte=30, wide=0.1):
     return {"underlying": sym, "contracts": 10, "call_oi": call_oi, "put_oi": put_oi, "underlying_price": 40.0,
             "atm_iv": iv, "atm_expiration": "2026-12-18", "atm_strike": 40.0, "atm_dte": dte,
-            "front_expiration": "2026-11-27", "front_dte": 7, "front_strike": 40.0, "front_straddle": 1.5}
+            "front_expiration": "2026-11-27", "front_dte": 7, "front_strike": 40.0, "front_straddle": 1.5, "atm_spread": wide}
 
 
 class Log:
@@ -121,7 +123,7 @@ def test_what_is_left_out_is_counted_in_numbers(seeded):
     c = ivr.build(now=NOW)["counts"]
     # EEQX 19 sessions; GGQX flat; FFQX not in the latest session; HHQX no ATM IV in the latest session.
     # (2026-11-23) No placeholder IV (under iv_history.IV_FLOOR) and nothing above iv_history.IV_WATCH here.
-    assert c == {"ranked": 4, "below_min": 1, "flat": 1, "not_in_latest": 1, "latest_rows": 7,
+    assert c == {"ranked": 4, "loose": 0, "below_min": 1, "flat": 1, "not_in_latest": 1, "latest_rows": 7,
                  "latest_no_atm_iv": 1, "symbols_logged": 7, "implausible_iv": 0, "iv_above_watch": 0}
 
 
@@ -264,6 +266,74 @@ def test_a_tie_goes_to_the_percentile_then_to_more_open_interest(seeded):
     assert [r["iv_rank"] for r in out["high"]] == [100.0, 100.0, 100.0]
     # same rank and percentile for KKQX and LLQX: the one with more open interest first
     assert [r["symbol"] for r in out["high"]][:2] == ["LLQX", "KKQX"]
+
+
+def sized(lg, *, last_wide=None):
+    """25 sessions of five invented stocks, each at the top of its range on the last: name -> open interest."""
+    sizes = {"SMQX": 400, "MDQX": 6000, "LGQX": 30000, "WDQX": 90000, "XXQX": 500000}
+    days = trading_days("2026-10-01", 25)
+    for i, d in enumerate(days):
+        last = i == len(days) - 1
+        lg.day(d, [row(s, 0.3 + i / 100, call_oi=oi, put_oi=0, wide=(last_wide or {}).get(s, 0.1) if last else 0.45) for s, oi in sizes.items()])
+    return days
+
+
+def test_a_stock_quoted_wide_apart_that_day_keeps_its_rank_and_is_on_neither_list(seeded, monkeypatch):
+    """The day's own quotes decide, not the ones before it (all 0.45 here), and exactly the limit is still listed."""
+    monkeypatch.setattr(ivr, "LIST_WIDTH_MAX", ivr.quoted_width(0.54, 40.0, 40.0, 30, 0.3))
+    sized(seeded, last_wide={"WDQX": 0.31, "LGQX": 0.30, "XXQX": ""})
+    rank_map = {}
+    out = ivr.build(now=NOW, map_out=rank_map)
+    assert {r["symbol"] for r in out["high"]} == {r["symbol"] for r in out["low"]} == {"SMQX", "MDQX", "LGQX"}
+    assert (out["counts"]["ranked"], out["counts"]["loose"], out["listed"]) == (5, 2, 3)      # no width given is not a tight quote
+    assert set(rank_map["symbols"]) == {"SMQX", "MDQX", "LGQX", "WDQX", "XXQX"}                # the Screener's column keeps every rank
+    assert "within 15% either way" in out["list_rule"]
+
+
+def test_the_width_that_counts_is_the_volatilitys_not_the_prices():
+    """A strike away from the money is mostly intrinsic value: the same money of spread is a far wider volatility there."""
+    assert ivr.quoted_width(0.5, 100, 100, 30, 0.2) == pytest.approx(0.2, rel=0.01)                    # at the money: the spread itself
+    kie = ivr.quoted_width(0.2595, 62.0, 57.0, 22, 0.2775)                                           # KIE's reading of 2026-12-24
+    assert kie == pytest.approx(1.17, abs=0.02)
+
+    def pair(iv):                                                                                     # the two prices, worked out here on their own
+        s = iv * math.sqrt(22 / 365)
+        d1 = math.log(62 / 57) / s + s / 2
+        n = NormalDist().cdf
+        return 2 * (62 * n(d1) - 57 * n(d1 - s)) - 5
+    money = 0.2775 * pair(0.2595)
+    assert money / ((pair(0.2605) - pair(0.2585)) / 0.002) / 0.2595 == pytest.approx(kie, rel=0.01)   # = the spread over the slope
+    assert [ivr.quoted_width(*a) for a in ((None, 1, 1, 1, 0.1), (0.5, 0, 1, 1, 0.1), (0.5, 100, 100, 30, None), (0.2, 100, 1, 1, 0.1))] == [None] * 4
+
+
+def test_each_smallest_open_interest_has_both_ends_of_its_own(seeded, monkeypatch):
+    """Never what is left of the whole list's 100: with one row a side the largest stock is still found."""
+    monkeypatch.setattr(ivr, "MAX_PER_SIDE", 1)
+    lg = seeded
+    for i, d in enumerate(trading_days("2026-10-01", 25)):
+        lg.day(d, [row("TOPX", 0.3 + i / 100, call_oi=10), row("MIDX", 0.5 + (i % 7) / 100, call_oi=12000), row("BIGX", 0.4 + (i % 5) / 100, call_oi=70000)])
+    ivr._run(__import__("threading").Event(), NOW)
+    ends = {n: ivr.get_leaders(NOW, min_open_interest=n) for n in (0, *ivr.OI_FLOORS)}
+    assert {n: [r["symbol"] for r in d["high"]] for n, d in ends.items()} == {0: ["TOPX"], 1000: ["BIGX"], 5000: ["BIGX"], 10000: ["BIGX"], 25000: ["BIGX"]}
+    assert {n: d["listed"] for n, d in ends.items()} == {0: 3, 1000: 2, 5000: 2, 10000: 2, 25000: 1}
+    assert [r["symbol"] for r in ends[10000]["low"]] == ["MIDX"]
+    assert all(d["min_open_interest"] == n and "by_floor" not in d for n, d in ends.items())
+
+
+def test_a_list_held_from_before_the_sizes_is_served_by_its_own_rows_and_built_again(seeded, monkeypatch):
+    sized(seeded)
+    ivr._run(__import__("threading").Event(), NOW)
+    with ivr._lock:
+        for k in ("by_floor", "list_rule", "listed"):
+            ivr._state["held"].pop(k)
+    got = ivr.get_leaders(NOW, min_open_interest=25000)
+    assert {r["symbol"] for r in got["high"]} == {"LGQX", "WDQX", "XXQX"} and "list_rule" not in got
+    assert not ivr.behind(ivr._state["held"], NOW)                                              # its session is current: only its shape is old
+    started = _stub_build(monkeypatch)
+    monkeypatch.setenv(FLAG, "1")
+    assert ivr.catch_up(NOW) == {"started": True}
+    ivr.drain()
+    assert len(started) == 1
 
 
 def test_a_first_run_day_is_left_out_of_every_rank_and_named(seeded):
@@ -463,6 +533,19 @@ def test_the_route_is_dark_with_the_screener_paid_only_and_never_reads_the_log(s
         assert body["status"] == "ok" and body["session"] == "2026-11-20" and "v" not in body
 
 
+def test_the_route_answers_for_the_sizes_it_keeps_and_refuses_any_other_in_words(seeded, app, monkeypatch):
+    sized(seeded)
+    ivr._run(__import__("threading").Event(), NOW)
+    monkeypatch.setenv(FLAG, "1")
+    with signed_in_as(PAID_MEMBER, app=app):
+        client = TestClient(app, raise_server_exceptions=False)
+        got = client.get(URL, params={"min_open_interest": 25000}).json()
+        assert (got["min_open_interest"], {r["symbol"] for r in got["high"]}) == (25000, {"LGQX", "WDQX", "XXQX"})
+        assert client.get(URL, params={"min_open_interest": 0}).json()["listed"] == 5 and client.get(URL).json()["listed"] == 5
+        no = client.get(URL, params={"min_open_interest": 20000})
+        assert no.status_code == 422 and "0, 1000, 5000, 10000, 25000" in no.json()["detail"]
+
+
 # ── the catch-up: a 20:45 build lost to a restart heals itself ──────────────────────────────────
 
 FRI_SLOT = dt.datetime(2026, 11, 20, 20, 45, tzinfo=ET)    # Friday's build
@@ -471,7 +554,7 @@ SAT = dt.datetime(2026, 11, 21, 9, 0, tzinfo=ET)
 
 def _held(session, built) -> dict:
     """A held list of `session`, built at `built`, its `built_at` written the way `build` writes it."""
-    return {"v": ivr.DISK_VERSION, "status": "ok", "session": session, "high": [], "low": [], "counts": {},
+    return {"v": ivr.DISK_VERSION, "status": "ok", "session": session, "high": [], "low": [], "counts": {}, "by_floor": {},
             "built_at": built.astimezone(dt.timezone.utc).isoformat(timespec="seconds")}
 
 

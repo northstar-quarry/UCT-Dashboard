@@ -2750,6 +2750,8 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
     from api.services import breadth_custom as bc
     from api.services import breadth_custom_daily as bcd
     from api.services import web_roles as _web_roles
+    from api.services import breadth_house
+    await asyncio.to_thread(breadth_house.ensure)          # the site's own columns, queued once per process
     rules = await asyncio.to_thread(bcd.queued)
     deadline = time.monotonic() + wait
     # a deploy's shutdown signal ends the wait (web_roles.long_poll_should_end): the runner asks the new container
@@ -2768,6 +2770,20 @@ async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, 
         out["meta"] = {"vocab": m["vocab"], "rows": {t: {k: r.get(k) for k in bc.CATEGORIES if r.get(k)}
                                                      for t, r in (m["rows"] or {}).items()}}
     return out
+
+
+@router.get("/api/breadth-monitor/custom/internal/index-members")
+def get_breadth_custom_internal_index_members(_auth: None = Depends(require_push_secret)):
+    """Today's index members and every recorded change, for the runner's past days. PUSH_SECRET-gated."""
+    from api.services import index_history
+    return {"ok": True, "indexes": index_history.payload()}
+
+
+@router.get("/api/breadth-monitor/custom/internal/house")
+def get_breadth_custom_internal_house(_auth: None = Depends(require_push_secret)):
+    """The site's own columns and the last session each holds, for the runner to carry on. PUSH_SECRET-gated."""
+    from api.services import breadth_house
+    return {"ok": True, "rules": breadth_house.held()}
 
 
 def _scan_for_runner(w: dict) -> "dict | None":

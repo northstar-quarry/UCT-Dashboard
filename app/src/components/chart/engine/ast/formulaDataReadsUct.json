@@ -2406,6 +2406,61 @@
       "placement": "next-session"
     },
     {
+      "ticker": "DOW:A100",
+      "family": "mi_breadth",
+      "field": "DOW:A100",
+      "period": null,
+      "venue": "bars",
+      "words": "Dow · % of Stocks Above 100-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "DOW:A150",
+      "family": "mi_breadth",
+      "field": "DOW:A150",
+      "period": null,
+      "venue": "bars",
+      "words": "Dow · % of Stocks Above 150-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "DOW:A20",
+      "family": "mi_breadth",
+      "field": "DOW:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "Dow · % of Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "DOW:A200",
+      "family": "mi_breadth",
+      "field": "DOW:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "Dow · % of Stocks Above 200-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "DOW:A50",
+      "family": "mi_breadth",
+      "field": "DOW:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "Dow · % of Stocks Above 50-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "ECON:USCORECPINSA",
       "family": "econ",
       "field": "ECON:USCORECPINSA",
@@ -4318,6 +4373,17 @@
       ]
     },
     {
+      "ticker": "NASDAQ:DVOL",
+      "family": "mi_breadth",
+      "field": "NASDAQ:DVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Down Volume (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NASDAQ:HLI",
       "family": "mi_breadth",
       "field": "NASDAQ:HLI",
@@ -4538,6 +4604,17 @@
       ]
     },
     {
+      "ticker": "NASDAQ:TVOL",
+      "family": "mi_breadth",
+      "field": "NASDAQ:TVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Total Volume (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NASDAQ:U20W",
       "family": "breadth_library",
       "field": "up_20pct_5d",
@@ -4632,6 +4709,72 @@
       "period": null,
       "venue": "bars",
       "words": "Up/Down Volume Ratio over NASDAQ (Nasdaq: Nasdaq-listed operating equity, point-in-time (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-volume issues ÷ down-volume issues for the session)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NASDAQ:UVOL",
+      "family": "mi_breadth",
+      "field": "NASDAQ:UVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq · Up Volume (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NDX:A100",
+      "family": "mi_breadth",
+      "field": "NDX:A100",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 · % of Stocks Above 100-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NDX:A150",
+      "family": "mi_breadth",
+      "field": "NDX:A150",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 · % of Stocks Above 150-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NDX:A20",
+      "family": "mi_breadth",
+      "field": "NDX:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 · % of Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NDX:A200",
+      "family": "mi_breadth",
+      "field": "NDX:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 · % of Stocks Above 200-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NDX:A50",
+      "family": "mi_breadth",
+      "field": "NDX:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "Nasdaq-100 · % of Stocks Above 50-Day MA (UCT's own exchange breadth calculation)",
       "charts": [
         "D"
       ]
@@ -4857,6 +5000,17 @@
       ]
     },
     {
+      "ticker": "NYSE:DVOL",
+      "family": "mi_breadth",
+      "field": "NYSE:DVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Down Volume (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NYSE:HLI",
       "family": "mi_breadth",
       "field": "NYSE:HLI",
@@ -5077,6 +5231,17 @@
       ]
     },
     {
+      "ticker": "NYSE:TVOL",
+      "family": "mi_breadth",
+      "field": "NYSE:TVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Total Volume (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "NYSE:U20W",
       "family": "breadth_library",
       "field": "up_20pct_5d",
@@ -5171,6 +5336,17 @@
       "period": null,
       "venue": "bars",
       "words": "Up/Down Volume Ratio over NYSE (NYSE: NYSE-listed operating equity, point-in-time, excluding NYSE American, Arca and Cboe (Exchange Breadth V1). Not the vendor all-issues composite. Each session's value is measured over that session's own members, never today's list run back over the past; the number: Up-volume issues ÷ down-volume issues for the session)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "NYSE:UVOL",
+      "family": "mi_breadth",
+      "field": "NYSE:UVOL",
+      "period": null,
+      "venue": "bars",
+      "words": "NYSE · Up Volume (UCT's own exchange breadth calculation)",
       "charts": [
         "D"
       ]
@@ -5770,6 +5946,61 @@
         "W"
       ],
       "release": "week"
+    },
+    {
+      "ticker": "SP500:A100",
+      "family": "mi_breadth",
+      "field": "SP500:A100",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Stocks Above 100-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:A150",
+      "family": "mi_breadth",
+      "field": "SP500:A150",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Stocks Above 150-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:A20",
+      "family": "mi_breadth",
+      "field": "SP500:A20",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Stocks Above 20-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:A200",
+      "family": "mi_breadth",
+      "field": "SP500:A200",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Stocks Above 200-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SP500:A50",
+      "family": "mi_breadth",
+      "field": "SP500:A50",
+      "period": null,
+      "venue": "bars",
+      "words": "S&P 500 · % of Stocks Above 50-Day MA (UCT's own exchange breadth calculation)",
+      "charts": [
+        "D"
+      ]
     },
     {
       "ticker": "THEME:A20",

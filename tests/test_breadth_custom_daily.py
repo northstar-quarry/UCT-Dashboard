@@ -32,6 +32,8 @@ def _market(seed=11):
 
 
 RULES = {
+    "up_volume": {"measure": "sum", "of": {"field": "volume"},
+                  "when": {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}},
     "above_50": {"measure": "pct", "when": {"cmp": [{"field": "price"}, ">", {"field": "sma_50"}]}},
     "up4": {"measure": "count", "when": {"cmp": [{"change_pct": ["prev_close", "price"]}, ">=", {"num": 4}]}},
     "new_hi": {"measure": "count", "when": {"cmp": [{"field": "day_high"}, ">=", {"field": "high_52w"}]}},

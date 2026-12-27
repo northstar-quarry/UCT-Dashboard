@@ -63,7 +63,8 @@ describe('the other lists', () => {
     expect(asked(volumeUrl(null, ['EUO']))).toEqual({ symbols: 'EUO', sort: 'ratio', order: 'desc' })
   })
   test('IV rank has one kind of row for both answers', () => {
-    expect([rankUrl(null), rankUrl(null, ['A', 'B'])]).toEqual(['/api/options-screener/iv-rank', '/api/options-screener/iv-percentile?symbols=A%2CB'])
+    expect([rankUrl(null), rankUrl({ floor: 0 }), rankUrl({ floor: 1000 }), rankUrl({ floor: 7 }), rankUrl(null, ['A', 'B'])]).toEqual(['/api/options-screener/iv-rank?min_open_interest=25000',
+      '/api/options-screener/iv-rank', '/api/options-screener/iv-rank?min_open_interest=1000', '/api/options-screener/iv-rank?min_open_interest=25000', '/api/options-screener/iv-percentile?symbols=A%2CB'])
     const data = { high: [{ symbol: 'A', atm_iv: 2, iv_rank: 100 }], low: [{ symbol: 'B', atm_iv: 0.1, iv_rank: 0 }], ranked: [{ underlying: 'C', atm_iv: 1, iv_rank: 40 }] }
     expect([rankRows(data, null), rankRows(data, { end: 'low' }), rankRows(data, null, true)].map(rows => rows.map(r => r.underlying))).toEqual([['A'], ['B'], ['C']])
     expect([placeIn({ iv: 0.5, low: 0.25, high: 0.75 }), placeIn({ iv: 9, low: 0, high: 1 }), placeIn({ iv: 1, low: 1, high: 1 })]).toEqual([0.5, 1, null])
@@ -90,13 +91,13 @@ test('a narrow list gives up whole columns, never the one it is sorted by', () =
 describe('what a widget is set to', () => {
   test('is only what it knows', () => {
     expect(cleanOptions(CONTRACTS, { of: 'named', stocks: ['nvda'], set: 'nope', rules: { type: 'call', x: 1 }, sort: { key: 'ask', dir: 'up' }, sym: 'A' })).toEqual({ of: 'named', stocks: ['NVDA'], rules: { type: 'call' }, sort: { key: 'ask', dir: 'desc' } })
-    expect([cleanOptions(VOLUME, { floor: 3, of: 'list' }), cleanOptions(IV_RANK, { end: 'low', by: 'contracts' }), cleanOptions(INTEREST, { by: 'contracts', side: 'put', end: 'low' }), cleanOptions(CONTRACT, { of: 'stock' }), cleanOptions(RESULTS, { of: 'list' })]).toEqual(
-      [{ of: 'list' }, { end: 'low' }, { by: 'contracts', side: 'put' }, {}, {}])
+    expect([cleanOptions(VOLUME, { floor: 3, of: 'list' }), cleanOptions(IV_RANK, { end: 'low', by: 'contracts', floor: 1000 }), cleanOptions(IV_RANK, { floor: 3 }), cleanOptions(INTEREST, { by: 'contracts', side: 'put', end: 'low' }), cleanOptions(CONTRACT, { of: 'stock' }), cleanOptions(RESULTS, { of: 'list' })]).toEqual(
+      [{ of: 'list' }, { end: 'low', floor: 1000 }, {}, { by: 'contracts', side: 'put' }, {}, {}])
   })
   test('is said in a line', () => {
     expect(sayOptions(CONTRACTS, { of: 'stock', rules: { type: 'call', dte_max: 45 }, sort: { key: 'ask', dir: 'asc' } }, 'NVDA')).toBe('NVDA · calls · 45 days or less · by ask, lowest first')
-    expect([sayOptions(CONTRACTS, {}), sayOptions(VOLUME, {}), sayOptions(IV_RANK, { end: 'low' }), sayOptions(INTEREST, { by: 'contracts', side: 'put' }), sayOptions(CONTRACTS, { of: 'list', set: 'deep_calls' }, null, 'Leaders'), sayOptions(CONTRACT, {}, 'TSLA')]).toEqual(
-      ['Every stock · High IV, short premium', 'Every stock · at least 5,000 contracts', 'Every stock · lowest in their range', 'Every stock · by contract · puts', 'Leaders · Calls that move like stock', 'TSLA, and any contract you select'])
+    expect([sayOptions(CONTRACTS, {}), sayOptions(VOLUME, {}), sayOptions(IV_RANK, { end: 'low' }), sayOptions(IV_RANK, { floor: 0 }), sayOptions(INTEREST, { by: 'contracts', side: 'put' }), sayOptions(CONTRACTS, { of: 'list', set: 'deep_calls' }, null, 'Leaders'), sayOptions(CONTRACT, {}, 'TSLA')]).toEqual(
+      ['Every stock · High IV, short premium', 'Every stock · at least 5,000 contracts', 'Every stock · lowest in their range · at least 25,000 contracts open', 'Every stock · highest in their range', 'Every stock · by contract · puts', 'Leaders · Calls that move like stock', 'TSLA, and any contract you select'])
   })
 })
 

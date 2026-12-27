@@ -117,7 +117,10 @@ export const callShare = r => (r.call_volume + r.put_volume > 0 ? r.call_volume 
 export const HIGH = 'high', LOW = 'low'
 export const endOf = opts => (opts?.end === LOW ? LOW : HIGH)
 export const RANK_SORTS = Object.freeze(['iv_rank', 'iv', 'open_interest', 'underlying'])
-export const rankUrl = (opts, symbols = null) => (symbols ? `${API}/iv-percentile${query({ symbols: symbols.join(',') })}` : `${API}/iv-rank`)
+/** Contracts open. Below this the top of the list is small names with nothing to trade near their price. */
+export const RANK_FLOOR = 25000
+export const rankFloorOf = opts => (FLOORS.includes(opts?.floor) ? opts.floor : RANK_FLOOR)
+export const rankUrl = (opts, symbols = null) => (symbols ? `${API}/iv-percentile${query({ symbols: symbols.join(',') })}` : `${API}/iv-rank${query({ min_open_interest: rankFloorOf(opts) || null })}`)
 /** Both answers as one kind of row. The market's come in the order the server ranked them. */
 export function rankRows(data, opts, own) {
   const rows = (own ? data?.ranked : data?.[endOf(opts)]) || []
@@ -175,7 +178,7 @@ export function cleanOptions(type, opts) {
     if (CONTRACT_SORTS.includes(opts.sort?.key)) out.sort = contractSort(opts)
   }
   if (type === VOLUME) { if (FLOORS.includes(opts.floor)) out.floor = opts.floor; if (VOLUME_SORTS.includes(opts.sort?.key)) out.sort = volumeSort(opts) }
-  if (type === IV_RANK) { if (opts.end === LOW) out.end = LOW; if (RANK_SORTS.includes(opts.sort?.key)) out.sort = sortOf(opts, RANK_SORTS, 'iv_rank') }
+  if (type === IV_RANK) { if (opts.end === LOW) out.end = LOW; if (FLOORS.includes(opts.floor)) out.floor = opts.floor; if (RANK_SORTS.includes(opts.sort?.key)) out.sort = sortOf(opts, RANK_SORTS, 'iv_rank') }
   if (type === INTEREST) { if (byOf(opts) === 'contracts') out.by = 'contracts'; if (sideAsked(opts) !== 'any') out.side = opts.side; if (INTEREST_SORTS.includes(opts.sort?.key)) out.sort = sortOf(opts, INTEREST_SORTS, 'change') }
   return type === CONTRACT ? {} : out
 }
@@ -192,6 +195,7 @@ export function sayOptions(type, opts, stock = null, list = null) {
   return [whose, ...(now ? (now.own ? sayRules(now.rules) : [now.set.label]) : []),
     type === VOLUME && of === EVERY && floorOf(opts) ? `at least ${count(floorOf(opts))} contracts` : null,
     type === IV_RANK && of === EVERY ? (endOf(opts) === LOW ? 'lowest in their range' : 'highest in their range') : null,
+    type === IV_RANK && of === EVERY && rankFloorOf(opts) ? `at least ${count(rankFloorOf(opts))} contracts open` : null,
     type === INTEREST ? (of !== STOCK && byOf(opts) === 'contracts' ? 'by contract' : null) : null, type === INTEREST && sideAsked(opts) !== 'any' ? `${sideAsked(opts)}s` : null,
     saySort(opts?.sort)].filter(Boolean).join(' · ')
 }

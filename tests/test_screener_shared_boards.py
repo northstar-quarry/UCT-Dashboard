@@ -58,7 +58,7 @@ def test_of_an_options_list_the_ready_made_settings_travel_and_the_members_own_s
     own = {"stocks": [SECRET], "stock": SECRET, "rules": {"iv_min": 61}, "of": "named"}
     kept = {"screenOptList": {"of": "stock", "set": "deep_calls", "sort": {"key": "ask", "dir": "asc"}},
             "screenOptVolume": {"of": "list", "floor": 10000, "sort": {"key": "call_share", "dir": "desc"}},
-            "screenOptRank": {"end": "low", "sort": {"key": "iv", "dir": "asc"}},
+            "screenOptRank": {"end": "low", "floor": 1000, "sort": {"key": "iv", "dir": "asc"}},
             "screenOptInterest": {"of": "stock", "by": "contracts", "side": "put"}}
     for kind, opts in kept.items():
         assert sb.validate(board(w(kind, 0, 0, 24, 20, opts=opts)))["widgets"][0]["opts"] == opts

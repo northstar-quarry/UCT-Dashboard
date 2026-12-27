@@ -961,10 +961,14 @@ def _field(name: str, fr: np.ndarray, lv: np.ndarray, ctx: Ctx = _NO_CTX) -> np.
 #         | {"times": [name, k]}                          k times the field (volume vs its average)
 
 OPS = {">": np.greater, ">=": np.greater_equal, "<": np.less, "<=": np.less_equal}
-MEASURES = ("count", "pct", "net", "ratio", "median", "mean")
+MEASURES = ("count", "pct", "net", "ratio", "median", "mean", "sum")
 #: (owner 2026-12-06) a share or ratio can be weighted by market cap or by today's volume
 WEIGHTS = ("market_cap", "volume")
 STATS = ("median", "mean")
+#: (owner 2026-12-26, breadth for scripts) every measure that reads a field `of` the stocks: the two above and the total
+#: ("the volume of the NYSE stocks that rose"). A total reads the day's volume only: adding up prices says nothing.
+OF_STATS = STATS + ("sum",)
+SUM_FIELDS = ("volume",)
 MAX_CONDS = 8
 #: (owner 2026-12-09: "top-performing theme on the day … the column would list which theme") a column whose answer is
 #: a NAME: the top / bottom sector, industry, theme or stock by a score, each session.
@@ -1147,7 +1151,7 @@ def validate(rule) -> dict:
         raise RuleError("a rule must be an object")
     measure = rule.get("measure", "count")
     if measure not in MEASURES + PICKS + ("formula", "groups"):
-        raise RuleError("measure is count, pct, net, ratio, median, mean, top, bottom, groups or formula")
+        raise RuleError("measure is count, pct, net, ratio, median, mean, sum, top, bottom, groups or formula")
     universe = rule.get("universe") or "uct"
     if universe not in UNIVERSES:
         raise RuleError(f"universe is one of {', '.join(UNIVERSES)}")
@@ -1183,9 +1187,11 @@ def validate(rule) -> dict:
         if rule.get("better") in BETTER:
             out["better"] = rule["better"]
         return out
-    if measure in STATS:
+    if measure in OF_STATS:
         # (owner 2026-12-06) "the median stock's % change": `of` the term, optionally only where `when`
         out = {"measure": measure, "of": _check_term(rule.get("of"))}
+        if measure == "sum" and out["of"] not in [{"field": f} for f in SUM_FIELDS]:
+            raise RuleError("a sum adds up today's volume")
         if rule.get("when") is not None:
             out["when"] = _check_cond(rule["when"], budget)
     else:
@@ -1563,7 +1569,7 @@ def better_of(rule: dict) -> str:
     if rule.get("measure") == "formula":            # (owner 2026-12-10) read off what its parts mean
         from api.services import breadth_custom_shade as bcsh
         return "lower" if bcsh.shade_of(rule)["tone"] == "lower" else "higher"
-    if rule.get("measure") in ("net", "ratio") or rule.get("measure") in STATS + PICKS + ("groups",) or not rule.get("when"):
+    if rule.get("measure") in ("net", "ratio") or rule.get("measure") in OF_STATS + PICKS + ("groups",) or not rule.get("when"):
         return "higher"
     return "lower" if _lean(rule["when"]) < 0 else "higher"
 
@@ -1881,10 +1887,12 @@ def _measure(rule: dict, fr, lv, ctx: Ctx, have: np.ndarray, hit=None, minus=Non
     """The rule's value over the stocks `have` (the population, or one bar of a split card)."""
     of = int(have.sum())
     m = rule["measure"]
-    if m in STATS:
+    if m in OF_STATS:
         sel = have & _mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
         vals = np.broadcast_to(_term(rule["of"], fr, lv, ctx), (fr.shape[1],)).astype(np.float64)
         v = vals[sel & ~np.isnan(vals)]
+        if m == "sum":                       # no stock met it: a total of 0, which is what the exchange prints
+            return {"value": float(round(float(v.sum()))) if of else None, "count": int(v.size), "of": of}
         value = round(float(np.median(v) if m == "median" else v.mean()), 2) if v.size else None
         return {"value": value, "count": int(v.size), "of": of}
     if hit is None:
@@ -2067,7 +2075,7 @@ def _split(rule: dict, fr, lv, ctx: Ctx, vocab: dict, cat: str) -> dict:
     """{name: {"value", "count", "of"}} per category: every measure, each bar out of its own stocks. The masks are
     computed once over the whole population (a rank or group stat reads the whole population, not one bar)."""
     have = _population(rule, fr, lv, ctx)
-    hit = _mask(rule["when"], fr, lv, ctx) if rule.get("when") and rule["measure"] not in STATS else None
+    hit = _mask(rule["when"], fr, lv, ctx) if rule.get("when") and rule["measure"] not in OF_STATS else None
     minus = _mask(rule["minus"], fr, lv, ctx) if rule.get("minus") else None
     codes = lv[_LI[f"{cat}_code"]]
     out = {}
@@ -2412,8 +2420,8 @@ def _readback(rule: dict) -> str:
         where = f"on your list “{w.get('name') or 'list'}”" if "list" in w else f"in your scan “{w.get('name') or 'scan'}”"
         pop = f"{pop} {where}"
     m = rule["measure"]
-    if m in STATS:
-        what = f"the {m} of {_say_term(rule['of'])} across {pop}"
+    if m in OF_STATS:
+        what = f"the {'total' if m == 'sum' else m} of {_say_term(rule['of'])} across {pop}"
         if rule.get("among"):
             what += f" where {_say_cond(rule['among'])}"
         return f"Each minute, {what}{f', counting only stocks where {when}' if when else ''}."
@@ -2589,7 +2597,8 @@ Grammar:
            "weight": "market_cap"|"volume" (pct / ratio only, optional), "by": "sector"|"industry"|"theme" (optional)}
     M: count = number of stocks; pct = % of stocks; net = `when` minus `minus`; ratio = `when` divided by `minus`
        (with weight volume: up volume / down volume); median / mean = the median / average of `of` across the stocks
-       (`when` optional: only those stocks). pct with a weight = the share of market cap / volume in stocks meeting it.
+       (`when` optional: only those stocks); sum = today's volume added up across the stocks, `of` = {"field":"volume"}
+       ("up volume on the NYSE": sum, universe nyse, when price > prev_close). pct with a weight = the share of market cap / volume in stocks meeting it.
     U: set it ONLY when the trader names one: "us" (U.S. stocks), "nyse", "nasdaq", "sp500" (S&P 500), "ndx"
        (Nasdaq-100), "dow", "r2k" (Russell 2000). Otherwise leave it out.
     among: narrows the stocks first (a sector, a market-cap band); pct, median, ranks are then out of those stocks.
