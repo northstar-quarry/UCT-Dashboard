@@ -88,6 +88,7 @@ import styles from './TerminalShell.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
 import { useAgentApp } from '../../agent/agentApp'
 import { sayToAgent } from '../../agent/sayQueue'
+import { handTable, setTableOpener } from '../../agent/tableSlot'
 import { useTerminalAgentHost } from './terminalAgentHost'
 import { sendQuestion } from './askQueue'
 
@@ -1910,6 +1911,14 @@ export default function TerminalShell() {
     const r = plain(text)
     return runTyped(r?.kind === 'tool' ? r.command : r?.kind === 'ask' ? `ASK ${r.question}` : text)
   }, [plain, runTyped])
+  // "Open as a table" on a screen UCT Agent ran: the TABLE command, beside what is on the board and never over it. A phone's Agent covers the page, so it closes.
+  const openTableRef = useRef(null)
+  openTableRef.current = ({ id, spec }) => {
+    if (spec) handTable(spec)
+    runTyped(id ? `TABLE ${id}` : 'TABLE', { next: true })
+    if (isPhone) openAgent?.(false)
+  }
+  useEffect(() => (popoutToken ? undefined : setTableOpener((at) => openTableRef.current?.(at))), [popoutToken])
   /** Open a board another member shared, through the one path every board takes. It is on this member's own stock, and nothing is saved
    *  until they press "Save to my boards". Returns whether it opened. */
   const openShared = useCallback((item) => {
