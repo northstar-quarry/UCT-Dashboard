@@ -15,7 +15,7 @@ import ScreenerWorkspace from '../ScreenerWorkspace'
 import { AuthContext } from '../../../../context/AuthContext'
 import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
-import { installFetch, net, pin, resetNet } from '../../focus/__tests__/rsHarness'
+import { META, installFetch, net, pin, resetNet, scanBodies } from '../../focus/__tests__/rsHarness'
 import { LEADERS, RS_ROWS } from '../../focus/__tests__/rsScreensFixture'
 import useMarketNote, { MARKET_READ_KEY } from '../marketNote'
 import { WORKSPACE_PREF, cleanState, freshState } from '../boardModel'
@@ -63,7 +63,53 @@ describe('above the first stock', () => {
     wide = 340
     open()
     await first()
-    expect(list()).toContainElement(await screen.findByRole('button', { name: '2 dropped' }))
+    const among = await screen.findByRole('button', { name: '2 dropped' })
+    expect(within(list()).getByRole('button', { name: /^Filters/ }).parentElement).toContainElement(among)
+  })
+  // The board opened on another screen than the strongest stocks.
+  const onScreen = screenOf => {
+    net.starters = [screenOf]
+    net.prefs = { [WORKSPACE_PREF]: net.prefs[WORKSPACE_PREF].split(JSON.stringify(LEADERS.spec)).join(JSON.stringify(screenOf.spec)).replaceAll(LEADERS.id, screenOf.id).replaceAll(LEADERS.name, screenOf.name) }
+  }
+  test('a screen for one pattern is headed by its buy point when the server says the pattern has one', async () => {
+    const flat = value => ({ key: 'base_structure', label: 'Base Structure', category: 'pattern', type: 'enum', presets: [{ label: 'Flat Base', op: 'contains', value: ',flat-base,', ...value }] })
+    onScreen({ id: 'starter_flat', name: 'Flat Base', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'base_structure', op: 'contains', value: ',flat-base,' }] } })
+    net.meta = { ...META, filters: [...META.filters, flat({ pivot: true })] }
+    const { unmount } = open()
+    await first()
+    expect(await within(list()).findByText('Buy point')).toBeInTheDocument()
+    unmount()
+    net.meta = { ...META, filters: [...META.filters, flat({})] }
+    open()
+    await first()
+    expect(within(list()).queryByText('Buy point')).toBeNull()
+  })
+  test('the number a ranked screen goes by is asked for, so Why it is here can show it', async () => {
+    onScreen({ id: 'starter_ranked', name: 'Ranked', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }], rank: { criteria: [{ key: 'uct_composite', weight: 1, dir: 'desc' }], top_n: 50 } } })
+    open()
+    await first()
+    expect(scanBodies().some(b => b.columns?.includes('uct_composite'))).toBe(true)
+  })
+  test('a plain list with a long name says it under the stocks, never among the controls', async () => {
+    const PLAIN = { id: 'starter_long', name: 'A rather long name for a ready-made screen', group: 'Leaders', description: 'x', spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] } }
+    onScreen(PLAIN)
+    wide = 430
+    open()
+    await first()
+    const dropped = await screen.findByRole('button', { name: '2 dropped' })
+    const bar = within(list()).getByRole('button', { name: /^Filters/ }).parentElement
+    expect(list()).toContainElement(dropped)
+    expect(bar).not.toContainElement(dropped)
+    expect(bar.compareDocumentPosition(dropped) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(dropped.compareDocumentPosition(await screen.findByTestId(`focus-row-${RS_ROWS.at(-1).ticker}`)) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  })
+  test('a live screen has no count yet: its name keeps the room, and the data note under the list says when they come', async () => {
+    net.diff = { state: 'live_screen' }
+    open()
+    await first()
+    expect(screen.queryByText(/New markers follow/)).toBeNull()
+    fireEvent.click(within(list()).getByRole('button', { name: /close|data|live/i, expanded: false }))
+    expect(await screen.findByText('New and dropped names are counted after the overnight build.')).toBeInTheDocument()
   })
   test('the market sentence is read once: then a button at the foot says it again', async () => {
     const { unmount } = open()

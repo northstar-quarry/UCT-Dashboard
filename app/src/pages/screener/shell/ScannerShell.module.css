@@ -448,6 +448,7 @@
   /* B10: the member's saved-view tabs sit in the same row; their 30 px box and the 23 px
      delete were the row's two finger misses. */
   .presetTab { min-height: var(--tap-min, 44px); }
+  .presetChip, .presetManageBtn { min-height: var(--tap-min, 44px); }
   .presetDel { min-width: var(--tap-min, 44px); }
   /* Sortable column-header buttons in the tablet-width desktop-style grid
      (phone shows ResultCards instead, so this only reaches tablet). */
