@@ -185,3 +185,25 @@ describe('CAP follows the member\'s theme and is accessible', () => {
     await expectNoAxeViolations(failed.container)
   })
 })
+
+describe('a company this history has no recent value for', () => {
+  const OLD = { ...LATEST, date: '2031-01-10', screener: { market_cap: 1.8e12, as_of: '2033-05-02' } }
+  it("shows the Screener's figure for now, says so, and says where the history stops", async () => {
+    serve({ latest: OLD })
+    renderPanel()
+    const said = (await screen.findByTestId('terminal-cap-now')).textContent
+    expect(said).toContain('$1.8')
+    expect(said).toMatch(/Screener's figure.*stops on/)
+    expect(screen.queryByTestId('terminal-cap-headline')).toBeNull()
+  })
+  it('shows it above a history with no value at all, and not at all when none is sent', async () => {
+    serve({ series: { ...SERIES, points: [] }, latest: { ...OLD, company_market_cap: null, date: '2031-01-10' } })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-cap-now')).textContent).toContain('has no value yet')
+    cleanup()
+    serve()
+    renderPanel()
+    await screen.findByTestId('terminal-cap-headline')
+    expect(screen.queryByTestId('terminal-cap-now')).toBeNull()
+  })
+})
