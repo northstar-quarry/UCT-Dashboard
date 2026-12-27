@@ -1013,7 +1013,34 @@
  *  good; `x := ta.change(x)` was blank in the run; two running values that read each other's past could take one's for the other's.
  *  ⚰️ Two that read each other through a function never finished building.
  */
-export const SCRIPT_ENGINE_VERSION = 156
+/** 157 = THE BUILT-INS OVER VALUES THAT ARE NOT PRICES, as TradingView draws them (`hist-check-680` in version 5, `-681` in version 6: 34 plots each on
+ *  694 days, by the page and by the run). A count or a held price (`ta.barssince(up)`, `ta.valuewhen(up, close, 0)`) handed straight to `ta.cci`,
+ *  `ta.percentrank`, `ta.cog`, `ta.swma`, `ta.tsi`, `ta.cmo`, `ta.range`, `ta.bbw`, `ta.correlation` or `ta.percentile_nearest_rank` is drawn in the
+ *  bar-by-bar run, which refused it while the same count under a name was drawn; `ta.highestbars` and `ta.lowestbars` of one name the newest of a tie
+ *  there too. `ta.correlation` with a series that does not vary in its window is 0, not blank. `ta.range` over a source with days missing starts once it
+ *  has its `length` values. `ta.cci` of a window whose values are all the same keeps its last answer: it was blank, or a made-up 66.67 where the mean
+ *  rounds. Not on a screen, which has no history to keep an answer from.
+ *  ⚰️ A LINE THAT DECLARES ITS OWN `g` AND READS THE SCRIPT'S (`g = close`, then `g = nz(g[1]) + 1` in a function or an `if`) read the new variable's own
+ *  past, so it counted the bars where TradingView adds 1 to yesterday's close, on every day and with no word (`hist-check-682`, `-683`; from version 5,
+ *  `pineShadows.js`). Several of them in one script also took seconds to build.
+ *  ⚰️ A SCRIPT WITH NO VERSION LINE IS VERSION 1 (`hist-check-684`): `time("D")` was seconds, a thousandth of the number, a pivot was drawn before the
+ *  bars that confirm it, and `valuewhen` was refused by argument order.
+ *  ⭐⭐ `time` AND `time_close` OF A WEEK OR LONGER WITH A SESSION (`time("W", "0930-1600")`), on daily and intraday charts, days and midnight-crossing
+ *  sessions included; any number of days, weeks or months (`time("4M")`, `timeframe.change("5W")`) on a daily chart; and the timeframe or the session
+ *  held by a record or handed to a function that changes it from bar to bar. All were refused (`hist-check-685` to `-688`, 78 plots). */
+/** 158 = STRATEGIES AS TRADINGVIEW RUNS THEM, read over 160 scripts of our own (`hist-check-691` to `-851`, NYSE:RDDT 1D from its listing, every plot on
+ *  694 days; 282 captures match TradingView's own trade report, 117 before). The rules, one by one: `docs/pine/strategy-broker-spec.md`, "Engine 158".
+ *  Rail: engine158Strategy.test.js; faults: engine158-strategy.json.
+ *  ⚰️ A WAITING ENTRY WAS SIZED, AND ITS FUNDS ASKED, WHERE IT FILLED: TradingView settles both at the call. A breakout above and below the bar had the
+ *  wrong size on its second side, and at 100% of the equity a second order TradingView never places was filled.
+ *  ⚰️ A TRAILING STOP CALLED WITH ITS ENTRY read the close of the day it was bought on, hours before that close.
+ *  ⚰️ THE EXITS OF A TRADE A REFUSED REVERSAL LEFT OPEN went on filling (TradingView drops them until they are called again), and an order called again took
+ *  what the one before it had left over.
+ *  ⭐⭐ SERVED, refused before: `strategy.risk` limits of every kind; a stop beside a trailing stop; levels that are blank; percent and cash sizes with fees and
+ *  slippage; a fee per order; margin calls over several trades, at any margin, beside exits; sizes above 100% and of nothing; parts of several trades;
+ *  `strategy.order` with a fee; orders on the bar's close with parts; several orders at one open; an entry with a stop and a limit; `close_entries_rule = "ANY"`;
+ *  limits that wait for ticks past their level; closes at once; a script run again on its own fills; a function that ends in an order. */
+export const SCRIPT_ENGINE_VERSION = 158
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -22,6 +22,9 @@ YES = lambda sym, tf: True
 @pytest.fixture(autouse=True)
 def _depth(monkeypatch):
     monkeypatch.setenv("FFSEED_ETH_DEPTH", "600")
+    # these fixtures' sessions (2026-10 / 11) are older than the default junk floor (2026-12-11): every test but THE JUNK
+    # FLOOR's own runs with none, as the packs were built before it; those set theirs
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "0")
 
 
 def _days(n):
@@ -349,7 +352,7 @@ def test_clean_child_processes_build_the_very_packs_this_process_does(monkeypatc
         bars_sqlite._drop_local_conn()
     assert set(here[1]) == set(eth.ETH_TFS) and here[0]["tfs"]["5"]["symbols"] == 2 and here[0]["tfs"]["15"]["symbols"] == 3
     assert theirs[1] == here[1]
-    assert theirs[0]["counts"] == {"not_reached": 0, "error": 0, "inexact": 0}
+    assert theirs[0]["counts"] == {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0}
 
 
 def test_a_child_that_dies_costs_its_symbols_only(monkeypatch, tmp_path):
@@ -812,3 +815,181 @@ def test_prune_drops_an_old_builds_ext_packs_with_it(r2x, monkeypatch):
     assert eth.prune("20261103T0100Z") == ["20261101T0100Z"]
     assert not any(k.startswith("ffseed/eth/20261101T0100Z/") for k in store)
     assert "ffseed/eth/20261102T0100Z/ext/5.ffs" in store
+
+
+# ---- THE JUNK FLOOR (2026-12-26): no extended-hours row of a session older than FFSEED_ETH_FLOOR -------------------------
+# The worker's store still holds the fallback vendor's ETH bars (volume 0, prices never printed) from ~June to 2026-12-09.
+# The e / y packs are read from it, the regular-hours main / x packs are not affected by this floor.
+
+JUNK_H = 999.0
+
+
+def _junked(t, floor):
+    """`t` with every row of a session before `floor` made junk: the fallback vendor's shape (v 0, a high never printed)."""
+    fy = int(floor.strftime("%Y%m%d"))
+    out = {}
+    for k, rows in t.items():
+        tf = k[1]
+        out[k] = [(r[0], r[1], JUNK_H, r[3], r[4], 0) if ffseed.session_ymd_of({"t": r[0]}, tf) < fy else r for r in rows]
+    return out
+
+
+def _sessions(rows, tf):
+    return {ffseed.session_ymd_of(b, tf) for b in rows}
+
+
+def _good_after(t, sym, tf, floor, n):
+    fy = int(floor.strftime("%Y%m%d"))
+    return [dict(zip("tohlcv", r)) for r in t[(sym, tf)] if ffseed.session_ymd_of({"t": r[0]}, tf) >= fy][-n:]
+
+
+def _rows_of(data, sym="AAA"):
+    return [{k: (b[k] if k == "t" else float(b[k])) for k in "tohlcv"} for b in fmt.read_served(data, sym)]
+
+
+def _plain(rows):
+    return [{k: (b[k] if k == "t" else float(b[k])) for k in "tohlcv"} for b in rows]
+
+
+def _check_floor(packs, t, floor, syms=("AAA",)):
+    """Every pack row of every symbol is of a session on or after `floor`, none is junk, and every good row the depth
+    allows is there (nothing real dropped)."""
+    fy = int(floor.strftime("%Y%m%d"))
+    for tf, data in packs.items():
+        for sym in syms:
+            got = _rows_of(data, sym)
+            assert got, (tf, sym)
+            assert min(_sessions(got, tf)) >= fy, f"{tf} {sym}: a row before the floor"
+            assert all(b["h"] != JUNK_H and b["v"] > 0 for b in got), f"{tf} {sym}: a junk row"
+            if tf == "60":
+                fifteens = _good_after(t, sym, "15", floor, 2400)
+                assert got == _plain(eth.eth_hours(fifteens, True))[-600:], f"{sym}: the 60m is the floored 15m's hours"
+            else:
+                assert got == _plain(_good_after(t, sym, tf, floor, 600)), f"{tf} {sym}: every good row kept"
+
+
+def test_the_junk_floor_default_is_the_first_session_after_the_fallback_vendor_and_reads_its_variable(monkeypatch):
+    monkeypatch.delenv("FFSEED_ETH_FLOOR")
+    assert eth.junk_floor() == date(2026, 12, 11) == date.fromisoformat(eth.ETH_FLOOR_DEFAULT)
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "2026-12-14")
+    assert eth.junk_floor() == date(2026, 12, 14)
+    for off in ("0", "off", "", " none "):
+        monkeypatch.setenv("FFSEED_ETH_FLOOR", off)
+        assert eth.junk_floor() is None, off
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "Dec 11")
+    assert eth.junk_floor() == date(2026, 12, 11), "malformed: the default, never no floor by accident"
+
+
+@pytest.mark.parametrize("back", [12, 5])
+def test_the_e_packs_hold_only_rows_at_or_after_the_junk_floor(back, monkeypatch):
+    floor = _days(45)[-back]
+    t = _junked(_store(), floor)
+    assert any(r[5] == 0 for rows in t.values() for r in rows), "NON-VACUITY: junk before the floor"
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "0")
+    _m, raw = _build(_fake_read(t))
+    assert any(b["h"] == JUNK_H for b in _rows_of(raw["60"])), "NON-VACUITY: with no floor the e60 holds the junk"
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", floor.isoformat())
+    m, packs = _build(_fake_read(t))
+    assert set(packs) == {"1", "5", "15", "30", "60"}
+    _check_floor(packs, t, floor)
+    assert m["junk_floor"] == floor.isoformat()
+    cut = {tf for tf in packs if len(_rows_of(packs[tf])) < len(_rows_of(raw[tf]))}
+    assert cut == ({"30", "60"} if back == 12 else {"15", "30", "60"}), cut
+    assert m["counts"]["floored"] == len(cut)
+    # a timeframe the floor did not reach is byte for byte what it was
+    for tf in set(packs) - cut:
+        assert _rows_of(packs[tf]) == _rows_of(raw[tf]), tf
+
+
+def test_a_copy_the_floor_cut_claims_no_series_from_and_one_that_starts_after_it_still_does(monkeypatch):
+    """The client's whole-series mark (reducer `wholeFrom`) comes only from the pack's `series_from`: a cut copy must not
+    state one, or the lake would never join the older (clean) ETH depth below it."""
+    floor = _days(45)[-5]
+    t = _junked(_store(), floor)
+    for tf in ("5", "15", "30"):
+        t[("AAA", tf)] = t[("AAA", tf)][-500:]          # SHORT series: fewer rows than read, so "every stored row" by count
+    t |= {("NEW", tf): [r for r in rows if ffseed.session_ymd_of({"t": r[0]}, tf) >= int(floor.strftime("%Y%m%d"))]
+          for (s, tf), rows in _store().items()}
+    sf = lambda sym, tf, n: t[(sym, tf)][0][0]
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "0")
+    _m, before = _build(_fake_read(t), symbols=["AAA", "NEW"], series_from=sf)
+    assert "AAA" in fmt.read_trailer(before["30"]).get("series_from", {}), "NON-VACUITY: unfloored, the short copy states it"
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", floor.isoformat())
+    _m, packs = _build(_fake_read(t), symbols=["AAA", "NEW"], series_from=sf)
+    assert fmt.read_trailer(packs["5"])["series_from"]["AAA"] == t[("AAA", "5")][0][0], "a copy the floor did not reach: as before"
+    for tf in ("15", "30", "60"):
+        stated = fmt.read_trailer(packs[tf]).get("series_from", {})
+        assert "AAA" not in stated, f"{tf}: the floor cut it, it claims nothing"
+        assert stated.get("NEW") == t[("NEW", "15" if tf == "60" else tf)][0][0], f"{tf}: a series after the floor states its own"
+        assert min(_sessions(_rows_of(packs[tf], "AAA"), tf)) >= int(floor.strftime("%Y%m%d"))
+
+
+def test_a_1m_copy_the_floor_cut_claims_no_series_from_either(monkeypatch):
+    """Every series shorter than the depth (so each would state its `series_from`), the floor on the as-of session: the
+    1m too is cut (its earlier session goes) and claims nothing."""
+    monkeypatch.setenv("FFSEED_ETH_DEPTH", "2000")
+    t = _store()
+    sf = lambda sym, tf, n: t[(sym, tf)][0][0]
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "0")
+    _m, before = _build(_fake_read(t), series_from=sf)
+    assert "AAA" in fmt.read_trailer(before["1"]).get("series_from", {}), "NON-VACUITY: unfloored, the 1m states it"
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", ASOF.isoformat())
+    m, packs = _build(_fake_read(t), series_from=sf)
+    assert "1" in packs and _sessions(_rows_of(packs["1"]), "1") == {int(ASOF.strftime("%Y%m%d"))}
+    for tf in packs:
+        assert "series_from" not in fmt.read_trailer(packs[tf]), tf
+    assert m["counts"]["floored"] == 5
+
+
+def test_the_floor_sessions_first_hour_is_whole_even_when_its_first_quarter_is_not_on_the_hour(monkeypatch):
+    """The floor drops whole sessions, so the 60m's first hour (04:00) of the floor session is every quarter of it, even
+    when nothing traded 04:00-04:15 (a thin name): it is kept, as the lake and the server hold it."""
+    floor = _days(45)[-12]
+    t = _junked(_store(), floor)
+    t[("AAA", "15")] = [r for r in t[("AAA", "15")] if datetime.fromtimestamp(r[0], ET).strftime("%H:%M") != "04:00"
+                        or ffseed.session_ymd_of({"t": r[0]}, "15") != int(floor.strftime("%Y%m%d"))]
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", floor.isoformat())
+    _m, packs = _build(_fake_read(t))
+    first = _rows_of(packs["60"])[0]
+    assert datetime.fromtimestamp(first["t"], ET) == datetime(floor.year, floor.month, floor.day, 4, 0, tzinfo=ET)
+    assert first["v"] == 3 * 100 * 15, "the 04:00 hour of the floor session: its three quarters"
+
+
+def test_the_floor_is_read_in_each_child_from_the_environment(monkeypatch):
+    """The packs are read in clean children (`_children`), which call `read_part` with no floor argument: the env is it."""
+    floor = _days(45)[-5]
+    t = _junked(_store(), floor)
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", floor.isoformat())
+    part = eth.read_part(ASOF, ["AAA"], 600, 60, read=_fake_read(t), complete=YES, series_from=lambda *a: None)
+    assert part["count"]["floored"] == 3          # 15 / 30 / 60 (the 5m's 600 rows are ~3 sessions: not reached)
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "0")
+    part = eth.read_part(ASOF, ["AAA"], 600, 60, read=_fake_read(t), complete=YES, series_from=lambda *a: None)
+    assert part["count"]["floored"] == 0
+
+
+def test_the_y_packs_hold_only_rows_at_or_after_the_junk_floor_too(r2x, monkeypatch):
+    store, puts, calls, t = r2x
+    floor = _days(45)[-12]
+    t.update(_junked(t, floor))
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", floor.isoformat())
+    m = eth.run_due(NOW)
+    assert set(m["ext"]) == set(m["tfs"]) == {"1", "5", "15", "30", "60"}
+    assert m["junk_floor"] == floor.isoformat()
+    _check_floor({tf: store[e["key"]] for tf, e in m["ext"].items()}, t, floor, syms=("BBB", "CCC", "DDD"))
+    _check_floor({tf: store[e["key"]] for tf, e in m["tfs"].items()}, t, floor)
+
+
+def test_the_regular_hours_packs_do_not_read_the_floor(monkeypatch):
+    """The main / x packs (ffseed.build_tf) are unchanged by FFSEED_ETH_FLOOR: the same bytes, junk-era rows included."""
+    floor = _days(45)[-12]
+    t = _junked(_store(), floor)
+    read = lambda sym, tf, count: ([dict(zip("tohlcv", r)) for r in t.get((sym, tf), [])][-count:],
+                                   len(t.get((sym, tf), [])[-count:]))
+    out = {}
+    for env in ("0", floor.isoformat()):
+        monkeypatch.setenv("FFSEED_ETH_FLOOR", env)
+        out[env] = ffseed.build_tf("30", ["AAA"], ASOF, "B", depth=600, read=read, complete=lambda s, tf: True)[0]
+    assert out["0"] == out[floor.isoformat()]
+    assert min(_sessions(fmt.read_served(out["0"], "AAA"), "30")) < int(floor.strftime("%Y%m%d")), \
+        "NON-VACUITY: the regular pack reaches before the floor"

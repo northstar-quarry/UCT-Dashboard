@@ -13,6 +13,7 @@ import UIcon from '../../../components/ui/UIcon'
 import CoverageLine from '../../../components/provenance/CoverageLine'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
+import { useListSymContext } from '../listSymTracker'
 import { prefetchListDeep } from '../../../utils/barsWarm'
 import styles from './ScannerResults.module.css'
 import JournalDoor from './JournalDoor'
@@ -42,13 +43,13 @@ const GROUP_UNIT = { theme: 'theme', sector: 'sector', industry: 'industry' }
 
 // `refreshRef` (optional): the host's handle on the footer's own Refresh (PeriodSortWidget's Agent door, C3-208)
 export default function PeriodSortResults({ start, end, color, settingsOverride = null, onSettingsPersist = null, onExit = null, symbolsFilter = null, titlePrefix = null, group = null, refreshRef = null, captureRef = null }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}
+  const ws = useWorkspace() || {}
+  const { setGroupSym, groupTfs, activeWatchlistRef } = ws
   const widgetId = useId()
 
-  const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
-  // `tf` = the timeframe this group's chart is on, so the wrapped list warms
-  // the cache key that chart actually reads (see ThemeTrackerPage's warmTf note).
-  const scopedSymContext = useMemo(() => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }), [groupSyms, groupTfs, color, setSym])
+  // ⭐ (2026-12-26, listSymTracker.useListSymContext) the list follows its colour's symbol through a store: this widget
+  // never renders for a switch, its own row's publish reaches the list at once and any other switch after the charts' paint
+  const scopedSymContext = useListSymContext(ws, color, setGroupSym, color ? groupTfs?.[color] : undefined)
 
   // The whole-market stock scan (always) — for stock rows, drill-down members, AND the
   // per-stock % of a group's expanded members.

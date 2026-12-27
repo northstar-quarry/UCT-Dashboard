@@ -363,8 +363,11 @@ def latest_completed_bar_t(sym: str, tf: str, now=None):
     ticker with no such bar. May raise on a store error; the caller decides."""
     if (tf or "").upper() != "D":
         return None
-    from api.services import barspack, bars_sqlite
-    done = barspack._last_complete_session_ymd(now)
+    from api.services import bars_sqlite, coin_patterns
+    if coin_patterns.is_coin(sym):
+        newest = coin_patterns.daily(sym, 1)
+        return newest[-1]["t"] if newest else None
+    done = coin_patterns.session_done(now)
     if done is None:
         return None
     rows = bars_sqlite.get_bars_before(sym, "D", 1, int(done))
@@ -884,8 +887,8 @@ def _complete_session_bars(bars):
     on "complete"), or None when the session clock is unknown or fails. Unlike last_bar_forming, which
     answers False (keep the bar) on an unknown clock, this FAILS CLOSED: no clock, no stamp."""
     try:
-        from api.services import barspack
-        done = barspack._last_complete_session_ymd()
+        from api.services import coin_patterns
+        done = coin_patterns.session_done()
     except Exception:  # noqa: BLE001 -- an unreadable clock means nothing is stamped
         return None
     if done is None:
@@ -2391,7 +2394,9 @@ def _team_pivot(extras, pid, bars, start_t, end_t, top, floor, pivot) -> None:
 
 def _daily_bars(sym: str) -> list:
     """The latest STRUCTURE_BARS daily bars of `sym` as {t,o,h,l,c,v} dicts, oldest first."""
-    from api.services import bars_sqlite
+    from api.services import bars_sqlite, coin_patterns
+    if coin_patterns.is_coin(sym):
+        return coin_patterns.daily(sym, STRUCTURE_BARS)
     rows = bars_sqlite.get_bars(sym, "D", STRUCTURE_BARS) or []
     return [{"t": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in rows]
 
@@ -2672,8 +2677,10 @@ def shelf_member_facts(sym: str, bars: list):
 def _shelf_bars(sym: str):
     """The SHELF_WINDOW daily bars ending at the newest COMPLETED session ({t,o,h,l,c,v}, oldest first), or None
     when the session clock is unknown (fail closed: a forming bar is never drawn on)."""
-    from api.services import bars_sqlite, barspack
-    done = barspack._last_complete_session_ymd()
+    from api.services import bars_sqlite, coin_patterns
+    if coin_patterns.is_coin(sym):
+        return coin_patterns.daily(sym, SHELF_WINDOW)
+    done = coin_patterns.session_done()
     if done is None:
         return None
     rows = bars_sqlite.get_bars(sym, "D", SHELF_WINDOW + 1) or []
@@ -2787,8 +2794,8 @@ def last_bar_forming(last_t, now=None) -> bool:
     False when the session clock is unknown (the conservative answer: the drawer then omits the
     prior-day pair and says so, rather than drawing a forming bar's moving range as a level)."""
     try:
-        from api.services import barspack
-        done = barspack._last_complete_session_ymd(now)
+        from api.services import coin_patterns
+        done = coin_patterns.session_done(now)
         return done is not None and int(last_t) > int(done)
     except Exception:  # noqa: BLE001 -- a clock question never breaks the drawing
         return False
@@ -2856,8 +2863,8 @@ def levels_session_state(last_t, now=None) -> str:
     progress, 'unknown' when the session clock (or the bar's date) cannot be read. Only 'complete' may
     serve the v3 levels: that is the state the lab drew and the judges scored. Never raises."""
     try:
-        from api.services import barspack
-        done = barspack._last_complete_session_ymd(now)
+        from api.services import coin_patterns
+        done = coin_patterns.session_done(now)
         if done is None or last_t is None:
             return "unknown"
         return "forming" if int(last_t) > int(done) else "complete"

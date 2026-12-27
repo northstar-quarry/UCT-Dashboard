@@ -64,6 +64,56 @@ def test_a_row_whose_bars_stopped_is_not_scanned_and_total_agrees(monkeypatch, t
     assert db.get_row("DED")["bars_asof"] == DEAD
 
 
+# ── a liquid name has a shorter limit: it trades every session or it is gone (IRDM, last bar 12-16, listed 12-24) ──
+THREE_BEHIND, TWO_BEHIND = "20261009", "20261012"          # Friday and Monday before Wednesday 10-14
+
+
+def _names(spec=None):
+    from api.services.screener import query
+    return {r["ticker"] for r in query.run_scan(spec or {})["rows"]}
+
+
+def test_a_liquid_name_that_stopped_trading_leaves_the_screens_after_three_sessions(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path, [
+        _row("LIVE", FRESH, dollar_vol_30d=9e7),
+        _row("GONE", THREE_BEHIND, dollar_vol_30d=6e7),      # a completed takeover
+        _row("LATE", TWO_BEHIND, dollar_vol_30d=6e7),        # a hole in the feed: kept
+        _row("THIN", THREE_BEHIND, dollar_vol_30d=4.9e6),    # a stock that skips days: kept
+        _row("NODV", THREE_BEHIND, dollar_vol_30d=None),
+        _row("NOB", None, price=None, dollar_vol_30d=None)])
+    assert _names() == {"LIVE", "LATE", "THIN", "NODV", "NOB"}
+    from api.services.screener import query, snapshot_db
+    out = query.run_scan({})
+    assert out["total"] == 5 and out["snapshot"]["stale"]["excluded"] == 1
+    assert query.preview_count({"filters": [{"key": "price", "op": "gte", "min": 1}]})["count"] == 4
+    assert db.get_row("GONE")["bars_asof"] == THREE_BEHIND   # nothing is deleted
+    with snapshot_db.connect() as conn:                      # the nightly sweep's door gives the same answer
+        from api.services.screener import scan_evaluator
+        gate = query.stale_gate(conn)
+        assert [r[0] for r in conn.execute(f"SELECT ticker FROM screener_rows WHERE NOT {gate['sql']}", gate["params"])] == ["GONE"]
+    assert set(scan_evaluator._stale_rows()[1]) == {"GONE"}
+
+
+def test_both_limits_hold_at_once_and_the_long_dead_do_not_count_as_a_broken_feed(monkeypatch, tmp_path):
+    from api.services.screener import snapshot_builder as sb
+    rows = [_row("LIVE", FRESH, dollar_vol_30d=9e7), _row("GONE", THREE_BEHIND, dollar_vol_30d=6e7),
+            _row("DEADTHIN", DEAD, dollar_vol_30d=1e5)]
+    rows += [_row(f"D{i:03d}", DEAD, dollar_vol_30d=8e7) for i in range(sb.STOPPED_MAX_ROWS + 5)]
+    _db(monkeypatch, tmp_path, rows)
+    assert _names() == {"LIVE"}
+
+
+def test_a_feed_that_broke_for_many_does_not_thin_every_screen(monkeypatch, tmp_path, caplog):
+    from api.services.screener import snapshot_builder as sb
+    n = sb.STOPPED_MAX_ROWS
+    late = [_row(f"L{i:03d}", THREE_BEHIND, dollar_vol_30d=8e7) for i in range(n + 1)]
+    _db(monkeypatch, tmp_path, [_row("LIVE", FRESH, dollar_vol_30d=9e7), *late])
+    from api.services.screener import query
+    with caplog.at_level("WARNING"):
+        assert query.run_scan({})["total"] == n + 2
+    assert "read as a feed gap" in caplog.text
+
+
 def test_the_count_route_excludes_the_same_rows(monkeypatch, tmp_path):
     _db(monkeypatch, tmp_path, [_row("AAA", FRESH), _row("DED", DEAD)])
     from api.services.screener import query

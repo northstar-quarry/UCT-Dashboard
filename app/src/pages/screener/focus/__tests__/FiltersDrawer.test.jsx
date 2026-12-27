@@ -55,6 +55,11 @@ test('custom criteria shows as one pill', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Remove Custom criteria' }))
   expect(base.onSetLogic).toHaveBeenCalledWith(null)
 })
+test('the volume rule the ready-made screens share is named on its pill', () => {
+  render(<FiltersDrawer {...base} filters={{}} logic={{ any: [{ key: 'rvol_live', op: 'gte', min: 1.5 }, { all: [{ none: [{ key: 'rvol_live', op: 'gte', min: 0 }] }, { key: 'vol_ratio', op: 'gte', min: 1.5 }] }] }} />)
+  expect(screen.getByText('Volume 1.5×+ its usual')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Remove Volume 1.5×+ its usual' })).toBeInTheDocument()
+})
 test('rail renders preset buttons', () => {
   render(<FiltersDrawer {...base} filters={{}} />)
   expect(screen.getByTestId('rail')).toHaveAttribute('data-presentation', 'buttons')

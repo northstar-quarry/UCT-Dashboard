@@ -65,7 +65,9 @@ describe('a right-click on a stock', () => {
     expect(screen.queryByText('+ Compare')?.closest('[hidden]')).toBeTruthy() // the line itself is the door
     const layer = f => Number(readFileSync(resolve(globalThis.process.cwd(), 'src', f), 'utf8').match(/^\.backdrop \{[^}]*?z-index: (\d+)/m)[1])
     expect(layer('pages/screener/workspace/StockMenu.module.css')).toBeLessThan(layer('components/chart/SymbolSearch.module.css'))
-    fireEvent.keyDown(within(search).getByRole('textbox'), { key: 'Escape' })
+    const box = within(search).getByRole('textbox')
+    await waitFor(() => expect(document.activeElement).toBe(box)) // it hears Esc from when it has the keyboard, not from when it is drawn
+    fireEvent.keyDown(box, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /symbol search/i })).toBeNull())
     await waitFor(() => expect(document.activeElement).not.toBe(document.body))
     fireEvent.keyDown(document.activeElement, { key: 'Escape' })

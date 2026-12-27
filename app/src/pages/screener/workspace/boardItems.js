@@ -5,10 +5,9 @@ import { MAX_BOARDS } from './boardModel'
 
 const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
 
-/** `community`: useCommunity.jsx, or null. `others`: boards made elsewhere that can be copied here: [{ id, name, copy }]. `tidy`: there is empty space to fill. */
-export default function boardItems({ workspace, api, presets, onPick, onRename, onNew, onStart = p => api.addPresetBoard(p), others = [], tidy = true, community = null }) {
+/** `full`: no more boards can be made (the ones on the other side count too, sides.js). `community`: useCommunity.jsx, or null. `others`: boards made elsewhere that can be copied here: [{ id, name, copy }]. `tidy`: there is empty space to fill. */
+export default function boardItems({ workspace, api, presets, onPick, onRename, onNew, onStart = p => api.addPresetBoard(p), others = [], tidy = true, community = null, full = workspace.boards.length >= MAX_BOARDS }) {
   const { boards, board, canUndo, deleted } = workspace
-  const full = boards.length >= MAX_BOARDS
   return [
     { label: 'Your boards', rows: boards.map(b => ({ key: b.id, label: b.name, on: b.id === board.id, run: () => onPick(b.id) })) },
     { label: 'Start from', rows: [

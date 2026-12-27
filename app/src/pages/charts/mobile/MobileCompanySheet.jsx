@@ -19,12 +19,13 @@ import DockFinancials from '../widgets/DockFinancials'
 import DockEarnings from '../widgets/DockEarnings'
 import DockOwnership from '../widgets/DockOwnership'
 import DockNews from '../widgets/DockNews'
-import { COMPANY_TABS } from '../widgets/chartDock'
+import { companyTabFor, companyTabsFor } from '../widgets/chartDock'
 import dock from '../widgets/ChartDetailDock.module.css'
 import styles from './MobileCompanySheet.module.css'
 
 export default function MobileCompanySheet({ open, onClose, sym, initialTab = 'earnings', onPickSymbol, className = '' }) {
-  const [tab, setTab] = useState(initialTab)
+  const [picked, setTab] = useState(initialTab)
+  const tab = companyTabFor(sym, picked)
   const [newsFilter, setNewsFilter] = useState('all')
   if (!open) return null
   return (
@@ -38,7 +39,7 @@ export default function MobileCompanySheet({ open, onClose, sym, initialTab = 'e
       bodyClassName={styles.body}
     >
       <div className={styles.tabs} role="tablist" aria-label="Company information">
-        {COMPANY_TABS.map(t => (
+        {companyTabsFor(sym).map(t => (
           <button
             key={t.key}
             type="button"

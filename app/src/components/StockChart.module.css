@@ -33,6 +33,9 @@
   transition: opacity 0.15s ease;
 }
 .wrapper:hover .rangeBar { opacity: 1; }
+/* (2026-12-26) A short price pane has no room under its candles, so there the bar is drawn only while the chart is
+   pointed at, or a key has reached one of its buttons. A finger has no hover: it keeps the bar. */
+@media (hover: hover) { .wrapper:not(:hover) .rangeBar[data-tight]:not(:has(:focus-visible)) { opacity: 0; } }
 /* Hidden until the sampler has pinned it at the anchor it keeps (`data-placed`, written by
    StockChart once `lookbackPlacementSettled` says the separate Volume pane it sits above exists,
    or after `LOOKBACK_REVEAL_MAX_MS`). Without it the bar painted at the fallback above, then at

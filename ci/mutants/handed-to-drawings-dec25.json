@@ -177,8 +177,8 @@
       "id": "HD-20",
       "mutant": "no seconds in a date setting",
       "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
-      "from": "(?::\\\\d{2})?$`)",
-      "to": "$`)",
+      "from": "new RegExp(`^(?:[A-Z][a-z]{2}, )?\\\\d{1,2} ${MONTH_WORD} \\\\d{4}(?: \\\\d{1,2}:\\\\d{2}(?::\\\\d{2})?)?$`)",
+      "to": "new RegExp(`^(?:[A-Z][a-z]{2}, )?\\\\d{1,2} ${MONTH_WORD} \\\\d{4}(?: \\\\d{1,2}:\\\\d{2})?$`)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedToDrawings.test.js",
       "expectRed": "a date setting written with seconds"
     },

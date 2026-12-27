@@ -7,7 +7,7 @@
 // is the screen the other opens on.
 import { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { AuthContext } from '../../../context/AuthContext'
-import { scanErrorText } from '../shell/scanErrorText'
+import { scanErrorText, scanErrorReportable } from '../shell/scanErrorText'
 import FlaggedActions from '../shell/FlaggedActions'
 import { SkipLinkPortal, SkipLink } from '../../../components/skipLinks'
 import Sheet from '../../../components/mobile/Sheet'
@@ -279,7 +279,7 @@ function FocusList({ mode, onMode, modeTabs = null, boardTier = null }) {
   if (error) {
     // The list is UNMOUNTED on a scan error: its load-more re-arms when a load
     // settles, so a mounted list would retry a failing page in a loop.
-    body = <>{flagsOutsideList}<ErrorState message={scanErrorText(error)} onRetry={() => setRetryNonce(n => n + 1)} /></>
+    body = <>{flagsOutsideList}<ErrorState message={scanErrorText(error)} report={scanErrorReportable(error)} onRetry={() => setRetryNonce(n => n + 1)} /></>
   } else if (!result) {
     body = <div className={styles.body}><div className={styles.listWrap}><ListSkeleton /></div><div className={styles.pane} aria-hidden="true" /></div>
   } else if (total === 0) {

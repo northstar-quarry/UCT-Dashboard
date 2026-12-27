@@ -8,7 +8,7 @@ import styles from '../../charts/ChartsWorkspace.module.css'
 import css from './Workspace.module.css'
 import boardItems from './boardItems'
 import { MAX_WIDGETS } from './boardModel'
-import { MENU_TYPES, isScreenerType, typeMeta, typeName } from './widgetTypes'
+import { MENU_TYPES, isOptionType, isScreenerType, typeMeta, typeName } from './widgetTypes'
 
 // A top-bar button and the menu under it. Closes on Escape, a click elsewhere, or when `children`
 // (given `close`) says so.
@@ -72,13 +72,15 @@ export function LayoutsMenu(props) {
   )
 }
 
-export function AddWidgetMenu({ widgets, onAdd, open, setOpen }) {
+/** `options`: 'none' where option data is switched off, else 'after' or 'first' (the side the member is on). */
+export function AddWidgetMenu({ widgets, onAdd, open, setOpen, options = 'after' }) {
   const [hover, setHover] = useState(null)
   const groups = useMemo(() => {
     const own = MENU_TYPES.filter(isScreenerType), rest = new Set(MENU_TYPES.filter(t => !isScreenerType(t)))
     const charts = menuGroups('workspace').map(g => ({ ...g, items: g.items.filter(t => rest.delete(t)) })).filter(g => g.items.length)
-    return [{ key: 'screener', label: 'Screener', items: own }, ...charts, ...(rest.size ? [{ key: 'more', label: 'Selected stock', items: [...rest] }] : [])]
-  }, [])
+    const stocks = { key: 'screener', label: 'Screener', items: own.filter(t => !isOptionType(t)) }, contracts = { key: 'options', label: 'Options', items: own.filter(isOptionType) }
+    return [...(options === 'first' ? [contracts, stocks] : options === 'after' ? [stocks, contracts] : [stocks]), ...charts, ...(rest.size ? [{ key: 'more', label: 'Selected stock', items: [...rest] }] : [])]
+  }, [options])
   const count = {}
   for (const w of widgets) for (const t of [w, ...(w.wtabs || [])]) count[t.type] = (count[t.type] || 0) + 1
   const room = widgets.length < MAX_WIDGETS

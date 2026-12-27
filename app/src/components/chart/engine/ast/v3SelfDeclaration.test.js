@@ -72,6 +72,20 @@ const SPELLINGS = {
   reassigned: () => ['x = nz(x[1]) + 1', 'x := x * 2', 'plot(x)'],
 }
 
+// ⭐⭐ (engine 157, `pineShadows.js`) FROM VERSION 5 A LINE THAT DECLARES ITS OWN `x` AND READS THE SCRIPT'S reads the script's (`hist-check-682`, `-683`), so
+// these shadows are no accumulator there. (Version 4 and below keep the path they had: TradingView does not compile the line in 4.) Where a function
+// shares the variable's name the page names that, and the run draws.
+const FROM_5 = {
+  shadowFn: ['OK', 'OK', 'OK', 'OK'],
+  blockShadow: ['OK', 'OK', 'OK', 'OK'],
+  ifStmtShadow: ['OK', 'OK', 'OK', 'OK'],
+  varThenFnShadow: ['pine:function-def', 'pine:function-def', 'OK', 'pine:function-def'],
+  varThenFnShadowBlock: ['pine:function-def', 'pine:function-def', 'OK', 'pine:function-def'],
+  varThenFnBodyShadow: ['pine:function-def', 'pine:function-def', 'OK', 'pine:function-def'],
+  fnThenVarShadow: ['pine:function', 'pine:function', 'OK', 'pine:function'],
+}
+const shadowWant = (shape, v, want) => (v >= 5 && FROM_5[shape]) || want
+
 // The path each control had before engine 49, per door (screen / pane / runtime / door), in every
 // pragma: none, 2, 3, 4, 5, 6 alike. Measured on the engine-48 head (8f775b6ce4) and unchanged.
 const CONTROLS = {
@@ -177,7 +191,7 @@ describe('⭐⭐ engine 49 — controls keep their path in every pragma (the che
     for (const v of [...V12, ...V3]) cases.push([shape, v === null ? 'none' : `v${v}`, v, lines, want])
   }
   it.each(cases)('%s, pragma %s', (shape, _label, v, lines, want) => {
-    expect(guards(pineAt(v, lines))).toEqual(doorWant(shape, v, want))
+    expect(guards(pineAt(v, lines))).toEqual(doorWant(shape, v, shadowWant(shape, v, want)))
   })
 })
 
@@ -353,7 +367,7 @@ describe('⭐⭐ engine 50 — controls: nothing here reads an undeclared variab
     for (const v of [...V12, ...V3]) cases.push([shape, v === null ? 'none' : `v${v}`, v, lines, want])
   }
   it.each(cases)('%s, pragma %s', (shape, _label, v, lines, want) => {
-    expect(guards(pineAt(v, lines(v)))).toEqual(doorWant(shape, v, want))
+    expect(guards(pineAt(v, lines(v)))).toEqual(doorWant(shape, v, shadowWant(shape, v, want)))
   })
 })
 
@@ -386,7 +400,7 @@ describe('⭐⭐ engine 50 (review PR #1141 finding 1) — a variable stays decl
   it.each(cases)('%s, v%i: every door keeps its engine-49 path, none says `pine:cycle`', (shape, v, lines, want) => {
     const got = guards(pineAt(v, lines))
     expect(got).not.toContain('pine:cycle')
-    if (want) expect(got).toEqual(want)
+    if (want) expect(got).toEqual(shadowWant(shape, v, want))
   })
   it('the variable-only record: a function binding carries the variable it covered, through overloads and copies', () => {
     const variable = { kind: 'expr' }

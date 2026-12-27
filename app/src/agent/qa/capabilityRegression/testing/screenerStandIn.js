@@ -21,11 +21,11 @@ export const TWO_BOARDS = [
 ]
 
 /** { state, taken (every change the page was handed), words (what Create was handed), src, host, snap(), view() }. Set
- *  `writable`, `canCreate` or `gone` (the page has no boards) on it at any time. */
-export function screenerStandIn({ tier = null, boards = TWO_BOARDS } = {}) {
+ *  `writable`, `canCreate` or `gone` (the page has no boards) on it at any time. `options`: the page has the widgets about options. */
+export function screenerStandIn({ tier = null, boards = TWO_BOARDS, options = false } = {}) {
   const st = { state: { boardId: boards[0].id, boards: structuredClone(boards), settings: {} }, taken: [], words: [], writable: true, canCreate: true, gone: false }
   st.src = boardForAgent(() => ({
-    now: st.state, tier, writable: st.writable, canCreate: st.canCreate, screens: SCREENS, color: 'A', inUse: boards[0].widgets[0]?.id, extraColors: false, showing: () => null,
+    now: st.state, tier, options, writable: st.writable, canCreate: st.canCreate, screens: SCREENS, color: 'A', inUse: boards[0].widgets[0]?.id, extraColors: false, showing: () => null,
     take: change => { const next = takeBoards(st.state, change, typesFor(tier), 1); if (next === st.state) return false; st.taken.push(change); st.state = next; return true },
     create: words => { st.words.push(words); return true },
   }))

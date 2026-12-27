@@ -1,4 +1,5 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { factWords } from './rowFact'
 import { setupLine } from './setupLine'
 import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
@@ -184,7 +185,7 @@ const ResultList = forwardRef(function ResultList(
   return (
     // `pending`: these rows answer the previous screen while the new one is on its way.
     <div className={`${styles.listWrap} ${board ? `${boardStyles.widget} ` : ''}${pending ? styles.listPending : ''}`} data-pending={pending ? '' : undefined}
-      style={board?.style} data-board-rows={labMode || undefined} data-roomy={board?.roomy ? '' : undefined}>
+      style={board?.style} data-board-rows={labMode || undefined} data-spark={board?.spark ? '' : undefined} data-roomy={board?.roomy ? '' : undefined}>
       {/* `head: false` (the Screener workspace): the widget's own frame carries the name, the count and the sort. */}
       {board?.head === false ? null : board ? (
         <div className={boardStyles.wHead}>
@@ -234,14 +235,17 @@ const ResultList = forwardRef(function ResultList(
             let caption = d ? d.caption : null
             const tag = d ? d.tag : (newSet && newSet.has(r.ticker) ? 'New' : null)
             if (!d && (!table || board.setup)) { const sl = setupLine({ ...r, price }, structures); caption = `${sl.text}${sl.detail ? ` · ${sl.detail}` : ''}` }
+            // A screen for one pattern says that pattern in the Structure column too; the row's own first one follows in the tip.
+            const own = table && structures.matched?.length ? setupLine({ ...r, price }, structures) : null
             const lead = table ? null : leadOf(r)
+            const near = !d && !table && structures.fact ? factWords(structures.fact, { ...r, price }) : null
             const Row = table ? table.Row : BoardRow
             const gh = labels && (i === 0 || labels[i] !== labels[i - 1])
               ? <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">{labels[i]}<span className={boardStyles.groupN}>{groupCounts[labels[i]]}</span></div> : null
             const rowEl = (
               <Row key={r.ticker} columns={table?.columns} setup={table ? !!board.setup : undefined} idBase={idBase} r={r} i={i} sel={i === index} price={price} chg={chg} mode={labMode}
                 onRadar={radar.has(r.ticker)} onSelect={onSelect} hubProps={itemProps ? itemProps(i) : undefined}
-                caption={caption} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
+                caption={caption} near={near} structure={own?.lead} structureTip={own?.lead ? own.text : undefined} tag={tag} place={d ? d.place : null} hasPlace={!!rsRow?.place} leadValue={lead ? lead.value : null} leadTop={!!lead?.top}
                 spark={spark} logos={!!board.logos} showSpark={!!board.spark} seen={seenOn && seen.has(r.ticker)} mark={board.marks?.[r.ticker]} />
             )
             return gh ? [gh, rowEl] : rowEl

@@ -17,7 +17,7 @@ import { headline } from '../components/chart/IndicatorAlertManager'
 import AlertStateLine from '../components/chart/alertState'
 import { chartsLinkPath } from '../lib/chartDeepLink'
 import haptics from '../components/mobile/haptics'
-import { showAppToast } from '../lib/appToast'
+import { showAppToast, FAILED_TOAST } from '../lib/appToast'
 import styles from './AlertsCenter.module.css'
 
 // ⛔ `useIndicatorAlerts` reads `useAuth`, which throws outside an AuthProvider: signed out (or no provider) it draws
@@ -44,7 +44,7 @@ function Section({ docked = false, shownSym = null, onShow }) {
     haptics.tap()
     try {
       const r = await fn(id)
-      if (fn === toggleIndicatorAlert && r == null) showAppToast(failed)
+      if (fn === toggleIndicatorAlert && r == null) showAppToast(failed, 'error', FAILED_TOAST)
     } finally { setBusy(null) }
   }
 

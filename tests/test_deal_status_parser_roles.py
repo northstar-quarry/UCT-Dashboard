@@ -322,6 +322,39 @@ PRESS_RELEASE_POSITIVES = [
 ]
 
 
+#: 2026-12-27: three announcements the store held and the reader could not use, so the stocks stayed in every scan.
+STORED_AND_MISSED = [
+    ("ARES TO BUY $HEP FOR $11/UNIT IN CASH", ["HEP"], 11.0),
+    ("Bravo to acquire Holly Energy Partners for cash consideration of $11.00 per unit", ["HEP"], 11.0),
+    ("Holly Energy Partners to be Acquired by Bravo for $11.00 Per Common Unit", ["HEP"], 11.0),
+    ("Bravo Commences All-Cash Tender Offer for All ADSs of Alpha Widgets at US$16.25 Per ADS", ["AAA"], 16.25),
+    ("Alpha Widgets agrees to sale to Clariant in all-cash transaction valued at approximately $4.7 billion", ["AAA"], None),
+    ("Alpha Widgets agrees to be acquired in a $74-a-share cash merger", ["AAA"], 74.0),
+]
+#: An opinion, a balance sheet, a unit or a bond: a price or cash alone never makes a takeover.
+STILL_NOTHING = [
+    ("3 reasons to buy $NVDA at $120 a share", ["NVDA"]),
+    ("Time to buy Nvidia for $120 a share", ["NVDA"]),
+    ("Stocks to buy now: Nvidia has $60 billion in cash", ["NVDA"]),
+    ("Bravo to buy Alpha Widgets sensor unit for $2 billion in cash", ["AAA"]),
+    ("Bravo to buy Alpha Widgets notes for $98 per unit in cash", ["AAA"]),
+    ("Alpha Widgets to buy back stock for $10 a share in cash", ["AAA"]),
+    ("Bravo Commences All-Cash Tender Offer for Alpha Widgets 2030 notes", ["AAA"]),
+    ("Could Bravo buy Alpha Widgets for $5 a share in cash?", ["AAA"]),
+    ("Bravo to buy Alpha Widgets for $2 billion in cash", ["AAA"]),
+]
+
+
+@pytest.mark.parametrize("title,tags,price", STORED_AND_MISSED)
+def test_a_deal_by_the_unit_the_ads_or_without_a_deal_word_is_read(_more_names, title, tags, price):
+    assert ds.parse_headline(title, tags) == [(tags[0], "definitive", price)]
+
+
+@pytest.mark.parametrize("title,tags", STILL_NOTHING)
+def test_a_price_or_cash_alone_is_not_a_takeover(_more_names, title, tags):
+    assert ds.parse_headline(title, tags) == []
+
+
 @pytest.fixture
 def _more_names(monkeypatch):
     from api.services.news import subject

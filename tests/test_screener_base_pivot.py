@@ -171,3 +171,10 @@ def test_a_scan_requesting_base_pivot_px_is_accepted(monkeypatch, tmp_path):
     assert by["AAA"]["base_pivot_px"] == 10.5
     assert by["BBB"]["base_pivot_px"] is None
     assert "base_pivot_px" in out["view_columns"]
+
+
+def test_the_filter_options_say_which_structures_have_a_buy_point():
+    """The list says how far the buy point is on a screen for one pattern, but only for a pattern that has one."""
+    marked = {o["value"] for o in base_catalog.enum_options() if o.get("pivot")}
+    assert marked == {base_catalog.match_value(s.key) for s in base_catalog.ALL_STRUCTURES if s.pivot}
+    assert base_catalog.match_value("flat-base") in marked and base_catalog.match_value("ema-crossback") not in marked

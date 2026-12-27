@@ -34,8 +34,8 @@ import jsx from 'acorn-jsx'
 const SRC_PATH = join(process.cwd(), 'src', 'hooks', 'usePreferences.js')
 
 const ALLOWED = {
-  'queueWrite|then|next.then(() => { _writesOpen-- }, () => { _writesOpen-- })':
-    'a page-wide count of writes in flight for the quiet reload (lib/quietReload.js preferenceWritesOpen): it must fall on every settle whoever the member is; touches no member data',
+  'queueWrite|then|next.then(closed, closed)':
+    'counts of writes in flight: page-wide for the quiet reload (lib/quietReload.js preferenceWritesOpen) and per key so a board release never settles a base under an owed write (review-6531 R2-1); they must fall on every settle whoever the member is; touches no member data',
   'fetcher|then|p.then(clear, clear)':
     'identity-guarded: clears _inflightRead only while it is still this very read; touches no member data',
   'whenWritesSettle|then|Promise.all((keys || []).map(k => _writeChains.get(k) || Promise.resolve())).then(() => undefined)':
@@ -48,7 +48,22 @@ const ALLOWED = {
     'returns null; touches nothing',
   'scheduleKeep|setTimeout|setTimeout(runKeep, wait)':
     '(review-6508) runKeep serves queued entries of possibly different operations: it checks EACH entry\'s own op.stale() before its request and after every await, and resetPreferencesState clears the queue and this timer on a member change',
-  'scheduleResend|setTimeout|setTimeout(runResends, wait)':
+  // (2026-12-26) the resend's clock is its own chunk (hooks/prefsResend.js, audited below); these only load it (and
+  // retry a failed load) and hand it the call. They touch no member data: the chunk reads the records when it runs, each record carries its own
+  // op, and resetPreferencesState clears the records (and the chunk's timer) on a member change
+  'loadResender|then|(_importResenderForTests || importResender)().then((m) => { _resender = m.createResender(RESEND_IO); _resenderLoad = nul':
+    'module load: keeps the loaded chunk (one per page, not per member) and clears the pending load; touches no member data',
+  'idleWarmResender|setTimeout|setTimeout(() => { if (typeof window.requestIdleCallback === \'function\') window.requestIdleCallback(warmResender, { time':
+    '(review-6563 F1c) the idle load of the resend chunk: starts a module load, touches no member data',
+  'retryResenderLoad|setTimeout|setTimeout(retryResenderLoadNow, Math.min(RETRY_CAP_MS, RETRY_BASE_MS * 2 ** (_loadFailures - 1)))':
+    '(review-6563 F1b) the retried load of the resend chunk: retryResenderLoadNow only calls scheduleResend, which reads the records when it runs; resetPreferencesState clears this timer on a member change',
+  'scheduleResend|then|loadResender().then((r) => r.schedule(), () => { retryResenderLoad() })':
+    'arms the resend timer once its chunk is in (each record is served on its own op: prefsResend runResends drops a record whose op is stale); a failed load is retried, which sends nothing itself',
+  'bringResendsForward|then|loadResender().then((r) => r.bringForward(), () => { retryResenderLoad() })':
+    'moves the records\' retry times forward once the chunk is in; sends nothing itself (the timer does, on each record\'s own op); a failed load is retried',
+}
+const RESEND_ALLOWED = {
+  'schedule|setTimeout|setTimeout(runResends, Math.max(0, due - Date.now()))':
     '(review-6508 follow-up, the failed-write resend) runResends serves failure records of possibly different operations: it drops a record whose own op is stale before queueing it, each resend is postPref(…, f.op, f), whose first statement is the stale check, and its .then handlers begin with f.op.stale(); resetPreferencesState clears the records and this timer on a member change',
 }
 
@@ -203,6 +218,19 @@ describe('usePreferences.js — every async boundary checks the member before it
       const f = found.find((x) => x.key === key)
       expect(f, `allow-list entry no longer matches a boundary: ${key}`).toBeTruthy()
       expect(f.ok, `allow-list entry is guarded now — remove it: ${key}`).toBe(false)
+    }
+  })
+
+  // (2026-12-26) the resend's clock moved to its own chunk: the same rail over it, with its own allow-list
+  it('hooks/prefsResend.js: every boundary guarded or allow-listed, and the list cannot rot', () => {
+    const R = auditAsyncBoundaries(readFileSync(join(process.cwd(), 'src', 'hooks', 'prefsResend.js'), 'utf8').replace(/\r\n/g, '\n'))
+    expect(R.filter((f) => f.key.includes('|then|')).length).toBeGreaterThanOrEqual(1)
+    const bad = R.filter((f) => !f.ok && !Object.prototype.hasOwnProperty.call(RESEND_ALLOWED, f.key)).map((f) => `line ${f.line}: ${f.key}`)
+    expect(bad, `UNGUARDED ASYNC BOUNDARY in prefsResend.js:\n${bad.join('\n')}`).toEqual([])
+    for (const key of Object.keys(RESEND_ALLOWED)) {
+      const f = R.find((x) => x.key === key)
+      expect(f, `allow-list entry no longer matches a boundary: ${key}`).toBeTruthy()
+      expect(f.ok).toBe(false)
     }
   })
 

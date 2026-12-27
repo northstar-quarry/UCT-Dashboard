@@ -14,10 +14,15 @@ const subs = new Set()
 
 const emit = () => subs.forEach((fn) => fn(current))
 
-/** Show `message` in the page. `tone`: 'error' (default) | 'info'. Returns the toast's id. */
-export function showAppToast(message, tone = 'error') {
+/** A toast whose sentence says something FAILED: the toast adds the quiet "Report this" (components/ReportThis.jsx).
+ *  Pass it by name. Never for a refusal (a limit, a file too large) or for good news: several callers use the
+ *  default tone for those, so the tone cannot decide it. */
+export const FAILED_TOAST = Object.freeze({ report: true })
+
+/** Show `message` in the page. `tone`: 'error' (default) | 'info'. `report`: see FAILED_TOAST. Returns the toast's id. */
+export function showAppToast(message, tone = 'error', { report = false } = {}) {
   if (!message) return null
-  current = { id: ++seq, message: String(message), tone }
+  current = { id: ++seq, message: String(message), tone, report: report === true }
   emit()
   return current.id
 }

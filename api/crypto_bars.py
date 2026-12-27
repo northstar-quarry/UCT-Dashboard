@@ -275,6 +275,17 @@ def pair_info(symbol) -> Optional[dict]:
             "history_start": None}
 
 
+def listed_name(symbol) -> str:
+    """The coin's name from the list held here or on disk, '' when it is not known. Never a vendor call: the jobs process
+    asks it too (`services/news/subject.py`)."""
+    s = normalize(symbol)
+    if s in PAIRS:
+        return PAIRS[s]["name"]
+    if not _listed:
+        _load_list_disk()
+    return (_listed.get(s) or {}).get("name") or ""
+
+
 def stock_facts(kind: str, symbol) -> Optional[dict]:
     """A pair's answer to a question only a stock has (its profile, listing day, earnings / split / dividend markers,
     ratings), or None for anything that is not a pair (the caller's own path, unchanged).
@@ -293,9 +304,9 @@ def stock_facts(kind: str, symbol) -> Optional[dict]:
         return {"symbol": pair, "list_date": None, "first_trade_date": None, "first_trade_final": True}
     if kind == "markers":
         return {"earnings": [], "splits": [], "dividends": []}
-    if kind == "snapshot":                        # the route's own empty shape
-        return {"sym": pair, "name": _info(pair)["name"], "sector": None, "industry": None, "composite": None,
-                "components": {}, "checkup": [], "method": None, "metrics": {}}
+    if kind == "snapshot":                        # the route's own empty shape, with the coin's market cap (2026-12-26)
+        from api.services import crypto_facts
+        return crypto_facts.snapshot(pair, _info(pair)["name"])
     raise ValueError(f"stock_facts: unknown kind {kind!r}")
 
 
@@ -1435,7 +1446,7 @@ def _since_unix(since) -> Optional[int]:
     return s // 1000 if s > 10_000_000_000 else s
 
 
-def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
+def _serve_intraday(pair: str, tf: str, bars, since, to, viewed: bool = True) -> Tuple[int, dict]:
     key = _ikey(pair, tf)
     step = INTRADAY[tf][1]
     head = {"ticker": pair, "tf": tf}
@@ -1461,7 +1472,7 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
         saved_at = entry.get("saved_at")
     series = entry["series"]
     to_s = _ny_day_end(to)
-    live = _live_watch(pair) if to_s is None else None
+    live = (_live_watch if viewed else _live_priced)(pair) if to_s is None else None
     folded, prov_from = (series, None)
     if live:
         folded, prov_from = _live_fold_intraday(pair, series, step, saved_at, now)
@@ -1829,7 +1840,7 @@ def _state(pair: str, saved_at, now: float, ttl: float = TTL_S) -> str:
     return "fresh"
 
 
-def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict]:
+def serve_bars(symbol, tf="D", bars=200, since=None, to=None, viewed: bool = True) -> Tuple[int, dict]:
     """(HTTP status, body) for one pair's bars. The caller has already checked the pair and
     the switch. Never raises and never waits on the vendor.
 
@@ -1839,12 +1850,14 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
       200 no_data         a timeframe not served for a pair (`timeframe_not_carried`), or
                           nothing stored and the newest read got nothing (`no_provider_data`);
       503 error: warming  nothing stored yet and the one background build is running: ask again.
+
+    `viewed` False: the server reads them for itself (`held_candles`), so the pair does not join the one-second feed.
     """
     pair = normalize(symbol)
     tf_s = tf if isinstance(tf, str) else "D"
     head = {"ticker": pair, "tf": tf_s}
     if tf_s in INTRADAY:
-        return _serve_intraday(pair, tf_s, bars, since, to)
+        return _serve_intraday(pair, tf_s, bars, since, to, viewed)
     if tf_s not in DAILY_TFS:
         return 200, {**head, "bars": [], "no_data": True, "reason": "timeframe_not_carried",
                      "source": SOURCE}
@@ -1865,7 +1878,7 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
         saved_at = entry.get("saved_at")
     daily = _own_yesterday(pair, _withhold_ended_partial(entry["series"], saved_at, now), now)
     to_s = _parse_to(to)
-    live = _live_watch(pair) if to_s is None else None
+    live = (_live_watch if viewed else _live_priced)(pair) if to_s is None else None
     prov_from = None
     if live:
         daily, prov_from = _live_fold_daily(pair, daily, now)
@@ -1965,6 +1978,35 @@ def _refreshing_cadence(body: dict, key: str) -> None:
 
 
 # ── the live feed (CoinGecko, `api/services/crypto_live.py`) ─────────────────────────────
+
+def held_candles(symbol, tf: str, count: int) -> List[dict]:
+    """The candles a member sees on this coin's chart, oldest first ([{t, o, h, l, c, v}], [] while none is held), for a
+    server job that reads a stock's from `bars_sqlite` (2026-12-26: indicator alerts, Chart IQ, patterns). `t` is that
+    store's key: unix seconds on an intraday bar, YYYYMMDD on a day, a week (its Friday) or a month (its 1st). Never waits
+    on the vendor and never raises; the newest bar may still be forming."""
+    try:
+        status, body = serve_bars(symbol, tf, max(1, int(count)), viewed=False)
+        rows = body.get("bars") or [] if status == 200 else []
+        day = tf in DAILY_TFS
+        return [{"t": int(str(b["t"]).replace("-", "")) if day else int(b["t"]),
+                 **{k: float(b.get(k) or 0.0) for k in ("o", "h", "l", "c", "v")}} for b in rows]
+    except Exception as e:                        # noqa: BLE001 - no candles this time; the next read asks again
+        logger.warning("[crypto_bars] held candles failed: %s", type(e).__name__)
+        return []
+
+
+def _live_priced(pair: str) -> Optional[str]:
+    """`_live_watch` for a reader that is no viewer: the recorder's prices are here already (the ~200 on the board); any
+    other pair rides the list feed, a read every few seconds. Never raises."""
+    try:
+        from api.services import crypto_fmp_live, crypto_recorder
+        if not crypto_recorder.holds(pair):
+            _list_watch([pair])
+        return crypto_fmp_live.SOURCE if crypto_fmp_live.latest(pair) else None
+    except Exception as e:                        # noqa: BLE001
+        logger.warning("[crypto_bars] live read failed: %s", type(e).__name__)
+        return None
+
 
 def _live_watch(pair: str) -> Optional[str]:
     """Mark `pair` as viewed by the live feeds; a truthy name when one will price it, else None (no key, switch
@@ -2220,6 +2262,9 @@ def _read_quote(pair: str, now: float) -> Optional[dict]:
         return None
     rows = res.value
     q = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    if q:
+        from api.services import crypto_fmp_live
+        crypto_fmp_live.settle_row(pair, q, now)
     return _quote_payload(pair, q, _num(res.provenance.source_observed_at), now)
 
 
@@ -2405,6 +2450,17 @@ def list_quote(symbol) -> dict:
     # (2026-12-07) the live feed prices every list pair in ONE call every few seconds and holds the answer
     # (`accept_quote`); this row's own read is started only while the feed has not delivered one
     return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=_quote_missing(pair))))
+
+
+def alert_quote(symbol, ask: bool = True) -> dict:
+    """`list_quote()` for the price alerts, which look every few seconds, day and night (`price_alert_evaluator`). A
+    recorded pair (`crypto_recorder`, the ~200 on the board) is read from memory and costs FMP nothing more; any other one
+    rides the list feed, and `ask` False leaves even that alone."""
+    pair = normalize(symbol)
+    from api.services import crypto_recorder
+    if ask and not (crypto_recorder.holds(pair) and live_now(pair)):
+        return list_quote(pair)
+    return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=False)))
 
 
 def _list_watch(pairs) -> bool:

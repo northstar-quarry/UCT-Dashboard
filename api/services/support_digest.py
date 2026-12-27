@@ -18,8 +18,9 @@ on us, where the owner already looks:
   an APScheduler job beside member requests.
 * The same clock runs a third job that posts nothing (Release 3, `run_picture_sweep`): at 03:00 ET, every
   day of the week, a report's picture is deleted 180 days after its conversation closed
-  (`support_attachments.sweep_expired`). It is a promise about deletion, so the switch that silences the
-  posts does not stop it.
+  (`support_attachments.sweep_expired`), and so is its recording
+  (`support_recordings.sweep_expired_recordings`: the same job, the same night's claim, the two counts added
+  together). It is a promise about deletion, so the switch that silences the posts does not stop it.
 
 Two counts, never added together (`waiting_items`, `_shape`):
 
@@ -72,7 +73,7 @@ HANDOFF_ROWS = 5                          # each hand-off block lists this many,
 EMBED_TEXT_MAX = 3900                     # Discord refuses a description over 4096
 RUNS_RETAIN_DAYS = 90
 KIND_DIGEST, KIND_ALARM = "digest", "alarm"
-KIND_SWEEP = "sweep"                      # the nightly delete of old report pictures: it posts nothing
+KIND_SWEEP = "sweep"                      # the nightly delete of old report pictures and recordings: it posts nothing
 KIND_DISCORD_SWEEP = "discord-sweep"      # the nightly delete of old Discord reports (Release 6): it posts nothing
 CONVERSATION, FEEDBACK = "conversation", "feedback"   # an item's kind
 # The notification switch the admin's push answers to. There is no support category (the set is
@@ -558,20 +559,26 @@ def run_overdue_alarm(now: Optional[datetime] = None) -> dict:
 
 
 def run_picture_sweep(now: Optional[datetime] = None) -> dict:
-    """The 03:00 ET job: delete the pictures of reports closed 180 days ago (support_attachments.sweep_expired).
+    """The 03:00 ET job: delete the pictures of reports closed 180 days ago (support_attachments.sweep_expired),
+    then their recordings (support_recordings.sweep_expired_recordings: the same rules, the same night).
     Every day of the week, once per ET day: the day is claimed FIRST, so two processes cannot both sweep, and a
     night that fails is tried again the next night (nothing is deleted early by waiting a day).
+    What it answers is what it always answered: `deleted` and `failed` count both kinds together, and `ok` is
+    True only when both passes were. A picture that would not go does not stop the recordings' pass.
     ⛔ SUPPORT_DIGEST_POST is not read here: that switch silences posts, and this is a promise about deletion.
     Never raises."""
     try:
         now = _utc(now)
         if not _claim(_today_et(now), KIND_SWEEP, now):
             return {"ok": True, "swept": False, "reason": "already-swept"}
-        from api.services import support_attachments
+        from api.services import support_attachments, support_recordings
         went = support_attachments.sweep_expired(now)
-        return {**went, "swept": True}
+        also = support_recordings.sweep_expired_recordings(now)
+        return {**went, "ok": bool(went.get("ok")) and bool(also.get("ok")),
+                "deleted": went.get("deleted", 0) + also.get("deleted", 0),
+                "failed": went.get("failed", 0) + also.get("failed", 0), "swept": True}
     except Exception:  # noqa: BLE001
-        log.exception("[support-digest] picture sweep failed")
+        log.exception("[support-digest] picture and recording sweep failed")
         return {"ok": False, "swept": False}
 
 

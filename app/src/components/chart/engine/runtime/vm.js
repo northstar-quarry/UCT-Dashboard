@@ -1097,8 +1097,8 @@ export function execute(program, ctx, limits, opts) {
   }
   const realtime = opts && opts.realtime && entryPc === 0 ? opts.realtime : null
   // ⭐⭐ W9-T6 — THE STEP ORDER OF A BAR THAT RE-RUNS ([B-FILLS], [B-POC-FILLS]). Under
-  // calc_on_order_fills a bar may execute more than once: at each fill tick (an extra execution) and,
-  // with process_orders_on_close, after a fill on its close. Every execution but the bar's last is
+  // calc_on_order_fills a bar may execute more than once: at each fill tick (an extra execution; a fill on
+  // the bar's own close brings none, engine 158). Every execution but the bar's last is
   // ROLLED BACK to the bar's start state - `var`s, history, held and carried state, iteration buffers,
   // drawings and this bar's outputs - the realtime rollback model; the broker's own state is kept,
   // which is the point of the re-run. Only a broker run under calc_on_order_fills takes this path;

@@ -1,0 +1,25 @@
+//@version=6
+strategy("Hist Check 840", overlay = false, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, pyramiding = 1)
+atr = ta.atr(10) * 1.5
+var float up = na
+var float dn = na
+up := close[1] > nz(up[1]) ? math.max(hl2 - atr, nz(up[1])) : hl2 - atr
+dn := close[1] < nz(dn[1], 1e9) ? math.min(hl2 + atr, nz(dn[1], 1e9)) : hl2 + atr
+var int dir = 1
+dir := dir == -1 and close > nz(dn[1], 1e9) ? 1 : dir == 1 and close < nz(up[1]) ? -1 : dir
+line = dir == 1 ? up : dn
+strategy.entry("long", strategy.long, stop = line)
+strategy.entry("short", strategy.short, stop = line)
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.netprofit, "net")
+plot(strategy.openprofit, "open")
+plot(strategy.equity, "eq")
+plot(strategy.opentrades, "ot")
+plot(strategy.closedtrades, "ct")
+n1 = strategy.closedtrades - 1
+plot(n1 >= 0 ? strategy.closedtrades.entry_bar_index(n1) : na, "eb")
+plot(n1 >= 0 ? strategy.closedtrades.exit_bar_index(n1) : na, "xb")
+plot(n1 >= 0 ? strategy.closedtrades.entry_price(n1) : na, "ep")
+plot(n1 >= 0 ? strategy.closedtrades.exit_price(n1) : na, "xp")
+plot(n1 >= 0 ? strategy.closedtrades.size(n1) : na, "sz")

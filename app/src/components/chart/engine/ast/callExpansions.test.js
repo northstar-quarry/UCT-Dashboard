@@ -246,12 +246,20 @@ describe('one builder: native == Pine import, by hash', () => {
   it.each([
     ['linreg(close, 50, 0)', 'plot(ta.linreg(close, 50, 0))'],
     ['linreg(close, 20, 3)', 'plot(ta.linreg(close, 20, 3))'],
-    ['correlation(close, volume, 20)', 'plot(ta.correlation(close, volume, 20))'],
     ['vwma(close, 20)', 'plot(ta.vwma(close, 20))'],
     ['roc(close, 10)', 'plot(ta.roc(close, 10))'],
     ['mom(close, 10)', 'plot(ta.mom(close, 10))'],
   ])('%s', (native, pine) => {
     expect(astHash(nativeTree(native))).toBe(astHash(pineTree(pine)))
+  })
+
+  it('correlation: Pine\'s is the formula box\'s quotient, and 0 where one side does not vary (engine 157, `hist-check-680`)', () => {
+    const native = nativeTree('correlation(close, volume, 20)')
+    const pine = pineTree('plot(ta.correlation(close, volume, 20))')
+    expect(astHash(pine)).not.toBe(astHash(native))
+    expect(pine.name).toBe('*')
+    expect(pine.args[0].args[0]).toEqual(native.args[0])
+    expect(pine.args[0].args[1].args[0]).toEqual(native.args[1])
   })
 
   it('Keltner bands == the three parts of Pine ta.kc (middle, upper, lower)', () => {

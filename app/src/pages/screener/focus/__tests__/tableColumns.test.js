@@ -25,6 +25,18 @@ describe('a kept list of columns', () => {
 })
 
 describe('columns nobody chose follow the screen', () => {
+  test('the number a screen is about stands right after the one it is sorted by', () => {
+    const near = { filters: [{ key: 'above_50sma', op: 'eq', value: 1 }, { key: 'base_pivot_dist_pct', op: 'between', min: -5, max: 0 }], sort: { key: 'rs_rank', dir: 'desc' } }
+    const bases = { ...meta, views: [{ key: 'bases', label: 'Bases', columns: ['ticker', 'company', 'base_render', 'price', 'base_pivot_px', 'base_pivot_dist_pct'] }] }
+    expect(columnsForScreen({ ...near, view: 'bases' }, bases)).toEqual(['price', 'chg_pct_1d', 'rs_rank', 'base_pivot_dist_pct', 'base_render', 'base_pivot_px'])
+    expect(columnsForScreen(near, meta).slice(0, 4)).toEqual(['price', 'chg_pct_1d', 'rs_rank', 'base_pivot_dist_pct'])
+    const flat = pivot => ({ ...bases, filters: meta.filters.map(f => (f.key === 'base_structure' ? { ...f, presets: [{ op: 'contains', value: ',flat-base,', ...pivot }] } : f)) })
+    const pattern = { filters: [{ key: 'base_structure', op: 'contains', value: ',flat-base,' }], sort: { key: 'rs_rank', dir: 'desc' }, view: 'bases' }
+    expect(columnsForScreen(pattern, flat({ pivot: true }))[3]).toBe('base_pivot_dist_pct')
+    expect(columnsForScreen(pattern, flat({}))[3]).toBe('base_render')
+    const growth = { filters: [{ key: 'rs_rank', op: 'gte', min: 80 }, { key: 'dollar_vol_30d', op: 'gte', min: 20000000 }, { key: 'eps_yoy_last', op: 'gte', min: 25 }], sort: { key: 'rs_rank', dir: 'desc' } }
+    expect(columnsForScreen(growth, meta)[3]).toBe('eps_yoy_last')
+  })
   test('what it ranks by, sorts by and compares comes first; a rule with one answer has no column', () => {
     const spec = {
       filters: [{ key: 'above_50sma', op: 'eq', value: 1 }, { key: 'sector', op: 'in', values: ['Technology'] }, { key: 'universe', op: 'eq', value: 'uct' }],

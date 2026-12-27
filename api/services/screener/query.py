@@ -558,7 +558,8 @@ def _live_overlay(conn) -> _Overlay:
 # ⛔ THE CLAUSE IS WRITTEN ONLY WHEN IT BITES. When no row is behind, the
 # statement is byte-identical to the ungated one — so the rollback rail's
 # frozen literal (`test_screener_live_read_path.py`) still pins the pre-overlay
-# statement, and an ordinary night costs one MIN/MAX read and nothing else.
+# statement, and a snapshot costs one MIN/MAX read and one count, kept until the
+# next build.
 # ═══════════════════════════════════════════════════════════════════════════
 
 # (fingerprint, threshold) -> the gate for that snapshot; one entry, since a pod
@@ -570,7 +571,7 @@ def stale_gate(conn):
     """The stale-row exclusion for THIS database, or ``None`` when no row is
     behind (or the table cannot say).
 
-    Returns ``{"sql", "params", "cutoff", "reference", "max_sessions"}`` —
+    Returns ``{"sql", "params", "cutoff", "reference", "max_sessions", "stopped_cutoff"}`` —
     ``sql`` keeps a row whose own ``bars_asof`` is at or after ``cutoff``.
 
     ⭐ THE GATE LIVES IN ``snapshot_builder.stale_row_gate`` NOW, beside the
@@ -2134,9 +2135,8 @@ def coverage_for(spec, user_id=None, user=None) -> dict:
             sparams = [*base, *stale["params"]]
             dropped = conn.execute(f"SELECT COUNT(*) FROM {plan['from_sql']}{swhere}",
                                    sparams).fetchone()[0]
-            detail = (f"its last daily bar is more than {stale['max_sessions']} sessions "
-                      f"behind this snapshot's newest ({_ymd_text(stale['reference'])}), "
-                      f"so scans exclude it")
+            detail = (f"its daily bars stopped while this snapshot's run to "
+                      f"{_ymd_text(stale['reference'])}, so scans exclude it")
             for r in conn.execute(
                     f"SELECT {_ROWS}.ticker, {_ROWS}.\"bars_asof\" FROM {plan['from_sql']}"
                     f"{swhere} ORDER BY {_ROWS}.ticker LIMIT ?",

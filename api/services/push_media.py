@@ -209,6 +209,9 @@ def level_text(sym: str, v: float) -> str:
         from api.services import ratio_symbol
         if ratio_symbol.is_ratio(sym):
             return f"{v:.4f}" if abs(v) < 100 else f"{v:,.2f}"
+        from api.services import crypto_rows
+        if crypto_rows.pair_shaped(sym):
+            return crypto_rows.price_text(v)
     except Exception:  # noqa: BLE001
         pass
     return f"{v:,.2f}"

@@ -12,6 +12,8 @@ UCT point-in-time rebuild's inputs under /data/_audit/uct_pit (tools/breadth/uct
 Membership on each past day is the official history's own:
   UCT       the rebuilt point-in-time ledger (2008 →), then the collector's stored lists (pit-export, 2026 →)
   US        traded that day AND a common stock / ADR (the reference record active that day) on a US venue
+  S&P 500, Nasdaq 100, Dow 30   today's members walked back through the index's recorded changes (`index_history`),
+            traded that day; a day on which too few of them can be matched to a ticker is left blank
   NYSE / Nasdaq   the same, on that venue (the reference record's venue; the Exchange V1 venue ledger is finer —
                   a stock that moved exchanges is counted on its recorded venue here)
 
@@ -34,6 +36,8 @@ import numpy as np
 
 from api.services import breadth_custom as bc
 from api.services import breadth_custom_daily as bcd
+from api.services import breadth_custom_store as store
+from api.services import index_history
 
 ROOT = os.environ.get("BREADTH_CUSTOM_PIT_ROOT", "/data/_audit/uct_pit")
 CHUNK = 250
@@ -58,7 +62,8 @@ def _windows(first: int, n: int, chunk: int, lead: tuple = FIRST_WINDOWS) -> lis
 WAIT_S = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_WAIT_S", "25"))
 POLL_S = int(os.environ.get("BREADTH_CUSTOM_BACKFILL_POLL_S", "30"))
 #: The official history's first session per universe (breadth_authority / breadth_exchange_authority).
-START = {"uct": "2008-01-02", "us": "2008-01-02", "nyse": "2009-06-11", "nasdaq": "2008-01-02"}
+START = {"uct": "2008-01-02", "us": "2008-01-02", "nyse": "2009-06-11", "nasdaq": "2008-01-02",
+         "sp500": "2008-01-02", "ndx": "2008-01-02", "dow": "2008-02-19"}
 
 
 def enabled() -> bool:
@@ -99,8 +104,11 @@ def _call(path: str, body: Optional[dict] = None, timeout: int = 120) -> dict:
 class Source:
     """The point-in-time daily files, adjusted like the UCT rebuild (compute.build_frame), and membership."""
 
-    def __init__(self, root: str = ROOT, collector_lists: Optional[dict] = None, ref_map: Optional[dict] = None):
+    def __init__(self, root: str = ROOT, collector_lists: Optional[dict] = None, ref_map: Optional[dict] = None,
+                 index_lists: Optional[dict] = None):
         self.root = root
+        self._index_lists = index_lists       # {"sp500": {"now": [...], "changes": [[date, added, removed], …]}, …}
+        self._index_walks: dict = {}
         self._days: dict = {}
         self._splits = None
         self._divs = None
@@ -186,6 +194,17 @@ class Source:
             self._ref = {norm(k): v for k, v in (pf.reference_map() or {}).items()}
         return self._ref
 
+    def has_index(self, universe: str) -> bool:
+        return bool((self._index_lists or {}).get(universe))
+
+    def index_members(self, universe: str, d: str, traded) -> Optional[set]:
+        """The index's members on session d that traded, or None when too few of the list can be matched (a ticker the
+        change record spells differently): a share of half an index is worse than a blank."""
+        walk = self._index_walks.get(universe)
+        if walk is None:
+            walk = self._index_walks[universe] = index_history.Walk((self._index_lists or {}).get(universe))
+        return walk.members(d, traded)
+
     def _mem_path(self, universe: str) -> str:
         return os.path.join(self.root, f"custom_members_{universe}.json.gz")
 
@@ -217,6 +236,8 @@ class Source:
 
     def members(self, universe: str, d: str, traded: set) -> Optional[set]:
         """Who was in `universe` on session d (None = not known for that day: the value is left blank)."""
+        if universe in bcd.INDEX_UNIVERSES:
+            return self.index_members(universe, d, traded)
         if universe != "uct":
             self._load_mem(universe)
             got = self._mem.get((universe, d))
@@ -320,8 +341,11 @@ def top_up(root: str = ROOT, today: Optional[date] = None) -> dict:
 
 def _adjust(src: Source, days: list, pos: dict, field: str, a: np.ndarray) -> np.ndarray:
     """Split- and dividend-adjust one RAW field (stocks × days) in place, the way the UCT rebuild's compute.py does:
-    prices before a split's execution date ÷ ratio (volume × ratio), then closes × the dividend ratio before its
-    ex-session. Per stock, events in their stored order (the same arithmetic whichever path read the prices)."""
+    prices before a split's execution date ÷ ratio (volume × ratio), then prices × the dividend ratio before its
+    ex-session. ⭐ (2026-12-26) EVERY price, not the closes alone: a rule compares the day's high, low or open with closes
+    (`high_52w`, `atr`, "closed in the top half of its range"), and a high left on another basis than the closes read as
+    a new high on most past days (the rebuild compares highs only with highs, so it never met this).
+    Per stock, events in their stored order (the same arithmetic whichever path read the prices)."""
     import bisect
     m = len(days)
     splits = src.splits()
@@ -333,18 +357,19 @@ def _adjust(src: Source, days: list, pos: dict, field: str, a: np.ndarray) -> np
                     a[i, :j] *= r
                 else:
                     a[i, :j] /= r
-    if field == "c":
+    if field != "v":
         divs = src.dividends()
         for t, i in pos.items():
             for sess, r in divs.get(t) or ():
                 j = bisect.bisect_left(days, sess)
                 if 0 < j <= m and 0 < r <= 1:
-                    a[i, :j] *= r                     # closes only, as the official levels (compute.py)
+                    a[i, :j] *= r
     return a
 
 
 def _frame(src: Source, days: list, tickers: list) -> tuple:
-    """(o, h, l, c, v) stocks × days, split- and dividend-adjusted, read from the day files (the reference path)."""
+    """(o, h, l, c, v, traded) stocks × days, split- and dividend-adjusted, read from the day files (the reference
+    path); `traded` = the volume as it was that day."""
     pos = {t: i for i, t in enumerate(tickers)}
     n, m = len(tickers), len(days)
     o, h, lo, c, v = (np.full((n, m), np.nan) for _ in range(5))
@@ -357,9 +382,10 @@ def _frame(src: Source, days: list, tickers: list) -> tuple:
             v[i, j] = b[4] if b[4] is not None else np.nan
             if b[1] is not None and b[2] is not None:
                 h[i, j], lo[i, j] = b[1], b[2]
+    traded = v.copy()
     for f, a in zip(("o", "h", "l", "c", "v"), (o, h, lo, c, v)):
         _adjust(src, days, pos, f, a)
-    return o, h, lo, c, v
+    return o, h, lo, c, v, traded
 
 
 def _meta_rows(meta: Optional[dict], pos: dict, n: int) -> tuple:
@@ -418,15 +444,16 @@ class ScanDays:
 
 
 def history_cube(rule: dict, cube, meta: Optional[dict] = None, on_chunk=None, chunk: Optional[int] = None,
-                 scan: Optional["ScanDays"] = None) -> list:
+                 scan: Optional["ScanDays"] = None, after: Optional[str] = None) -> list:
     """`history`, read from the price cube (breadth_custom_cube): the same windows, membership, adjustment and
-    formulas, without re-reading the day files. Newest window first, so a column's recent years arrive first."""
+    formulas, without re-reading the day files. Newest window first, so a column's recent years arrive first.
+    `after` = only the sessions after that day (a column whose history is already held)."""
     u = rule.get("universe") or "uct"
     if u not in START:
         raise ValueError(f"no point-in-time history for universe {u}")
     chunk = chunk or CHUNK_FAST
     sessions = cube.sessions()
-    first = next((i for i, d in enumerate(sessions) if d >= START[u]), None)
+    first = next((i for i, d in enumerate(sessions) if d >= START[u] and (after is None or d > after)), None)
     if first is None:
         return []
     out: list = []
@@ -502,13 +529,14 @@ def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None,
     mask = np.zeros((len(names), len(days)), dtype=bool)
     mask[:, s - lo_i:] = mask_t
 
-    def load(f, lazy=True):
+    def load(f, lazy=True, as_traded=False):
         def go():
             t0 = time.perf_counter()
             with _timed("read"):
                 a = cube.field(f, names, lo_i, e)
-            with _timed("adjust"):
-                a = _adjust(src, days, pos, f, a)
+            if not as_traded:
+                with _timed("adjust"):
+                    a = _adjust(src, days, pos, f, a)
             if lazy:                                  # read inside the engine's "math": counted once, here
                 t = _timing()
                 t["lazy"] = t.get("lazy", 0.0) + time.perf_counter() - t0
@@ -518,7 +546,7 @@ def _cube_block(rule: dict, cube, s: int, e: int, meta: Optional[dict] = None,
         vocab, meta_rows = _meta_rows(meta, pos, len(names))
     c = load("c", lazy=False)()
     fr, lv = bcd.block(load("o"), load("h"), load("l"), c, load("v"), len(days) - len(target), {u: mask},
-                       meta_rows)
+                       meta_rows, traded=load("v", as_traded=True))
     return {"target": target, "known": known, "names": names, "fr": fr, "lv": lv, "vocab": vocab}
 
 
@@ -564,7 +592,7 @@ def history(rule: dict, src: Source, meta: Optional[dict] = None, on_chunk=None)
         tickers = sorted(set().union(*[x for x in mem_by_day.values() if x]))
         if not tickers:
             continue
-        o, h, lo, c, v = _frame(src, days, tickers)
+        o, h, lo, c, v, traded = _frame(src, days, tickers)
         pos = {t: i for i, t in enumerate(tickers)}
         mask = np.zeros((len(tickers), len(days)), dtype=bool)
         for j, d in enumerate(days):
@@ -579,7 +607,8 @@ def history(rule: dict, src: Source, meta: Optional[dict] = None, on_chunk=None)
                 if name in codes_of[k]:
                     col[i] = codes_of[k][name]
             meta_rows[f"{k}_code"] = col
-        fr, lv = bcd.block(o, h, lo, c, v, len(days) - len(target), {u: mask}, meta_rows)
+        fr, lv = bcd.block(o, h, lo, c, v, len(days) - len(target), {u: mask}, meta_rows,
+                           traded=traded)
         vals = bcd.values(rule, fr, lv, vocab, tickers=tickers)
         rows = [(d, val) for d, val in zip(target, vals) if mem_by_day.get(d) is not None and val is not None]
         out += rows
@@ -604,7 +633,12 @@ def _source() -> Source:
         collector = {d: {norm(t) for t in (e.get("tickers") or [])} for d, e in exp.items()}
     except Exception as e:                         # noqa: BLE001 - UCT after the ledger reads blank
         print(f"[custom-backfill] collector lists unavailable: {type(e).__name__}", flush=True)
-    src = Source(collector_lists=collector)
+    index_lists = None
+    try:
+        index_lists = _call("/api/breadth-monitor/custom/internal/index-members", timeout=120).get("indexes")
+    except Exception as e:                         # noqa: BLE001 - an index column reads blank until it answers
+        print(f"[custom-backfill] index members unavailable: {type(e).__name__}", flush=True)
+    src = Source(collector_lists=collector, index_lists=index_lists)
     _SRC.update(src=src, at=time.time())
     return src
 
@@ -639,19 +673,28 @@ def _cube(src: Source):
         return None
 
 
+def _answer(body: dict) -> dict:
+    """What this runner has for one column, with the way it builds (`store.BASIS`), so the site knows an older one's."""
+    return _call("/api/breadth-monitor/custom/internal/history", {"basis": store.BASIS, **body})
+
+
 def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
     """Backfill every queued metric (oldest first). Returns how many finished. `wait` = seconds the website may hold
     the request open until something is queued."""
     if src is None:
-        if top_up().get("days") and _SRC.get("src") is not None:
-            _cube(_SRC["src"])                         # the new sessions into the cube now, not on the next column
+        if top_up().get("days"):
+            _HOUSE["due"] = True
+            if _SRC.get("src") is not None:
+                _cube(_SRC["src"])                     # the new sessions into the cube now, not on the next column
         if _SRC.get("src") is not None:
             _SRC["src"]._splits = None                 # re-read: a top-up may have added splits
-    q = _call(f"/api/breadth-monitor/custom/internal/queue?meta=1{f'&wait={wait}' if wait else ''}",
+    q = _call(f"/api/breadth-monitor/custom/internal/queue?meta=1&basis={store.BASIS}{f'&wait={wait}' if wait else ''}",
               timeout=wait + 120)
     queued = q.get("rules") or []
     _STATUS["last_queue"] = len(queued)
     if not queued:
+        if src is None:
+            house_once()                               # nobody is waiting: the site's own columns get their new days
         return 0
     explicit = src is not None
     t_src = time.time()
@@ -676,24 +719,23 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
             if scan is None or cube is None:
                 ok, why = False, "That scan's past days could not be read, so this column starts today."
         if not ok or (rule.get("universe") or "uct") not in START:
-            _call("/api/breadth-monitor/custom/internal/history",
-                  {"key": key, "state": "today", "reason": why or "No point-in-time history for this universe yet, "
+            _answer({"key": key, "state": "today", "reason": why or "No point-in-time history for this universe yet, "
                                                                    "so this column starts today."})
             continue
         try:
-            _call("/api/breadth-monitor/custom/internal/history", {"key": key, "state": "running"})
+            _answer({"key": key, "state": "running"})
             t0 = time.time()
             n = [0]
 
             def push(rows):
                 n[0] += len(rows)
                 if rows:
-                    _call("/api/breadth-monitor/custom/internal/history",
-                          {"key": key, "state": "running", "rows": [[d, _wire(v)] for d, v in rows]})
+                    _answer({"key": key, "state": "running", "rows": [[d, _wire(v)] for d, v in rows]})
+            if rule.get("universe") in bcd.INDEX_UNIVERSES and not src.has_index(rule["universe"]):
+                raise RuntimeError("the index's past members could not be read")     # tried again, never "done" empty
             got = history_cube(rule, cube, meta, on_chunk=push, scan=scan) if cube is not None else history(
                 rule, src, meta, on_chunk=push)
-            _call("/api/breadth-monitor/custom/internal/history",
-                  {"key": key, "state": "done", "first": got[0][0] if got else None,
+            _answer({"key": key, "state": "done", "first": got[0][0] if got else None,
                    "last": got[-1][0] if got else None})
             finished += 1
             _STATUS["done"] += 1
@@ -707,12 +749,45 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
             _STATUS["failed"] += 1
             print(f"[custom-backfill] {key} failed: {type(e).__name__}: {e}", flush=True)
             try:
-                _call("/api/breadth-monitor/custom/internal/history",
-                      {"key": key, "state": "failed", "reason": "The history could not be built. It will be retried."})
+                _answer({"key": key, "state": "failed", "reason": "The history could not be built. It will be retried."})
             except Exception:                      # noqa: BLE001
                 pass
     _STATUS["current"] = None
     return finished
+
+
+#: The site's own columns (`breadth_house`) carry on from the day files: due at the start and after each new day file.
+_HOUSE: dict = {"due": True, "at": 0.0}
+HOUSE_RETRY_S = 900
+
+
+def house_once() -> int:
+    """Each of the site's own columns, its sessions after the last one held. Returns how many got new days. A member's
+    column never waits for this: it runs only when the queue is empty, one column a pass."""
+    if not _HOUSE["due"] or time.time() - _HOUSE["at"] < HOUSE_RETRY_S:
+        return 0
+    done = 0
+    try:
+        q = _call("/api/breadth-monitor/custom/internal/house")
+        rows = q.get("rules") or []
+        src = _source() if rows else None
+        cube = _cube(src) if rows else None
+        if rows and cube is None:
+            _HOUSE["at"] = time.time()
+            return 0
+        for r in rows:
+            got = history_cube(r["rule"], cube, q.get("meta") or {}, after=r["last"])
+            if got:
+                _answer({"key": r["key"], "state": "done", "rows": [[d, _wire(v)] for d, v in got],
+                       "last": got[-1][0]})
+                done += 1
+        _HOUSE["due"] = False
+        if done:
+            print(f"[custom-backfill] {done} of the site's own columns brought up to date", flush=True)
+    except Exception as e:                         # noqa: BLE001 - tried again later
+        _HOUSE["at"] = time.time()
+        print(f"[custom-backfill] the site's own columns wait: {_why(e)}", flush=True)
+    return done
 
 
 def _wire(v):

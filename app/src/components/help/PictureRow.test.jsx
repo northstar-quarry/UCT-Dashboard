@@ -471,7 +471,7 @@ describe('"Add a picture": the two buttons', () => {
     expect(state()).toBe('menu')
     expect(screen.queryByRole('button', { name: 'Add a picture' })).toBeNull()
     expect(within(row()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Picture of this page', 'Choose a picture'])
-    expect(within(row()).getByText('You see it before anything is sent.')).toBeTruthy()
+    expect(within(row()).getByText('Or paste or drop one. You see it before it is sent.')).toBeTruthy()
     expect(document.activeElement).toBe(thisPage())
   })
 
@@ -769,6 +769,97 @@ describe('"Choose a picture"', () => {
     expect(within(row()).getByText('Your picture')).toBeTruthy()
     expect(onChange).toHaveBeenLastCalledWith({ shot: 'chosen', hidden: false, attached: true })
     expect(urls.gone).toEqual(['blob:picture-1'])
+  })
+})
+
+// 2026-12-26: a picture pasted into the panel, or dropped on it, comes down the road "Choose a picture" takes. The
+// panel hands the file to the row (ReportPanel.paste.test.jsx covers the panel's side).
+describe('a file that arrives without a press of the row (pasted, or dropped)', () => {
+  const YOURS_ADDED = 'Your picture was added. You can view it or remove it.'
+  const aFile = (name = 'mine.png', type = 'image/png') => new File(['raw'], name, { type })
+  /** The panel hands the row a file, with the text box as what holds focus. */
+  const hand = async (ref, file, keep = words()) => {
+    let took
+    await act(async () => { took = ref.current.addFile(file, keep); await vi.advanceTimersByTimeAsync(0) })
+    await tick(0)
+    return took
+  }
+
+  it('the row says whether it would take one: not while it waits for the server\'s say, with pictures off, or while the report goes', () => {
+    const open = mount({ mode: 'button', tall: false })
+    expect(open.ref.current.canAdd()).toBe(true)
+    open.set({ locked: true })
+    expect(open.ref.current.canAdd()).toBe(false)
+    open.set({ mode: 'off' })
+    expect(open.ref.current.canAdd()).toBe(false)
+    open.unmount()
+    const waiting = mount({ mode: 'button', pending: true })
+    expect(state()).toBe('waiting')
+    expect(waiting.ref.current.canAdd()).toBe(false)
+  })
+
+  it('it is what choosing the file does: redrawn, shown as "Your picture", and what Send gets', async () => {
+    const { ref, onChange } = mount({ mode: 'button', tall: false })
+    const file = aFile()
+    expect(await hand(ref, file)).toBe(true)
+    expect(shot.normalizeChosen).toHaveBeenCalledWith(file)
+    expect(state()).toBe('ready')
+    expect(isTall()).toBe(true)
+    expect(within(row()).getByText('Your picture')).toBeTruthy()
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(onChange).toHaveBeenLastCalledWith({ shot: 'chosen', hidden: false, attached: true })
+    let going
+    act(() => { going = ref.current.forSend() })
+    expect(going).toMatchObject({ shot: 'chosen', picture: { hidden: false, source: 'chosen', width: 800, height: 600 } })
+    expect(await (await going.picture.flat).text()).toBe('chosen')
+  })
+
+  it('no control of the row was pressed, so the row says the picture is there; a chosen file says nothing', async () => {
+    const pasted = mount({ mode: 'button', tall: false })
+    await hand(pasted.ref, aFile())
+    expect(said()).toEqual([YOURS_ADDED])
+    pasted.unmount()
+    mount({ mode: 'button', tall: false })
+    fireEvent.click(add())
+    fireEvent.change(fileInput(), { target: { files: [aFile()] } })
+    await tick(0)
+    expect(said()).toEqual([])
+  })
+
+  it('it takes the place of a picture of the page, and ⛔ no picture is taken by itself afterwards', async () => {
+    const { ref, held } = await withAutoPicture()
+    expect(await hand(ref, aFile())).toBe(true)
+    expect(within(row()).getByText('Your picture')).toBeTruthy()
+    expect(urls.gone).toEqual(['blob:picture-1'])
+    fireEvent.click(removeBtn())
+    await tick(4000)
+    expect(held.shots).toHaveLength(1)                       // the automatic one it replaced, and no other
+    expect(state()).toBe('button')
+  })
+
+  it('a file that is not a picture, or one that cannot be opened, gets the same sentences as a chosen one', async () => {
+    shot.normalizeChosen.mockResolvedValue(null)
+    const { ref } = mount({ mode: 'button', tall: false })
+    expect(await hand(ref, aFile('statement.pdf', 'application/pdf'))).toBe(false)
+    expect(said()).toEqual([BAD_FILE])
+    expect(await hand(ref, aFile('broken.png'))).toBe(false)
+    expect(said()).toEqual([UNOPENED])
+    expect(state()).toBe('button')
+  })
+
+  it('⛔ where the row takes no press it takes no file either', async () => {
+    const { ref, set, onChange } = mount({ mode: 'button', tall: false })
+    set({ locked: true })
+    onChange.mockClear()
+    expect(await hand(ref, aFile())).toBe(false)
+    expect(await hand(ref, null)).toBe(false)
+    expect(shot.normalizeChosen).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('"Add a picture" says on hover that one can be pasted or dropped', () => {
+    mount({ mode: 'button', tall: false })
+    expect(add().getAttribute('title')).toBe('Choose a picture, or paste or drop one here')
   })
 })
 

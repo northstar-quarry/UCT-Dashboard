@@ -1168,7 +1168,7 @@ def _et_zone():
 VWAP_MIN_INSTANT = 631152000
 
 
-def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -> List[MaybeNum]:
+def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None, utc_day: bool = False) -> List[MaybeNum]:
     """Session-anchored VWAP, unrounded. Mirrors ``computeVWAP``.
 
     ⭐ H3 (2026-10-02) -- ``price``: the price the ONE session accumulator
@@ -1203,6 +1203,8 @@ def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -
     captured at import: a fixed offset is correct for half the year and silently
     an hour wrong for the other half, which is the same class of defect.
 
+    ``utc_day`` (2026-12-26): a COIN's day begins at 00:00 UTC, as its daily candle does (``computeVWAP``'s ``utcDay``).
+
     A one-entry memo on the UTC hour makes this cheap and is exact rather than an
     approximation — every ``America/New_York`` offset is a whole number of hours
     and every transition lands on a whole UTC hour, so the ET date cannot change
@@ -1235,7 +1237,7 @@ def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -
         if hour == memo_hour:
             day_key = memo_key
         else:
-            day_key = datetime.fromtimestamp(t, zone).strftime("%Y-%m-%d")
+            day_key = str(int(t // 86400)) if utc_day else datetime.fromtimestamp(t, zone).strftime("%Y-%m-%d")
             memo_hour = hour
             memo_key = day_key
         if day_key != current_day:
@@ -1258,9 +1260,9 @@ def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -
     return out
 
 
-def compute_vwap(bars: List[dict]) -> List[MaybeNum]:
+def compute_vwap(bars: List[dict], utc_day: bool = False) -> List[MaybeNum]:
     """DELIVERY wrapper (4dp — price-scale)."""
-    return _round_series(compute_vwap_raw(bars), 4)
+    return _round_series(compute_vwap_raw(bars, utc_day=utc_day), 4)
 
 
 # ═════════════════════════════════════════════════════════════════════════════

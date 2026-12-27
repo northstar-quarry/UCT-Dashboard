@@ -54,6 +54,19 @@ def test_nothing_that_names_a_screen_a_stock_a_day_or_typed_words_is_stored():
     assert "opts" not in out["widgets"][kinds.index("chart")]
 
 
+def test_of_an_options_list_the_ready_made_settings_travel_and_the_members_own_stay():
+    own = {"stocks": [SECRET], "stock": SECRET, "rules": {"iv_min": 61}, "of": "named"}
+    kept = {"screenOptList": {"of": "stock", "set": "deep_calls", "sort": {"key": "ask", "dir": "asc"}},
+            "screenOptVolume": {"of": "list", "floor": 10000, "sort": {"key": "call_share", "dir": "desc"}},
+            "screenOptRank": {"end": "low", "floor": 1000, "sort": {"key": "iv", "dir": "asc"}},
+            "screenOptInterest": {"of": "stock", "by": "contracts", "side": "put"}}
+    for kind, opts in kept.items():
+        assert sb.validate(board(w(kind, 0, 0, 24, 20, opts=opts)))["widgets"][0]["opts"] == opts
+        assert "opts" not in sb.validate(board(w(kind, 0, 0, 24, 20, opts=own)))["widgets"][0]
+    bad = {"of": "stock", "set": SECRET, "sort": {"key": SECRET, "dir": "asc"}}
+    assert sb.validate(board(w("screenOptList", 0, 0, 24, 20, opts=bad)))["widgets"][0]["opts"] == {"of": "stock"}
+
+
 def test_the_settings_that_travel_do():
     look = {"bgMode": "gradient", "bg": "#101010", "bgGradient": {"top": "#112233", "bottom": "#000000"}, "textColor": "#ffffff", "upColor": "#00ff00",
             "downColor": "#ff0000", "fontSize": 12}
@@ -121,7 +134,7 @@ def _js(path):
 
 
 def test_the_client_and_the_server_name_the_same_options():
-    types = dict(re.findall(r"export const ([A-Z]+) = '(screen\w+)'", _js("workspace/widgetTypes.js")))
+    types = dict(re.findall(r"export const ([A-Z_]+) = '(screen\w+)'", _js("workspace/widgetTypes.js")))
     block = re.search(r"const TRAVELS = \{\n(.*?)\n\}", _js("workspace/sharedBoard.js"), re.S).group(1)
     named = {}
     for line in block.splitlines():
@@ -135,6 +148,10 @@ def test_the_client_and_the_server_name_the_same_options():
     assert named == server
     colors = re.search(r"const COLORS = \[(.*?)\]", _js("workspace/sharedBoard.js")).group(1)
     assert set(re.findall(r"'(\w+)'", colors)) | {"fontSize"} == set(sb._LOOK)
+
+
+def test_the_ready_made_filters_are_the_clients():
+    assert tuple(s["key"] for s in json.loads(_js("workspace/options/sets.json"))) == sb.OPTION_SETS
 
 
 def test_the_words_an_option_can_be_are_the_clients():

@@ -20,12 +20,39 @@ WHAT ONE RUN DOES
      at the strike closest to the underlying that has a two-sided quote on both legs,
      priced off bid/ask MIDS (the method `implied_move` uses live). Straddle / price
      at a print's pre-print close IS that print's implied move (BRK-10).
-  4. Uploads both files plus a manifest to R2 (the DATA_SYNC_* bucket the store
+  4. Builds the READINGS in the same pass (`_Readings`, see THE READING below): the same
+     columns, with the ATM IV and the front straddle taken from contracts that can carry them.
+     Every reader uses this file; the summary of step 3 is kept beside it, unchanged.
+  5. Uploads the files plus a manifest to R2 (the DATA_SYNC_* bucket the store
      backups use) under `options_log/<YYYY>/<YYYY-MM-DD>.*`.
+
+THE READING (2026-12-26, owner's go). The summary's ATM IV takes any contract with an IV at the
+strike closest to the price. Measured over the log's first 50 sessions (103 million contracts):
+adjusted contracts (UNIT1 delivers 60 shares) gave UNIT an IV of 201% beside 84-97% on its own
+options, and most names were read off contracts with no real quote, so 301 names sat at IV rank 100
+on 2026-12-24 (5 with the reading). The reading is one call and one put at the same strike and expiry:
+  * ordinary contracts only (`polygon_options.is_standard_contract`);
+  * both with a two-sided quote, the two spreads together at most PAIR_SPREAD_MAX of the two mids;
+  * the strike within NEAR_LOG of the price the pair itself implies (put-call parity), or within
+    NEAR_MOVES of the stock's own expected move by that expiry (a $1.20 stock has no nearer strike);
+  * that implied price within FORWARD_MAX of the recorded one, or one that at least AGREE_STRIKES other
+    strikes of the expiry imply too, within AGREE_WITHIN. A takeover target pinned at $327 whose stale
+    quotes imply $251 at one strike and $301 at another is not a reading; a stock that reported after
+    the close is (ADBE, 2026-12-09: its options stopped at 16:00 around $209, every strike saying so,
+    and the price recorded at 16:30 was $196);
+  * the expiry closest to 30 days out within 7-90 that has such a pair, at the strike where the call
+    and the put cost most nearly the same.
+  The IV is worked out from the pair's own two mids (`pair_iv`), never the vendor's per-contract IV:
+  against names whose tight quotes settle the answer, a false one-day jump of 25% went from 0.69% of
+  readings to 0.07%. A name with no such pair has NO reading that day: about 2,580 of 6,110 names are
+  read on a day and 2,372 were ranked on 2026-12-24 (5,885 before), 95% of the 500 with the most open
+  interest among them.
 
 ⛔ A PARTIAL RUN SAYS SO. A run that hit its time budget or lost pages still uploads
 what it has, and the manifest carries `complete: false` with the reason. A day's file
 is never silently short.
+⛔ THE SUMMARY IS NEVER OVERWRITTEN BY A READING. `catch_up_readings` writes only a readings file a
+session lacks, so going back to the old reading is reading the old file.
 ⛔ HEAVY, SO NEVER ON WEB. It runs from the terminal-next-monitor cron (`--once
 options-log`), never on the member-facing web pod.
 ⛔ DARK behind `OPTIONS_UNIVERSE_LOG_ENABLED` (read per call, unset = OFF).
@@ -37,7 +64,10 @@ import datetime as _dt
 import gzip
 import io
 import json
+import math
 import os
+import re
+import shutil
 import tempfile
 import time
 from typing import Callable, Iterable, Optional
@@ -55,6 +85,19 @@ KEY_PREFIX = "options_log"
 #: monthlies sat at 16 and 51 days. "Closest to 30" is the standard constant-maturity
 #: read, and the DTE travels with the number so two days are comparable.
 ATM_DTE_MIN, ATM_DTE_MAX, ATM_DTE_TARGET = 7, 90, 30
+#: THE READING's limits (see the module docstring; each measured over the first 50 sessions).
+PAIR_SPREAD_MAX = 0.50           # (call ask - bid + put ask - bid) / (call mid + put mid)
+NEAR_LOG = 0.10                  # |ln(strike / the price the pair implies)|
+NEAR_MOVES = 0.60                # or this many of the stock's own expected moves to that expiry
+FORWARD_MAX = 0.06               # |the price the pair implies / the recorded price - 1|
+AGREE_STRIKES, AGREE_WITHIN = 2, 0.02   # or this many other strikes of the expiry imply that price too
+#: The interest rate in the parity and the discounting. A reading barely depends on it: one whole
+#: point either way moves a 30-day IV by about a thousandth of itself.
+RATE = 0.04
+#: The IV search's ends, a fraction a year. An answer at an end is no answer.
+IV_LO, IV_HI = 0.005, 20.0
+#: Sessions one evening's catch-up may rebuild (about a minute each).
+READINGS_CATCH_UP = 3
 
 _ET = ZoneInfo("America/New_York")
 
@@ -64,6 +107,9 @@ CONTRACT_FIELDS = ("contract", "underlying", "expiration", "strike", "type",
 UNDERLYING_FIELDS = ("underlying", "contracts", "call_oi", "put_oi", "underlying_price",
                      "atm_iv", "atm_expiration", "atm_strike", "atm_dte",
                      "front_expiration", "front_dte", "front_strike", "front_straddle")
+#: The readings file: the same columns, and the spread of the pair the ATM IV was read from. THE COLUMN IS THE
+#: FILE'S RULE (`research/iv_history.summary_rule`), so it is written for every row, blank where there is no reading.
+READING_FIELDS = UNDERLYING_FIELDS + ("atm_spread",)
 
 
 def is_enabled() -> bool:
@@ -132,10 +178,17 @@ class _Summary:
             dte = (_dt.date.fromisoformat(row["expiration"]) - self.session).days
         except ValueError:
             return
-        self._add_front(s, row, dte)
-        if row.get("iv") is None:
+        if not self._reads(row):
             return
-        if ATM_DTE_MIN <= dte <= ATM_DTE_MAX:
+        self._add_front(s, row, dte)
+        self._add_atm(s, row, dte)
+
+    def _reads(self, row: dict) -> bool:
+        """Whether a contract may carry the ATM IV or the front straddle: in the summary, every one."""
+        return True
+
+    def _add_atm(self, s: dict, row: dict, dte: int) -> None:
+        if row.get("iv") is not None and ATM_DTE_MIN <= dte <= ATM_DTE_MAX:
             s["_atm"].setdefault((row["expiration"], row["strike"]), []).append(row["iv"])
 
     @staticmethod
@@ -168,20 +221,121 @@ class _Summary:
         for und in sorted(self.by):
             s = self.by[und]
             px = s["underlying_price"]
-            atm_iv = atm_exp = atm_strike = atm_dte = None
-            if px is not None and s["_atm"]:
-                dte_of = {e: (_dt.date.fromisoformat(e) - self.session).days
-                          for e in {e for e, _ in s["_atm"]}}
-                # closest to the target; an exact tie takes the NEARER expiry
-                chosen = min(dte_of, key=lambda e: (abs(dte_of[e] - ATM_DTE_TARGET), dte_of[e]))
-                strikes = [k for e, k in s["_atm"] if e == chosen]
-                atm_strike = min(strikes, key=lambda k: abs(k - px))
-                ivs = s["_atm"][(chosen, atm_strike)]
-                atm_iv, atm_exp, atm_dte = round(sum(ivs) / len(ivs), 6), chosen, dte_of[chosen]
             yield {"underlying": und, "contracts": s["contracts"], "call_oi": s["call_oi"],
-                   "put_oi": s["put_oi"], "underlying_price": px, "atm_iv": atm_iv,
-                   "atm_expiration": atm_exp, "atm_strike": atm_strike, "atm_dte": atm_dte,
-                   **self._front_row(s, px)}
+                   "put_oi": s["put_oi"], "underlying_price": px,
+                   **self._atm_row(s, px), **self._front_row(s, px)}
+
+    def _atm_row(self, s: dict, px) -> dict:
+        atm_iv = atm_exp = atm_strike = atm_dte = None
+        if px is not None and s["_atm"]:
+            dte_of = {e: (_dt.date.fromisoformat(e) - self.session).days
+                      for e in {e for e, _ in s["_atm"]}}
+            # closest to the target; an exact tie takes the NEARER expiry
+            chosen = min(dte_of, key=lambda e: (abs(dte_of[e] - ATM_DTE_TARGET), dte_of[e]))
+            strikes = [k for e, k in s["_atm"] if e == chosen]
+            atm_strike = min(strikes, key=lambda k: abs(k - px))
+            ivs = s["_atm"][(chosen, atm_strike)]
+            atm_iv, atm_exp, atm_dte = round(sum(ivs) / len(ivs), 6), chosen, dte_of[chosen]
+        return {"atm_iv": atm_iv, "atm_expiration": atm_exp, "atm_strike": atm_strike, "atm_dte": atm_dte}
+
+
+def _straddle_value(forward: float, strike: float, sd: float) -> float:
+    """Undiscounted call + put at `strike` for a price of `forward` and a deviation of `sd` (Black-76)."""
+    d1 = math.log(forward / strike) / sd + sd / 2
+    return forward * math.erf(d1 / math.sqrt(2)) - strike * math.erf((d1 - sd) / math.sqrt(2))
+
+
+def pair_iv(call_mid: float, put_mid: float, strike: float, dte: int) -> Optional[tuple[float, float]]:
+    """`(IV, the price the pair implies)` from one call and one put at the same strike and expiry, or None when their
+    prices allow no IV. Parity gives the price (strike + call - put, carried to expiry); the IV is the one at which
+    the two together are worth what they cost."""
+    if dte <= 0 or strike <= 0:
+        return None
+    t = dte / 365.0
+    grow = math.exp(RATE * t)
+    forward, cost = strike + (call_mid - put_mid) * grow, (call_mid + put_mid) * grow
+    if forward <= 0 or cost <= abs(forward - strike) * 1.0001:
+        return None
+    root, lo, hi = math.sqrt(t), IV_LO, IV_HI
+    if not _straddle_value(forward, strike, lo * root) < cost < _straddle_value(forward, strike, hi * root):
+        return None
+    for _ in range(48):
+        mid = (lo + hi) / 2
+        if _straddle_value(forward, strike, mid * root) < cost:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2, forward
+
+
+class _Readings(_Summary):
+    """THE READING (module docstring): the summary's row for every name, with the ATM IV and the front straddle
+    taken from ordinary contracts with usable quotes near the price. Contract and open-interest totals still
+    count everything listed, exactly as the summary does."""
+
+    def __init__(self, session: _dt.date):
+        super().__init__(session)
+        from api.services.polygon_options import is_standard_contract
+        self._standard = is_standard_contract
+
+    def _reads(self, row: dict) -> bool:
+        return self._standard(row.get("contract"))
+
+    def _add_atm(self, s: dict, row: dict, dte: int) -> None:
+        px, k, side = row.get("underlying_price"), row["strike"], row.get("type")
+        if not ATM_DTE_MIN <= dte <= ATM_DTE_MAX or side not in ("call", "put") or not px:
+            return
+        bid, ask = row.get("bid"), row.get("ask")
+        # half to twice the price holds every strike the rule can take; the rest is only memory
+        if _mid(bid, ask) is None or not px / 2 <= k <= px * 2:
+            return
+        s["_atm"].setdefault(row["expiration"], {}).setdefault(k, {}).setdefault(side, (bid, ask))
+
+    @staticmethod
+    def _pairs(strikes: dict, dte: int) -> list:
+        """One expiry's usable pairs, `(strike, call mid, put mid, spread, the price it implies)`, the one whose call
+        and put cost most nearly the same first: that is the strike the price sits on."""
+        out, grow = [], math.exp(RATE * dte / 365.0)
+        for k, legs in strikes.items():
+            if len(legs) < 2:
+                continue
+            (cb, ca), (pb, pa) = legs["call"], legs["put"]
+            c, p = (cb + ca) / 2.0, (pb + pa) / 2.0
+            spread = ((ca - cb) + (pa - pb)) / (c + p)
+            if spread <= PAIR_SPREAD_MAX:
+                out.append((k, c, p, spread, k + (c - p) * grow))
+        return sorted(out, key=lambda r: (round(abs(r[1] - r[2]), 6), r[0]))
+
+    @staticmethod
+    def _reading(pair: tuple, pairs: list, dte: int, px: float) -> Optional[float]:
+        """The IV of one usable pair, or None when it is not near the money or implies a price nothing else does."""
+        k, c, p, _spread, implied = pair
+        got = pair_iv(c, p, k, dte)
+        if got is None:
+            return None
+        away = abs(math.log(k / implied))
+        if away > NEAR_LOG and away > NEAR_MOVES * got[0] * math.sqrt(dte / 365.0):
+            return None
+        if abs(implied / px - 1) > FORWARD_MAX:
+            same = sum(r[0] != k and abs(r[4] / implied - 1) <= AGREE_WITHIN for r in pairs)
+            if same < AGREE_STRIKES:
+                return None
+        return got[0]
+
+    def _atm_row(self, s: dict, px) -> dict:
+        out = {"atm_iv": None, "atm_expiration": None, "atm_strike": None, "atm_dte": None, "atm_spread": None}
+        if not px:
+            return out
+        dte_of = {e: (_dt.date.fromisoformat(e) - self.session).days for e in s["_atm"]}
+        # closest to the target first; an exact tie takes the NEARER expiry
+        for exp in sorted(dte_of, key=lambda e: (abs(dte_of[e] - ATM_DTE_TARGET), dte_of[e])):
+            pairs = self._pairs(s["_atm"][exp], dte_of[exp])
+            for pair in pairs:
+                iv = self._reading(pair, pairs, dte_of[exp], px)
+                if iv is not None:
+                    return {"atm_iv": round(iv, 6), "atm_expiration": exp, "atm_strike": pair[0],
+                            "atm_dte": dte_of[exp], "atm_spread": round(pair[3], 4)}
+        return out
 
 
 def walk(get: Callable[[str], dict], api_key: str, *, budget_s: float = TIME_BUDGET_S,
@@ -220,7 +374,28 @@ def resummarize(contracts_gz_path: str, session: _dt.date, out_gz_path: str) -> 
     """Rebuild the per-underlying summary FROM a stored contracts file -- the full
     record is the authority, so a summary rule can change without losing a day.
     Returns the number of underlyings written."""
-    summary = _Summary(session)
+    return _write_rows(_replay(contracts_gz_path, _Summary(session)), UNDERLYING_FIELDS, out_gz_path)
+
+
+def build_readings(contracts_gz_path: str, session: _dt.date, out_gz_path: str) -> int:
+    """The readings file (`_Readings`) FROM a stored contracts file, row for row what the evening's own pass writes.
+    Returns the number of underlyings written."""
+    return _write_rows(_replay(contracts_gz_path, _Readings(session)), READING_FIELDS, out_gz_path)
+
+
+def _write_rows(summary: _Summary, fields: tuple, out_gz_path: str) -> int:
+    n = 0
+    with gzip.open(out_gz_path, "wt", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        for row in summary.rows():
+            w.writerow(row)
+            n += 1
+    return n
+
+
+def _replay(contracts_gz_path: str, summary: _Summary) -> _Summary:
+    """Feed a stored contracts file to `summary`, each row as the evening's own pass handed it over."""
     num = ("strike", "open_interest", "iv", "underlying_price", "bid", "ask")
     with gzip.open(contracts_gz_path, "rt", newline="", encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
@@ -230,20 +405,57 @@ def resummarize(contracts_gz_path: str, session: _dt.date, out_gz_path: str) -> 
                 # byte-identical to one written in the original pass
                 r[k] = None if v in (None, "") else (float(v) if "." in v or "e" in v.lower() else int(v))
             summary.add(r)
-    n = 0
-    with gzip.open(out_gz_path, "wt", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=UNDERLYING_FIELDS)
-        w.writeheader()
-        for row in summary.rows():
-            w.writerow(row)
-            n += 1
-    return n
+    return summary
+
+
+def catch_up_readings(*, list_keys: Callable[[], list], download: Callable[[str, str], None],
+                      upload: Callable[[str, str, str], None], limit: int = READINGS_CATCH_UP,
+                      workdir: Optional[str] = None) -> dict:
+    """Write the readings file of each logged session that lacks one, newest first, at most `limit` a run. A session
+    that has one is never touched, and nothing else is ever written: the summary beside it stays as recorded. A
+    failed session is named, never skipped silently."""
+    keys = set(list_keys())
+    lacking = sorted((m.group(1) for k in keys for m in [_CONTRACTS_KEY.match(k)]
+                      if m and keys_for(_dt.date.fromisoformat(m.group(1)))["readings"] not in keys), reverse=True)
+    built, failed = [], []
+    for d in lacking[:limit]:
+        session = _dt.date.fromisoformat(d)
+        names = keys_for(session)
+        tmp = tempfile.mkdtemp(prefix="options_readings_", dir=workdir)
+        try:
+            src, out = os.path.join(tmp, "contracts.csv.gz"), os.path.join(tmp, "readings.csv.gz")
+            download(names["contracts"], src)
+            n = build_readings(src, session, out)
+            upload(out, names["readings"], "application/gzip")
+            built.append({"session": d, "underlyings": n})
+        except Exception as e:  # noqa: BLE001 -- named in the receipt
+            failed.append({"session": d, "error": f"{type(e).__name__}: {e}"})
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return {"built": built, "failed": failed, "pending": max(0, len(lacking) - limit)}
+
+
+def run_catch_up_readings(limit: int = READINGS_CATCH_UP) -> dict:
+    """`catch_up_readings` over the production log (R2)."""
+    from api import flow_backup
+    client, bucket = flow_backup._r2_client(), flow_backup._bucket()
+    if client is None or not bucket:
+        raise RuntimeError("DATA_SYNC_* R2 credentials are not set on this service")
+
+    def list_keys():
+        return [o["Key"] for page in client.get_paginator("list_objects_v2").paginate(
+            Bucket=bucket, Prefix=f"{KEY_PREFIX}/") for o in page.get("Contents") or []]
+    return catch_up_readings(list_keys=list_keys, upload=_r2_upload, limit=limit,
+                             download=lambda key, path: client.download_file(bucket, key, path))
+
+
+_CONTRACTS_KEY = re.compile(rf"^{KEY_PREFIX}/\d{{4}}/(\d{{4}}-\d{{2}}-\d{{2}})\.contracts\.csv\.gz$")
 
 
 def keys_for(session: _dt.date) -> dict:
     base = f"{KEY_PREFIX}/{session.year}/{session.isoformat()}"
     return {"contracts": f"{base}.contracts.csv.gz", "underlyings": f"{base}.underlyings.csv.gz",
-            "manifest": f"{base}.manifest.json"}
+            "readings": f"{base}.readings.csv.gz", "manifest": f"{base}.manifest.json"}
 
 
 def run(*, now: Optional[_dt.datetime] = None, get=None, upload=None, api_key: Optional[str] = None,
@@ -274,7 +486,8 @@ def run(*, now: Optional[_dt.datetime] = None, get=None, upload=None, api_key: O
     tmp = workdir or tempfile.mkdtemp(prefix="options_log_")
     c_path = os.path.join(tmp, "contracts.csv.gz")
     u_path = os.path.join(tmp, "underlyings.csv.gz")
-    summary = _Summary(session)
+    r_path = os.path.join(tmp, "readings.csv.gz")
+    summary, readings = _Summary(session), _Readings(session)
     n = with_iv = 0
     receipt = {"pages": 0, "complete": False, "reason": "walk did not finish"}
     with gzip.open(c_path, "wt", newline="", encoding="utf-8") as fh:
@@ -289,30 +502,28 @@ def run(*, now: Optional[_dt.datetime] = None, get=None, upload=None, api_key: O
                 continue
             w.writerow(row)
             summary.add(row)
+            readings.add(row)
             n += 1
             with_iv += row["iv"] is not None
-    with gzip.open(u_path, "wt", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=UNDERLYING_FIELDS)
-        w.writeheader()
-        n_und = 0
-        for row in summary.rows():
-            w.writerow(row)
-            n_und += 1
+    n_und = _write_rows(summary, UNDERLYING_FIELDS, u_path)
+    _write_rows(readings, READING_FIELDS, r_path)
     keys = keys_for(session)
     manifest = {
         "session": session.isoformat(), "contracts": n, "underlyings": n_und,
         "with_iv": with_iv, "pages": receipt["pages"], "complete": receipt["complete"],
         "reason": receipt["reason"], "seconds": round(time.time() - started, 1),
-        "bytes": {"contracts": os.path.getsize(c_path), "underlyings": os.path.getsize(u_path)},
+        "bytes": {"contracts": os.path.getsize(c_path), "underlyings": os.path.getsize(u_path),
+                  "readings": os.path.getsize(r_path)},
         "keys": keys, "source": "Massive /v3/snapshot?type=options",
     }
     upload(c_path, keys["contracts"], "application/gzip")
     upload(u_path, keys["underlyings"], "application/gzip")
+    upload(r_path, keys["readings"], "application/gzip")
     m_path = os.path.join(tmp, "manifest.json")
     with open(m_path, "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=1)
     upload(m_path, keys["manifest"], "application/json")
-    for p in (c_path, u_path, m_path):
+    for p in (c_path, u_path, r_path, m_path):
         try:
             os.remove(p)
         except OSError:
@@ -339,3 +550,15 @@ def receipt_text(m: dict) -> tuple[str, str, bool]:
     if not m["complete"]:
         return ("Options log: PARTIAL", body + f" Incomplete: {m['reason']}.", True)
     return ("Options log: recorded", body, False)
+
+
+def readings_text(rec: dict) -> tuple[str, bool]:
+    """(sentence, alert) for the evening's catch-up; no sentence when no session lacked its readings."""
+    parts = []
+    if rec["built"]:
+        parts.append("Readings rebuilt for " + ", ".join(b["session"] for b in rec["built"]) + ".")
+    if rec["failed"]:
+        parts.append("Readings FAILED for " + "; ".join(f"{f['session']}: {f['error']}" for f in rec["failed"]) + ".")
+    if rec["pending"]:
+        parts.append(f"{rec['pending']} more session(s) still lack them.")
+    return " ".join(parts), bool(rec["failed"])

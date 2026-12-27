@@ -7,8 +7,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import SupportInbox, {
-  digestResultLine, fillSavedReply, isLongWait, matchesSearch, onTimeLine, pictureLine, refNo, sentRows, shotAlt, sortForInbox,
-  waitedFor,
+  digestResultLine, fillSavedReply, isLongWait, matchesSearch, onTimeLine, pictureLine, recordingLine, refNo, sentRows, shotAlt,
+  sortForInbox, waitedFor,
 } from './SupportInbox'
 import { KIND_COPY } from '../help/reportCopy'
 
@@ -101,6 +101,11 @@ beforeEach(() => {
       cardReads.push(u)
       return { ok: true, status: 200, json: async () => ({ this_week: '2026-12-21', discord_ready: false, weeks: [] }) }
     }
+    // "Notice to members" (2026-12-26) reads its own data too
+    if (u === '/api/auth/admin/support/notice') {
+      cardReads.push(u)
+      return { ok: true, status: 200, json: async () => ({ notice: null, hours: 24, max: 160 }) }
+    }
     gets.push(u)
     const asked = /^\/api\/auth\/admin\/tickets\?no=(\d+)$/.exec(u)
     if (asked) return answerNo(Number(asked[1]))
@@ -140,17 +145,25 @@ function renderInbox(stats = {}, entries = ['/admin?section=support']) {
 }
 const where = () => screen.getByTestId('where').textContent
 
-describe('Release 6: the two cards the inbox places', () => {
-  it('From Discord sits between Feedback and Saved replies, and the What\'s new editor after Saved replies', async () => {
+describe('Release 6: the cards the inbox places', () => {
+  it('Notice to members sits under the conversations; From Discord between Feedback and Saved replies; the What\'s new editor last', async () => {
     const { container } = renderInbox()
+    await waitFor(() => expect(container.querySelector('#member-notice')).not.toBeNull())
     await waitFor(() => expect(container.querySelector('#from-discord')).not.toBeNull())
     await waitFor(() => expect(container.querySelector('#whats-new-editor')).not.toBeNull())
     const cards = [...container.querySelector('#from-discord').parentElement.children].filter(el => el.tagName === 'SECTION')
     expect(cards.map(el => el.id || el.getAttribute('aria-labelledby'))).toEqual(
-      ['inbox-title', 'fb-title', 'from-discord', 'saved-title', 'whats-new-editor'])
+      ['inbox-title', 'member-notice', 'fb-title', 'from-discord', 'saved-title', 'whats-new-editor'])
     expect(cardReads.some(u => u.startsWith('/api/auth/admin/discord-reports?status='))).toBe(true)
     expect(cardReads).toContain('/api/auth/admin/whats-new')
-    expect(gets.some(u => u.includes('discord-reports') || u.includes('whats-new'))).toBe(false)
+    expect(cardReads).toContain('/api/auth/admin/support/notice')
+    expect(gets.some(u => u.includes('discord-reports') || u.includes('whats-new') || u.includes('/support/notice'))).toBe(false)
+  })
+
+  it('opening the inbox posts no notice: only his own press of Post does (MemberNotice.test.jsx)', async () => {
+    const { container } = renderInbox()
+    await waitFor(() => expect(container.querySelector('#member-notice')).not.toBeNull())
+    expect(posts.filter(p => p.url.includes('/support/notice'))).toEqual([])
   })
 })
 
@@ -218,7 +231,7 @@ describe('a conversation', () => {
     fireEvent.click(within(d).getByRole('tab', { name: 'Internal note' }))
     fireEvent.change(within(d).getByLabelText('Internal note'), { target: { value: 'checking logs' } })
     fireEvent.click(within(d).getByRole('button', { name: 'Add note' }))
-    await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/admin/tickets/t1/reply', body: { message: 'checking logs', note: true, resolve: false } }))
+    await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/admin/tickets/t1/reply', body: { message: 'checking logs', note: true, resolve: false, seen_message_id: 'm3' } }))
 
     fireEvent.click(within(d).getByRole('tab', { name: 'Reply to member' }))
     fireEvent.change(within(d).getByLabelText('Insert a saved reply'), { target: { value: 's1' } })
@@ -226,7 +239,7 @@ describe('a conversation', () => {
     expect(within(d).queryByRole('button', { name: 'Send and resolve' })).toBeNull()
     fireEvent.change(within(d).getByLabelText('Close as'), { target: { value: 'answered' } })
     fireEvent.click(within(d).getByRole('button', { name: 'Send and close' }))
-    await waitFor(() => expect(posts[1].body).toEqual({ message: 'Hi Pat, refunded.', note: false, resolve: false, outcome: 'answered' }))
+    await waitFor(() => expect(posts[1].body).toEqual({ message: 'Hi Pat, refunded.', note: false, resolve: false, outcome: 'answered', seen_message_id: 'm3' }))
   })
 })
 
@@ -267,7 +280,7 @@ describe('the report number', () => {
 
   it('the search box says what it finds', async () => {
     renderInbox({})
-    expect(await screen.findByPlaceholderText('Search subject, email or number')).toBeInTheDocument()
+    expect(await screen.findByPlaceholderText('Search words, email or number')).toBeInTheDocument()
   })
 
   it.each([
@@ -481,7 +494,7 @@ describe('"Closed" is the one name', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open: Chart froze' }))
     const d = await screen.findByRole('dialog', { name: 'Conversation' })
     await within(d).findByText(/^Closed by us\./)
-    expect([...within(d).getByLabelText('Ticket status').options].map(o => o.textContent)).toEqual(['Open', 'In progress', 'Closed'])
+    expect([...within(d).getByLabelText('Status').options].map(o => o.textContent)).toEqual(['Open', 'In progress', 'Closed'])
     expect(document.body.textContent).not.toMatch(/Resolved/)
   })
 })
@@ -721,6 +734,84 @@ describe('the report’s picture (Release 3)', () => {
   })
 })
 
+describe('the report’s recording (2026-12-26)', () => {
+  const stored = { id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', bytes: 204800, seconds: 18, mime: 'video/webm', amounts_hidden: true, message_id: 'm1' }
+  const base = { page_path: '/charts', page_name: 'Charts', client: { v: 1, board: 'My board', screen: { w: 1440, h: 900 } }, server: {}, flags: '' }
+  const row = (recording) => sentRows({ ...base, recording }).find(r => r.label === 'Recording')?.value
+  const chip = (d) => d.querySelector('[data-recording-chip]')
+
+  async function openWith(context) {
+    tickets = [{ id: 't1', public_no: 1042, subject: 'Chart froze', status: 'open', updated_at: '2026-12-10 11:00:00', waiting_since: null, message_count: 2 }]
+    threads = { t1: { ...thread, context } }
+    renderInbox({})
+    fireEvent.click(await screen.findByRole('button', { name: 'Open: R-1042 Chart froze' }))
+    const d = await screen.findByRole('dialog', { name: 'Conversation' })
+    await within(d).findByText('Try now')
+    return d
+  }
+
+  it('"What was sent" says a recording went, how long it is and whether amounts were hidden in it', () => {
+    expect(row(stored)).toBe('Attached, 0:18, amounts hidden')
+    expect(row({ ...stored, amounts_hidden: false, seconds: 75 })).toBe('Attached, 1:15, amounts showing')
+    // a length the browser did not say is left out, never shown as 0:00
+    expect(row({ ...stored, seconds: 0 })).toBe('Attached, amounts hidden')
+    expect(row({ expired: true, amounts_hidden: true })).toBe('Deleted after 180 days')
+    expect(recordingLine(stored)).toBe('Attached, 0:18, amounts hidden')
+  })
+
+  it('no recording is no row; a report from before recordings reads as it did', () => {
+    for (const none of [null, undefined, '', 7]) expect(row(none)).toBeUndefined()
+    expect(sentRows({ ...base, recording: null }).map(r => r.label)).toEqual(['Page', 'Board', 'Screen'])
+    expect(recordingLine(null)).toBe('')
+  })
+
+  it('the row sits after Picture, in the drawer’s folded block', async () => {
+    const d = await openWith({ ...base, recording: stored, picture: { id: 'a1', url: '/api/auth/tickets/t1/attachments/one.webp', amounts_hidden: true, source: 'page' } })
+    const fold = within(d).getByText('What was sent').closest('details')
+    expect([...fold.querySelectorAll('dt')].map(dt => dt.textContent)).toEqual(['Page', 'Board', 'Picture', 'Recording', 'Screen'])
+  })
+
+  it('it plays from under the member’s first message, in the team’s words', async () => {
+    const d = await openWith({ ...base, recording: stored })
+    const button = chip(d)
+    expect(button.getAttribute('aria-label')).toBe('Watch the recording, 0:18, amounts hidden')
+    expect(within(button).getByText('Member’s recording')).toBeInTheDocument()
+    expect(button.closest('li')).toBe(within(d).getByText('It froze').closest('li'))
+    expect(d.querySelectorAll('[data-recording-chip]')).toHaveLength(1)
+    fireEvent.click(button)
+    const player = screen.getByRole('dialog', { name: 'Member’s recording' })
+    expect(player.querySelector('video').getAttribute('src')).toBe('/api/auth/tickets/t1/recordings/one.webm')
+    expect(within(player).getByText('Recorded by the member and sent with this report.')).toBeInTheDocument()
+  })
+
+  it('one that has expired is a row, and nothing to play', async () => {
+    const d = await openWith({ ...base, recording: { expired: true, amounts_hidden: false } })
+    const fold = within(d).getByText('What was sent').closest('details')
+    expect([...fold.querySelectorAll('dt')].map(dt => dt.textContent)).toContain('Recording')
+    expect(chip(d)).toBeNull()
+  })
+
+  it('⛔ an address that is not the server’s own route for the file is never played', async () => {
+    const d = await openWith({ ...base, recording: { ...stored, url: 'https://elsewhere.example/one.webm' } })
+    expect(chip(d)).toBeNull()
+    expect(d.querySelector('video')).toBeNull()
+  })
+
+  it('a recording that arrives after the drawer opened (it uploads after the words) shows without reopening', async () => {
+    const looks = []
+    const realSet = globalThis.setInterval
+    vi.spyOn(globalThis, 'setInterval').mockImplementation((fn, ms, ...rest) => {
+      if (ms === 4000) { looks.push(fn); return 0 }
+      return realSet(fn, ms, ...rest)
+    })
+    const d = await openWith({ ...base, recording: null })
+    expect(chip(d)).toBeNull()
+    threads = { t1: { ...thread, context: { ...base, recording: stored } } }
+    await act(async () => { looks.at(-1)(); await Promise.resolve() })
+    await waitFor(() => expect(chip(d)).not.toBeNull())
+  })
+})
+
 describe('"Close as"', () => {
   async function openKind(kind, ticketPatch = {}) {
     tickets = [{ id: 't1', public_no: 1042, kind, subject: 'Chart froze', status: 'open', updated_at: '2026-12-10 11:00:00', waiting_since: null, message_count: 2 }]
@@ -758,7 +849,7 @@ describe('"Close as"', () => {
     expect(close.textContent).toBe('Close')
     expect(close).toBeEnabled()
     fireEvent.click(close)
-    await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/admin/tickets/t1/reply', body: { message: '', note: false, resolve: false, outcome: 'fixed' } }))
+    await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/admin/tickets/t1/reply', body: { message: '', note: false, resolve: false, outcome: 'fixed', seen_message_id: 'm3' } }))
   })
 
   it('Answered with words reads "Send and close"', async () => {
@@ -767,7 +858,7 @@ describe('"Close as"', () => {
     expect(primary(d, 'Close as Answered').textContent).toBe('Close')
     fireEvent.change(within(d).getByLabelText('Reply to member'), { target: { value: 'It is under Settings.' } })
     fireEvent.click(primary(d, 'Send and close'))
-    await waitFor(() => expect(posts[0].body).toEqual({ message: 'It is under Settings.', note: false, resolve: false, outcome: 'answered' }))
+    await waitFor(() => expect(posts[0].body).toEqual({ message: 'It is under Settings.', note: false, resolve: false, outcome: 'answered', seen_message_id: 'm3' }))
   })
 
   // Fix round 2: the line used to appear ABOVE the row and push it down 27 px. It is under the row now, in a line that
@@ -832,7 +923,7 @@ describe('"Close as"', () => {
     fireEvent.change(within(d).getByLabelText('Reply to member'), { target: { value: 'Not this quarter.' } })
     expect(send).toBeEnabled()
     fireEvent.click(send)
-    await waitFor(() => expect(posts[0].body).toEqual({ message: 'Not this quarter.', note: false, resolve: false, outcome: value }))
+    await waitFor(() => expect(posts[0].body).toEqual({ message: 'Not this quarter.', note: false, resolve: false, outcome: value, seen_message_id: 'm3' }))
   })
 
   it('a note never closes: the control is not offered and the outcome is not sent', async () => {
@@ -843,7 +934,7 @@ describe('"Close as"', () => {
     expect(primary(d, 'Add note')).toBeDisabled()
     fireEvent.change(within(d).getByLabelText('Internal note'), { target: { value: 'checking' } })
     fireEvent.click(primary(d, 'Add note'))
-    await waitFor(() => expect(posts[0].body).toEqual({ message: 'checking', note: true, resolve: false }))
+    await waitFor(() => expect(posts[0].body).toEqual({ message: 'checking', note: true, resolve: false, seen_message_id: 'm3' }))
   })
 
   it.each([
@@ -855,6 +946,19 @@ describe('"Close as"', () => {
     const d = await openKind('idea', patch)
     expect(within(d).getByText(new RegExp(`^${line}`))).toBeInTheDocument()
     expect(within(d).queryByLabelText('Close as')).toBeNull()
+  })
+
+  // 2026-12-26: the member's "Yes, it's fixed" reaches the team on the closing it answers.
+  it.each([
+    ['closed as fixed, and the member confirmed', { status: 'resolved', resolved_by: 'admin', outcome: 'fixed', fix_confirmed_at: '2026-12-25 12:00:00' }, true],
+    ['closed as fixed, not confirmed yet', { status: 'resolved', resolved_by: 'admin', outcome: 'fixed', fix_confirmed_at: null }, false],
+    ['closed another way, with an old stamp', { status: 'resolved', resolved_by: 'admin', outcome: 'planned', fix_confirmed_at: '2026-12-25 12:00:00' }, false],
+  ])('%s: "The member confirmed it is fixed." %s', async (_what, patch, said) => {
+    const d = await openKind('problem', patch)
+    await within(d).findByText(/^Closed as /)
+    const line = d.querySelector('[data-fix-confirmed]')
+    if (said) expect(line.textContent.trim()).toBe('The member confirmed it is fixed.')
+    else expect(line).toBeNull()
   })
 })
 
@@ -1160,9 +1264,9 @@ describe('the hand-off mark on a row (Release 5)', () => {
 
   it('says where the report stands while the developers have it', async () => {
     await showAll()
-    expect(markOf('r1').textContent).toBe('Dev: queued')
-    expect(markOf('r2').textContent).toBe('Dev: picked up')
-    expect(markOf('r3').textContent).toBe('Dev: fix merged')
+    expect(markOf('r1').textContent).toBe('With the developers')
+    expect(markOf('r2').textContent).toBe('Developers are on it')
+    expect(markOf('r3').textContent).toBe('Fix ready, not live yet')
     expect(['r1', 'r2', 'r3'].map(id => markOf(id).getAttribute('data-handoff'))).toEqual(['queued', 'picked', 'merged'])
   })
 
@@ -1186,14 +1290,14 @@ describe('the hand-off mark on a row (Release 5)', () => {
     await showAll()
     const side = (id) => [...rowOf(id).lastElementChild.children].map(el => el.textContent)
     expect(side('r4').slice(0, 2)).toEqual(['Fixed, tell them', `Waiting ${waitedFor('2026-12-10 11:00:00')}`])
-    expect(side('r1').slice(0, 2)).toEqual(['Dev: queued', 'In progress'])
+    expect(side('r1').slice(0, 2)).toEqual(['With the developers', 'In progress'])
     expect(side('r8')[0]).toBe('In progress')
   })
 
   it('is part of what a screen reader hears for the row; a row without one reads as it did', async () => {
     await showAll()
     expect(rowOf('r4').getAttribute('aria-label')).toBe('Open: R-2004 Report r4, Fixed, tell them')
-    expect(rowOf('r1').getAttribute('aria-label')).toBe('Open: R-2001 Report r1, Dev: queued')
+    expect(rowOf('r1').getAttribute('aria-label')).toBe('Open: R-2001 Report r1, With the developers')
     expect(rowOf('r6').getAttribute('aria-label')).toBe('Open: R-2006 Report r6')
     expect(rowOf('r9').getAttribute('aria-label')).toBe('Open: R-2009 Report r9')
   })
@@ -1274,7 +1378,7 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     const d = await openReport(handoffView())
     const fold = within(d).getByText('What was sent').closest('details')
     expect(follows(fold, region(d))).toBe(true)
-    expect(follows(region(d), within(d).getByLabelText('Ticket status'))).toBe(true)
+    expect(follows(region(d), within(d).getByLabelText('Status'))).toBe(true)
     expect(follows(region(d), within(d).getByRole('list', { name: 'Messages' }))).toBe(true)
     expect(fold.contains(region(d))).toBe(false)
   })
@@ -1307,7 +1411,7 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     // the new state is on screen without reopening
     expect(await within(d).findByRole('button', { name: 'Take back' })).toBeInTheDocument()
     expect(region(d).getAttribute('data-handoff-panel')).toBe('queued')
-    expect(within(d).getByLabelText('Ticket status').value).toBe('in_progress')
+    expect(within(d).getByLabelText('Status').value).toBe('in_progress')
     expect(threadReads()).toBe(threadBefore + 1)
     await waitFor(() => expect(listReads()).toBe(listBefore + 1))
   })
@@ -1392,7 +1496,7 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     fireEvent.change(replyBox(d), { target: { value: `${HANDOFF_LINE} Thanks for telling us.` } })
     fireEvent.click(within(d).getByRole('button', { name: 'Send and close' }))
     await waitFor(() => expect(posts).toHaveLength(1))
-    expect(posts[0]).toEqual({ url: '/api/auth/admin/tickets/t1/reply', body: { message: `${HANDOFF_LINE} Thanks for telling us.`, note: false, resolve: false, outcome: 'fixed' } })
+    expect(posts[0]).toEqual({ url: '/api/auth/admin/tickets/t1/reply', body: { message: `${HANDOFF_LINE} Thanks for telling us.`, note: false, resolve: false, outcome: 'fixed', seen_message_id: 'm3' } })
   })
 
   it('"Edit first" never replaces a draft he has typed: the line is added under it, a blank line between', async () => {
@@ -1462,7 +1566,10 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
       handoff: handoffLive({ state: 'told', told_how: 'reply', report_open: false, steps: handoffSteps({ queued: '2026-12-24T09:00:00Z', live: '2026-12-24T10:30:00Z', told: new Date().toISOString() }), can: HANDOFF_NO_TAP }) } }
     expect(await within(d).findByText('Told. Closed as Fixed.')).toBeInTheDocument()
     // the round goes with the press, so a second press is answered with the first result and nothing is sent twice
-    expect(posts).toEqual([{ url: '/api/auth/admin/tickets/t1/reply', body: { message: HANDOFF_LINE, outcome: 'fixed', handoff_round: 1 } }])
+    // ... and so does the newest message the drawer showed: the server will not close over one the member wrote after it
+    expect(posts).toEqual([{ url: '/api/auth/admin/tickets/t1/reply', body: {
+      message: HANDOFF_LINE, outcome: 'fixed', handoff_round: 1, seen_message_id: thread.messages[thread.messages.length - 1].id,
+    } }])
     expect(await within(d).findByText('Reporter told just now.')).toBeInTheDocument()
     expect(within(within(d).getByRole('list', { name: 'Messages' })).getByText(HANDOFF_LINE)).toBeInTheDocument()
     expect(within(d).queryByRole('button', { name: 'Tell the reporter' })).toBeNull()
@@ -1477,7 +1584,7 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
       return realSet(fn, ms, ...rest)
     })
     const d = await openReport(handoffQueued())
-    expect(within(d).getByText('Waiting for a developer session to pick it up.')).toBeInTheDocument()
+    expect(within(d).getByText('Waiting for the developers to pick it up.')).toBeInTheDocument()
     expect(looks.length).toBeGreaterThan(0)
 
     // The same look with nothing new reads the thread and stops there.
@@ -1489,7 +1596,7 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     // Picked up: same messages, same status, a hand-off that moved.
     serverNow(handoffQueued({ state: 'picked', steps: handoffSteps({ queued: '2026-12-24T09:00:00Z', picked: '2026-12-24T09:05:00Z' }) }))
     await act(async () => { looks.at(-1)(); await Promise.resolve() })
-    expect(await within(d).findByText('A developer session has it.')).toBeInTheDocument()
+    expect(await within(d).findByText('The developers are working on it.')).toBeInTheDocument()
     expect(region(d).getAttribute('data-handoff-panel')).toBe('picked')
   })
 
@@ -1521,7 +1628,7 @@ describe('the hand-off panel in the drawer (Release 5)', () => {
     // nothing went to the member: no reply was posted, the thread has no new message, the box is as it was
     expect(within(within(d).getByRole('list', { name: 'Messages' })).queryByText(HANDOFF_LINE)).toBeNull()
     expect(replyBox(d).value).toBe('')
-    expect(within(d).getByLabelText('Ticket status').value).toBe('in_progress')
+    expect(within(d).getByLabelText('Status').value).toBe('in_progress')
     expect(threadReads()).toBe(threadBefore + 1)
   })
 

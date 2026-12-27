@@ -235,6 +235,9 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // engine 157: "are there bars at all" (the class `none`) beside the symbol's timezone, read through `bindConsts` as `exchangeZone` is: the days, weeks and months of
+      // a session are New York's own
+      "if (code === null || (/^1?[DWM]$/.test(code) && bars.length > 0 && bindConsts['syminfo.timezone'] !== 'America/New_York')) return null",
       // (engine 147: the door's own check again: a total from the listing is held from a drawing only on a chart that has bars and starts later)
       'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
       // ⭐ engine 144: "are there bars at all" again (the class `none`): the door's own check has no listing to ask of

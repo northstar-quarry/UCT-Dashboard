@@ -72,17 +72,42 @@
 .cTickerGrow { flex: 1 1 auto; min-width: 0; font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetup { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetupText { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cols .cSetup { color: var(--scr-faint); }
+.cols .cSetup, .cols .cNear { color: var(--scr-faint); font-size: inherit; }
+/* What the screen is about (rowFact.js: the distance from the buy point, the growth) stands at the cell's end, whole,
+   and the base says its name in the fewest words. In a narrow list the fact is what stays. */
+.cNear { flex: none; margin-left: auto; padding-right: 8px; color: var(--scr-text); font-size: calc(12px * var(--scr-size, 1)); font-variant-numeric: tabular-nums; }
+.rLine[data-near] .cSetupText:is([data-short], [data-tight]) > span { display: none; }
+.rLine[data-near] .cSetupText[data-short]::after { content: attr(data-short); }
+.rLine[data-near] .cSetupText[data-tight]::after { content: attr(data-tight); }
+@container screener-results (max-width: 520px) { .rLine[data-near] .cSetupText { display: none; } .cNear { margin-left: 0; padding-right: 0; } .cols .cNear { order: -1; } }
 .cSpark { flex: none; width: 50px; display: inline-flex; align-items: center; justify-content: flex-end; }
 .cRs { flex: none; width: calc(28px * var(--scr-size, 1)); text-align: right; font-weight: 600; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
 .rsTop { color: var(--scr-bright); font-weight: 700; }
 .cChg { flex: none; width: calc(54px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; font-size: calc(12.5px * var(--scr-size, 1)) !important; }
-.cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; color: var(--scr-text); }
+.cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; } /* in the row's own ink */
 .cols .cRs, .cols .cChg, .cols .cPrice { font-weight: 600; color: var(--scr-faint); font-size: calc(11.5px * var(--scr-size, 1)) !important; }
 .softTag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: calc(10.5px * var(--scr-size, 1)); font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
+/* A narrower list says its setups in fewer words (shortWords.js) before it cuts one. */
+@container screener-results (max-width: 620px) {
+  .rLine .cSetupText[data-short] > span { display: none; }
+  .rLine .cSetupText[data-short]::after { content: attr(data-short); }
+}
+@container screener-results (max-width: 460px) {
+  .rLine .cSetupText[data-tight] > span { display: none; }
+  .rLine .cSetupText[data-tight]::after { content: attr(data-tight); }
+}
 /* "Extended" and the caution beside it ("One-day move") both whole: the cells stand closer, then the row's number goes. */
 @container screener-results (max-width: 460px) { .rLine { gap: 6px; padding-right: 8px; } }
 @container screener-results (min-width: 400.1px) and (max-width: 436px) { .rLine .cPlace { display: none; } }
+/* With a mini chart in the row the number goes sooner, then the caution is a dot with its words in the title (as in the table). */
+@container screener-results (min-width: 400.1px) and (max-width: 560px) { [data-spark] .rLine .cPlace { display: none; } }
+@container screener-results (max-width: 520px) {
+  [data-spark] .rLine .softTag { width: 5px; height: 5px; padding: 0; border-radius: 50%; background: var(--scr-dim); }
+  [data-spark] .rLine .softTag > span { display: none; }
+}
+@container screener-results (max-width: 460px) { [data-spark] .rLine .cSpark { width: 44px; } }
+@container screener-results (max-width: 365px) { [data-spark] .rLine .cPlace { display: none; } }
+@container screener-results (max-width: 345px) { [data-spark] .rLine .cSpark { display: none; } }
 /* widths the member dragged (workspace/LineHead.jsx); a narrow list keeps its own */
 @container screener-results (min-width: 400.1px) {
   .rLine .cTicker { width: var(--w-ticker, calc(60px * var(--scr-size, 1))); }
@@ -95,6 +120,11 @@
 @container screener-results (max-width: 400px) {
   .rLine .cSetup { display: none; }
   .rLine .cTicker { flex: 1 1 auto; }
+  /* the fact stays, in the mini chart's place */
+  .rLine[data-near] .cSetup { display: inline-flex; }
+  .rLine[data-near] .cTicker { flex: none; }
+  .rLine[data-near] .cSpark { display: none; }
+  .rLine[data-near] .cNear { margin-left: auto; }
   .wFoot { gap: 8px; padding: 2px 10px; white-space: nowrap; }
 }
 @container screener-results (max-width: 340px) { .wFoot > :global(span:first-child) { display: none; } }

@@ -269,6 +269,26 @@ def test_a_day_whose_quote_is_the_last_24_hours_is_opened_at_webs_price(bars_api
     assert cb._live_fold_daily("ETHUSD", list(past), NOW)[0][-1]["o"] == 50.5
 
 
+def test_the_first_candles_carry_the_live_price_of_a_coin_shown_here_long_ago(bars_api, monkeypatch):
+    """A real restart, 2026-12-26 05:30:48: the price held was half an hour old, and the chart dropped to a 30 s pace."""
+    t0 = int(NOW) // 3600 * 3600
+    monkeypatch.setattr(cb, "_read_intraday", lambda pair, tf, frm=None, to=None: {
+        t0 - i * 3600: {"t": t0 - i * 3600, "o": 99.0, "h": 99.5, "l": 98.0, "c": 99.0, "v": 1.0} for i in range(48)})
+    monkeypatch.setattr("api.services.crypto_live._now", lambda: NOW)
+    for _ in range(100):                          # the candles are held already, from half an hour ago
+        if bars_api.get("/internal/coin/bars/BTCUSD?tf=60&bars=24", headers=EDGE).status_code == 200:
+            break
+        time.sleep(0.02)
+    live._reset_for_tests()                       # nobody has looked at it since
+    monkeypatch.setattr(live, "_TESTS_MAY_RUN", True)
+    live.record("BTCUSD", 98.0, NOW - 1801, None, NOW - 1800)
+    soon = []
+    monkeypatch.setattr(live, "_launch", lambda: soon.append(threading.Timer(0.3, bars_api.vendor.read)) or soon[-1].start())
+    r = bars_api.get("/internal/coin/bars/BTCUSD?tf=60&bars=24", headers=EDGE).json()
+    assert soon and r["live_price"] == 100.0 and r["live_poll_ms"] > 0
+    assert 100.0 in [b["c"] for b in r["bars"][-2:]]                           # (NOW is the top of an hour)
+
+
 # ── web's own door for the rows ─────────────────────────────────────────────────────────
 
 def test_webs_rows_are_the_list_polls_rows(monkeypatch):

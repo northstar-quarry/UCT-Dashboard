@@ -15,9 +15,12 @@
  * `title=` assertion passed, which is exactly why it is not the rail.
  *
  * Structural like `explainMount.guard.test.js` and `wiring.guard.test.js` beside
- * it, for the same reason they are: `OptionsFlow.jsx` is partner-owned, edited
- * through the GitHub web UI, and twice on 2026-07-25 a save from a long-open tab
- * landed as a stale-buffer commit that silently reverted committed work. An
+ * it, for the same reason they are: twice on 2026-07-25 a save from a long-open
+ * GitHub web-UI tab landed as a stale-buffer commit that silently reverted
+ * committed work. (2026-12-26: the header used to call `OptionsFlow.jsx`
+ * "partner-owned". It is not — 514 of its 649 commits are the owner's, the rest
+ * are agents. The stale-tab risk is real; the ownership claim was not, and it
+ * was being used to argue this file must never be touched.) An
  * additive mount can vanish that way without breaking the page — the member just
  * quietly loses the disclosure again, and no render test of the component would
  * notice, because the component would still be perfect.
@@ -26,7 +29,9 @@
  * touches an inline style:
  *   1. `import GexAssumptionNote from "./optionsFlow/GexAssumptionNote";`
  *   2. `<GexAssumptionNote adjusted={gexData.adjusted} />` as the last child of
- *      the Total GEX key-level card
+ *      the Total GEX summary line in GexLevelStrip (it was the Total GEX
+ *      key-level card until 2026-12-26, when the duplicated card row was
+ *      removed and the figure moved into the strip)
  *   3. the same mount as the last child of the Summary row's pill strip
  * ⛔ Do not "fix" a failure by editing this file, and NEVER edit
  * `OptionsFlow.jsx` to satisfy the copy pin — that file is the authority for
@@ -75,8 +80,10 @@ function region(startAnchor, endAnchor) {
   return { start, end, text: end > start ? CODE.slice(start, end) : '' }
 }
 
-/** The Total GEX key-level card: its label, its figure, its safety-net line. */
-const tile = () => region('Total GEX', 'GEX by Strike')
+/** The Total GEX summary line: its label, its figure, its safety-net line.
+ *  End anchor is the next component, because the figure now lives inside
+ *  GexLevelStrip rather than in the render body next to the chart. */
+const tile = () => region('Total GEX', 'function GexHeatmap')
 /** The GEX Summary row: the Spot / Danger Line / GEX pill strip. */
 const summary = () => region('[["Spot","$"+sp.toFixed(0)', 'linear-gradient(90deg')
 
@@ -160,10 +167,13 @@ describe('TERM-029 — the assumption label is mounted AT the GEX numbers', () =
     expect(/<GexAssumptionNote[^>]*style=/.test(CODE),
       'a mount carries an inline style — styling belongs in OptionsFlow.mobile.css'
       + FIX).toBe(false)
-    // The card and the pill strip still render exactly what they rendered before.
-    expect(CODE).toContain('letterSpacing:1 }}>Total GEX</div>')
+    // The summary line and the pill strip still render exactly what they render
+    // now. Re-pinned 2026-12-26: the first and third used to pin the Total GEX
+    // key-level CARD, which was removed with the duplicated card row; the figure
+    // and its label moved into GexLevelStrip unchanged in substance.
+    expect(CODE).toContain('letterSpacing:0.8 }}>Total GEX</span>')
     expect(CODE).toContain('{[["Spot","$"+sp.toFixed(0),P.wh]')
-    expect(CODE).toContain('<div style={{ fontSize:18, fontWeight:900, color:gexData.totalGex>0?P.bu:P.be }}>')
+    expect(CODE).toContain('<span style={{ fontSize:13, fontWeight:800, color:gexData.totalGex > 0 ? P.bu : P.be }}>')
   })
 
   it('⛔ the toggle keeps its own title — the pinned copy was NOT edited', () => {

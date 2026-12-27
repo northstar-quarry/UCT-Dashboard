@@ -4,6 +4,7 @@ import useLazyCounts from './useLazyCounts'
 import { dropOptions, MAX_DROP_PILLS, LOGIC_ID } from './drawerFilters'
 import { capToTopN } from './counts'
 import { emptyReason, presenceKeys, usePresence, reasonHead, reasonBody } from './emptyReason'
+import ReportThis from '../../../components/ReportThis'
 
 export function ListSkeleton() {
   return (
@@ -28,7 +29,7 @@ const countText = n => (n === undefined ? 'counting…' : n === null ? 'count un
 export function EmptyState({ filterCount, lastChange, onUndo, onOpenFilters, spec = null, meta = null, coverage = null, onRemoveFilter = null, onRemoveLogic = null, pending = false }) {
   // A zero the DATA caused (a live-only column outside the session, a column nobody holds, rows
   // that could not be checked) is said as that, never as "no stocks match" (emptyReason.js).
-  const presence = usePresence(presenceKeys(spec, meta, { liveOnly: true }), !!meta)
+  const presence = usePresence(presenceKeys(spec, meta, { liveOnly: true, coverage }), !!meta)
   const reason = emptyReason({ spec, meta, presence, coverage, liveOnly: true }) || null
   const head = reasonHead(reason) || (filterCount === 0 ? 'No stocks match this screen'
     : filterCount === 1 ? 'No stocks match this filter' : `No stocks match all ${filterCount} filters`)
@@ -81,13 +82,18 @@ export function EmptyState({ filterCount, lastChange, onUndo, onOpenFilters, spe
   )
 }
 
-export function ErrorState({ message, onRetry }) {
+export function ErrorState({ message, onRetry, report = true }) {
   const msg = String(message ?? '').trim().replace(/\.+$/, '')
   return (
     <div className={styles.stateBox} role="alert">
       <p className={styles.stateHead}>The screen didn&apos;t load</p>
       <p className={styles.stateBody}>{msg ? <span>{`${msg}.`}</span> : null}{msg ? ' ' : null}<span>Your filters are kept.</span></p>
-      <button type="button" className={styles.btn} onClick={onRetry}>Try again</button>
+      <div className={styles.stateActions}>
+        <button type="button" className={styles.btn} onClick={onRetry}>Try again</button>
+        {/* a screen that keeps failing is worth a report: the sentence above goes in the box (ReportThis.jsx).
+            `report={false}` where the sentence is not a failure (sign in, a paid plan): scanErrorReportable */}
+        {report && <ReportThis said={msg ? `The screen didn't load. ${msg}.` : "The screen didn't load."} />}
+      </div>
     </div>
   )
 }

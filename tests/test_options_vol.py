@@ -112,6 +112,17 @@ def test_iv_rank_below_20_sessions_is_a_sentence_with_n_and_a_date(seed):
     assert r["sentence"] == f"IV rank: 3 sessions logged, needs 20 (first possible {expected})."
 
 
+def test_a_stock_whose_options_are_rarely_quoted_tightly_is_told_that_not_a_date(seed):
+    """2026-12-26: the log is long enough and this stock's days are not. "First possible <date>" would be a promise
+    nothing keeps."""
+    days = sessions_ending("2026-10-30", 25)
+    for i, d in enumerate(days):
+        seed.day(d, [row("AAA", 0.30 if i % 8 == 0 else None)])
+    r = vol.iv_rank("AAA", now=NOW.replace(day=30))
+    assert r["iv_rank"] is None and r["n"] == 4 and r["meaningful_from"] is None
+    assert r["sentence"] == "IV rank: 4 of 25 logged sessions had options quoted tightly enough to read, needs 20."
+
+
 def test_iv_rank_at_20_sessions_carries_a_plain_word(seed):
     days = sessions_ending("2026-10-02", 25)
     for i, d in enumerate(days):

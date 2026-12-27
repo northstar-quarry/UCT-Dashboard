@@ -11,7 +11,11 @@ board could ever turn. Pinned here:
 - "Fundamentals" counts the LIST of flagged symbols (more than five);
 - what a member reads beside a degraded light is plain words: none of our own terms, no symbol, no count;
 - every function a probe calls on a module of api.services exists on that module (read from the source);
-- the route answers the same shape, names, order and 30 second cache as before.
+- the route answers the same shape, order and 30 second cache as before, with the owner's notice for
+  members after them (2026-12-26: api/services/support_member_notice.py; None when there is none);
+- every light on the board can turn (2026-12-26). Morning Wire, Stock Catalysts and Compass voice had nothing to
+  read and always answered "operational"; they are gone, and the summary names the two parts that are measured
+  where it used to say "All systems operational".
 
 No network and no database: the two states are handed in.
 """
@@ -28,7 +32,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.routers import support_status
-from api.services import bars_reconciliation, fundamentals_monitor
+from api.services import bars_reconciliation, fundamentals_monitor, support_member_notice
 from api.services.cache import cache
 
 REPO = Path(__file__).resolve().parents[1]
@@ -168,9 +172,42 @@ def test_degraded_details_are_plain_words():
         assert not re.search(r"\d", detail), detail                      # and no count of ours
         assert chr(0x2014) not in detail and len(detail) < 100
         assert detail[0].isupper() and detail.endswith(".")
-    # The two probes with nothing to read say nothing.
-    assert support_status._probe_wire() == {"name": "Morning Wire", "status": "operational", "detail": None}
-    assert support_status._probe_voice() == {"name": "Compass voice", "status": "operational", "detail": None}
+
+
+def test_every_light_on_the_board_can_turn(monkeypatch):
+    # A light with nothing behind it answered "operational" through an outage of the thing it named.
+    probes = {name: value for name, value in vars(support_status).items()
+              if name.startswith("_probe_") and callable(value)}
+    assert list(support_status.PROBES) == [support_status._probe_bars, support_status._probe_fundamentals]
+    assert set(probes.values()) == set(support_status.PROBES)             # no probe is left beside the board
+    for gone in ("Morning Wire", "Stock Catalysts", "Compass voice"):
+        assert f'"{gone}"' not in SOURCE, gone                            # (the note saying why they went may name them)
+
+    # Each one reads a state of a service (a probe that reads nothing can only ever say "operational")...
+    functions = [node for node in ast.parse(SOURCE).body
+                 if isinstance(node, ast.FunctionDef) and node.name in probes]
+    assert len(functions) == len(probes)
+    for function in functions:
+        assert _calls_on_service_modules(ast.get_source_segment(SOURCE, function)), function.name
+    assert not _calls_on_service_modules('def _probe_wire():\n    return {"status": "operational"}\n')   # the control
+    # ...and that state turns it: green, then degraded, by name.
+    monkeypatch.setattr(bars_reconciliation, "get_state", lambda: _state([]), raising=True)
+    monkeypatch.setattr(fundamentals_monitor, "get_state", lambda: {"flagged_current": []}, raising=True)
+    assert [(p["name"], p["status"]) for p in (probe() for probe in support_status.PROBES)] == [
+        ("Chart bars", "operational"), ("Fundamentals", "operational")]
+    monkeypatch.setattr(bars_reconciliation, "get_state", lambda: _state([_drift(sym) for sym in SERIES]))
+    monkeypatch.setattr(fundamentals_monitor, "get_state", lambda: {"flagged_current": SERIES[:6]})
+    assert [(p["name"], p["status"]) for p in (probe() for probe in support_status.PROBES)] == [
+        ("Chart bars", "degraded"), ("Fundamentals", "degraded")]
+
+
+def test_the_summary_claims_only_what_is_measured():
+    labels = support_status.LABELS
+    assert set(labels) == {"operational", "degraded", "outage"}
+    assert labels["operational"] == "Charts and company figures are working"
+    for label in labels.values():
+        assert not re.search(r"all systems|everything", label, re.I), label
+        assert chr(0x2014) not in label and chr(0x2013) not in label and len(label) < 50
 
 
 def _calls_on_service_modules(source):
@@ -204,7 +241,9 @@ def _missing(calls):
 def test_every_probe_reads_a_function_that_exists():
     calls = _calls_on_service_modules(SOURCE)
     assert {(name, attribute) for (_, name), attribute in calls} == {
-        ("bars_reconciliation", "get_state"), ("fundamentals_monitor", "get_state"), ("cache", "get"), ("cache", "set")}
+        ("bars_reconciliation", "get_state"), ("fundamentals_monitor", "get_state"), ("cache", "get"), ("cache", "set"),
+        # 2026-12-26: the owner's notice for members, and the cache dropped when he posts or takes one down
+        ("support_member_notice", "get_notice"), ("cache", "invalidate")}
     assert _missing(calls) == []
     # The walker can say "missing": these are the calls this file made before Release 4.
     before = ("from api.services import bars_reconciliation, fundamentals_monitor\n"
@@ -221,15 +260,18 @@ def test_status_route_shape_is_unchanged(monkeypatch):
     client = TestClient(app)
     monkeypatch.setattr(bars_reconciliation, "get_state", lambda: _state([]), raising=True)
     monkeypatch.setattr(fundamentals_monitor, "get_state", lambda: {"flagged_current": []}, raising=True)
+    monkeypatch.setattr(support_member_notice, "get_notice", lambda: None, raising=True)
+    cache.invalidate(support_status._cache_key())
 
     answer = client.get("/api/support/status")                           # public: no session is sent
     assert answer.status_code == 200
     body = answer.json()
-    assert list(body) == ["status", "label", "checked_at", "components"]
-    assert (body["status"], body["label"], body["checked_at"]) == ("operational", "All systems operational", NOW)
+    assert list(body) == ["status", "label", "checked_at", "components", "notice"]
+    assert body["notice"] is None
+    assert (body["status"], body["label"], body["checked_at"]) == (
+        "operational", "Charts and company figures are working", NOW)
     assert body["components"] == [
-        {"name": name, "status": "operational", "detail": None}
-        for name in ("Chart bars", "Fundamentals", "Morning Wire", "Stock Catalysts", "Compass voice")]
+        {"name": name, "status": "operational", "detail": None} for name in ("Chart bars", "Fundamentals")]
 
     # Kept for 30 seconds: a change in the state is not read again within it.
     monkeypatch.setattr(bars_reconciliation, "get_state", lambda: _state([_drift(sym) for sym in SERIES]))
@@ -238,6 +280,53 @@ def test_status_route_shape_is_unchanged(monkeypatch):
     turned = client.get("/api/support/status").json()
     assert (turned["status"], turned["label"]) == ("degraded", "Some services are degraded")
     assert turned["components"][0] == {"name": "Chart bars", "status": "degraded", "detail": BARS_DETAIL}
-    assert [c["status"] for c in turned["components"][1:]] == ["operational"] * 4
+    assert [c["status"] for c in turned["components"][1:]] == ["operational"]
     entry = cache.entry(support_status._cache_key())
     assert entry is not None and entry[0] == turned
+
+
+def test_the_notice_rides_the_status_and_never_fails_it(monkeypatch):
+    """What the owner posted is handed to anyone who asks (the route needs no sign-in): its words and when it
+    was posted, nothing else. A notice that cannot be read is no notice, and the board still answers."""
+    held = {"text": "Charts are slow right now. We are on it.", "posted_at": "2026-12-26 03:00:00",
+            "expires_at": "2026-12-27 03:00:00"}
+    monkeypatch.setattr(support_member_notice, "get_notice", lambda: held, raising=True)
+    assert support_status._notice() == {"text": held["text"], "posted_at": held["posted_at"]}
+
+    monkeypatch.setattr(support_member_notice, "get_notice", lambda: None, raising=True)
+    assert support_status._notice() is None
+
+    def broken():
+        raise RuntimeError("no store")
+    monkeypatch.setattr(support_member_notice, "get_notice", broken, raising=True)
+    assert support_status._notice() is None
+
+    app = FastAPI()
+    app.include_router(support_status.router)
+    monkeypatch.setattr(bars_reconciliation, "get_state", lambda: _state([]), raising=True)
+    monkeypatch.setattr(fundamentals_monitor, "get_state", lambda: {"flagged_current": []}, raising=True)
+    cache.invalidate(support_status._cache_key())
+    body = TestClient(app).get("/api/support/status").json()
+    assert (body["status"], body["notice"]) == ("operational", None)
+    cache.invalidate(support_status._cache_key())
+
+
+def test_posting_or_clearing_a_notice_drops_the_cached_status(monkeypatch):
+    """The board is kept for 30 seconds. A notice he posts must not wait those out, and one he takes down must
+    not be read for 30 seconds more: forget_cached_status() is what the two routes call."""
+    app = FastAPI()
+    app.include_router(support_status.router)
+    client = TestClient(app)
+    monkeypatch.setattr(bars_reconciliation, "get_state", lambda: _state([]), raising=True)
+    monkeypatch.setattr(fundamentals_monitor, "get_state", lambda: {"flagged_current": []}, raising=True)
+    monkeypatch.setattr(support_member_notice, "get_notice", lambda: None, raising=True)
+    cache.invalidate(support_status._cache_key())
+    assert client.get("/api/support/status").json()["notice"] is None
+
+    posted = {"text": "Alerts are delayed.", "posted_at": "2026-12-26 03:00:00", "expires_at": "2026-12-27 03:00:00"}
+    monkeypatch.setattr(support_member_notice, "get_notice", lambda: posted, raising=True)
+    assert client.get("/api/support/status").json()["notice"] is None             # still the kept answer
+    support_status.forget_cached_status()
+    assert client.get("/api/support/status").json()["notice"] == {
+        "text": "Alerts are delayed.", "posted_at": "2026-12-26 03:00:00"}
+    cache.invalidate(support_status._cache_key())

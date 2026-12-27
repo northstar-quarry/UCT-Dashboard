@@ -1,0 +1,12 @@
+//@version=4
+strategy("Hist Check 772", overlay = false, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, pyramiding = 1)
+k = bar_index % 6
+if k == 0
+    strategy.entry("L", strategy.long)
+if k == 3
+    strategy.entry("S", strategy.short)
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.netprofit, "net")
+plot(strategy.openprofit, "open")
+plot(strategy.equity, "eq")
