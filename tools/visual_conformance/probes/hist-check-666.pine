@@ -1,0 +1,54 @@
+//@version=6
+indicator("Hist Check 666")
+len = 10
+fval() => len
+fsma(s) => ta.sma(s, len)
+a1 = fval()
+len := 5
+a2 = fval()
+a3 = fsma(close)
+m = 1.5
+fm(s) => s * m
+if close > open
+    m := 2.0
+a4 = fm(1)
+k = 3.0
+fk() => k
+if timeframe.isdaily
+    k := 7.0
+a5 = fk()
+h = close
+fh() => h[1]
+h := h + 1
+a6 = fh()
+g = close
+fg() => ta.change(g)
+if bar_index % 3 == 0
+    g := open
+a7 = fg()
+var float v = 0.0
+fv() => v
+v := v + 1
+a8 = fv()
+c = 1.0
+f1() => c
+f2() => f1() * 10
+c := 2.0
+a9 = f2()
+p = 1.0
+fp(x) => x + p
+p := fp(p)
+a10 = fp(0)
+p := fp(p)
+a11 = fp(0)
+plot(a1, "a1")
+plot(a2, "a2")
+plot(a3, "a3")
+plot(a4, "a4")
+plot(a5, "a5")
+plot(a6, "a6")
+plot(a7, "a7")
+plot(a8, "a8")
+plot(a9, "a9")
+plot(a10, "a10")
+plot(a11, "a11")

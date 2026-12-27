@@ -51,6 +51,24 @@ function renderPanel(props = { sym: 'QQZA' }, { code = null, rerun = vi.fn(), se
 beforeEach(() => { jsonFetcher.mockReset() })
 afterEach(cleanup)
 
+describe('a renamed company held back under its older symbol', () => {
+  const HELD = { ...SERIES, held_as: 'QQOLD', listing: { start: '2020-01-02', end: '2031-01-10' } }
+  it('names the older symbol and the day it stops, and never says the NEW symbol stopped trading', async () => {
+    serve({ series: HELD, latest: { ...LATEST, held_as: 'QQOLD' } })
+    renderPanel()
+    const said = (await screen.findByTestId('terminal-cap-held-as')).textContent
+    expect(said).toContain('QQZA is the new symbol of QQOLD')
+    expect(said).toContain('stops on Jan 10, 2031')
+    expect(screen.queryByTestId('terminal-cap-listing-end')).toBeNull()
+  })
+  it('CONTROL: an ended listing of its own still says so, with no older symbol', async () => {
+    serve({ series: { ...HELD, held_as: undefined } })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-cap-listing-end')).textContent).toContain('QQZA stopped trading under this symbol')
+    expect(screen.queryByTestId('terminal-cap-held-as')).toBeNull()
+  })
+})
+
 describe('CAP states', () => {
   it('a loading skeleton while the reads are out', () => {
     serve({ status: PENDING, series: PENDING, latest: PENDING })

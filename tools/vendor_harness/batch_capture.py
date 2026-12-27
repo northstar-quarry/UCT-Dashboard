@@ -155,6 +155,15 @@ def starts_at_bar0_contradiction(capture: dict, symbol: str):
             first = rows[0][col] if col < len(rows[0]) else None
             if isinstance(first, (int, float)) and first != 0:
                 return f"its bar_index control plot {title!r} reads {first:g} on the capture's first row, not 0"
+            if first == 0:
+                return None  # the count proves it, whatever day the sentence names
+    # ⭐⭐ (2026-12-24) and the listing DAY it names, held to the chart's first bar (`history_claim.mjs::contradictedByItsWords`, same spans)
+    day = re.match(r"\s*(?:[A-Z0-9_.!]+:[A-Z0-9_.!]+\s+)?listed (\d{4}-\d{2}-\d{2})\b", why)
+    bars = ((capture.get("bars") or {}).get("rows") or []) if isinstance(capture.get("bars"), dict) else []
+    if day and bars:
+        listed = _dt.datetime.fromisoformat(day.group(1)).replace(tzinfo=_dt.timezone.utc).timestamp()
+        if bars[0][0] - listed > 86400 * {"1W": 8, "1M": 32}.get(capture.get("timeframe"), 5):
+            return f"its why says it listed {day.group(1)}, and its first bar is {_dt.datetime.fromtimestamp(bars[0][0], _dt.timezone.utc).date()}"
     return None
 
 

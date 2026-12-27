@@ -21,7 +21,7 @@ import DockFinancials from './DockFinancials'
 import DockEarnings from './DockEarnings'
 import DockOwnership from './DockOwnership'
 import CompanySearch from './CompanySearch'
-import { COMPANY_TABS, MAX_RIGHT_FRAC, MAX_STRIP_FRAC, MIN_RIGHT_W, MIN_STRIP_H, companyPanelFit } from './chartDock'
+import { companyTabFor, companyTabsFor, MAX_RIGHT_FRAC, MAX_STRIP_FRAC, MIN_RIGHT_W, MIN_STRIP_H, companyPanelFit } from './chartDock'
 import { COMPANY_INFO, setFeatureOpen } from './chartFeatures'
 import { dockColorVars } from './dockThemeColors'
 import { clearNewsPrefetch, prefetchPanel } from './dockPrefetch'
@@ -129,7 +129,7 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
     clearNewsPrefetch()          // a previous symbol's page must never be served
     prefetchPanel(sym)
   }, [rightOpen, sym])
-  const tab = dock.tab
+  const tab = companyTabFor(sym, dock.tab)
 
   // ── Search — an inline exploration mode, not navigation ─────────────────────
   // ⛔ NO KEYBOARD SHORTCUT. This used to listen for Ctrl/⌘+K on window, but the
@@ -167,7 +167,7 @@ export default function ChartDetailDock({ sym, dock, setDock, onPickSymbol, char
             <div className={styles.resizerV} onPointerDown={rightResize.onDown} />
             <div className={styles.rdHeader}>
               <div className={styles.rdTabs}>
-                {COMPANY_TABS.map(t => (
+                {companyTabsFor(sym).map(t => (
                   <button
                     key={t.key}
                     type="button"

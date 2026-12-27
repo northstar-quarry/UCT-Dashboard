@@ -1,0 +1,159 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Engine 153: script forms that were refused (two functions of one name told apart as TradingView does, hist-check-528 and 530; block values, named texts, old names, a library's own types).",
+ "mutants": [
+  {
+   "id": "FO-1",
+   "mutant": "a whole number runs the definition that takes a float",
+   "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+   "from": "best = best.filter((f) => wordOf(f.taken[j].takes) === word)",
+   "to": "best = best.filter((f) => f.taken[j].takes === 'float')",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a whole number, written second"
+  },
+  {
+   "id": "FO-2",
+   "mutant": "of two that fit, the one with defaults left to fill runs",
+   "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+   "from": "const least = Math.min(...best.map((f) => f.left))",
+   "to": "const least = Math.max(...best.map((f) => f.left))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "no default left to fill"
+  },
+  {
+   "id": "FO-3",
+   "mutant": "a default no longer counts towards how many a definition takes",
+   "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+   "from": "if (params.every((p, i) => p.optional || taken.has(i)))",
+   "to": "if (params.every((p, i) => taken.has(i)))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "defaults counted"
+  },
+  {
+   "id": "FO-4",
+   "mutant": "a named argument is counted by its place",
+   "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+   "from": "const i = named ? params.findIndex((p) => p.name === a[0].value) : at++",
+   "to": "const i = at++",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a named argument picks its own"
+  },
+  {
+   "id": "FO-5",
+   "mutant": "a choice between two values is not read by its arms",
+   "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+   "from": "  if (at.ask >= 0) return at.or > at.ask ? kindOf(toks.slice(at.ask + 1, at.or), known) || kindOf(toks.slice(at.or + 1), known) : null\n",
+   "to": "  if (at.ask >= 0) return null\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "names are given"
+  },
+  {
+   "id": "FO-6",
+   "mutant": "a parameter with no type beside one that has one settles nothing",
+   "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+   "from": "      if (kinds.delete(null) && kinds.size === 1 && fits[0].taken[j].given) continue\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a parameter with no type"
+  },
+  {
+   "id": "FO-7",
+   "mutant": "an index that begins with a number is read as that number alone",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "    cur.i -= negative ? 2 : 1\n    const expr = parseExpression(cur, 0)\n",
+   "to": "    const expr = parseExpression(cur, 0)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a past that begins with a number"
+  },
+  {
+   "id": "FO-8",
+   "mutant": "`switch` is the statement in every version",
+   "file": "app/src/components/chart/engine/ast/pine.js",
+   "from": "  if (version >= 5) return tokens\n  const is = (t) => !!t && t.kind === 'ident' && t.value === 'switch'",
+   "to": "  if (version >= 1) return tokens\n  const is = (t) => !!t && t.kind === 'ident' && t.value === 'switch'",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "`switch` is a name"
+  },
+  {
+   "id": "FO-9",
+   "mutant": "a condition an arm of an unmatched block ends in is read by its words alone",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "        const bool = seen.includes('bool') || vals.some(",
+   "to": "        const bool = vals.some(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "whose tuple ends in a condition"
+  },
+  {
+   "id": "FO-10",
+   "mutant": "`iff` of two texts is not a text",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (isOldIff(node)) return holdsText(argNode(node.args[1]), scope, depth + 1) || holdsText(argNode(node.args[2]), scope, depth + 1)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a text chosen by `iff`"
+  },
+  {
+   "id": "FO-11",
+   "mutant": "a script's own method on every line is not its method",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    if (!m || (!ARRAY_FNS[`array.${m[2]}`] && !own.has(m[2]))) continue\n",
+   "to": "    if (!m || !ARRAY_FNS[`array.${m[2]}`]) continue\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "own method"
+  },
+  {
+   "id": "FO-12",
+   "mutant": "a loop that ends a helper nobody reads must yield a value",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "servedLoopLine(head) && !(vstate && vstate.discarded)) {",
+   "to": "servedLoopLine(head)) {",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a loop at the end"
+  },
+  {
+   "id": "FO-13",
+   "mutant": "a name for a drawing helper's nothing is kept",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "    return identCounts.get(toks[eq - 1].value) === 1 ? toks.slice(eq + 1) : toks\n",
+   "to": "    return toks\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "kept in a name nothing reads"
+  },
+  {
+   "id": "FO-15",
+   "mutant": "what a list handed to an untyped parameter answers has no type",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "          if (ps !== null && ps !== undefined && untypedParamArrayCall(ps, node)) return collectionResultTy(`array.${uf.method}`, [makeTy('array')], null)\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a list handed to a parameter"
+  },
+  {
+   "id": "FO-14",
+   "mutant": "an input written with a name for its text is read as a number",
+   "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
+   "from": "  return new Map([...texts, ...constantVarsOf(stmts)])\n",
+   "to": "  return constantVarsOf(stmts)\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine153Forms.test.js",
+   "expectRed": "a name for its text"
+  },
+  {
+   "id": "FO-16",
+   "mutant": "a type a library list holds keeps the name the library gave it",
+   "file": "app/src/components/chart/engine/ast/pineLibraries.js",
+   "from": "            if (typesAndEnums.has(parts[0]) && parts.length === 1) return mangle(unit, parts[0])\n            const nested",
+   "to": "            const nested",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraries.test.js",
+   "expectRed": "a library type named as what a list holds"
+  },
+  {
+   "id": "FO-17",
+   "mutant": "a script list of a library type keeps the name the script wrote",
+   "file": "app/src/components/chart/engine/ast/pineLibraries.js",
+   "from": "        return (unit && rewriteAlias(unit, parts.slice(1), null)) || w\n      })\n      if (own",
+   "to": "        return w\n      })\n      if (own",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineLibraries.test.js",
+   "expectRed": "a library type named as what a list holds"
+  }
+ ]
+}

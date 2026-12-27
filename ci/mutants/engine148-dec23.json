@@ -150,8 +150,8 @@
    "id": "E148-18",
    "mutant": "a bar ahead with a day back is read like a day back",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (back < 0 || tfBack !== 1)",
-   "to": "if (tfBack !== 1)",
+   "from": "    if (back < 0) throw no('a number of days is counted from this bar or one before it, not from the next')\n",
+   "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
    "expectRed": "a bar ahead with a day back says so"
   },
@@ -159,8 +159,8 @@
    "id": "E148-19",
    "mutant": "an intraday chart is answered with days",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!['', 'D', '1D'].includes(tf) || !/^1?D$/.test(String(lanePeriod)))",
-   "to": "if (!['', 'D', '1D'].includes(tf))",
+   "from": "if (!(long || ['', 'D'].includes(tf)) || !/^1?D$/.test(String(lanePeriod)))",
+   "to": "if (!(long || ['', 'D'].includes(tf)))",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
    "expectRed": "nor on a chart that is not daily"
   },

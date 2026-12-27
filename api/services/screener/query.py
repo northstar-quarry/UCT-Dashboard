@@ -558,7 +558,8 @@ def _live_overlay(conn) -> _Overlay:
 # ⛔ THE CLAUSE IS WRITTEN ONLY WHEN IT BITES. When no row is behind, the
 # statement is byte-identical to the ungated one — so the rollback rail's
 # frozen literal (`test_screener_live_read_path.py`) still pins the pre-overlay
-# statement, and an ordinary night costs one MIN/MAX read and nothing else.
+# statement, and a snapshot costs one MIN/MAX read and one count, kept until the
+# next build.
 # ═══════════════════════════════════════════════════════════════════════════
 
 # (fingerprint, threshold) -> the gate for that snapshot; one entry, since a pod
@@ -570,7 +571,7 @@ def stale_gate(conn):
     """The stale-row exclusion for THIS database, or ``None`` when no row is
     behind (or the table cannot say).
 
-    Returns ``{"sql", "params", "cutoff", "reference", "max_sessions"}`` —
+    Returns ``{"sql", "params", "cutoff", "reference", "max_sessions", "stopped_cutoff"}`` —
     ``sql`` keeps a row whose own ``bars_asof`` is at or after ``cutoff``.
 
     ⭐ THE GATE LIVES IN ``snapshot_builder.stale_row_gate`` NOW, beside the
@@ -845,6 +846,27 @@ def _ymd_text(v) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 and s.isdigit() else s
 
 
+#: The most rules in a member's own words one filter has worked out again: the rest are read by the handle they came with.
+OWN_READ_AGAIN = 12
+
+
+def _own_handles(f, named) -> dict:
+    """{the handle a list holds: the handle its rule is filed under today}, for the rules in the member's own words.
+
+    ⛔ A LIST KEEPS THE WORDS, AND THE HANDLE OF THE DAY IT WAS MADE. The run files a rule under the handle its words give
+    TODAY (`own_run.ask`), so when a rule is read better than it was, a list that joined on its old handle would say that no
+    stock passes. `scan_joins` still names the handle the list holds: that is the one the page knows."""
+    own = [r for r in f.get("own") or [] if isinstance(r, dict) and isinstance(r.get("handle"), str) and r["handle"] in named]
+    if not own:
+        return {}
+    from . import own_rules
+    out = {r["handle"]: r["handle"] for r in own}
+    for r in own[:OWN_READ_AGAIN]:
+        if isinstance(r.get("rule"), str):
+            out[r["handle"]] = own_rules.handle_now(r["rule"]) or r["handle"]
+    return out
+
+
 def _scan_clauses(f, clauses, params, scan_joins):
     """The my_scans join: the nightly hits-store intersected with screener_rows,
     disclosed per hash.
@@ -869,19 +891,28 @@ def _scan_clauses(f, clauses, params, scan_joins):
     # to one clause. First-seen order preserved.
     seen = set()
     hashes = [h for h in hashes if not (h in seen or seen.add(h))]
+    own = _own_handles(f, seen)
     # ONE batched read for every hash (the primitive's own contract: meta()
     # and this request path both run on the one shared loop — no N+1).
-    covered = scan_store.latest_coverage_for(hashes, scan_store.SCAN_JOIN_TF)
+    covered = scan_store.latest_coverage_for(
+        list(dict.fromkeys([*hashes, *own.values()])), scan_store.SCAN_JOIN_TF)
+    day_of = lambda x: (covered.get(x) or {}).get("as_of")      # noqa: E731
     for h in hashes:
-        latest = (covered.get(h) or {}).get("as_of")
+        # The newer answer of the two; on the same day, the one its words give today.
+        filed = max((own.get(h, h), h), key=lambda x: day_of(x) or 0)
+        latest = day_of(filed)
         if latest is None:
             # Never swept (withheld is indistinguishable at the store, by
             # design): INERT and disclosed, per spec §4(c).
+            # One of the member's own words (own_rules.py) is run when its list is opened: until then it has found nothing, and the
+            # list is empty, never the whole market.
+            if h in own:
+                clauses.append("0")
             if scan_joins is not None:
                 scan_joins.append({"def_hash": h, "as_of": None, "applied": False})
             continue
         frag, frag_params = scan_store.join_clause(
-            h, scan_store.SCAN_JOIN_TF, latest)
+            filed, scan_store.SCAN_JOIN_TF, latest)
         clauses.append(frag)
         params.extend(frag_params)
         if scan_joins is not None:
@@ -2104,9 +2135,8 @@ def coverage_for(spec, user_id=None, user=None) -> dict:
             sparams = [*base, *stale["params"]]
             dropped = conn.execute(f"SELECT COUNT(*) FROM {plan['from_sql']}{swhere}",
                                    sparams).fetchone()[0]
-            detail = (f"its last daily bar is more than {stale['max_sessions']} sessions "
-                      f"behind this snapshot's newest ({_ymd_text(stale['reference'])}), "
-                      f"so scans exclude it")
+            detail = (f"its daily bars stopped while this snapshot's run to "
+                      f"{_ymd_text(stale['reference'])}, so scans exclude it")
             for r in conn.execute(
                     f"SELECT {_ROWS}.ticker, {_ROWS}.\"bars_asof\" FROM {plan['from_sql']}"
                     f"{swhere} ORDER BY {_ROWS}.ticker LIMIT ?",

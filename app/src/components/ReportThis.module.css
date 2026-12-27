@@ -1,0 +1,25 @@
+/* The quiet "Report this" beside an error line (ReportThis.jsx): a text link, never louder than Retry. */
+.link {
+  display: inline-flex;
+  align-items: center;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--text);
+}
+
+/* a finger gets the app's full tap height (tokens.css --tap-min) */
+@media (max-width: 1024px) {
+  .link {
+    min-height: var(--tap-min);
+  }
+}

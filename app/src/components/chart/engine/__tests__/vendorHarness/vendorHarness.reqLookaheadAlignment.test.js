@@ -53,10 +53,9 @@ function vendor(title) {
 }
 
 /** Bars compared and bars that differ, for a pick and a field of the requested bar. */
-function grade({ code, live, field, back = 0, title, from }) {
-  // the capture's own newest bar is FINISHED (`newestBarIsForming: false`), so no bar is withheld
+function grade({ code, live, field, back = 0, title, from, forming = CAPTURE.newestBarIsForming }) {
   const a = requestAlignment({ chartBars: BARS, srcBars: BARS, code, live,
-    opts: { tf: 'D', historyFromListing: true, newestBarIsForming: CAPTURE.newestBarIsForming } })
+    opts: { tf: 'D', historyFromListing: true, newestBarIsForming: forming } })
   const v = vendor(title)
   let compared = 0
   const wrong = []
@@ -102,13 +101,20 @@ describe('REQ · look-ahead alignment against `vw-request-htf-alignment-spy-1d-2
     expect(g.compared).toBeGreaterThan(1780)
   })
 
-  it('look-ahead OFF is unchanged: the merge (A02 weekly close, A05 monthly close), the newest bar withheld by name', () => {
+  // ⭐ engine 151 — the capture was taken at 19:31 ET, before TradingView confirms a daily bar (20:00 ET): the script's own
+  // `barstate.isrealtime` (A11) reads 1 on that newest bar, so it still counts as trading, and reads the month so far. Once finished it
+  // reads the last completed month (`hist-check-423`; `support-and-resistance-multi-time-frame-spy-1d-2026-10-02`, taken at 22:50 ET).
+  it('look-ahead OFF: the merge (A02 weekly close, A05 monthly close), the newest bar as TradingView held it, not yet confirmed', () => {
+    expect(vendor('A11_isrealtime')[N - 1]).toBe(1)
     const w = grade({ code: 'W', live: false, field: 'c', title: 'A02_close_W_lookahead_OFF', from: 0 })
     expect(w.wrong).toEqual([])
     expect(w.compared).toBeGreaterThan(1780)
-    const m = grade({ code: 'M', live: false, field: 'c', title: 'A05_close_M_lookahead_OFF', from: 0 })
+    const m = grade({ code: 'M', live: false, field: 'c', title: 'A05_close_M_lookahead_OFF', from: 0, forming: true })
     expect(m.wrong).toEqual([])
     expect(m.compared).toBeGreaterThan(1750)
+    // CONTROL: read as finished, that one bar holds September's close, and only that one differs
+    const done = grade({ code: 'M', live: false, field: 'c', title: 'A05_close_M_lookahead_OFF', from: 0 })
+    expect(done.wrong.map((x) => [x.i, x.ours])).toEqual([[N - 1, 762.63]])
   })
 
   it('⛔ the two picks differ, so a rail on one cannot pass on the other: ON read as OFF is wrong on most bars', () => {

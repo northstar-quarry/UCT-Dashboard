@@ -5,8 +5,8 @@
    "id": "MC1",
    "mutant": "B-MARGIN-CALL off: the witnessed shape is never served, every short past the funds stops at the margin check again (the margin-call capture DIVERGEs)",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "  const marginCallServes = () => open.length > 0 && marginCallUnwitnessed() === null",
-   "to": "  const marginCallServes = () => false",
+   "from": "marginCallUnwitnessed(open[0].dir) === null",
+   "to": "false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t \"w9-q-s1i-short-v6\"",
    "expectRed": "w9-q-s1i-short-v6"
   },
@@ -14,8 +14,8 @@
    "id": "MC1b",
    "mutant": "B-MARGIN-CALL off, read by the hand-built rails",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "  const marginCallServes = () => open.length > 0 && marginCallUnwitnessed() === null",
-   "to": "  const marginCallServes = () => false",
+   "from": "marginCallUnwitnessed(open[0].dir) === null",
+   "to": "false",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9MarginCall.test.js"
   },
   {
@@ -40,8 +40,8 @@
    "id": "MC4",
    "mutant": "the path vertices take no margin check (only the open does): the calls at the highs are missed",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "      if (marginCallServes()) marginTick(target, bar, filledAtVertex)",
-   "to": "      if (false && marginCallServes()) marginTick(target, bar, filledAtVertex)",
+   "from": "      if (marginCallServes()) {\n        if (last &&",
+   "to": "      if (false && marginCallServes()) {\n        if (last &&",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t \"w9-q-s1i-short-v6\"",
    "expectRed": "w9-q-s1i-short-v6"
   },

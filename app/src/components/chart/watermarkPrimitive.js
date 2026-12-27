@@ -35,6 +35,18 @@ export const WM_BOX_WIDTHS = [[280, 'Narrow'], [380, 'Medium'], [480, 'Wide'], [
 // the engine guards. Settings → Watermark → Width writes `watermark.boxW`.
 export const DEFAULT_BOX_W = 380     // px @ sizeScale 1.0
 
+// ── In a small pane (owner, 2026-12-26) ── The mark had one size, made for the main chart, so in a chart a third as big it
+// covered the candles. Full size from FIT_FROM up, then smaller with the pane's tighter side. A hand-placed mark keeps the
+// size it was placed at in any pane a main chart has, and gives way only in a small one; its corner stays where it was put.
+const FIT_FROM = { w: 1000, h: 560 }
+const FIT_FROM_PLACED = { w: 760, h: 420 }
+export const FIT_MIN = 0.42
+export function watermarkFit(paneW, paneH, placed = false) {
+  if (!(paneW > 0) || !(paneH > 0)) return 1
+  const full = placed ? FIT_FROM_PLACED : FIT_FROM
+  return Math.min(1, Math.max(FIT_MIN, Math.min(paneW / full.w, paneH / full.h)))
+}
+
 // Returns [{ text, size, role }] — size = px @ sizeScale 1.0, fixed per role.
 export function composeWatermarkLines(sym, meta, lines, intervalLabel = null) {
   const out = []
@@ -211,7 +223,7 @@ export function wrapToRows(ctx, text, maxW, maxRows) {
 }
 
 // Factory → { primitive, setOptions, setArmed, getRect }.
-// opts: { lines:[{text,size,role}], fields, boxW, color, opacity, sizeScale, x, y }
+// opts: { lines:[{text,size,role}], fields, boxW, color, opacity, sizeScale, fit, x, y }
 export function createWatermarkPrimitive(initial) {
   let opts = { lines: [], fields: null, boxW: DEFAULT_BOX_W, color: '#a8a290', opacity: 0.07, sizeScale: 1, weight: 700, x: 0.5, y: 0.5, padX: EDGE_PAD, padTop: 0, hardCenterXPx: null, align: 'center', custom: false, anchor: null, logoEnabled: false, logoImg: null, logoScale: 1, ...initial }
   // the last value handed for each key, as a snapshot (see setOptions): a key never handed always applies
@@ -254,7 +266,7 @@ export function createWatermarkPrimitive(initial) {
   // grown only when an unwrappable line overflows it); `rows` is the text actually
   // painted, top-aligned inside that box.
   function layout(ctx, mediaSize) {
-    const scale = opts.sizeScale || 1
+    const scale = (opts.sizeScale || 1) * (opts.fit ? watermarkFit(mediaSize?.width, mediaSize?.height, opts.custom) : 1)
     const pad = opts.padX ?? EDGE_PAD
     const paneW = mediaSize?.width || 0
     // The box never exceeds the pane — a narrow widget wraps harder instead of
@@ -299,6 +311,7 @@ export function createWatermarkPrimitive(initial) {
       w: Math.max(boxW, contentW),
       h: Math.max(reservedBlock(opts.fields, scale), contentH),
       rows,
+      gap: LINE_GAP * scale,
     }
   }
 
@@ -334,7 +347,7 @@ export function createWatermarkPrimitive(initial) {
           let top = rect.y
           block.rows.forEach((row, i) => {
             const fp = row.drawFp
-            if (i > 0) top += LINE_GAP * (opts.sizeScale || 1)
+            if (i > 0) top += block.gap
             const cy = top + (row.fp - fp) / 2
             ctx.font = makeFont(fp, opts.weight)
             const lineLeft = align === 'left' ? rect.x

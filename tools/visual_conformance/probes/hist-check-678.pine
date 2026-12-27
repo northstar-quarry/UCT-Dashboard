@@ -1,0 +1,47 @@
+//@version=6
+indicator("Hist Check 678", overlay=false)
+t2(p) =>
+    [p, p * 2]
+t3(p) =>
+    [p, p * 3]
+t4(p) =>
+    [p, p * 4]
+t5(p) =>
+    [p, p * 5]
+s1(p) =>
+    p * 7
+[c, d] = t2(close)
+x1 = close > open ? d : 0.0
+d := open
+plot(x1, "p1")
+plot(d, "p2")
+[e, f] = t3(close)
+f += 1
+plot(f, "p3")
+[g, h] = t4(close)
+h := open
+[i, j] = t4(close)
+plot(j, "p4")
+plot(i, "p5")
+[k, l] = t4(close + 0)
+plot(l, "p6")
+[m, n] = t4(high)
+plot(n, "p7")
+[o, q] = t5(close)
+[r, s] = t5(close)
+s := open
+plot(q, "p8")
+plot(s, "p9")
+u = s1(close)
+u := open
+v = s1(close)
+plot(v, "p10")
+[m1, g1, h1] = ta.macd(close, 12, 26, 9)
+m1 := 5.0
+[m2, g2, h2] = ta.macd(close, 12, 26, 9)
+plot(m2, "p11")
+plot(h2, "p12")
+z = ta.sma(close, 5)
+z := 1.0
+y = ta.sma(close, 5)
+plot(y, "p13")

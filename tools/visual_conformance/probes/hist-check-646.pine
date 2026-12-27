@@ -1,0 +1,16 @@
+//@version=2
+study("Hist Check 646")
+// a name read above its own line in a function
+h() =>
+    x = nz(y[1]) + 1
+    y = x > 50 ? 0 : x * 2
+    y
+k(n) =>
+    m = nz(s[1]) > 0 ? n : -n
+    s = close > open ? m : -m
+    s
+plot(h(), "a1")
+plot(k(2), "a2")
+plot(security(tickerid, "W", h()), "b1")
+plot(security(tickerid, "W", k(2)), "b2")
+plot(security(tickerid, "60", k(2)), "b3")

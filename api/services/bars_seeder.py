@@ -4,7 +4,8 @@ instantly without waiting for Massive API on first request.
 Priority tiers:
   Tier 1 (~120 tickers, 6 workers, ~2-5 min):  ETFs + UCT20 + theme tickers
   Tier 2 (~600 tickers, 4 workers, ~20 min):   holdings + screener candidates
-  Tier 3 (~3,700 tickers, 4 workers, nightly): full $300M+ universe
+  Tier 3 (~3,700 tickers, 3 workers, 16:15 ET on session days): full $300M+ universe, the newest bar only
+                                               (`_newest_bar`: never the history)
 
 Each call to _seed_one() is idempotent:
   - SQLite already fresh  → returns immediately (<5 ms, no API call)
@@ -37,6 +38,10 @@ _TIER1_BASE = [
 ]
 
 
+#: Threads of the evening pass. It runs on the process that answers members, right after the close.
+EVENING_WORKERS = 3
+
+
 def _seed_one(sym: str, tf: str, bars: int | None = None) -> bool:
     """Idempotent: warm (ticker, tf) via _get_bars_inner.  Returns True on success."""
     if bars is None:
@@ -50,13 +55,39 @@ def _seed_one(sym: str, tf: str, bars: int | None = None) -> bool:
         return False
 
 
-def _run_tier(label: str, jobs: list[tuple], workers: int) -> None:
-    """Execute a list of (ticker, tf) seed jobs with bounded concurrency."""
+def _newest_bar(sym: str, tf: str) -> bool:
+    """Bring the stored D or W series of `sym` up to today, and nothing else. True when it was asked for in time.
+
+    WHY NOT `_seed_one` (production, 2026-12-25). That is a chart's own read of 8,000 bars: per ticker and timeframe it
+    reads, repairs and formats the whole stored history into an answer nobody receives, and a series shorter than 7,200
+    bars that is not marked complete (the mark lasts 6 h) also asks for a download of its full history. Over the
+    universe, six at a time, on the process that answers members: that evening the event loop froze seven times
+    (1.0-3.7 s) with this pass on the captured stacks. The history is not this pass's job: web takes it from the worker
+    (USE_REMOTE_BARS), and a chart that lacks depth still asks for it itself."""
+    from api.services import bars_fetch, bars_sqlite
+    sym = sym.upper()
+    try:
+        last = bars_sqlite.get_last_ts(sym, tf)
+        if last is None:                                 # nothing stored: a new listing is still read whole
+            return _seed_one(sym, tf)
+        bars_fetch.set_background_caller(True)           # never the update slots a member's chart needs
+        try:
+            return bars_fetch._bounded_date_delta(sym, tf, last)
+        finally:
+            bars_fetch.set_background_caller(False)
+    except Exception as e:  # noqa: BLE001 - one ticker never ends the pass
+        _log.debug(f"[seeder] {sym}/{tf} newest bar skipped: {e}")
+        return False
+
+
+def _run_tier(label: str, jobs: list[tuple], workers: int, one=None) -> None:
+    """Execute a list of (ticker, tf) jobs with bounded concurrency; `one(ticker, tf)` does each (default `_seed_one`)."""
+    one = one or _seed_one
     total = len(jobs)
     done = succeeded = errors = 0
     _log.info(f"[seeder/{label}] starting — {total} jobs, {workers} workers")
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=f"seed-{label}", initializer=_cpu_pin.to_background) as ex:
-        futures = {ex.submit(_seed_one, sym, tf): (sym, tf) for sym, tf in jobs}
+        futures = {ex.submit(one, sym, tf): (sym, tf) for sym, tf in jobs}
         for fut in as_completed(futures):
             ok = False
             try:
@@ -205,16 +236,31 @@ def seed_priority() -> None:
     _log.info("[seeder] priority seeding complete")
 
 
+def _session_today(today=None) -> bool:
+    """Whether New York trades on `today` (default: its date now). Unknown reads as yes: a needless pass costs less than
+    a missed day."""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from api.services.session_calendar import is_trading_day
+        return is_trading_day(today or datetime.now(ZoneInfo("America/New_York")).date())
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def seed_full_universe() -> None:
-    """Tier 3: nightly delta refresh for all universe tickers (triggered by APScheduler)."""
+    """Tier 3: today's daily and weekly bar of every universe ticker (APScheduler, 16:15 ET). Nothing on a holiday."""
+    if not _session_today():
+        _log.info("[seeder/universe] no session today — nothing to add")
+        return
     tickers = _build_universe()
     if not tickers:
         _log.warning("[seeder/universe] cap_universe.json not found — skipping")
         return
-    _log.info(f"[seeder/universe] nightly refresh — {len(tickers)} tickers")
-    _run_tier("universe-D", [(s, "D") for s in tickers], workers=6)
-    _run_tier("universe-W", [(s, "W") for s in tickers], workers=4)
-    _log.info("[seeder/universe] nightly refresh complete")
+    _log.info(f"[seeder/universe] evening refresh — {len(tickers)} tickers")
+    _run_tier("universe-D", [(s, "D") for s in tickers], workers=EVENING_WORKERS, one=_newest_bar)
+    _run_tier("universe-W", [(s, "W") for s in tickers], workers=EVENING_WORKERS, one=_newest_bar)
+    _log.info("[seeder/universe] evening refresh complete")
 
 
 def start_background_seeder() -> None:

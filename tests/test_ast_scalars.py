@@ -402,7 +402,13 @@ def test_the_scalar_section_PARTITIONS_snapshot_db_COLUMNS_exactly():
     # the first build after they land (R8). The declared half did not move.
     # (149, 190) -> (149, 195) on 2026-12-11: #4750's five earnings-record columns land EXCLUDED, NULL until the first
     # build after they land (R8). The declared half did not move.
-    assert (len(declared), len(excluded)) == (149, 195)
+    # (149, 195) -> (149, 196) on 2026-12-27: `base_pivot_dist_pct` (price against the head base's pivot) lands
+    # EXCLUDED, NULL until the first build after it lands (R8). The declared half did not move.
+    # (149, 196) -> (149, 204) on 2026-12-27: the eight reported growth columns (`beats_insiders_funds.growth_fields`)
+    # land EXCLUDED, NULL until the first build after they land (R8). The declared half did not move.
+    # (149, 204) -> (149, 212) on 2026-12-27: the eight weekly chart columns (`weekly_chart.weekly_fields`) land EXCLUDED,
+    # NULL until the first build after they land (R8). The declared half did not move.
+    assert (len(declared), len(excluded)) == (149, 212)
 
 
 def test_a_scalar_tree_is_non_repainting_AND_as_of_snapshot__both_verdicts_or_neither():

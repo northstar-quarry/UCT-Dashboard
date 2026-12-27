@@ -76,12 +76,13 @@ describe('per-output styling is carried, and what is NOT carried is reported', (
   })
 
   it('⛔⛔ A STYLE WITH NO COUNTERPART IS REPORTED, NEVER MAPPED TO A NEIGHBOUR', () => {
-    // `defSchema` reserves `cross` and refuses it, because LWC draws
-    // circle/square/arrow markers only. Sending `markers` instead would put dots
-    // where the member wrote crosses and call it fidelity.
-    const p = pres('plot(close, style = plot.style_cross)')
+    const p = pres('plot(close, style = plot.style_invented)')
     expect(p.style).toBeUndefined()
-    expect(p.styleUncarried).toBe('plot.style_cross')
+    expect(p.styleUncarried).toBe('plot.style_invented')
+  })
+  it('a cross is a cross (engine 152): a mark with its own ink, never the dots beside it', () => {
+    expect(pres('plot(close, style = plot.style_cross)')).toMatchObject({ style: 'markers', dot: 'cross' })
+    expect(pres('plot(close, style = plot.style_circles)').dot).toBeUndefined()
   })
 
   // ⚰️ THIS CASE USED TO ASSERT `colorDynamic: true` FOR A CONDITIONAL, and that

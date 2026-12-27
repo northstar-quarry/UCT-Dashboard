@@ -160,9 +160,9 @@
  * @property {Set<string>|string[]} [disabledIds]
  * @property {string} [disabledReason]
  * @property {(action: HubActionRef) => void} [onAction]
- * @property {() => void} [onFeedback]    ⛔ MUST be wired: Layout stops mounting FeedbackWidget
- *                                        when the hub is active, so leaving this unwired deletes
- *                                        the only feedback path a mobile member has.
+ * @property {() => void} [onFeedback]    ⛔ MUST be wired: it is the hub's own "Report a problem"
+ *                                        door (HubRoot opens the report panel). Unwired, the
+ *                                        sheet's row reads as a working door and does nothing.
  * @property {boolean} [mirrored]
  */
 

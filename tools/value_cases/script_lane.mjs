@@ -156,7 +156,7 @@ function runOne({ id, source, chart, edge }) {
     // what each MARK plot writes on its bars (plotchar's character, plotshape's text): one fixed text per plot,
     // as the pane itself holds it. A column says WHERE a mark is; only this says WHAT it reads.
     marks: Object.fromEntries((pane.definition.plots || []).filter((p) => p && p.style === 'markers')
-      .map((p) => [p.key, { text: (p.marker && p.marker.text) ?? null, position: (p.marker && p.marker.position) ?? null }])),
+      .map((p) => [p.key, { text: (p.marker && (p.marker.text || p.marker.char)) ?? null, position: (p.marker && p.marker.position) ?? null }])),
   }
   const drawn = { via: null, tables: [], labels: [], lines: [], boxes: [] }
   try {

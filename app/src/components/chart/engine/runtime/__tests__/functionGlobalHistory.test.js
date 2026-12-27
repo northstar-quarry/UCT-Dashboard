@@ -169,11 +169,9 @@ describe('⭐ F1 — the root sites the wall mislabelled', () => {
     }))
   })
 
-  it('the one-argument `ta.lowest(n)` with a length read per bar is refused as the length it is, never "a global"', () => {
-    // ⛔ a `finite` window handed a source in place with a per-bar length answers `na` above length 1 (measured
-    // 2026-11-19), so F1 refuses it by the wall's own name rather than draw it blank
-    const r = refusal(blockSrc('ta.lowest(k)'))
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
-    expect(r.message).toMatch(/over `low`/)
+  it('the one-argument `ta.lowest(n)` with a length read per bar is the lowest `low` of that many bars', () => {
+    // ⚰️ refused as `runtime:history-dynamic-offset` until engine 153 (an in-place window read `na` above length 1, 2026-11-19)
+    const k = (i) => (i % 4) + 1
+    expect(outs(blockSrc('ta.lowest(k)'))[0]).toEqual(BARS.map((_, i) => Math.min(...BARS.slice(Math.max(0, i - k(i) + 1), i + 1).map((b) => b.l))))
   })
 })

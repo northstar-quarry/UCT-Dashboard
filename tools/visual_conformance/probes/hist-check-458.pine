@@ -1,0 +1,26 @@
+//@version=5
+indicator("Hist Check 458", max_bars_back = 300)
+// a stochastic whose range is flat while its source is anywhere
+stair = math.round(close / 15) * 15
+gap = bar_index % 9 == 4 ? na : stair
+plot(ta.stoch(close, stair, stair, 3), "A1")
+plot(ta.stoch(close, stair, stair, 1), "A2")
+plot(ta.stoch(close, gap, gap, 2), "A3")
+plot(ta.stoch(stair + 1, stair, stair, 4), "A4")
+plot(ta.ema(ta.stoch(close, stair, stair, 3), 5), "A5")
+a6 = 0.0
+if close > open
+    a6 := ta.stoch(close, stair, stair, 3)
+plot(a6, "A6")
+a7 = 0.0
+for i = 1 to 4
+    a7 := a7 * 0.5 + nz(ta.stoch(close, stair, stair, i), 1000)
+plot(a7, "A7")
+plot(ta.stoch(close, stair, stair, 2 + bar_index % 4), "A8")
+a9 = 0.0
+if close > open
+    a9 := ta.stoch(close, stair, stair, 2 + bar_index % 4)
+plot(a9, "A9")
+s = ta.stoch(close, stair, stair, 3)
+plot(ta.sma(s, 3), "B1")
+plot(s[2], "B2")

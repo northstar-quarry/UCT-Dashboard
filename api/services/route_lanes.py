@@ -35,6 +35,9 @@ LANES: dict[str, int] = {
     "live_prices": 12,
     # The chart's server columns (/api/signature/columns, /columns-batch): warm-ahead batches, some cold computes.
     "signature": 8,
+    # /api/ticker-logo's one disk read (api/services/ticker_logos.lookup): a stat and a ~20 KB file. It took the shared
+    # pool's tokens 64 at a time on 2026-12-25 16:48Z, so it has a lane of its own; a held hit needs no thread at all.
+    "logo": 8,
 }
 
 _limiters: dict = {}

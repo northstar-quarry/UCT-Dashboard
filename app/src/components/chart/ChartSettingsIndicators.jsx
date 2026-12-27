@@ -4072,7 +4072,12 @@ export default function ChartSettingsIndicators({
     const titles = plotTitlesOf(def, drawnNameOfPlot)
     const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
     const guideSets = plots.filter((p) => p.style === 'hlines').length
+    const baseOf = (p) => (p.style === 'hlines' ? guideName(p) : titles.get(p.key) || p.label || 'Plot')
+    // ⭐ (2026-12-25, member census: "Overbought 2") A LEVEL KEEPS ITS WRITTEN NAME. Two levels at one setting (one in each
+    // of two panes), or a level beside a line of the same name, showed a number their author never wrote. Theirs is only
+    // spoken (`said`), counted after the lines of that name, where a screen reader has nothing else to tell them apart.
     const seen = new Map()
+    const linesNamed = plots.filter((p) => p.style !== 'hlines').map(baseOf)
     const own = (thing, colours, name) => (inst && typeof colorSwatch === 'function' && colours.length
       ? colourRows({ thing, colours, inst, swatch: drawnSwatch(row), label: name, styles }) : [])
     // a member script's fill between two of the lines it draws: listed on its own, so it can be hidden and recoloured
@@ -4080,9 +4085,11 @@ export default function ChartSettingsIndicators({
     const lineFill = (p) => /^u_/.test(String(def.id || '')) && p.style !== 'hlines' && !!p.fill && typeof p.fill.with === 'string' && p.fill.with !== p.key
     const lines = plots.map((p) => {
       const guide = p.style === 'hlines'
-      const base = guide ? guideName(p) : titles.get(p.key) || p.label || 'Plot'
-      const n = (seen.get(base) || 0) + 1
-      seen.set(base, n)
+      const base = baseOf(p)
+      const counted = `${guide ? 'level' : 'line'}|${base}`
+      const n = (seen.get(counted) || (guide ? linesNamed.filter((x) => x === base).length : 0)) + 1
+      seen.set(counted, n)
+      const said = n > 1 ? `${base} ${n}` : base
       const set = (field) => (refs(p)[field] && row.values ? row.values[refs(p)[field]] : undefined)
       const sign = inst ? resolveSignColors(inst, p, (settings && settings.candles) || null) : null
       const style = inst ? resolvePlotStyle(inst, p, {}) : null
@@ -4098,7 +4105,7 @@ export default function ChartSettingsIndicators({
       const worn = (sign && sign.up) || look || at(0) || set('color') || p.color
       const unseen = !guide && !p.colorMode && /^#[0-9a-f]{6}00$/i.test(String(worn))
       return {
-        id: p.key, guide, unseen, name: `${n > 1 ? `${base} ${n}` : base}${unseen ? ' (not drawn)' : ''}`, hidden, extra: own(p.key, written, n > 1 ? `${base} ${n}` : base),
+        id: p.key, guide, unseen, name: `${guide ? base : said}${unseen ? ' (not drawn)' : ''}`, said: `${said}${unseen ? ' (not drawn)' : ''}`, hidden, extra: own(p.key, written, said),
         sample: {
           kind: p.style === 'hlines' ? 'line' : sampleKind(style, p),
           color: (sign && sign.up) || look || at(0) || set('color') || p.color,

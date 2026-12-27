@@ -26,7 +26,7 @@ def test_the_committed_file_is_the_registry():
     assert tickers == (set(breadth_symbols.SYMBOLS) | published | fred_ids | set(universe_pit.READS)
                        | {u.VIX_SPOT_READ["ticker"]} | econ | library
                        # ⭐⭐ (2026-12-01, lane D1) and the exchange breadth rows, whatever their stored status (gated where read)
-                       | set(mi.EXCHANGE_SERIES_IDS)
+                       | set(mi.EXCHANGE_SERIES_IDS | mi.HOUSE_SERIES_IDS)
                        # (lane D1 part 2) the cash indexes and the crypto pairs, each its chart's own bars
                        | {u.CASH_INDEX_PREFIX + s for s in u.CASH_INDEX_READS} | {"CRYPTO:BTCUSD"}
                        | {screener_series.ticker_of(c) for c in screener_series.READS})   # + D3-A screener columns

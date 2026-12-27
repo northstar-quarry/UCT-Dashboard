@@ -155,12 +155,17 @@ def scanner_hits(sym: str) -> dict | None:
 
 
 def next_earnings(sym: str, today: date | None = None) -> dict | None:
-    """{date, timing} of the next report, from caches only (the calendar's 6 h entry, then the estimates store)."""
+    """{date, timing} of the next report, from caches only: the date picked for the whole site (`report_date`), with the
+    calendar's 6 h entry for its timing, then the estimates store."""
+    from api.services import report_date
     from api.services.cache import cache
     today = today or et_today()
+    at = report_date.picked(sym, today.isoformat())
     hit = cache.get(f"calendar_next_report_{sym}")
-    if isinstance(hit, dict) and hit.get("date") and str(hit["date"]) >= today.isoformat():
+    if isinstance(hit, dict) and hit.get("date") and str(hit["date"]) >= today.isoformat() and at in (None, str(hit["date"])[:10]):
         return {"date": str(hit["date"])[:10], "timing": hit.get("timing")}
+    if at:
+        return {"date": at, "timing": None}
     from api.services.earnings_calendar_estimates import next_report
     row = next_report(sym, today=today)
     if row and row.get("date"):

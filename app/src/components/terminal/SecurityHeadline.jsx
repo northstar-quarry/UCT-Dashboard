@@ -117,7 +117,12 @@ export function sessionClause(row, market) {
   if (row?.market_closed) return 'at last close'
   if (market?.isOpen) return null
   const ext = String(row?.ext_session || '').toLowerCase()
-  if (ext.startsWith('pre') || (!ext && market?.isPremarket)) return 'pre-market'
+  if (ext.startsWith('pre') || (!ext && market?.isPremarket)) {
+    // The price row knows weekdays, not holidays, and until today's first print it carries the last evening's:
+    // on 2026-12-25 every name read "pre-market 140.86 at 5:00 PM ET". That print is an after-hours one.
+    if (row?.ext_fresh === false && fin(row?.ext_price) > 0) return 'after hours'
+    return ext && market && !market.isPremarket ? 'at last close' : 'pre-market'
+  }
   if (row?.overnight) return 'overnight'          // an overnight-session print (20:00 to 04:00 ET; live_prices `overnight`)
   if (ext || market?.isExtended) return 'after hours'
   return 'at last close'
@@ -130,6 +135,14 @@ export function etClock(epoch) {
   const d = new Date(n < 1e12 ? n * 1000 : n)
   if (Number.isNaN(d.getTime())) return null
   return `${d.toLocaleTimeString('en-US', { timeZone: ET, hour: 'numeric', minute: '2-digit' })} ET`
+}
+
+/** `etClock`, naming the day when it is not today's: "5:00 PM ET", else "Thu 5:00 PM ET". */
+function etClockDay(epoch, now = new Date()) {
+  const clock = etClock(epoch)
+  if (!clock) return null
+  const d = new Date(epoch < 1e12 ? epoch * 1000 : epoch)
+  return etYmd(d) === etYmd(now) ? clock : `${d.toLocaleDateString('en-US', { timeZone: ET, weekday: 'short' })} ${clock}`
 }
 
 /**
@@ -200,7 +213,7 @@ function StockHeadline({ sym, onRun = null }) {
   const extended = !row?.market_closed && session && session !== 'at last close'
   const clause = session === 'at last close' ? closeClause(row) : session
   const extPrice = extended ? fmtPrice(row?.ext_price) : null
-  const extAt = extended && extPrice ? etClock(row?.observed_at) : null
+  const extAt = extended && extPrice ? etClockDay(row?.observed_at) : null
 
   return (
     <div className={`${styles.strip} ${clause ? styles.closed : ''}`} role="group"

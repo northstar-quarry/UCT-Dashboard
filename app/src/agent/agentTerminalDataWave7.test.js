@@ -388,7 +388,7 @@ describe('stock.uct20List — the answer', () => {
 })
 
 // ── options.ivHistory → stock.ivHistory ────────────────────────────────────────────────────────────────────────────────
-const ivRow = (date, iv, dte, o = {}) => ({ date, atm_iv: iv, atm_dte: dte, atm_expiration: iv == null ? null : '2026-12-18', rule: 'closest-30', complete: iv != null, isolated: true, ...o })
+const ivRow = (date, iv, dte, o = {}) => ({ date, atm_iv: iv, atm_dte: dte, atm_expiration: iv == null ? null : '2026-12-18', rule: 'fair-pair-30', complete: iv != null, isolated: true, ...o })
 const IV_ROWS = () => [ivRow('2026-11-18', 0.4253, 30), ivRow('2026-11-17', null, null), ivRow('2026-11-16', 0.401, 32)]
 const RANK = () => ({ current: 0.4253, iv_rank: 62.4, iv_percentile: 70.8, low: 0.31, high: 0.495, window_sessions: 24, isolated: true })
 const ivEnv = (over = {}, envOver = {}) => envelope(KINDS.iv, {
@@ -416,7 +416,7 @@ describe('stock.ivHistory — the answer', () => {
     expect(a.facts).toMatchObject({ symbol: 'NVDA', count: 3, total: 25, cut: true, as_of: '2026-11-18', day: 'Wed, Nov 18, 2026', logging_began: '2026-10-14', sessions_logged: 25, sessions_with_iv: 24, missing_sessions: 1,
       rank_min_sessions: 20, partial: false, stale: false })
     expect(a.facts.rank).toEqual({ current: 0.4253, iv_rank: 62.4, iv_percentile: 70.8, low: 0.31, high: 0.495, window_sessions: 24 })
-    expect(a.facts.rows[1]).toEqual({ date: '2026-11-17', atm_iv: null, atm_dte: null, rule: 'closest-30', complete: false })
+    expect(a.facts.rows[1]).toEqual({ date: '2026-11-17', atm_iv: null, atm_dte: null, rule: 'fair-pair-30', complete: false })
     expect(a.table.rows[1]).toEqual({ session: 'Nov 17, 2026', iv: 'not given', dte: 'not given' })
     expect(a.text).not.toMatch(/\b0\.0%/)
     expect(IV_RECORD).toBe(`A record of logged sessions, ${NOT_ADVICE}.`)

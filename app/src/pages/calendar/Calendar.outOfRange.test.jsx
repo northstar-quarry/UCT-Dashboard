@@ -74,5 +74,7 @@ describe('a week outside the data window', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
     // audit wave 2: the failure is announced to a screen reader
     expect(screen.getByRole('alert').textContent).toMatch(/Couldn.t load that week/)
+    // and a quiet way to tell the team (components/ReportThis.jsx)
+    expect(screen.getByRole('link', { name: 'Report this' })).toBeInTheDocument()
   })
 })

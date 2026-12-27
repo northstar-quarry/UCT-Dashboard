@@ -1,0 +1,44 @@
+//@version=2
+study("Hist Check 645")
+// a name of a function that reads its own past, alone and on the bars another timeframe has
+a() =>
+    u = close >= open
+    r = u[1] ? 1 : nz(r[1]) + 2
+    r
+b() =>
+    u = close - open
+    r = u > 0 ? close : r[1]
+    r
+c() =>
+    r = r[1] + 1
+    r
+d() =>
+    r = na(r[1]) ? 7 : r[1] * 0.5 + close
+    r
+e() =>
+    u = close >= open
+    d = close <= open
+    r = u[1] and d ? -1 : d[1] and u ? 1 : nz(r[1])
+    z = u[1] and d and r[1] != -1 ? highest(2) : d[1] and u and r[1] != 1 ? lowest(2) : na
+    z
+g(n) =>
+    r = nz(r[1], close) + n
+    r - r[2]
+plot(a(), "a1")
+plot(b(), "a2")
+plot(c(), "a3")
+plot(d(), "a4")
+plot(e(), "a5")
+plot(g(3), "a6")
+plot(security(tickerid, "W", a()), "b1")
+plot(security(tickerid, "W", b()), "b2")
+plot(security(tickerid, "W", c()), "b3")
+plot(security(tickerid, "W", d()), "b4")
+plot(security(tickerid, "W", e()), "b5")
+plot(security(tickerid, "W", g(3)), "b6")
+plot(security(tickerid, "M", a()), "c1")
+plot(security(tickerid, "M", e()), "c2")
+plot(security(tickerid, "60", a()), "d1")
+plot(security(tickerid, "60", e()), "d2")
+plot(security(tickerid, "240", d()), "d3")
+plot(security(tickerid, "240", g(2)), "d4")

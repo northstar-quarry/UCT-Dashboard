@@ -1,0 +1,8 @@
+//@version=5
+indicator("Hist Check 587")
+p = input.session("Middle right", "Place", options = ["Top right", "Middle right"])
+q = input.session("", "Hours")
+plot(str.length(p), "A1")
+plot(p == "Middle right" ? 1 : 0, "A2")
+plot(str.length(q), "A3")
+plot(q == "" ? 1 : 0, "A4")

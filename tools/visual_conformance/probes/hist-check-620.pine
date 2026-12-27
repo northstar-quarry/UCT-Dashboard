@@ -1,0 +1,45 @@
+//@version=6
+indicator("Hist Check 620", max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
+// a drawing made in one arm: in a call's argument, as a helper's answer, and a point worked out by a method
+var kept = array.new<line>()
+up = close > open
+if bar_index % 5 == 0
+    kept.push(up ? line.new(bar_index, low, bar_index + 2, high) : na)
+plot(kept.size(), "a1")
+plot(line.all.size(), "a2")
+draw(bool go, float y) =>
+    go ? line.new(bar_index, y, bar_index + 1, y) : na
+if bar_index % 7 == 0
+    ln = draw(up, high)
+    if not na(ln)
+        ln.set_width(3)
+plot(line.all.size(), "a3")
+mark(bool go, float y) =>
+    go ? label.new(bar_index, y, "u") : label.new(bar_index, y, "d")
+var label last = na
+if bar_index % 11 == 0
+    last := mark(up, close)
+plot(na(last) ? na : last.get_y(), "a4")
+plot(label.all.size(), "a5")
+type Cam
+    float k
+method project(Cam c, float x, float y) =>
+    chart.point.from_index(bar_index - int(x * c.k), y)
+cam = Cam.new(2.0)
+if bar_index % 13 == 0
+    b = box.new(cam.project(3, high), cam.project(1, low))
+    plotted = b.get_left()
+    label.new(cam.project(2, plotted), "p")
+plot(box.all.size() > 0 ? box.all.last().get_left() : na, "b1")
+plot(box.all.size() > 0 ? box.all.last().get_right() : na, "b2")
+plot(box.all.size() > 0 ? box.all.last().get_top() : na, "b3")
+var int calls = 0
+type Pen
+    int n
+var pen = Pen.new(0)
+method spot(Pen p, float y) =>
+    p.n += 1
+    chart.point.from_index(bar_index, y)
+if bar_index % 17 == 0
+    line.new(pen.spot(low), pen.spot(high))
+plot(pen.n, "b4")

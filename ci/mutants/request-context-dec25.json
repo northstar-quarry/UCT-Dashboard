@@ -1,0 +1,186 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 154: what a request says of its own timeframe and symbol, tickers made in functions, and a number written with a test: one mutant a rule.",
+  "mutants": [
+    {
+      "id": "RC-1",
+      "mutant": "a requested timeframe of several periods has no facts",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "/^(\\d+|\\d*[DWM])$/.test(regionPeriod)",
+      "to": "/^(\\d+|[DWM])$/.test(regionPeriod)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-605"
+    },
+    {
+      "id": "RC-2",
+      "mutant": "a requested bar is always one period long",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return num(parseInt(regionPeriod, 10) || 1)",
+      "to": "return num(1)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-605"
+    },
+    {
+      "id": "RC-3",
+      "mutant": "seconds and ticks are not asked for",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "            if (asked === 'isseconds' || asked === 'isticks') return binary('!=', num(0), num(0))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-605"
+    },
+    {
+      "id": "RC-4",
+      "mutant": "the length of a requested bar is the chart's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "requestedSeconds(said === '' ? regionPeriod : PINE_TF_SPELLING[said] || said)",
+      "to": "requestedSeconds(said === '' ? lanePeriod : PINE_TF_SPELLING[said] || said)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-605"
+    },
+    {
+      "id": "RC-5",
+      "mutant": "a symbol asked for has the chart's name",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    regionWho = requestedFacts(hostTarget)\n",
+      "to": "    regionWho = null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-606"
+    },
+    {
+      "id": "RC-6",
+      "mutant": "the chart's own id is the symbol asked for in the run",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(regionWho && !(node.tok && node.tok.ofChart) ? regionWho : bindConsts)",
+      "to": "(regionWho ? regionWho : bindConsts)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "main_tickerid stays"
+    },
+    {
+      "id": "RC-7",
+      "mutant": "the chart's own id is the symbol asked for on the page",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (tok && tok.ofChart && this.requestOther) {",
+      "to": "    if (false) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "main_tickerid stays"
+    },
+    {
+      "id": "RC-8",
+      "mutant": "a symbol's name out of a request is no text",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(SYMINFO_TEXT_FIELDS.has(name) || name === 'timeframe.period' || name === 'timeframe.main_period')",
+      "to": "(name === 'timeframe.period')",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "is a text"
+    },
+    {
+      "id": "RC-9",
+      "mutant": "nothing is known of a symbol whose exchange is two of ours",
+      "file": "app/src/components/chart/engine/ast/bind.js",
+      "from": ".filter(([k, v]) => facts.every((f) => f[k] === v))",
+      "to": ".filter(([k, v]) => facts.length === 1 && facts.every((f) => f[k] === v))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-606"
+    },
+    {
+      "id": "RC-10",
+      "mutant": "a ticker made from a parameter is not settled at the call",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (handed.length) undeclared.requestParams = handed\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-607"
+    },
+    {
+      "id": "RC-11",
+      "mutant": "a session handed to a function is not settled at the call",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "/^(?:session|adjustment|barmerge)\\.\\w+$/.test(word) ?",
+      "to": "false ?",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "hist-check-607"
+    },
+    {
+      "id": "RC-12",
+      "mutant": "a number written with a test is a yes or no before the first bar",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "return this.numberWritten(node.arg) ? past :",
+      "to": "return false ? past :",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "is missing and not 0"
+    },
+    {
+      "id": "RC-13",
+      "mutant": "such a number asked of a request is a yes or no",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": ">= 6 && !isNumber && isBoolishTree(out)",
+      "to": ">= 6 && isBoolishTree(out)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "is missing and not 0"
+    },
+    {
+      "id": "RC-14",
+      "mutant": "such a number in a list asked of a request is a yes or no",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "this.askedNumber = this.numberWritten(part.node); return",
+      "to": "return",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "is missing and not 0"
+    },
+    {
+      "id": "RC-15",
+      "mutant": "a yes or no written with a test is a number",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (node.type === 'number') return !(node.tok && node.tok.kind === 'ident')",
+      "to": "if (node.type === 'number' || node.type === 'binary') return true",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "is missing and not 0"
+    },
+    {
+      "id": "RC-16",
+      "mutant": "several days have no length",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "/^([0-9]+)([DWM])$/.exec(",
+      "to": "/^([0-9]+)([WM])$/.exec(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "several days or weeks"
+    },
+    {
+      "id": "RC-17",
+      "mutant": "several weeks have no length",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "/^([0-9]+)([DWM])$/.exec(",
+      "to": "/^([0-9]+)([DM])$/.exec(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestContext.test.js",
+      "expectRed": "several days or weeks"
+    },
+    {
+      "id": "RC-18",
+      "mutant": "a Cboe listing has no witness for its tick",
+      "file": "app/src/components/chart/engine/ast/symbolScope.json",
+      "from": "\"witnesses\": [\n        \"CBOE:ARKK\"\n      ],\n      \"captured\": \"2026-12-25\",\n      \"how\": \"tests/fixtures/vendor/harness/hist-check-608-arkk-1d-2026-12-25.json (tools/visual_conformance/probes/hist-check-608.pine, read 2026-12-25 through tools/vendor_harness/tv_capture.js): plot A1",
+      "to": "\"witnesses\": [],\n      \"captured\": \"2026-12-25\",\n      \"how\": \"plot A1",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/syminfoMintick.test.js",
+      "expectRed": "witnessed exchanges answer"
+    },
+    {
+      "id": "RC-19",
+      "mutant": "a request asked on two lines is traced from the first",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "requestLines.get(r) || [r.target ? r.target.line : null]",
+      "to": "[r.target ? r.target.line : null]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestNewestNarrow.test.js",
+      "expectRed": "two names for the same week"
+    },
+    {
+      "id": "RC-20",
+      "mutant": "one line found stands for all",
+      "file": "app/src/components/chart/engine/ast/strategyTaint.js",
+      "from": "if (seeded.size !== at.size) return",
+      "to": "if (!seeded.size) return",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestNewestNarrow.test.js",
+      "expectRed": "cannot be found"
+    }
+  ]
+}

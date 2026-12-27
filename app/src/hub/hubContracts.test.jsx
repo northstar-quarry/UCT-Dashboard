@@ -12,7 +12,7 @@
 // the documented, observable result. A rename on either side turns this red.
 
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { COMPONENT_PROPS, JOYSTICK_STATE_KEYS, cssVar } from './contracts'
 import { modesById } from './registry'
 import HubPad from './HubPad'
@@ -157,7 +157,7 @@ describe('HubActionsButton — the contract', () => {
     }
   })
 
-  it('fires `onAction` with the ACTION, and `onFeedback` for the Feedback entry', () => {
+  it('fires `onAction` with the ACTION, and `onFeedback` for the Report a problem entry', () => {
     ran()
     const onAction = vi.fn()
     const onFeedback = vi.fn()
@@ -167,15 +167,17 @@ describe('HubActionsButton — the contract', () => {
     fireEvent.click(screen.getAllByText(outer[0].label)[0])
     expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ id: outer[0].id }))
 
-    // Picking an action CLOSES the sheet, so it has to be reopened to reach Feedback. (This
+    // Picking an action CLOSES the sheet, so it has to be reopened to reach the entry. (This
     // tripped the first draft of this test — worth keeping as a note rather than a silent fix.)
     fireEvent.click(screen.getByRole('button', { name: /actions/i }))
-    // ⭐ `^feedback$`, not `/feedback/i`: since D-25 there are TWO doors to the same destination —
-    // this row, and the one-tap "Send feedback" button at rest. This assertion is about the
-    // SHEET's entry (the screen-reader path), so it must not match the other one.
-    fireEvent.click(screen.getByRole('button', { name: /^feedback$/i }))
-    // ⛔ Not optional: with the hub active, Layout stops mounting FeedbackWidget, so an unwired
-    // Feedback entry would DELETE the only feedback path a mobile member has.
+    // ⭐ Since D-25 there are TWO doors to the same destination — this row, and the one-tap button
+    // at rest — and since Release 2 of Help (2026-12-23) both are named "Report a problem". This
+    // assertion is about the SHEET's entry (the screen-reader path), so it is found inside the
+    // sheet's list and must not be the other one.
+    fireEvent.click(within(screen.getByRole('list')).getByRole('button', { name: 'Report a problem' }))
+    // ⛔ Not optional: an unwired entry is a row that reads as a working report door and does
+    // nothing. (When this was written the hub also unmounted the old corner Help button,
+    // FeedbackWidget, so it was the ONLY path; that button is deleted, Release 2 of Help.)
     expect(onFeedback).toHaveBeenCalled()
   })
 })

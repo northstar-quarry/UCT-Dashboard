@@ -53,7 +53,7 @@ describe('1 · a named address is placed by its name (keltner-center-of-gravity-
   it('every table.cell_set_* (derived from CELL_SETTER_PROPS) places a named address', () => {
     const value = { text: '"x"', text_color: 'color.red', bgcolor: 'color.red', text_size: 'size.small',
       text_halign: 'text.align_left', text_valign: 'text.align_top', text_formatting: 'text.format_bold',
-      tooltip: '"tip"', width: '5', height: '5' }
+      tooltip: '"tip"', width: '5', height: '5', text_font_family: 'font.family_monospace' }
     const methods = Object.keys(CELL_SETTER_PROPS)
     expect(methods.length).toBeGreaterThan(5)
     for (const m of methods) {

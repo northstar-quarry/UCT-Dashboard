@@ -1,0 +1,26 @@
+//@version=5
+indicator("Hist Check 615", overlay = true, max_lines_count = 100)
+if bar_index % 10 == 0
+    line.new(bar_index, low, bar_index + 1, low)
+plot(ta.change(line.all.size()), "a1")
+plot(ta.sma(line.all.size(), 5), "a2")
+cnt(int[] a) => array.size(a)
+cnt(string[] a) => array.size(a) * 100
+cnt(line[] a) => array.size(a) * 10000
+r(x) => matrix.row(x, 1)
+q(x) => cnt(r(x))
+var m = matrix.new<int>(3, 2, 4)
+var s = matrix.new<string>(3, 5, "")
+var p = map.new<string, int>()
+p.put("a", 1)
+plot(q(m) + q(s), "b1")
+plot(cnt(p.keys()) + cnt(p.values()), "b2")
+plot(cnt(m.row(0).copy()) + cnt(line.all), "b3")
+msg(float x) =>
+    var fmt = "{0,number,#.#}|{1}"
+    var int n = 3
+    var float k = -1.5
+    str.length(str.format(fmt, x, "ab")) + n + k + ta.sma(x, n)
+plot(msg(close), "c1")
+var int fixed = 7
+plot(nz(fixed[1], -1), "c2")

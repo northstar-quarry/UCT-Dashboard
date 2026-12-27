@@ -4,7 +4,7 @@
  * day metrics + trades table + (Steps 4-6) notes/attachments/rules.
  */
 
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import useJ2DayDetail from '../../hooks/useJ2DayDetail'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
@@ -28,6 +28,8 @@ import { renderDayCardPng } from '../../lib/dayCardPng'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import { downloadBlob, copyBlobToClipboard } from '../../../../components/chart/chartScreenshot'
+import LoadFailed from '../LoadFailed'
+import { SkeletonLine } from '../../../../components/Skeleton'
 import styles from './DayDetailPage.module.css'
 
 function buildOptionsActivitySummary(strategies) {
@@ -89,8 +91,12 @@ export default function DayDetailPage() {
   const { prefs } = usePreferences()
   const effectiveBasis = effectiveDayBasis(account, prefs)
   const valid = isValidDate(date || '')
-  const { metrics, trades, strategies, notes, isLoading, error } = useJ2DayDetail(valid ? date : null, accountId, effectiveBasis)
-  const { save, saving, error: saveError } = useJ2DayNotesMutation(valid ? date : null)
+  const { metrics, trades, strategies, notes, isLoading, error, failed, refresh } = useJ2DayDetail(valid ? date : null, accountId, effectiveBasis)
+  const { save, saving } = useJ2DayNotesMutation(valid ? date : null)
+  // ⛔ The writing boxes, the images and the rules wait for the day to be read: drawn before the read, or after a
+  // failed one, they hold blanks, and a save from one of them writes over what the member had there. Each box saves
+  // only its own field, and each date gets its own boxes (`key={date}`): words typed for one day never show on another.
+  const dayRead = !isLoading && !failed
   const notesText = notes?.notes ?? ''
   const prepText = notes?.prepNotes ?? ''
   const midDayText = notes?.midDayNotes ?? ''
@@ -122,19 +128,18 @@ export default function DayDetailPage() {
             <DayCardActions date={date} metrics={metrics} trades={trades} />
           </div>
 
-          {error && (
-            <div className={styles.errorBanner} role="alert">
-              Couldn't load day: {String(error.message || error)}
-            </div>
+          <LoadFailed what="this day" error={error} onRetry={refresh} stale={!failed} />
+
+          {/* A failed read is not a day without trades. */}
+          {!failed && <DayMetricsRow metrics={metrics} />}
+
+          {!failed && (
+            <DayTradesTable
+              trades={trades}
+              isLoading={isLoading}
+              onRowAction={(t) => navigate(`/journal-2-0/trade/${t.id}`)}
+            />
           )}
-
-          <DayMetricsRow metrics={metrics} />
-
-          <DayTradesTable
-            trades={trades}
-            isLoading={isLoading}
-            onRowAction={(t) => navigate(`/journal-2-0/trade/${t.id}`)}
-          />
 
           {strategies?.closed?.length > 0 && (
             <OptionStrategiesSection
@@ -151,47 +156,43 @@ export default function DayDetailPage() {
             />
           )}
 
+          {isLoading && (
+            <div role="status" aria-label="Loading this day's notes">
+              <SkeletonLine width="100%" height={44} />
+              <SkeletonLine width="100%" height={44} />
+              <SkeletonLine width="100%" height={44} />
+            </div>
+          )}
+
+          {dayRead && <Fragment key={date}>
           <DayReflection
             initialNotes={notesText}
             initialPrep={prepText}
             initialMidDay={midDayText}
             initialRecap={recapText}
-            attachments={attachments}
-            rules={rules}
             onSave={save}
-            saving={saving}
-            error={saveError}
             optionsActivity={buildOptionsActivitySummary(strategies)}
             date={date}
           />
 
           <DayAttachments
             date={date}
-            notes={notesText}
-            prepNotes={prepText}
-            midDayNotes={midDayText}
-            recapNotes={recapText}
             attachments={attachments}
-            rules={rules}
             onSave={save}
             saving={saving}
           />
 
           <DayRulesChecklist
-            notes={notesText}
-            prepNotes={prepText}
-            midDayNotes={midDayText}
-            recapNotes={recapText}
-            attachments={attachments}
             rules={rules}
             onSave={save}
             saving={saving}
           />
+          </Fragment>}
         </main>
 
         <aside className={styles.sidebar}>
           <MiniMonthNav date={date} />
-          <TradesOnDay trades={trades} />
+          {!failed && <TradesOnDay trades={trades} />}
         </aside>
       </div>
 

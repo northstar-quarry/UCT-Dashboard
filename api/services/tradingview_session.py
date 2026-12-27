@@ -40,7 +40,10 @@ from api.services.nyse_calendar import (
 #     week is stamped Monday 09:30 (nor is Hurricane Sandy). 2004-06-11 (Reagan,
 #     a Friday) and 2007-01-02 (Ford, the Tuesday after a holiday Monday) ARE
 #     honoured. 2018-12-05 and 2025-01-09 fall mid-week, where no weekly reading
-#     can see them, and are left applied.
+#     can see them; a "3D" request counts sessions, and does (2026-12-25,
+#     ``volatility-stop-mtf-{spy,rddt}-1d-2026-11-15``): 2018-12-05 (Bush) is a
+#     session of the vendor's (its 3D bar is 5, 6 and 7 December, two days
+#     traded), 2025-01-09 (Carter) is not.
 #   half-days -- a daily bar's ``time_close`` is 13:00 on exactly 13 days, every
 #     one an NYSE half-day from 2019-07-03 on, and the 60m chart agrees (the
 #     12:30 bar closes at 13:00 and no later bar exists). The vendor keeps a FULL
@@ -50,12 +53,13 @@ from api.services.nyse_calendar import (
 TRADINGVIEW_CLOSURES_FROM_YYYYMMDD = 20000101
 TRADINGVIEW_EARLY_CLOSES_FROM_YYYYMMDD = 20190101
 
-#: Closures the vendor's session does not apply. Only 2001-09-14 and 2012-10-29
-#: are OBSERVABLE (a weekly bar's close, a weekly bar's open); the other days of
-#: the same two events cannot be seen from any weekly reading and go with them.
+#: Closures the vendor's session does not apply. 2001-09-14 and 2012-10-29 are
+#: read on weekly bars (a close, an open), 2018-12-05 on 3-day ones; the other
+#: days of the first two events cannot be seen from any reading and go with them.
 TRADINGVIEW_UNAPPLIED_CLOSURES_YYYYMMDD: frozenset[int] = frozenset({
     20010911, 20010912, 20010913, 20010914,     # September 11
     20121029, 20121030,                         # Hurricane Sandy
+    20181205,                                   # President George H. W. Bush
 })
 
 #: NYSE half-days on or after ``TRADINGVIEW_EARLY_CLOSES_FROM_YYYYMMDD`` that the

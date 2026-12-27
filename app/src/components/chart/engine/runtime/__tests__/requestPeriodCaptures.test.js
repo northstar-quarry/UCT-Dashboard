@@ -54,20 +54,17 @@ const inParts = (cap, plots, size, run) => {
     }
   }
 }
-// a request that looks back holds its newest bar until the next one says whether its period ended (`request:htf-newest-unconfirmed`)
-const HELD = { 60: ['w1', 'w2', 'm1', 'm2'], 61: ['q3', 's2', 'y3', 'w2'], 74: ['g1', 'g3', 'g4', 'g6', 'g8', 'g11', 'g12'], 75: ['c0', 'c1', 'c2', 'c3', 'c4', 'c5'] }
+// (engine 151: the newest day is finished here, so a request that looks back has its value on the newest bar too)
 
 describe('the captures', () => {
   it.each(['60', '61', '74', '75'])('hist-check-%s on RDDT, every plot on every bar', (n) => {
     const { cap, rows, plots } = load(`hist-check-${n}-rddt-1d-2026-12-22`)
     expect(rows).toHaveLength(692)
-    const last = rows.length - 1
     inParts(cap, plots, 12, (source, part, looped) => {
       const run = paste(source, { bars: rows, supply: { SPY: SPY.rows } })
       expect(run.ok, run.reason).toBe(true)
       if (looped) { expect(run.def.compute.kind).toBe('runtime'); run.plots.length -= 1 }
-      holds(run, part, { skip: (title, i) => i === last && HELD[n].includes(title) })
-      part.forEach(({ title }, k) => { if (HELD[n].includes(title)) expect(known(run.plots[k][last]), title).toBe(false) })
+      holds(run, part, {})
     })
   })
   it('hist-check-61 on SPY: the same groups on another symbol, numbered back to its listing', () => {
@@ -75,12 +72,11 @@ describe('the captures', () => {
     const first = { q5: 114, s3: 57, y5: 28, d2: 1824, d5: 1471, d7: 748, w3: 750 }
     // the capture's first bar stands inside its periods: those of 2021 are built from part of themselves here (the off-listing run below)
     const from = SPY.rows.findIndex((r) => r.t >= '2022-01-03')
-    const last = SPY.rows.length - 1
     inParts(SPY.cap, SPY.plots, 12, (source, part, looped) => {
       const run = paste(source, { bars: SPY.rows })
       expect(run.ok, run.reason).toBe(true)
       if (looped) run.plots.length -= 1
-      holds(run, part, { from, shift: (title) => first[title] || 0, skip: (title, i) => (i === last && HELD[61].includes(title)) || (/^[qy]4$/.test(title) && i < from + 252) })
+      holds(run, part, { from, shift: (title) => first[title] || 0, skip: (title, i) => /^[qy]4$/.test(title) && i < from + 252 })
     })
   })
   it('hist-check-63 (engine 141): two, three and fifteen sessions, three weeks, two months, and the moments of the long periods', () => {

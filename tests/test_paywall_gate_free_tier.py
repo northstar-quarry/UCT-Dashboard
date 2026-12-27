@@ -810,6 +810,13 @@ def test_nothing_NEW_on_the_free_page_became_paid_without_a_recorded_verdict():
         "components/NavBar.jsx",
         "components/MobileNav.jsx",
         "components/mobile/MoreSheet.jsx",
+        # 2026-12-23 (provisional owner default): AuthGuard lets a signed-in member
+        # WITHOUT a paid plan open /support, the line to the team. That member really
+        # does mount this page inside the shell above, so it is a root of the walk: a
+        # paid fetch added to it tomorrow is a refusal shown to somebody who cannot
+        # pay their way past it. It reached no paid route the shell did not already
+        # reach on the day it was added (8 files, 0 routes).
+        "pages/Support.jsx",
     ])
 
     # CONTROLS — a walk that resolved nothing would pass this test by finding no

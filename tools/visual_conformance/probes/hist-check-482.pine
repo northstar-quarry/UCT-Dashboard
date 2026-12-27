@@ -1,0 +1,4 @@
+//@version=6
+indicator("Hist Check 482", overlay = false)
+v = 50 + (bar_index % 6) * 0.12
+plot(v, "abr alone", color = color.new(color.red, 60), style = plot.style_areabr)

@@ -1,0 +1,185 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A script draws the same whichever engine draws it, and as TradingView does (twoEnginesAgree.test.js; hist-check-669 to -679). The two guards against a build that never ends have no planted fault: without them the rail does not end either.",
+  "mutants": [
+    {
+      "id": "TW-1",
+      "mutant": "a value that only ever keeps itself is taken for a yes/no",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (isStaticNa(t.args[0]) && t.args[1] && t.args[1].type === 'series' && t.args[1].name === 'self') return false\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "hist-check-669"
+    },
+    {
+      "id": "TW-2",
+      "mutant": "a held value read above its write is missing on the first bar",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "        if (!isNaNLiteral(start)) entering = ",
+      "to": "        if (false) entering = ",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "hist-check-672"
+    },
+    {
+      "id": "TW-3",
+      "mutant": "a window over a value's own past is built and throws on the chart",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (outsideStep) {\n",
+      "to": "      if (false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "hist-check-669"
+    },
+    {
+      "id": "TW-4",
+      "mutant": "the two reads of a value in its own update are not told apart",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "  if (stated === 0 || termsOf(tree) > PAST_READS_STATED_MAX_TERMS) return null\n",
+      "to": "  return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "script 2974"
+    },
+    {
+      "id": "TW-5",
+      "mutant": "the declared start is read by every later window",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "seed, ambiguousVarSeed()]) : seed }",
+      "to": "seed, seed]) : seed }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pine.varSeed.test.js",
+      "expectRed": "read BOTH ways with an UNGUARDED"
+    },
+    {
+      "id": "TW-6",
+      "mutant": "a function's own variable is the script's of that name while that one is built",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (this.buildingRecurrence === name && !this.stateBuilds.some(overThis) && this.isAnother(name)) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "script 3702"
+    },
+    {
+      "id": "TW-7",
+      "mutant": "a name a function only copies is the script's of that name",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    // beside `d := d[1]` of the script read the script's past, which is blank on every bar (`hist-check-669` to `-671`, `keep`)\n    if (this.isAnother(name)) return null\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "hist-check-669"
+    },
+    {
+      "id": "TW-8",
+      "mutant": "a function reads the past of a variable as each bar ended",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (FN_PAST_READS.has(node.arg.tok)) {\n",
+      "to": "    if (false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "hist-check-672"
+    },
+    {
+      "id": "TW-9",
+      "mutant": "a number kept by a `var` is taken for a yes/no",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      : b && b.kind === 'state' && b.seed ? this.numberWritten(b.seed, depth + 1) : false)\n",
+      "to": "      : false)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "script 3116"
+    },
+    {
+      "id": "TW-10",
+      "mutant": "a line is taken for written before what it reads",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "h[h.length - 1].index + 1))",
+      "to": "h[i].index))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "by the run"
+    },
+    {
+      "id": "TW-11",
+      "mutant": "`ta.dev` of a value written further down reads the bars as they ended",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (varSlot !== null && !atObjectDoor && FINITE_WINDOW[win.table].na === 'propagate' && writtenFrom(srcNode.name, node.tok)) {\n",
+      "to": "          if (false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "by the run"
+    },
+    {
+      "id": "TW-12",
+      "mutant": "a `var` may start without running its lines",
+      "file": "app/src/components/chart/engine/astColumns.js",
+      "from": "    ...(listingRunsUpdateFor(def) ? { listingRunsUpdate: true } : {}) }\n",
+      "to": "    }\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js",
+      "expectRed": "hist-check-672"
+    },
+    {
+      "id": "TW-13",
+      "mutant": "a held value built inside another's update takes that one's past for its own",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "      if (building && building.plain !== name) {\n",
+      "to": "      if (false) {\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "script 528"
+    },
+    {
+      "id": "TW-14",
+      "mutant": "a value of a pair or a switch keeps its first value after it is written again",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (!name || bound.kind === 'state') return\n",
+      "to": "    if (!name || bound.kind !== 'expr') return\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "a value of a pair, written again"
+    },
+    {
+      "id": "TW-15",
+      "mutant": "a count of something that never happened reads as a long one",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "const neverIsRead = (op) => op === '>' || op === '>='\n",
+      "to": "const neverIsRead = () => false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "a count of something that never happened"
+    },
+    {
+      "id": "TW-16",
+      "mutant": "a held value's bars before the first are unknown rather than missing",
+      "file": "app/src/components/chart/engine/ast/interpret.js",
+      "from": "  const beyond = runsUpdate && !ambiguousSeed && Number.isNaN(s0) ? NaN : LISTING_UNKNOWN\n",
+      "to": "  const beyond = LISTING_UNKNOWN\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.wide.test.js",
+      "expectRed": "script 1887"
+    },
+  {"id": "TW-17", "mutant": "a parameter written again is not its own past", "file": "app/src/components/chart/engine/ast/pine.js", "from": "!this.stateBuilds.some(overThis) && this.isAnother(name)", "to": "!this.stateBuilds.some((b) => b && b.plain === name && b.local) && this.isAnother(name)", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/v3SelfDeclaration.test.js", "expectRed": "param, pragma v5"},
+  {"id": "TW-18", "mutant": "an argument made of the caller's own parameter is a running value", "file": "app/src/components/chart/engine/ast/pine.js", "from": "b.of && b.of.at && b.of.env instanceof Map", "to": "b.of && b.of.env instanceof Map", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/twoEnginesAgree.test.js", "expectRed": "script 7718"},
+  {"id": "WB-1", "mutant": "the page divides by a deviation of nothing", "file": "app/src/components/chart/engine/ast/pine.js", "from": "    const varies = cCall('sign', [cOp(", "to": "    const varies = cNum(1) || cCall('sign', [cOp(", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the page, every plot on every day"},
+  {"id": "WB-2", "mutant": "`ta.range` starts at the first value", "file": "app/src/components/chart/engine/ast/pine.js", "from": "    return isBarPriceTree(a[0]) ? range : cOp('+'", "to": "    return a[0] ? range : cOp('+'", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the page, every plot on every day"},
+  {"id": "WB-3", "mutant": "the run's ties over a computed value stay unresolved", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "                  if (source !== null && !isBarPriceTree(source)) {\n                    return column(columnOfTree(", "to": "                  if (!source) {\n                    return column(columnOfTree(", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the run, every plot on every day"},
+  {"id": "WB-4", "mutant": "a built-in over a count is refused in the run", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": " || (node.args || []).some((a) => holdsPineTwin(a && a.value !== undefined ? a.value : a)))", "to": ")", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the run, every plot on every day"},
+  {"id": "WB-5", "mutant": "the run answers nothing for a window that stands still", "file": "app/src/components/chart/engine/runtime/condHistory.js", "from": "(v) => (v === value ? 0 : 1)) === 0) return st[at]\n", "to": "(v) => (v === value ? 0 : 1)) === 0) return NaN\n", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the run, every plot on every day"},
+  {"id": "WB-6", "mutant": "the page answers 0/0 for a window that stands still", "file": "app/src/components/chart/engine/ast/pine.js", "from": "            if (this.screen || isBarPriceTree(got) ||", "to": "            if (got || this.screen || isBarPriceTree(got) ||", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the page, every plot on every day"},
+  {"id": "WB-7", "mutant": "the page takes a rounding trace for movement", "file": "app/src/components/chart/engine/ast/pine.js", "from": "const varies = cCall('sign', [cOp('*', [range(d.args[0]), range(d.args[1])])])", "to": "const varies = cCall('sign', [d])", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the page, every plot on every day"},
+  {"id": "WB-8", "mutant": "the run takes a rounding trace for movement", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "args: [arg(bin('*', range(quotient.right.left), range(quotient.right.right)))], tok })", "to": "args: [arg(quotient.right)], tok })", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/windowsOfBarValues.test.js", "expectRed": "by the run, every plot on every day"},
+  {"id": "WB-9", "mutant": "a block's bars alone decide that a CCI stands still", "file": "app/src/components/chart/engine/runtime/condHistory.js", "from": "  if (Math.abs(mean - value) <= 1e-13 * Math.abs(value) && sumBarsBack(", "to": "  if (sumBarsBack(", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/ownFunctionInABranch.test.js", "expectRed": "every other captured built-in, through a function (spy)"},
+  {"id": "WB-10", "mutant": "a screen is told its zone is unknown", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": " || (node.name === 'timeframe.change' && opts.pane !== true)) return null", "to": ") return null", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/runtimeWallsC23.test.js", "expectRed": "on a screen it still refuses"},
+  {"id": "WB-11", "mutant": "a name of the chart's own timeframe is read as a text that changes", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "!own && typeof c.ownTf !== 'string' && typeof c.text", "to": "!own && typeof c.text", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w4TextConstants.test.js", "expectRed": "a name bound to the chart timeframe is the chart timeframe"},
+  {"id": "WB-12", "mutant": "a correlation asks where its window's mean stands", "file": "app/src/components/chart/engine/ast/pine.js", "from": "const range = (s) => cOp('-', [cCall('highest', s.args), cCall('lowest', s.args)])", "to": "const range = (s) => cCall('max', [cNum(0), cOp('-', [cOp('*', [s, s]), cOp('*', [cNum(1e-15), cOp('*', [cCall('sma', s.args), cCall('sma', s.args)])])])])", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/vendorHarness.c45BarIndex.test.js -t \"heat-map\"", "expectRed": "same objects off the listing as on it"},
+  {"id": "SH-1", "mutant": "a shadowing line reads its own past", "file": "app/src/components/chart/engine/ast/pineSpelling.js", "from": "ownNamesForShadows(zoneForSession(respelled(written, version, v1Declared)), version)", "to": "zoneForSession(respelled(written, version, v1Declared))", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/shadowedNames.test.js -t \"which lines are given\"", "expectRed": "a pair"},
+  {"id": "SH-2", "mutant": "later lines of the block keep the outer variable", "file": "app/src/components/chart/engine/ast/pineShadows.js", "from": "!(out[k].value === name && isP(out[k + 1], '('))) rename(k)", "to": "!(out[k].value === name && isP(out[k + 1], '(')) && !out[k]) rename(k)", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/shadowedNames.test.js", "expectRed": "by the run, every plot on every day"},
+  {"id": "SH-3", "mutant": "a parameter counts as an outer variable", "file": "app/src/components/chart/engine/ast/pineShadows.js", "from": "isIdent(t) && t.value === name)) return false\n      }", "to": "isIdent(t) && t.value === name)) return true\n      }", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/shadowedNames.test.js", "expectRed": "a parameter"},
+  {"id": "SH-4", "mutant": "version 4 is read by the rule too", "file": "app/src/components/chart/engine/ast/pineShadows.js", "from": "if (!(Number(version) >= 5)) return tokens", "to": "if (!(Number(version) >= 4)) return tokens", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/shadowedNames.test.js", "expectRed": "not before version 5"},
+  {"id": "VN-1", "mutant": "the page reads a script with no version line as the formula box", "file": "app/src/components/chart/engine/ast/pine.js", "from": "Number.isFinite(opts.pineVersion) ? opts.pineVersion : opts.pineV1 === true ? 1 : null", "to": "Number.isFinite(opts.pineVersion) ? opts.pineVersion : null", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/versionOneScripts.test.js", "expectRed": "p1 is TradingView"},
+  {"id": "VN-2", "mutant": "the bar by bar engine does", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "{ pineVersion, pineScript: true, pineV1, declWords,", "to": "{ pineVersion, pineScript: true, declWords,", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/versionOneScripts.test.js", "expectRed": "reads it as version 1 too"},
+  {"id": "LS-1", "mutant": "a bar before the session's start is in the week it stands in", "file": "app/src/components/chart/engine/runtime/clockFns.js", "from": "  if (ms < opens(period)) period =", "to": "  if (ms < 0) period =", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-57-rddt-60\"", "expectRed": "hist-check-57-rddt-60"},
+  {"id": "LS-2", "mutant": "a week closes on its last day on an intraday chart too", "file": "app/src/components/chart/engine/runtime/clockFns.js", "from": "  if (ownSecs < 86400) return opens(next(period))\n", "to": "  if (ownSecs < 0) return opens(next(period))\n", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-687\"", "expectRed": "hist-check-687"},
+  {"id": "LS-3", "mutant": "a session that passes midnight opens on its own day", "file": "app/src/components/chart/engine/runtime/clockFns.js", "from": "spans[0].start - (spans[0].wraps ? 1440 : 0)", "to": "spans[0].start", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-688-rddt-1d\"", "expectRed": "hist-check-688"},
+  {"id": "LS-4", "mutant": "a week's days are all seven whatever the session says", "file": "app/src/components/chart/engine/runtime/clockFns.js", "from": "!days || days.has(new Date(at)", "to": "at > 0 || days.has(new Date(at)", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-688-rddt-1d\"", "expectRed": "hist-check-688"},
+  {"id": "LS-5", "mutant": "a zone in the session's place is read as a session", "file": "app/src/components/chart/engine/ast/pineSpelling.js", "from": "ownNamesForShadows(zoneForSession(respelled(written, version, v1Declared)), version)", "to": "ownNamesForShadows(respelled(written, version, v1Declared), version)", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-685\"", "expectRed": "hist-check-685"},
+  {"id": "LS-6", "mutant": "periods of months are counted from the calendar's start, not each January", "file": "app/src/components/chart/engine/requestPeriods.js", "from": "Math.floor(month / Number(code.slice(0, -1)))", "to": "Math.floor((Number(year) * 12 + month) / Number(code.slice(0, -1)))", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-686\"", "expectRed": "hist-check-686"},
+  {"id": "LS-7", "mutant": "a timeframe a record holds is not read beside a session", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "const tfText = !own && typeof c.ownTf !== 'string' &&", "to": "const tfText = own === undefined && typeof c.ownTf !== 'string' &&", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-685\"", "expectRed": "hist-check-685"},
+  {"id": "LS-8", "mutant": "a session handed beside a changing timeframe is not asked of the call", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "      if (typeof waits === 'string') throw frameBoundRefusal(", "to": "      if (waits === '') throw frameBoundRefusal(", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"as pasted hist-check-685\"", "expectRed": "hist-check-685"},
+  {"id": "LS-9", "mutant": "a number of months handed to a function is not counted", "file": "app/src/components/chart/engine/runtime/text.js", "from": "undefined)) ? null : periodCodeOf(text)\n", "to": "undefined)) ? null : null\n", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"the timeframe known only\"", "expectRed": "hist-check-686"},
+  {"id": "DR-1", "mutant": "a table's unread position is said before what really stops the script", "file": "app/src/components/chart/builder/memberPane/decisiveReason.js", "from": "  'pine:enum-unreadable', 'pine:prop-unreadable', 'pine:object-removal-lost',", "to": "  'pine:object-removal-lost',", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js", "expectRed": "pine:enum-unreadable"},
+  {"id": "MT-1", "mutant": "the run prints a missing text as a missing number", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "node: missingText ? { type: 'call'", "to": "node: missingText === null ? { type: 'call'", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingText.test.js", "expectRed": "a text, on the page and in the run"},
+  {"id": "MT-2", "mutant": "the page prints a missing text as a missing number", "file": "app/src/components/chart/engine/ast/pine.js", "from": "node.args.length === 1 && missingAs(arg0, scope) === 'text') return", "to": "node.args.length === 1 && missingAs(arg0, scope) === null && false) return", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingText.test.js", "expectRed": "a text, on the page and in the run"},
+  {"id": "MT-3", "mutant": "the page prints a missing number as nothing in a pattern", "file": "app/src/components/chart/engine/ast/pine.js", "from": "if (messageNumber && missingAs(node, scope) === 'number') return", "to": "if (messageNumber && missingAs(node, scope) === 'never') return", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingText.test.js", "expectRed": "a number, on the page and in the run"},
+  {"id": "MT-4", "mutant": "an empty session with a week is read as a session", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "if (long && tfText === null && constantArgOf(session, scope).text === '') return null", "to": "if (long && tfText === null && constantArgOf(session, scope).text === null) return null", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingText.test.js", "expectRed": "an empty session is no session"},
+  {"id": "MT-5", "mutant": "a source only the run can read stops the ties rule", "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js", "from": "try { source = makeResolver().resolve(given[0]) } catch { source = null }", "to": "source = makeResolver().resolve(given[0])", "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/missingText.test.js", "expectRed": "over a request only the run can answer"}
+  ]
+}

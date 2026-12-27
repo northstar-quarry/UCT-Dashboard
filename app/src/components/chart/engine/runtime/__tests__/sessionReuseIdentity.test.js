@@ -134,7 +134,8 @@ const keptOf = (tree, interpretOpts) => ({ ir: { columns: [] }, trees: [{ tree, 
 // first bars (a left edge off the listing)
 const osc = (flatAt = -1, holes = 0) => weekdays(300).map((t, i) => {
   const flat = i >= flatAt && i < flatAt + 10
-  const c = flat ? 100 : 100 + Math.sin(i / 3) * 5
+  // (the source off the flat level: infinite, `stochPineScan`)
+  const c = flat ? (flatAt > 0 ? 101 : 100) : 100 + Math.sin(i / 3) * 5
   return { t, o: c, h: i < holes ? NaN : (flat ? 100 : c + 3), l: flat ? 100 : c - 3, c, v: 1000 }
 })
 const SINK_CASES = [
@@ -150,6 +151,7 @@ const BLANK_CASES = [
   // (off the listing a stoch's warm-up is a left edge on any chart, so it has no quiet control)
   ['a blank stoch left edge', call('cum', call('stochPine', s('high'), s('low'), s('close'), num(5))), {}, null, osc(-1, 3), 'stoch:left-edge'],
   ['a blank rci left edge', call('cum', call('rci', s('high'), num(5))), {}, osc(), osc(-1, 3), 'rci:left-edge'],
+  ['a blank percentile left edge', call('cum', call('percentileNearestRank', s('high'), num(5), num(50))), {}, osc(), osc(-1, 3), 'percentile:left-edge'],
 ]
 
 describe('(2) the reuse path refuses what the build refuses: each code, one authority', () => {
@@ -233,6 +235,9 @@ describe('one authority: the reuse path holds no list of refusals of its own', (
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // engine 157: "are there bars at all" (the class `none`) beside the symbol's timezone, read through `bindConsts` as `exchangeZone` is: the days, weeks and months of
+      // a session are New York's own
+      "if (code === null || (/^1?[DWM]$/.test(code) && bars.length > 0 && bindConsts['syminfo.timezone'] !== 'America/New_York')) return null",
       // (engine 147: the door's own check again: a total from the listing is held from a drawing only on a chart that has bars and starts later)
       'const totalsFromListing = !atObjectDoor && (columnInterpretOpts.historyFromListing === true || (opts.symbolAtBind === true && bars.length === 0))',
       // ⭐ engine 144: "are there bars at all" again (the class `none`): the door's own check has no listing to ask of

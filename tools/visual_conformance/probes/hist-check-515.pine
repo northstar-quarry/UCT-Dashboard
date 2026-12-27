@@ -1,0 +1,27 @@
+//@version=6
+indicator("Hist Check 515", overlay=false, max_labels_count=100, max_lines_count=100, max_polylines_count=50)
+plot(0, "Z", display=display.none)
+plot(60, "T", display=display.none)
+c = color.black
+q = color.aqua
+if barstate.islast
+    int b = bar_index
+    int x = 0
+    for s in array.from(6, 7, 8, 9, 10, 11, 12, 13)
+        label.new(b - 40 + x * 5, 56, "Hg", style=label.style_label_down, size=s, color=q, textcolor=c)
+        label.new(b - 40 + x * 5, 40, "", style=label.style_label_down, size=s, color=q, textcolor=c)
+        label.new(b - 40 + x * 5, 34, "Hg\nk", style=label.style_label_up, size=s, color=q, textcolor=c)
+        x += 1
+    x := 0
+    for s in array.from(14, 16, 18, 24, 36)
+        label.new(b - 40 + x * 8, 22, "Hg", style=label.style_label_down, size=s, color=q, textcolor=c)
+        label.new(b - 40 + x * 8, 8, "Hg", style=label.style_circle, size=s, color=q, textcolor=c)
+        x += 1
+    label.new(b + 2, 56, "Hg", style=label.style_label_down, size=size.auto, color=q, textcolor=c)
+    label.new(b + 2, 48, "Hg longer", style=label.style_label_down, size=size.auto, color=q, textcolor=c)
+    label.new(b + 2, 40, "Hg\nk", style=label.style_label_up, size=size.auto, color=q, textcolor=c)
+    label.new(b + 2, 24, "Hg", style=label.style_circle, size=size.auto, color=q, textcolor=c)
+    label.new(b + 2, 18, "Hg", style=label.style_none, size=size.auto, color=q, textcolor=c)
+    label.new(b + 2, 10, "", style=label.style_label_center, size=size.auto, color=q, textcolor=c)
+    p = polyline.new(array.from(chart.point.from_index(b - 10, 4), chart.point.from_index(b - 2, 4)), line_color=color.blue, line_width=8)
+    line.new(b - 6, 7, b - 6, 1, color=color.red, width=8)

@@ -445,6 +445,12 @@ def inert_settings(lane: str, source: Any) -> List[str]:
             # on both turns, and the repair turn was spent on it) an output SHIFTED by a setting (`offset: 'ahead'`,
             # `offset: '-behind'`) reads it: the chart moves the line when the setting changes
             unpacked |= set(re.findall(r"\boffset\s*:\s*['\"]-?(\w+)['\"]", rest))
+            # ⭐⭐ (2026-12-22, set n N045: three builds of a line with a solid / dashed / dotted switch were each told their
+            # three switches "change nothing on the chart"; the one repair went on them, and a width setting no line read
+            # was pushed out of the three named) an output DRAWN ONLY WHILE a true/false setting is on
+            # (`showWhen: 'showBand'`) reads it: the chart hides the line when the setting is off. With `price` and
+            # `offset` these are the three output options that name a setting (prelude.js `__checkOutputs`).
+            unpacked |= set(re.findall(r"\bshowWhen\s*:\s*['\"`](\w+)['\"`]", rest))
             own = "|".join(re.escape(o) for o in owners)
             return [n for n in names if n not in unpacked and not re.search(
                 rf"\b(?:{own})\s*(?:\.\s*{n}\b|\[\s*['\"]{n}['\"]\s*\])", rest)]

@@ -61,6 +61,7 @@
 //   line is linear in price over bar index). `geometry.secondary` draws horizontals only, so
 //   the line is re-dispatched through TrendlinePair's `single_trendline` path from the first
 //   anchor to the break bar, with a dot on each anchor high. Malformed => nothing drawn.
+import { patternPrice } from './patternShapes/patternPrice'
 import { useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { BoardVisibilityContext, forwardWhileShown } from './boardVisibility'
 import { flushSync } from 'react-dom'
@@ -197,7 +198,7 @@ export function baseDrawing(d) {
       && line > low && bp > line)
     ? {
         pivot: line, low, start_t: bd.start_t, end_t: bd.end_t,
-        label: `Buy point ${bp.toFixed(2)}`, lowLabel: bd.low_label || 'base low',
+        label: `Buy point ${patternPrice(bp)}`, lowLabel: bd.low_label || 'base low',
       }
     : {
         pivot, low, start_t: bd.start_t, end_t: bd.end_t,
@@ -224,8 +225,8 @@ export function baseStateLines(d, numbers) {
   if (!state) return null
   const pivot = Number(bd.pivot)
   if (!Number.isFinite(pivot)) return null
-  if (state === 'forming') return [`Base forming, pivot ${pivot.toFixed(2)}`]
-  if (state === 'tight') return [`3 weeks tight, pivot ${pivot.toFixed(2)}`]
+  if (state === 'forming') return [`Base forming, pivot ${patternPrice(pivot)}`]
+  if (state === 'tight') return [`3 weeks tight, pivot ${patternPrice(pivot)}`]
   return [BASE_STATE_TEXT[state], ...(numbers || [])]
 }
 
@@ -255,10 +256,10 @@ function baseNumberLines(d) {
   const bz = Number(m.buy_zone_top)
   if (![pivot, depth, weeks, bz].every(Number.isFinite) || m.pivot == null || m.depth_pct == null
       || m.length_weeks == null || m.buy_zone_top == null) return null
-  const first = [`Pivot ${pivot.toFixed(2)}`, `${Math.round(depth)}% deep`, `${weeks.toFixed(1)} wks`]
+  const first = [`Pivot ${patternPrice(pivot)}`, `${Math.round(depth)}% deep`, `${weeks.toFixed(1)} wks`]
   const stage = Number(m.stage)
   if (m.stage != null && Number.isInteger(stage) && stage >= 1) first.push(`stage ${stage} (est.)`)
-  const second = [`BZ to ${bz.toFixed(2)}`]
+  const second = [`BZ to ${patternPrice(bz)}`]
   const pfp = Number(m.pct_from_pivot)
   if (m.pct_from_pivot != null && Number.isFinite(pfp)) {
     second.push(`${pfp >= 0 ? '+' : '−'}${Math.abs(pfp).toFixed(1)}% vs pivot`)
@@ -286,10 +287,10 @@ export function textbookMetricsLines(d) {
   if (req.some((v) => v == null)) return null
   const [bp, depth, weeks, bz, pfb] = req.map(Number)
   if (![bp, depth, weeks, bz, pfb].every(Number.isFinite)) return null
-  const first = [`Buy point ${bp.toFixed(2)}`, `${Math.round(depth)}% deep`, `${weeks.toFixed(1)} wks`]
+  const first = [`Buy point ${patternPrice(bp)}`, `${Math.round(depth)}% deep`, `${weeks.toFixed(1)} wks`]
   const stage = Number(m.stage)
   if (m.stage != null && Number.isInteger(stage) && stage >= 1) first.push(`stage ${stage}`)
-  const second = [`Buy zone to ${bz.toFixed(2)}`, `${signedPct(pfb)} from buy point`]
+  const second = [`Buy zone to ${patternPrice(bz)}`, `${signedPct(pfb)} from buy point`]
   if (m.extended === true) second.push('extended')
   const lines = [first.join(' · '), second.join(' · ')]
   const vol = m.volume
@@ -388,7 +389,7 @@ export function shelfPivotDrawing(d) {
   if (!x || typeof x !== 'object') return null
   const price = Number(x.price)
   if (!Number.isFinite(price) || x.start_t == null || x.end_t == null) return null
-  const label = `${x.label || 'Shelf pivot'} ${price.toFixed(2)}${x.cleared ? ' (cleared)' : ''}`
+  const label = `${x.label || 'Shelf pivot'} ${patternPrice(price)}${x.cleared ? ' (cleared)' : ''}`
   return { price, start_t: x.start_t, end_t: x.end_t, label, tooltip: typeof x.tooltip === 'string' ? x.tooltip : '' }
 }
 
@@ -877,8 +878,8 @@ export default function PatternOverlay({
                   geometry: {
                     shape: 'horizontal_line',
                     label: rimRef
-                      ? `Pivot ${Number(pivot.price).toFixed(2)} · handle high`
-                      : `Pivot ${Number(pivot.price).toFixed(2)}`,
+                      ? `Pivot ${patternPrice(pivot.price)} · handle high`
+                      : `Pivot ${patternPrice(pivot.price)}`,
                     anchors: [
                       { t: pivot.start_t, price: Number(pivot.price) },
                       { t: pivot.end_t, price: Number(pivot.price) },
@@ -1088,7 +1089,7 @@ export default function PatternOverlay({
                   confidence: null,
                   geometry: {
                     shape: 'horizontal_line',
-                    label: `Rim ${Number(rimRef.price).toFixed(2)}`,
+                    label: `Rim ${patternPrice(rimRef.price)}`,
                     anchors: [
                       { t: rimRef.start_t, price: Number(rimRef.price) },
                       { t: rimRef.end_t, price: Number(rimRef.price) },
@@ -1164,7 +1165,7 @@ export default function PatternOverlay({
                   confidence: null,
                   geometry: {
                     shape: 'horizontal_line',
-                    label: `Entry ${entry.toFixed(2)}`,
+                    label: `Entry ${patternPrice(entry)}`,
                     anchors: [
                       { t: anchors[0].t, price: entry },
                       { t: anchors[anchors.length - 1].t, price: entry },

@@ -26,6 +26,17 @@ from api.services.auth_service import (
 )
 
 
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    """The member's support posts are rate limited by address, and every TestClient request comes from one:
+    without this, what another test already sent counts against these."""
+    from api.limiter import limiter
+    from tests._support_limits import fresh
+    fresh(limiter)
+    yield
+    limiter.reset()
+
+
 @pytest.fixture()
 def temp_auth_db(tmp_path, monkeypatch):
     db_path = str(tmp_path / "auth_test.db")
@@ -65,6 +76,22 @@ def test_get_all_tickets_includes_normal_ticket(temp_auth_db):
     match = next((t for t in tickets if t["id"] == res["id"]), None)
     assert match is not None
     assert match["email"] == "ticketer@example.com"
+
+
+def test_every_topic_the_support_form_offers_is_a_known_category():
+    """ONE fact in two files: the topics the Support form offers (Support.jsx) and the set the server files a
+    conversation under. Parsed, never retyped here: a topic the server does not know is stored as 'general'
+    without a word, so a new one has to be added on both sides."""
+    import pathlib
+    import re
+    from api.services.auth_service import TICKET_CATEGORIES
+    form = (pathlib.Path(__file__).resolve().parents[1] / "app" / "src" / "pages" / "Support.jsx").read_text(encoding="utf-8")
+    block = re.search(r"const CATEGORIES = \[(.*?)\n\]", form, re.S)
+    assert block, "Support.jsx no longer declares CATEGORIES this way: point this parse at the list the form sends"
+    offered = re.findall(r"value:\s*'([^']+)'", block.group(1))
+    assert len(offered) >= 3, offered                         # control: the parse found the list
+    assert set(offered) <= set(TICKET_CATEGORIES), sorted(set(offered) - set(TICKET_CATEGORIES))
+    assert "general" in TICKET_CATEGORIES                     # the default, and where an unknown one lands
 
 
 # ── Reopen-on-reply behavior (router) ────────────────────────────────────────

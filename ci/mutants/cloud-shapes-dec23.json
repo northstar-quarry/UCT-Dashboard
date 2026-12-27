@@ -141,7 +141,7 @@
    "id": "TM-6",
    "mutant": "a date written month first is not read",
    "file": "app/src/components/chart/engine/runtime/runtimeInputs.js",
-   "from": "  new RegExp(`^${MONTH_WORD} \\\\d{1,2} \\\\d{4}(?: \\\\d{2}:\\\\d{2}(?::\\\\d{2})?)?$`),\n",
+   "from": "  new RegExp(`^${MONTH_WORD} \\\\d{1,2} \\\\d{4}(?: \\\\d{1,2}:\\\\d{2}(?::\\\\d{2})?)?$`),\n",
    "to": "",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine148.test.js",
    "expectRed": "307-rddt-1d"

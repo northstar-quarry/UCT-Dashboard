@@ -25,7 +25,8 @@
 // ⛔ STILL STOPPED BY NAME (`W6-M1`), because no reading settles it:
 //   · an `na`, negative or fractional count; an index or range outside the matrix; an empty range; a
 //     zero-length `row` / `col` read, and a zero-length array added; `add_col` with the wrong size;
-//   · the default cell of a type other than float / int / bool / string, and the default row or column of
+//   · the default cell of the script's own type (a colour's is `na`, and so is a drawing's in a script that draws; one that
+//     makes no drawing at all stops), and the default row or column of
 //     a matrix that is not numeric;
 //   · `min` / `max` / `avg` / `median` with no number at all to read;
 //   · an `na` cell anywhere else than in `min`, `max`, `avg`, `median`, `det`, `sum` with a cell, and the

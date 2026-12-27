@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 626")
+// the month's name written out, and other ways to write a date
+plot(timestamp("1 July 2024 00:00:00"), "a1")
+plot(timestamp("1 June 2024"), "a2")
+plot(timestamp("15 September 2023 10:30"), "a3")
+plot(timestamp("01 Jan 2020 00:00 UTC"), "a4")
+plot(timestamp("2024-03-05 13:30:15"), "a5")
+plot(timestamp("20 Feb 2020"), "a6")
+plot(timestamp("Feb 01 2020 22:10:05"), "a7")
+plot(timestamp("2020-02-20T15:30:00+02:00"), "a8")
+plot(timestamp("1 Jan 2017 00:00:00 +0300"), "a9")
+// a random number: its limits, and the same numbers for the same seed
+r = math.random(2, 5)
+plot(r >= 2 and r < 5 ? 1 : 0, "b1")
+plot(math.random(0, 1, 7), "b2")
+plot(math.random(0, 1, 7), "b3")
+plot(math.random(10, 20, 7), "b4")
+plot(math.random(0, 1, 8), "b5")

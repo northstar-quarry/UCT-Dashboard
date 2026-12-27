@@ -207,7 +207,7 @@ describe('CAP2 coverage audit — DIVERGE (known; the fix flips each it.fails)',
     // ⭐ F3 — the screener label lists 38 other symbols' PMax states
     // (`request.security` per symbol): withheld by name, never drawn.
     expect(s.objects.withheld).toBe('pine:object-ops-refused')
-    expect(s.objects.reason).toMatch(/holds 1 drawing object.*withheld by name \(pine:object-ops-refused\).*pine:request/)
+    expect(s.objects.reason).toMatch(/holds 1 drawing object.*withheld by name \(pine:object-ops-refused\).*pine:text-value/)   // engine 152: its symbols are read; the text it joins is not
     const r = grade('pmax-explorer-rddt-1d-2026-10-02').v
     expect(item(r, 'PMax').verdict).toBe('MATCH')
     expect(item(r, 'Moving Avg Line').verdict).toBe('MATCH')
@@ -242,22 +242,21 @@ describe('CAP2 coverage audit — DIVERGE (known; the fix flips each it.fails)',
   // ⭐⭐ ENGINE 55 — FIXED, the it.fails FLIPPED: the look-ahead-off weekly / monthly request is
   // `tf_merge` (TradingView's merge: the period's value on the bar that closes it). ⚰️ It read the
   // last CLOSED period on every bar — RDDT na on 15 + 3 bars, SPY scattered values on the bars that
-  // close a week or month. The newest finished bar is withheld by name and is the one bar not compared.
+  // close a week or month. ⭐⭐ ENGINE 151 — the newest finished bar is compared too.
   it('support-and-resistance-multi-time-frame RDDT: MATCH', () => {
     expect(grade('support-and-resistance-multi-time-frame-rddt-1d-2026-10-02').v.verdict).toBe('MATCH')
   }, T)
-  it('support-and-resistance-multi-time-frame RDDT and SPY: every plot MATCHES, the weekly / monthly ones with only the newest bar withheld by name', () => {
+  it('support-and-resistance-multi-time-frame RDDT and SPY: every plot MATCHES, the newest finished bar included', () => {
     for (const id of ['support-and-resistance-multi-time-frame-rddt-1d-2026-10-02', 'support-and-resistance-multi-time-frame-spy-1d-2026-10-02']) {
       const v = grade(id).v
       expect(v.verdict, id).toBe('MATCH')
       for (const t of ['Resistance Daily', 'Support Daily']) expect(item(v, t).verdict, `${id} ${t}`).toBe('MATCH')
-      // ⭐ review L3 — both captures end on a Friday: the weekly plots draw (and grade) it; the
-      // monthly ones still withhold that one bar by name (October is not over).
+      // ⭐ review L3 — both captures end on a Friday: the weekly plots draw (and grade) it. ⭐⭐ ENGINE 151 — so do
+      // the monthly ones: October is not over, so the bar reads September's value.
       for (const t of ['Resistance Weekly', 'Support Weekly', 'Resistance Monthly', 'Support Monthly']) {
-        const monthly = /Monthly/.test(t)
         expect(item(v, t).verdict, `${id} ${t}`).toBe('MATCH')
-        expect(item(v, t).withheldNewest, `${id} ${t}`).toBe(monthly ? 'request:htf-newest-unconfirmed' : undefined)
-        expect(item(v, t).stats.oursUnread, `${id} ${t}`).toBe(monthly ? 1 : 0)
+        expect(item(v, t).withheldNewest, `${id} ${t}`).toBe(undefined)
+        expect(item(v, t).stats.oursUnread, `${id} ${t}`).toBe(0)
       }
     }
   }, T)
@@ -437,11 +436,10 @@ describe('F2 — RT3 Q-NL: an `na` operand of `and` / `or` / `not` is false (v4 
       expect(item(v, t).verdict, `${id} ${t}`).toBe('MATCH')
     }
     // B07 `not <na literal>` now folds to a constant 1 on every bar (TradingView's 1): its
-    // VALUES agree on all 636 bars; only its colour is unresolvable (a hidden constant row)
+    // values agree on all 636 bars, and so does its colour (engine 152 draws a constant row)
     const b07 = item(v, 'B07_not_naLiteral')
-    expect(b07.verdict).toBe('INCONCLUSIVE')
+    expect(b07.verdict, b07.reason).toBe('MATCH')
     expect(b07.stats.steady.divergent).toBe(0)
-    expect(b07.reason).toMatch(/values agree/)
     // non-vacuity: the rows are graded from bar 0 (a capture from the listing), so the
     // `na` warm-up bars 0..18 are compared, not excused
     expect(item(v, 'B04_na_of_naBool_or_false').stats.steady.compared).toBe(636)

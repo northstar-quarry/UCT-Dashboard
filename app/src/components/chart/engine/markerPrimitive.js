@@ -29,6 +29,8 @@ import { createWindowedMarkers } from '../windowedChart'
 import { drawShape } from './objectCanvas'
 import { marks } from './alertMarks.js'
 import { createTextRows } from './markerTextRows.js'
+import { isAhead, xReader } from './aheadOfNewest'
+import { isPineMark, paintBlockArrow, paintPineMark, pineMarkSide } from './pineMarks.js'
 
 /** ⭐⭐ VISUAL STEP 3c (2026-12-08) — THE FULL MARKER SET. Lightweight-charts 5.2 draws four marker shapes; Pine names
  *  twelve. The four go to LWC's own markers exactly as before; every other shape is drawn by a series primitive
@@ -68,7 +70,8 @@ export const dvSide = (m) => (m && Number.isFinite(m.px) && m.px > 0 && DV_SIZED
 export const dvStand = (m) => DV_STAND_AT + DV_STAND_PER_PX * m.px
 
 // a mark at the pane's edge is never LWC's: its markers have no such place; nor is one at Deepvue's size (LWC's have a floor)
-const isNative = (m) => !m.edge && dvSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)
+// …nor a script's own (`pineMarks.js`: TradingView's sizes)
+const isNative = (m) => !m.edge && !isPineMark(m) && dvSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)
 
 /** ⭐ (2026-12-22, flag-top, measured on Deepvue's AMD 1D: #213's flags) A TOP ROW'S CENTRE: this far under the pane's top. */
 export const EDGE_ROW_PX = 10
@@ -147,7 +150,7 @@ export function paintTextLabel(ctx, mk, x, cy, up, scale = 1) {
 }
 
 /** The side of a glyph as it is drawn: at Deepvue's own size where the mark has one, else GLYPH_PX times its size. */
-export const markSide = (mk) => dvSide(mk) ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
+export const markSide = (mk) => (isPineMark(mk) ? pineMarkSide(mk) : null) ?? dvSide(mk) ?? GLYPH_PX * (Number.isFinite(mk.size) ? mk.size : 1)
 
 /**
  * ⭐ (2026-12-22, N041) THE MARKS OF AN EDGE ROW STAND APART. Every mark of a row has the same y, so a signal true on every
@@ -194,6 +197,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
   const rows = createTextRows()
   for (const mk of markers) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
+    if (isPineMark(mk)) { paintPineMark(ctx, mk, m); continue }
     const dv = dvSide(mk)
     const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded || dv !== null ? NATIVE_GLYPH[mk.shape] : null)
     if (!glyph) continue
@@ -254,6 +258,7 @@ function paintPineArrow(ctx, mk, m) {
   const ref = up ? (Number.isFinite(bar.low) ? bar.low : bar.value) : (Number.isFinite(bar.high) ? bar.high : bar.value)
   const y0 = m.priceToY(ref)
   if (y0 == null || !Number.isFinite(y0)) return
+  if (mk.block) { paintBlockArrow(ctx, x, y0, up ? 1 : -1, mk, m.barSpacing); return }
   const len = Math.max(PINE_ARROW_HEAD, mk.arrowPx)
   const tip = up ? y0 + GLYPH_GAP : y0 - GLYPH_GAP
   const tail = up ? tip + len : tip - len
@@ -277,8 +282,10 @@ export function marksInView(markers, range) {
   return markers.filter((m) => typeof m.time !== t || (m.time >= range.from && m.time <= range.to))
 }
 
-/** A series primitive drawing the extended-shape markers on the series it is attached to. */
-export function createGlyphPrimitive({ legendInk = null } = {}) {
+/** A series primitive drawing the extended-shape markers on the series it is attached to.
+ *  ⭐ ENGINE 152 — `scale`: the series whose bars and prices place them, where they hang on ANOTHER of its pane to be painted in that one's turn: a
+ *  Pine script's marks stand among its plots, in the order it plots them (`hist-check-504`), and behind the candles with them. ⚰️ Over everything. */
+export function createGlyphPrimitive({ legendInk = null, scale = null } = {}) {
   let markers = []
   let unlisten = null
   let series = null
@@ -313,7 +320,7 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
     return values
   }
   const paneView = {
-    zOrder: () => 'top',
+    zOrder: () => (scale ? 'normal' : 'top'),
     renderer: () => ({
       draw: (target) => {
         if (!series || !chart || !markers.length) return
@@ -328,12 +335,13 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
         if (legendInk && markers.some((mk) => mk.edge === 'top')) {
           try { topInk = legendInk.linesIn(series.getPane().getHTMLElement()) } catch { topInk = null }
         }
-        const timeToX = (t) => { try { return ts.timeToCoordinate(t) } catch { return null } }
+        const timeToX = xReader(ts)
         target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(toPaint(ts, map, timeToX), range), {
-          height: mediaSize ? mediaSize.height : null, margins, topInk,
+          height: mediaSize ? mediaSize.height : null, margins, topInk, barSpacing: spacingOf(ts),
           timeToX,
           priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
-          barAt: (t) => map.get(t) || null,
+          // a mark past the newest bar stands over or under the newest one's high or low, as TradingView's does (hist-check-471)
+          barAt: (t) => map.get(isAhead(t) ? t.last : t) || null,
         }))
       },
     }),
@@ -343,7 +351,7 @@ export function createGlyphPrimitive({ legendInk = null } = {}) {
       paneViews: () => [paneView],
       updateAllViews: () => {},
       attached: (param) => {
-        series = param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null
+        series = scale || param.series || null; chart = param.chart || null; requestUpdate = param.requestUpdate || null
         values = null
         try { if (series && typeof series.subscribeDataChanged === 'function') { series.subscribeDataChanged(onData); listens = true } } catch { listens = false }
         // a legend that changes (a row added, the legend collapsed) repaints the top row
@@ -440,8 +448,13 @@ export function markersFor({ column, times, marker, color,
   // ⭐ (2026-12-13, M3) a marker AT A VALUE (`marker.at`): each mark stands at its own price (LWC's `atPriceMiddle`), and a
   // marked bar with no price draws nothing (never a guess). The mark itself is the column's, as every marker's (`marks`).
   const atPrice = marker.at && atColumn ? atColumn : null
+  // ⭐⭐ ENGINE 152: a script's mark AT ITS VALUE (`location.absolute`) is drawn at zero and below it too: only `na` and a
+  // yes/no output's `false` draw nothing. ⚰️ Every mark on a negative oscillator was missing.
+  const own = isPineMark(marker) && marker.position === 'inBar'
+  const yesNo = own && !Array.prototype.some.call(column, (v) => Number.isFinite(v) && v !== 0 && v !== 1)
+  const twoWay = arrow && typeof arrow.down === 'string'
   for (let i = 0; i < n; i += 1) {
-    if (!marks(column[i])) continue
+    if (!(twoWay ? Number.isFinite(column[i]) && column[i] !== 0 : own && !yesNo ? Number.isFinite(column[i]) : marks(column[i]))) continue
     if (atPrice && !(i < atPrice.length && Number.isFinite(atPrice[i]))) continue
     const known = twoTone && Number.isFinite(condColumn[i])
     // ⭐ ENGINE 58 — `colourAt(i)`: a palette / gradient / run-computed colour's
@@ -456,9 +469,14 @@ export function markersFor({ column, times, marker, color,
       color: c,
     }
     // `location.top` / `bottom`: the one case the translator flags as not standing on its bar (`pine.js::PINE_MARKER_LOCATIONS`)
-    if (atPrice) { m.position = 'atPriceMiddle'; m.price = atPrice[i] }
+    if (atPrice) { m.position = 'atPriceMiddle'; m.price = atPrice[i] } else if (own && isAhead(times[i])) { m.position = 'atPriceMiddle'; m.price = column[i] }
     if (marker.positionApprox === true && marker.position !== 'inBar' && !atPrice) m.edge = marker.position === 'belowBar' ? 'bottom' : 'top'
     if (marker.text) m.text = marker.text
+    if (isPineMark(marker)) {
+      m.pine = marker.pine
+      if (marker.char) m.char = marker.char
+      if (marker.textColor) m.textColor = marker.textColor
+    }
     // ⭐⭐ (2026-11-29) the label's value on THIS bar (`marker.textFrom`); a bar with no value keeps the fixed text only
     if (textColumn && i < textColumn.length && Number.isFinite(textColumn[i])) {
       // (2026-12-21) in its output's own unit: a percent output writes a percent (`markerValueText.js`). A script that
@@ -478,6 +496,10 @@ export function markersFor({ column, times, marker, color,
       m.shape = marker.shape === 'arrowDown' ? 'pineArrowDown' : 'pineArrowUp'
       const r = arrowMax > 0 ? Math.min(1, Math.abs(column[i]) / arrowMax) : 0
       m.arrowPx = arrow.min + r * (arrow.max - arrow.min)
+      if (twoWay) {
+        m.block = true
+        if (column[i] < 0) { m.shape = 'pineArrowDown'; m.position = 'aboveBar'; m.color = arrow.down }
+      }
     }
     out.push(m)
   }
@@ -509,7 +531,9 @@ export function valuedTimes(series) {
   return out
 }
 
-export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null } = {}) {
+const spacingOf = (ts) => { try { const v = ts.options().barSpacing; return Number.isFinite(v) ? v : null } catch { return null } }
+
+export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null, inTurn = false } = {}) {
   let controller = null
   let last = null
   let glyphs = null
@@ -532,7 +556,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       const markers = all.filter((m) => native(m) && !stranded(m))
       const extended = all.filter((m) => !native(m)).concat(all.filter(stranded).map((m) => ({ ...m, stranded: true })))
       if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
-        glyphs = createGlyphPrimitive({ legendInk })
+        glyphs = createGlyphPrimitive({ legendInk, scale: inTurn ? series : null })
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }
       }
       if (glyphs) glyphs.setMarkers(extended, spaceEdges)
@@ -555,5 +579,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       }
     },
     get attached() { return controller !== null || glyphs !== null },
+    /** The marks its own glyph layer holds (LWC's own are the controller's). */
+    get glyphMarks() { return glyphs ? glyphs.markers : [] },
   }
 }

@@ -94,6 +94,21 @@
 }
 .moversBtn:active { opacity: 0.6; }
 
+/* A reply from support, not yet read: the Help icon with the app's unread dot (the Help menu's own: 6px, the house
+   gold; components/help/HelpMenu.module.css). A ring in the bar's own colour keeps the dot apart from the icon. */
+.replyBtn { position: relative; }
+.replyBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -4px; border-radius: var(--radius-lg); }
+.replyDot {
+  position: absolute;
+  top: 10px;
+  right: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ut-gold);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
 /* ── Hamburger button ─────────────────────────────────────────────────────── */
 .hamburger {
   display: flex;

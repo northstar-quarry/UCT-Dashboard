@@ -162,6 +162,12 @@ def test_an_unset_key_is_named_not_sent(monkeypatch):
     assert data is None and err == "MASSIVE_API_KEY not set"
 
 
+#: `chainFetchedAt` moves with every walk by design. Strip it where a test
+#: compares two whole responses for equality.
+def _without_walk_clock(d: dict) -> dict:
+    return {k: v for k, v in d.items() if k != "chainFetchedAt"}
+
+
 def test_the_retired_variable_cannot_bring_back_schwab_or_shadow(monkeypatch):
     """GEX_CHAIN_SOURCE was a mode (schwab / massive / shadow). It is retired: whatever value is
     still set, the served result is Massive's and carries no shadow marker."""
@@ -172,7 +178,12 @@ def test_the_retired_variable_cannot_bring_back_schwab_or_shadow(monkeypatch):
         monkeypatch.setenv("GEX_CHAIN_SOURCE", value)
         gex_massive.clear_cache()
         out = asyncio.run(g.get_gex_data("TST", "week"))
-        assert out == base, value
+        # `chainFetchedAt` is the wall-clock moment the vendor was walked
+        # (2026-12-25), so clearing the cache and re-walking legitimately moves
+        # it. Everything the member READS must still be identical; compare that,
+        # and check the stamp separately rather than loosen the assertion.
+        assert _without_walk_clock(out) == _without_walk_clock(base), value
+        assert out["chainFetchedAt"] >= base["chainFetchedAt"], value
 
 
 def test_the_comparison_code_is_gone_and_nothing_logs_a_shadow_line(monkeypatch, caplog):

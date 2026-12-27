@@ -22,16 +22,15 @@ const nyOff = (t) => {
 }
 /** Each reading, its chart, how many columns, and the ones that are not whole: refused by name, or `[bars that differ, bars left blank]`. */
 // (c2 to c4, `bars_back` below zero, a bar still to come: refused by name until engine 149)
-const WEEK_IN = { a9: 'refused' } // `time("W", "0930-1600")`
 // (a timeframe that is not the chart's own, on a chart that trades around the clock: TradingView's day is its exchange's, UTC; this test moves
 // the bars to New York's hours to read the windows on every hour of the week, and the product withholds these by `time-day:exchange-zone`)
 const CLOCK_ROUND = { a9: 'withheld', a10: 'withheld', a11: 'withheld' }
 const READINGS = [
-  ['51-rddt-1d-2026-12-23', 'D', 30, { ...WEEK_IN }],
+  ['51-rddt-1d-2026-12-23', 'D', 30, {}],
   // b12: `time_close("W")` below a day; c1: `bars_back = 2` on the first two bars, where TradingView knows the bars before the first loaded one
-  ['51-rddt-15-2026-12-23', '15', 30, { ...WEEK_IN, b12: [0, 1272], c1: [2, 0] }],
-  ['57-rddt-15-2026-12-23', '15', 34, { a13: 'refused' }], ['57-rddt-15-ext-2026-12-23', '15', 34, { a13: 'refused' }],
-  ['57-rddt-60-2026-12-23', '60', 34, { a13: 'refused' }],
+  ['51-rddt-15-2026-12-23', '15', 30, { b12: [0, 1272], c1: [2, 0] }],
+  ['57-rddt-15-2026-12-23', '15', 34, {}], ['57-rddt-15-ext-2026-12-23', '15', 34, {}],
+  ['57-rddt-60-2026-12-23', '60', 34, {}],
   ['52-btcusd-60-2026-12-23', '60', 13, CLOCK_ROUND], ['53-btcusd-60-2026-12-23', '60', 12, CLOCK_ROUND], ['54-btcusd-60-2026-12-23', '60', 13, CLOCK_ROUND],
   ['55-btcusd-60-2026-12-23', '60', 13, CLOCK_ROUND], ['58-btcusd-60-2026-12-23', '60', 12, CLOCK_ROUND], ['59-btcusd-60-2026-12-23', '60', 12, CLOCK_ROUND],
   ['56-rddt-1d-2026-12-23', 'D', 6, {}], ['70-rddt-1d-2026-12-22', 'D', 16, {}], ['73-rddt-1d-2026-12-22', 'D', 6, {}],
@@ -39,6 +38,10 @@ const READINGS = [
   // t14, t15: `bars_back = 1` on the first bar, as above; t13: `time("W")` with the extended session on
   ['72-rddt-15-2026-12-22', '15', 16, { t14: [1, 0], t15: [1, 0] }],
   ['72-rddt-15-ext-2026-12-22', '15', 16, { t13: [0, 1322], t14: [1, 0], t15: [1, 0] }],
+  // (engine 157) a zone where the session goes, a session on weeks and months, a timeframe and a session held by a record; and any number of months, weeks or days
+  ['685-rddt-1d-2026-12-25', 'D', 18, {}], ['687-rddt-60-2026-12-25', '60', 11, {}], ['686-rddt-1d-2026-12-25', 'D', 18, {}],
+  // (p19: `time("3D", "0930-1600")`, days that are not sessions counted in threes)
+  ['688-rddt-1d-2026-12-25', 'D', 21, { p19: 'refused' }], ['688-rddt-60-2026-12-25', '60', 21, { p19: 'refused' }],
 ]
 const LOOP = ['k__ = 0.0', 'for i__ = 0 to 1', '    k__ := k__ + i__']
 /** A window written out, `"0930-1600"`, chosen by what the loop above counted. */
@@ -53,11 +56,17 @@ const gradeAll = (f, tf, forced, late = null) => {
   const raw = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))
   const rows = new Map(cap.plotValues.rows.map((r) => [r[0], r]))
   const bars = btc ? raw.map((b) => ({ ...b, t: b.t + nyOff(b.t) })) : raw
-  const lines = cap.source.text.replace(/\r/g, '').split('\n')
+  // (TradingView's chart held bars before the capture's first one: `bar_index` counts from there, and what a script wrote on those bars is not in the
+  // capture. 687 is 685's script: its columns that read such a name are asked on the daily chart only)
+  const EARLIER = /\b(r\.htf|r\.ses|s)\b(?=[,)])/
+  const counted = cap.study.plots.findIndex((p, k) => new RegExp(`^plot\\(bar_index, "${p.title}"\\)`, 'm').test(cap.source.text) && k >= 0)
+  const before = counted < 0 ? 0 : cap.plotValues.rows[0][cap.plotValues.fields.indexOf(`plot_${counted}`)]
+  const lines = cap.source.text.replace(/\r/g, '').split('\n').map((l) => (before > 0 ? l.replace(/\bbar_index\b/g, `(bar_index + ${before})`) : l))
   let asked = 0
   const rest = {}
   cap.study.plots.forEach((p, k) => {
     if (btc && p.title === 'a8') return
+    if (before > 0 && lines.some((l) => l.includes(`"${p.title}"`) && EARLIER.test(l))) return
     if (late && !lines.some((l) => l.includes(`"${p.title}"`) && LATE[late](l) !== l)) return
     asked += 1
     let src = lines.filter((l) => !/^plot\(/.test(l) || l.includes(`"${p.title}"`))
@@ -110,14 +119,15 @@ describe('the window known only while the script runs', () => {
     ['57-rddt-15-ext-2026-12-23', '15', 20], ['57-rddt-60-2026-12-23', '60', 20], ['52-btcusd-60-2026-12-23', '60', 11],
     ['53-btcusd-60-2026-12-23', '60', 10], ['54-btcusd-60-2026-12-23', '60', 11], ['55-btcusd-60-2026-12-23', '60', 11],
     ['58-btcusd-60-2026-12-23', '60', 10], ['72-rddt-1d-2026-12-22', 'D', 8], ['72-rddt-15-2026-12-22', '15', 8],
-    ['72-rddt-15-ext-2026-12-22', '15', 8]])('hist-check-%s', (f, tf, asked) => {
-    const week = /^51/.test(f) ? { a9: 'refused' } : /^57/.test(f) ? { a13: 'refused' } : f.includes('btc') ? CLOCK_ROUND : {}
+    ['72-rddt-15-ext-2026-12-22', '15', 8], ['688-rddt-1d-2026-12-25', 'D', 20], ['688-rddt-60-2026-12-25', '60', 20]])('hist-check-%s', (f, tf, asked) => {
+    const week = f.includes('btc') ? CLOCK_ROUND : f.startsWith('688') ? { p19: 'refused' } : {}
     expect(gradeAll(f, tf, true, 'window')).toEqual({ asked, rest: week })
   }, 120000)
 })
 describe('the timeframe known only while the script runs', () => {
   it.each([['51-rddt-1d-2026-12-23', 'D', 12], ['51-rddt-15-2026-12-23', '15', 12], ['57-rddt-15-2026-12-23', '15', 13],
-    ['57-rddt-15-ext-2026-12-23', '15', 13], ['57-rddt-60-2026-12-23', '60', 13]])('hist-check-%s', (f, tf, asked) => {
+    ['57-rddt-15-ext-2026-12-23', '15', 13], ['57-rddt-60-2026-12-23', '60', 13],
+    ['686-rddt-1d-2026-12-25', 'D', 17]])('hist-check-%s', (f, tf, asked) => {
     expect(gradeAll(f, tf, true, 'frame')).toEqual({ asked, rest: f.startsWith('51-rddt-15') ? { b12: [0, 1272] } : {} })
   }, 120000)
   const bars = JSON.parse(fs.readFileSync(`${DIR}/hist-check-57-rddt-15-2026-12-23.json`, 'utf8')).bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v }))

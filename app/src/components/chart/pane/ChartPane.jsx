@@ -1820,7 +1820,8 @@ function ChartPane({
   // Owner 11-14: ONE row at every width (the ladder above fits it), never a second row.
   const oneRowHeader = oneRowMode
   // A host that forces every hour on (an after-hours trade's replay) leaves the switch nothing to do: not shown.
-  const sessionCfg = (compact || isEcon || isPair || stockChartProps?.forceExtendedHours === true) ? null : (isDWMtf
+  // (a ratio of two coins trades around the clock like a coin: no session to switch)
+  const sessionCfg = (compact || isEcon || isPair || (isRatio && ratioRoundTheClock(ratio)) || stockChartProps?.forceExtendedHours === true) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev }
     : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev,
         ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })

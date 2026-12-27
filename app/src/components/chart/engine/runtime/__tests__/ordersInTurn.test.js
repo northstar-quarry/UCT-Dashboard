@@ -78,9 +78,11 @@ describe('[B-PLACED-ORDER] the orders of one tick, in the order the script calle
   it('⛔ refused still where the script runs again after each fill', () => {
     stops(V6(', calc_on_order_fills = true') + CLOSE_THEN_ENTER, {}, /2 orders fill on the same opening tick/)
   })
-  it('⛔ refused still: two entries on one tick beside a waiting exit; a price order on that tick', () => {
-    stops(V6(', pyramiding = 2') + at(1, entry('A', 1), entry('B', 1)) + 'strategy.exit("x", "A", stop = 50)\n' + SIZE, {}, /two entries fill on one tick/)
-    stops(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(3, 'strategy.exit("x", "A", limit = 101.5)', close('A')) + SIZE, {}, /2 orders fill on the same opening tick/)
+  it('two entries on one tick beside a waiting exit both fill; a close and an exit past its level sell the trade once (engine 158)', () => {
+    expect(served(V6(', pyramiding = 2') + at(1, entry('A', 1), entry('B', 1)) + 'strategy.exit("x", "A", stop = 50)\n' + SIZE).held.at(-1)).toBe(2)
+    const once = served(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(3, 'strategy.exit("x", "A", limit = 101.5)', close('A')) + SIZE)
+    expect(once.trades).toEqual([['A', 1, 100, 102]])
+    expect(once.held.at(-1)).toBe(0)
   })
 })
 
@@ -94,8 +96,13 @@ describe('[B-CLOSE-FIFO] a close is an order for its trades\' units, taken from 
   it('two closes on one bar empty the position, whichever is called first', () => {
     expect(served(V6(', pyramiding = 2') + at(1, entry('B', 2), entry('A', 3)) + at(4, close('A'), close('B')) + SIZE).held.slice(4, 6)).toEqual([5, 0])
   })
-  it('⛔ refused still beside a waiting `strategy.exit`', () => {
-    stops(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(2, entry('B', 2)) + 'strategy.exit("x", "A", stop = 50)\n' + at(5, close('B')) + SIZE, {}, /closes trades that are not its own/)
+  it('beside a waiting `strategy.exit` of A (`hist-check-549`): the close of B takes A\'s 1 and one of B, and the exit keeps what is left', () => {
+    const r = served(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(2, entry('B', 2)) + 'strategy.exit("x", "A", stop = 50)\n' + at(5, close('B')) + SIZE)
+    expect(r.held.slice(5, 7)).toEqual([3, 1])
+    expect(r.trades).toEqual([['A', 1, 100, 104], ['B', 1, 101, 104]])
+  })
+  it('⛔ refused still beside an exit written for every trade', () => {
+    stops(V6(', pyramiding = 2') + at(1, entry('A', 1)) + at(2, entry('B', 2)) + 'strategy.exit("x", stop = 50)\n' + at(5, close('B')) + SIZE, {}, /closes trades that are not its own/)
   })
 })
 
@@ -106,8 +113,9 @@ describe('[B-FUNDS-TURN] an entry beside a close is held against the position st
   it('dropped where the trade held has risen: 50 x 104 + 49 x 104 is past 10,200; the close stands', () => {
     const r = sizes(bars(104, 104))
     expect(r.held.slice(4, 7)).toEqual([50, 0, 0])
-    expect(r.used).toContain('B-FUNDS-TURN')
-    expect(r.orders.filter((o) => o.why === 'funds')).toHaveLength(1)
+    // (never placed: its funds are asked at the call, [B-FUNDS-CALL], engine 158; at the open alone it is this rule's)
+    expect(r.used).toContain('B-FUNDS-CALL')
+    expect(sizes(bars(99, 110)).used).toContain('B-FUNDS-TURN')
   })
   it('filled where it has fallen: 50 x 96 + 51 x 96 is within 9,800', () => {
     expect(sizes(bars(96, 96)).held.slice(4, 7)).toEqual([50, 51, 51])
@@ -125,8 +133,10 @@ describe('[B-FUNDS-TURN] an entry beside a close is held against the position st
     // 50 + 47 at 104 is 10,088 of 9,800: dropped, whatever the open
     expect(shorts(bars(104, 90)).held.slice(4, 7)).toEqual([-50, 0, 0])
   })
-  it('⛔ refused still for a stated size past the funds, and near them under a commission', () => {
-    stops(V6(', initial_capital = 1000') + at(1, entry('L', 8)) + at(4, close('L'), entry('L', 8)) + SIZE, {}, /may be worth more than the equity/)
+  it('a stated size past the funds is dropped too (engine 158); ⛔ refused still near them under a commission', () => {
+    const past = served(V6(', initial_capital = 1000') + at(1, entry('L', 8)) + at(4, close('L'), entry('L', 8)) + SIZE)
+    expect(past.trades).toEqual([['L', 8, 100, 103]])
+    expect(past.held.at(-1)).toBe(0)
     stops(V6(HALF + ', commission_type = strategy.commission.percent, commission_value = 0.01') + HALF_TWICE, { bars: bars(104, 104) }, /may be worth more than the equity/)
   })
   it('no margin, no check (Pine v5\'s own default)', () => {
@@ -161,8 +171,8 @@ describe('margin calls worth less than one unit', () => {
     expect(r.trades).toEqual([['S', 5, 100, 100.2], ['L', 1, 100.2, 100.2]])
     expect(r.used).toContain('B-MARGIN-CALL-LONG')
   })
-  it('⛔ refused still: a reversal at an open where the short itself is due a call', () => {
-    stops(V6(FULL()) + SHORT + at(3, 'strategy.entry("L", strategy.long)') + SIZE, { bars: up(100.4).map((x, i) => (i === 3 ? { ...x, c: 99.5 } : x)) }, /same tick as an order's fill/)
+  it('a reversal at an open where the short itself is due a call: bought back whole first, then the long, one unit of it returned (engine 158)', () => {
+    expect(served(V6(FULL()) + SHORT + at(3, 'strategy.entry("L", strategy.long)') + SIZE, { bars: up(100.4).map((x, i) => (i === 3 ? { ...x, c: 99.5 } : x)) }).trades).toEqual([['S', 10, 100, 100.4], ['L', 1, 100.4, 100.4]])
   })
 })
 
@@ -170,7 +180,7 @@ describe('each rule stands on its own capture', () => {
   it.each([
     ['B-PLACED-ORDER', V6() + CLOSE_THEN_ENTER, BARS],
     ['B-CLOSE-FIFO', V6(', pyramiding = 3') + CLOSE_C, BARS],
-    ['B-FUNDS-TURN', V6(HALF) + HALF_TWICE, flat([100, 100, 100, 100, 104, 104, 100])],
+    ['B-FUNDS-TURN', V6(HALF) + HALF_TWICE, flat([100, 100, 100, 100, 99, 110, 100])],
   ])('without the pin of %s the run stops by its name', (rule, src, bars) => {
     served(src, { bars })
     const { err } = run(src, { bars, pins: (id) => id !== rule })

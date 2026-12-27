@@ -1,0 +1,16 @@
+//@version=4
+strategy("Hist Check 786", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 50, pyramiding = 1)
+k = bar_index % 8
+if k == 0
+    strategy.entry("L", strategy.long)
+    strategy.exit("XL", "L", trail_points = 150, loss = 900)
+if k == 4
+    strategy.entry("S", strategy.short)
+    strategy.exit("XS", "S", trail_offset = 150, loss = 900)
+if k == 7
+    strategy.close_all()
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.netprofit, "net")
+plot(strategy.openprofit, "open")
+plot(strategy.equity, "eq")

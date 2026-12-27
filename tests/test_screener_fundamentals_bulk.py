@@ -693,7 +693,7 @@ def _source_key_sets(monkeypatch, tmp_path) -> dict:
     # ── beats_insiders_funds (2026-11-23): its three readers, each over its own held store
     # stubbed at the store's read-only accessor (never a vendor, never the SEC), every input
     # filled so each reader emits every column it can: a reported quarter that beat with a
-    # percent surprise; a priced Form 4 purchase inside a fully held 30-day window; an N-PORT
+    # percent surprise, and the two before it with their growth; a priced Form 4 purchase inside a fully held 30-day window; an N-PORT
     # summary whose funds' changes are all known. ──
     from api.services import sector_earnings, insider_clusters_sec, group_positioning
     from api.services.screener import beats_insiders_funds as bif
@@ -701,7 +701,10 @@ def _source_key_sets(monkeypatch, tmp_path) -> dict:
     monkeypatch.setattr(sector_earnings, "held_copies", lambda syms: iter([("AAA", {"quarters": [
         {"reported": True, "report_date": "2026-11-05", "fiscal_year": 2026, "fiscal_quarter": 3,
          "eps_basis": "consensus_comparable", "eps_actual": 1.10, "eps_estimate": 1.00,
-         "eps_surprise_pct": 10.0, "eps_surprise_abs": 0.10, "rev_surprise_pct": 2.0}],
+         "eps_surprise_pct": 10.0, "eps_surprise_abs": 0.10, "rev_surprise_pct": 2.0,
+         "eps_yoy_pct": 30.0, "rev_yoy_pct": 12.0},
+        *({"reported": True, "report_date": day, "fiscal_year": 2026, "fiscal_quarter": fq, "eps_actual": 1.0,
+           "eps_yoy_pct": 20.0, "rev_yoy_pct": 10.0} for fq, day in ((2, "2026-08-05"), (1, "2026-05-05")))],
         "estimates": [{"fiscal_year": 2026, "fiscal_quarter": 4, "eps_estimate": 1.2, "eps_yoy_pct": 20.0,
                        "rev_yoy_pct": 9.0, "guide_eps": [1.25, 1.3]}]})]))
     _held_days = [{"date": (_bif_session - _dt.timedelta(days=k)).isoformat(), "state": "complete"}

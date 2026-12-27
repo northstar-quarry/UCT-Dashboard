@@ -97,6 +97,14 @@ describe('M2 — a bar the feed calls closed and then forming again keeps counti
     expect(seen, 'three real updates after the reopening').toEqual([53, 54, 55])
     expect(run(COUNTERS, rows, CLOSED).b[49], 'and it closes again: one more').toBe(56)
   })
+  it('(engine 155) a `varip` matrix of numbers counts the updates as a plain `varip` number does', () => {
+    const d = doc('varip int b = 0\nb += 1\nvarip m = matrix.new<int>(1, 1, 0)\nmatrix.set(m, 0, 0, matrix.get(m, 0, 0) + 1)\nplot(b)\nplot(matrix.get(m, 0, 0))\n')
+    let rows = mk(50)
+    const seen = []
+    for (let k = 0; k <= 3; k += 1) { if (k) rows = tick(rows, 0.1 * k); const o = run(d, rows); seen.push([o.a[49], o.b[49]]) }
+    expect(seen).toEqual([[51, 51], [52, 52], [53, 53], [54, 54]].map(([x, y]) => [x - (51 - seen[0][0]), y - (51 - seen[0][0])]))
+    expect(seen[3][0] - seen[0][0]).toBe(3)
+  })
   it('flip-flopping with no price change never double-counts', () => {
     let rows = mk(50)
     run(COUNTERS, rows)
@@ -120,7 +128,8 @@ describe('M1 — a `varip` that can hold a drawing is refused by TYPE', () => {
     'a record with a line field, untyped declaration': 'type Foo\n    line l\n    int n\nvarip f = Foo.new(na, 0)\nplot(close)\n',
     'a record holding a record with a label field (transitively)': 'type Inner\n    label lb\ntype Outer\n    Inner i\nvarip Outer o = Outer.new(na)\nplot(close)\n',
     'an array of such records': 'type Foo\n    line l\nvarip array<Foo> fs = array.new<Foo>()\nplot(close)\n',
-    'a matrix (its element type is not checked)': 'varip m = matrix.new<float>(2, 2, 0.0)\nplot(close)\n',
+    'a matrix of lines': 'varip m = matrix.new<line>(2, 2)\nplot(close)\n',
+    'a matrix whose element type is not written': 'varip m = matrix.new(2, 2, 0.0)\nplot(close)\n',
     'a user function\'s result': 'f() => line.new(bar_index, close, bar_index + 1, close)\nvarip l = f()\nplot(close)\n',
     'a drawing family\'s live list': 'varip a = line.all\nplot(close)\n',
     'another slot holding drawings': 'var ls = array.new_line()\nvarip c = ls\nplot(close)\n',
@@ -136,6 +145,7 @@ describe('M1 — a `varip` that can hold a drawing is refused by TYPE', () => {
       'varip float x = 0.0\nx += close\nplot(x)\n',
       'varip int n = 0\nn += 1\nplot(n)\n',
       'varip string s = ""\nplot(close)\n',
+      'varip m = matrix.new<float>(2, 2, 0.0)\nplot(close)\n',
       'varip a = array.new_float(0)\narray.push(a, close)\nplot(array.size(a))\n',
       'type P\n    float x\n    int n\nvarip P p = P.new(0.0, 0)\nplot(close)\n',
     ]) {

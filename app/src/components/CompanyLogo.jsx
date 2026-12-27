@@ -11,14 +11,15 @@ import brandMarkAsset from './intro/assets/compass-mark.webp'
 // eslint-disable-next-line react-refresh/only-export-components
 export const logoVersion = (sym) => (looksLikeCoin(sym) ? COIN_LOGO_VERSION : LOGO_ASSET_VERSION)
 
-// Retry backoff (ms). Fast first (a CDN-fast logo.dev resolve often lands <1s), then
-// LONGER so a transient miss is ridden out: a post-deploy /api blip, backend
-// cold-start, or a page-load burst of many logos in flight. The monogram shows the
-// whole time (never an empty/broken box), so these retries are invisible and the
-// real logo upgrades IN PLACE the moment it resolves — even right after a deploy.
-// Cold symbols are the rare tail now that the boot prewarmer warms the full universe,
-// so the first retry is quick (500ms) to swap a freshly-resolved logo in fast.
-const RETRY_BACKOFF = [500, 1500, 3200, 6000, 10000, 16000, 24000]   // ~61s total
+// Retry backoff (ms): AT MOST TWO retries per mount (2026-12-25). A miss is the transparent 1x1 pixel, and since this
+// date the server lets the edge and the browser keep it for 5 minutes (`public, max-age=300`, api/routers/ticker_logos.py),
+// so every browser shares ONE origin request per retry URL per symbol per 5 min. It was 7 retries over ~61 s, each
+// cache-busted with `?_r=N` and `no-store`: 8 origin requests per logo-less symbol per mounted logo per browser, all on
+// the web leader. 16 browsers opening /charts sent 379 of them to the leader in one minute and froze its event loop
+// (2026-12-25 16:48Z: 64/64 thread tokens, 185 waiting). The first retry still picks up a fast background resolve; a
+// logo that resolves later shows on the next mount once the pixel's 5 minutes are up. The monogram shows meanwhile.
+// eslint-disable-next-line react-refresh/only-export-components
+export const RETRY_BACKOFF = [1500, 6000]   // 2 retries, ~7.5 s
 
 // Deterministic pleasant background from the symbol (stable across renders).
 function bgFor(sym) {

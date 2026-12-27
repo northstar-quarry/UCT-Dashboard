@@ -33,6 +33,8 @@ describe('formats', () => {
     expect(fmtFor('ratio')(1.234)).toBe('1.23')
     expect(fmtFor('median')(0.4)).toBe('+0.40')
     expect(fmtFor('pct')(null)).toBe('')
+    expect([3512345678, 412e6, 999_999, 1000, 0, null, 123.4e9].map(fmtFor('sum'))).toEqual(['3.51B', '412M', '1.00M', '1.00K', '0', '', '123B'])
+    expect(listable({ id: 'abcdefabcdef', measure: 'sum', rule: { when: {} } })).toBe(false)
   })
 })
 

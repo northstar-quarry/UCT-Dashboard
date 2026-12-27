@@ -743,3 +743,29 @@ def count_by_user_for_page(prefix: str, since: float, until: float | None = None
     finally:
         conn.close()
     return {r["user_id"]: int(r["n"]) for r in rows}
+
+
+def count_for_user(user_id: str | None, since: float, until: float | None = None) -> int:
+    """How many reports this member's own sessions stored over `since <= created_at < until` (epoch seconds;
+    `until` defaults to now), matched on `user_id` alone. A support report carries it ("errors in 24 hours"),
+    so the team knows whether the page had already told us something was wrong.
+
+    ⛔ It never raises: it is read while a member is sending a report, and the report matters more than the
+    count. 0 when the beacon is off, when the store cannot be opened or read, and for a caller with no id.
+    ⚠️ Rows older than `RETENTION_DAYS` are pruned, so a window reaching further back is short by construction."""
+    if not isinstance(user_id, str) or not user_id or not enabled():
+        return 0
+    try:
+        until = time.time() if until is None else until
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM client_errors WHERE user_id = ? AND created_at >= ? AND created_at < ?",
+                (user_id[:CAP_USER_ID], float(since), float(until)),
+            ).fetchone()
+        finally:
+            conn.close()
+        return int(row[0] or 0)
+    except Exception:  # noqa: BLE001 -- see the docstring: never into the route
+        logger.warning("[client-error] count_for_user could not read the store", exc_info=True)
+        return 0

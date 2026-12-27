@@ -68,7 +68,7 @@
   gap: 16px;
   row-gap: 0;
   min-height: 44px;
-  /* The floating Help "?" is not shown on Breadth (Layout), so no right clearance. */
+  /* Nothing floats in the top right corner (no page has a floating Help "?" any more), so no right clearance. */
   padding: 0 12px 0 6px;
   align-items: stretch;
   /* When narrow, the action group wraps ABOVE the tabs (wrap-reverse), so the
@@ -607,6 +607,17 @@ tbody tr { cursor: pointer; }
   padding: 10px 14px;
   margin-bottom: 12px;
   flex-shrink: 0;
+}
+
+/* Retry and "Report this" stay together on the right; on a phone they stack so the sentence keeps its width. */
+.errorActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .errorActions { flex-direction: column; gap: 2px; }
 }
 
 .errorRetryBtn {

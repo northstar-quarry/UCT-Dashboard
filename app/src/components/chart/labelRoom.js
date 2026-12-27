@@ -14,6 +14,8 @@
 
 export const MAX_LABEL_ROOM_FRAC = 0.35
 export const LABEL_ROOM_PAD_BARS = 1
+/** The furthest a plot drawn past the newest bar asks for (`objectCanvas.js` AHEAD_BARS_MAX, the same for a drawing). */
+export const AHEAD_ROOM_BARS = 60
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 

@@ -1,0 +1,80 @@
+//@version=6
+indicator("Hist Check 580", overlay = false)
+type cell
+    float p
+type box2
+    array<float> a
+one() => array.from(close, open)
+rec() => cell.new(close)
+grid() => matrix.new<float>(1, 1, close)
+ask(x) => request.security(syminfo.tickerid, "W", x)
+// kept before this bar's change
+h = request.security(syminfo.tickerid, "W", one())
+var array<float> k1 = na
+if bar_index % 10 == 2
+    k1 := h
+if not na(h)
+    h.push(bar_index)
+plot(na(h) ? -1 : h.size(), "A1")
+plot(na(k1) ? -1 : k1.size(), "A2")
+// the kept one changed later
+g = request.security(syminfo.tickerid, "W", array.from(high, low))
+var array<float> k2 = na
+if bar_index % 10 == 2
+    k2 := g
+if not na(k2) and bar_index % 10 > 2
+    k2.push(bar_index)
+plot(na(g) ? -1 : g.size(), "A3")
+plot(na(k2) ? -1 : k2.size(), "A4")
+// kept on every bar
+m = request.security(syminfo.tickerid, "W", array.from(open, low))
+var array<float> k3 = na
+k3 := m
+if not na(m)
+    m.push(bar_index)
+plot(na(m) ? -1 : m.size(), "A5")
+plot(na(k3) ? -1 : k3.size(), "A6")
+if not na(k3)
+    k3.push(1)
+plot(na(m) ? -1 : m.size(), "A7")
+// kept in a field of a kept record
+n = request.security(syminfo.tickerid, "W", array.from(close))
+var box2 b = box2.new()
+if bar_index % 10 == 2
+    b.a := n
+if not na(n)
+    n.push(bar_index)
+plot(na(n) ? -1 : n.size(), "A8")
+plot(na(b.a) ? -1 : b.a.size(), "A9")
+// a record
+c = request.security(syminfo.tickerid, "W", rec())
+var cell kc = na
+if bar_index % 10 == 2
+    kc := c
+if not na(c)
+    c.p := c.p + 1
+plot(na(c) ? na : c.p, "A10")
+plot(na(kc) ? na : kc.p, "A11")
+cell was = c[1]
+plot(na(was) ? na : was.p, "A12")
+// a matrix
+x = request.security(syminfo.tickerid, "W", grid())
+var matrix<float> kx = na
+if bar_index % 10 == 2
+    kx := x
+if not na(x)
+    x.add_row(0, array.from(1.0))
+plot(na(x) ? -1 : x.rows(), "A13")
+plot(na(kx) ? -1 : kx.rows(), "A14")
+// into a kept list by way of a function's own var
+keep(array<float> v, bool on) =>
+    var array<float> z = na
+    if on
+        z := v
+    na(z) ? -1 : z.size()
+q = request.security(syminfo.tickerid, "W", array.from(high))
+int zs = keep(q, bar_index % 10 == 2)
+if not na(q)
+    q.push(bar_index)
+plot(na(q) ? -1 : q.size(), "A15")
+plot(zs, "A16")

@@ -2,11 +2,11 @@
 // boards once and keeps its own copy, so a window that wrote its copy whole would undo what the other had saved since: a
 // board made there was gone. So a window sends what IT changed, laid over what the server holds now.
 import { merge3 } from '../../../lib/jsonMerge3'
-import { DELETED, MAX_DELETED, asWritten, cleanState } from './boardModel'
+import { DELETED, LAST, MAX_DELETED, asWritten, cleanState } from './boardModel'
 
 const READ_MS = 4000
 // What this window has in front of the member. Another window's save never changes it here.
-const OWN = ['symbols', 'windows']
+const OWN = ['symbols', 'windows', LAST]
 
 /** A stored value as boards, or null when there is none or it cannot be read (never the stand-in boards). */
 export function readBoards(raw, types) {

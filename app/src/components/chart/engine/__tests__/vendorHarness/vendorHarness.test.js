@@ -936,7 +936,7 @@ describe('4 · end to end on REAL vendor bars, through the member door', () => {
       expect(late.stats.firstDivergence.kind).toBe('color')
     })
 
-    it('⭐ a POSITIVE offset: TradingView exports the UNSHIFTED series, so our `x[N]` column is read N bars ahead', () => {
+    it('⭐ a POSITIVE offset: TradingView exports the UNSHIFTED series, and so is our column: every bar is compared, the ones drawn past the newest too', () => {
       // ⚰️ position-size-calculator (`offset = 20`) graded 20 bars "vendor 0 vs
       // ours na": the vendor's bar 0..19 are its own computed values, ours were
       // the displaced column's warm-up.
@@ -944,10 +944,9 @@ describe('4 · end to end on REAL vendor bars, through the member door', () => {
       const g = gradeCapture(upDown(src)).verdict
       const p = g.plots.find((x) => x.id === 'plot_0')
       expect(p.verdict, p.reason).toBe('MATCH')
-      expect(p.treeShift).toBe(3)
-      expect(p.stats.oursUnread).toBe(3)                         // the last 3 bars: never drawn on our chart
-      expect(p.stats.compared).toBe(rows.length - 3)
-      expect(p.stats.colorCompared).toBeGreaterThan(1000)
+      expect(p.treeShift).toBeUndefined()
+      expect(p.stats.compared).toBe(rows.length)
+      expect(p.stats.colorCompared).toBe(rows.length)
       // ⛔ CONTROL — a vendor that exported the DISPLACED series (close[3]) DIVERGEs
       const c = upDown(src)
       const shifted = clone(c)

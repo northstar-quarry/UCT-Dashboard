@@ -79,7 +79,7 @@ GUARDED: tuple[tuple[str, str], ...] = (
     ("POST", r"/api/agent/turn(/step|/resume|/stream)?"),
     # Indicator builder, Pine, vision, natural-language compilers (Anthropic)
     # (`/open-paste` is NOT here: it serves only a bare pasted script, with no model call, `paste_open.py`)
-    ("POST", r"/api/user-definitions/(converse|propose)"),
+    ("POST", r"/api/user-definitions/(converse|converse/stream|propose)"),
     ("POST", r"/api/pine/translate"),
     ("POST", r"/api/indicator-vision/candidates"),
     ("POST", r"/api/screener/(compile|create)"),

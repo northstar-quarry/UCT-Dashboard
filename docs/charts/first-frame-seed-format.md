@@ -765,7 +765,11 @@ before it is committed and the held one serving throughout; a delta is rebuilt i
 back in full. New for the full-depth pack: the START of every download waits a random 0-10 minutes
 (`workerCore.DOWNLOAD_JITTER_MS`, owner ruling 2026-11-28), so members opening the app together do not start
 together, and the page's synchronous cache is bounded by bytes as well as keys (`client.SYNC_CACHE_MAX_BYTES`,
-32 MiB beside `SYNC_CACHE_MAX` 96 keys).
+32 MiB beside `SYNC_CACHE_MAX` 96 keys). (2026-12-26) The moment is drawn once per manifest build and kept across page
+loads (`deviceStore/jitterKeep.js`, `jitter.json` beside the packs); a download whose response or next chunk does not
+come for 45 s (busy pauses excluded) is aborted and resumed from its bytes within the same ingest
+(`engine.DOWNLOAD_STALL_MS`, `DOWNLOAD_RETRIES`); a first seed that failed is asked once more
+(`workerCore.FIRST_SEED_RETRY_MS`).
 
 ## 12. The extended-hours packs (2026-12-10)
 
@@ -791,3 +795,13 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
   `y1` .. `y60` beside an `e` pack of the same build, reads one through the page's `e` slot for a ticker the `e` pack does
   not hold (its rule reads `ext:<rule>`), and gives up their room first. Measured on build 20261212T2131Z: the RTH ext
   packs hold 8,199 (1m) to 9,437 (15m) tickers, 17.6 to 47.3 MB a timeframe.
+- (2026-12-26) THE JUNK FLOOR, `FFSEED_ETH_FLOOR` (worker; default `2026-12-11`, read per build): every `e` and `y` pack
+  holds only rows whose ET session is on or after it. The worker's store still holds the fallback vendor's extended-hours
+  bars from before #4511 (volume 0 / 1, prices the vendor never printed; ~June to 2026-12-09, `api/services/bars_junk_remove.py`),
+  and the extended 60m is the hourly resample of those 15m rows. Older extended depth comes from the history lake, built
+  from the vendor's own minute files, which the client already prepends below a pack copy's oldest row. A copy the floor
+  cut never carries `series_from` (it is not the whole series), so nothing on a device treats its first row as the
+  series' start. Section 1's regular-hours packs (main and `x`) are not affected. Until enough clean sessions pass, a copy
+  holds fewer than `depth` rows (a liquid name: e15 ~16 sessions, e30 ~31, e60 ~62 at full depth); no format, manifest
+  or device change goes with it. The manifest names it (`junk_floor`) and counts the symbol-timeframes it made shallower
+  (`counts.floored`). `0` / `off` = no floor, once the worker's junk remover has cleaned the packs' universe.

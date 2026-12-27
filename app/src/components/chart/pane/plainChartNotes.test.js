@@ -15,6 +15,8 @@ import { objectLossNote, withRenderDrops, notShownSentence, NOT_SHOWN, partlyNot
   runHalfRefusedSentence, runtimeUnknownSentence } from '../engine/ast/objectLoss'
 import { heldDrawingsNote } from '../engine/heldWithholds'
 import { substitutionNotesFor, otherSymbolSourceNotesFor } from '../engine/ast/symbolSubstitution'
+import { randomNotesFor } from '../engine/ast/pineBuiltinSources'
+import { lexPine } from '../engine/ast/pine'
 import { OTHER_SYMBOL_REFUSAL } from '../engine/otherSymbols'
 import { EARLY_BARS_PLAIN } from '../engine/binder'
 import { runtimeErrorWords } from '../engine/runtimeErrorText'
@@ -75,6 +77,7 @@ const PRODUCED = [
   ['look:level', { name: 'Max', note: hlineNotReproducedNote({ title: 'Max', reason: 'r' }) }],
   ['part:not-drawn', { name: 'Max', note: hlineWithheldNote({ title: 'Max', reason: 'r' }) }],
   ...substitutionNotesFor('plot(syminfo.sector == "x" ? 1 : 0)').map((n) => ['source:classification', n]),
+  ...randomNotesFor('//@version=6\nplot(math.random(0, 1))', { lexPine }).map((n) => ['source:random', n]),
   ['source:symbol', otherSymbolSourceNotesFor([{ ticker: 'SPY', spellings: ['AMEX'] }])[0]],
   ['source:breadth', otherSymbolSourceNotesFor([{ ticker: 'ADVN', spellings: ['USI'] }])[0]],
 ]
@@ -184,7 +187,7 @@ describe('the lines made from a title, a date or a list', () => {
     [{ name: '`plot` (line 7)', text: `A \`plot\` on line 7: ${DRAW_ARGS.trackprice.note}.` }, 'The plot on line 7 is drawn without its price line across the scale.'],
     [{ name: '`plot` (line 7)', text: `A \`plot\` on line 7: ${DRAW_ARGS.show_last.why}.` }, "The plot on line 7 shows only its last bars on TradingView. We can't read how many."],
     [{ name: '`bgcolor` (line 34)', text: '`bgcolor` (line 34) takes its colour from running the script bar by bar, the way TradingView does.' }, "A background color (line 34) shows only from the symbol's first day, at the script's own settings."],
-    [{ name: 'Arrows', text: '`Arrows` is not drawn: TradingView draws a `plotarrow` as up and down arrows.' }, '"Arrows" is left out: up and down arrows are not available yet.'],
+    [{ name: 'Arrows', text: '`Arrows` is not drawn: the colours of its up and down arrows are worked out in a way this engine could not read.' }, '"Arrows" is left out: this chart could not work out the colours of its arrows.'],
     [{ name: 'x', text: '`fill` (Max Level / hline 2) is not drawn: why.' }, 'The fill between "Max Level" and level 2 is left out: this chart can\'t draw it yet.'],
     [{ name: 'hline 1', text: '`hline 1`: style not reproduced: why.' }, "Level 1 is drawn as a plain line, not in the script's own style."],
   ])('%#', (n, said) => { expect(plainNoteOf(n).short).toBe(said) })

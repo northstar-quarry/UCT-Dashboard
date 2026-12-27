@@ -99,7 +99,7 @@ describe('e97 U1 — a pine:request refusal ends with a named argument and a rea
   })
 
   it('input.timeframe("360"): the timeframe argument, its value, and why that value is not served', () => {
-    expect(said('inputTf360')).toContain('the timeframe argument `tf` is `360`, below this chart\'s timeframe: lower-tf:not-served')
+    expect(said('inputTf360')).toContain('the timeframe argument `tf` is `360`, below this chart\'s timeframe: lower-tf:store-unmeasured')
     expect(said('inputTf360', '5')).toContain('the timeframe argument `tf` is `360`, a timeframe this engine has no bars for')
     expect(said('tuple360')).toContain('— `c`: the timeframe argument `"360"` is below this chart\'s timeframe')
     expect(said('tfSixDay')).toContain('the timeframe argument `"6D"` is a timeframe this engine has no bars for')

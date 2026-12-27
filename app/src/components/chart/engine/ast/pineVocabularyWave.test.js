@@ -73,14 +73,9 @@ describe('ta.vwap(hlc3) is the zero-argument vwap — vendor-pinned', () => {
     }
   })
 
-  it('a computed source still refuses, by name, and says which spelling works', () => {
-    for (const src of [`${V6}plot(ta.vwap(ta.sma(close, 5)))`, `${V4}plot(vwap(close * 2))`]) {
-      const t = tr(src)
-      expect(t.ok, src).toBe(false)
-      expect(t.refusal.guard, src).toBe('pine:arity')
-      expect(t.refusal.message, src).toMatch(/was given a source/)
-      expect(t.refusal.message, src).toMatch(/ta\.vwap\(close\)/)
-    }
+  // ⭐ ENGINE 154 — a computed source is served (`hist-check-603`, 694 bars: an `na` term blanks the sum until the next session)
+  it('a computed source is the session VWAP of that value', () => {
+    for (const src of [`${V6}plot(ta.vwap(ta.sma(close, 5)))`, `${V4}plot(vwap(close * 2))`]) expect(tr(src).ok, src).toBe(true)
   })
 
   // ⭐⭐ e95 unit 2 (2026-11-22) — THIS CONTROL FLIPS BY DESIGN. It held the two-argument form to the arity refusal
@@ -116,20 +111,23 @@ describe('clock(time) is the bare clock field — Pine-reference-pinned, capture
     expect(t.refusal.guard).toBe('pine:builtin')
   })
 
-  it('a different bar, a named zone and a versionless script still refuse', () => {
+  it('a different bar and a named zone still refuse', () => {
     const cases = [
       [`${V6}plot(year(time[1]))`, 'pine:builtin'],
       [`${V6}plot(hour(time, "America/New_York"))`, 'pine:text-value'],
       [`${V6}plot(year(time + 86400000))`, 'pine:builtin'],
-      // No `//@version`: bare `time` is OUR seconds column, not Pine's, and the
-      // units refusal fires before this door is reached.
-      ['study("p")\nplot(year(time))', 'pine:builtin'],
     ]
     for (const [src, guard] of cases) {
       const t = tr(src)
       expect(t.ok, src).toBe(false)
       expect(t.refusal.guard, src).toBe(guard)
     }
+  })
+
+  it('(engine 153) a script with no `//@version` is Pine v1, whose `time` is the bar\'s own, as v5\'s is', () => {
+    const [one, five] = [tr('study("p")\nplot(year(time))'), tr(`${V6}plot(year(time))`)]
+    expect(one.ok).toBe(true)
+    expect(one.outputs[0].ast).toEqual(five.outputs[0].ast)
   })
 
   it('the refusal names the forms that DO work', () => {

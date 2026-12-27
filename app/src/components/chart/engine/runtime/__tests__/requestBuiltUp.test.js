@@ -118,6 +118,6 @@ describe('⛔ refused by name', () => {
     refused(/looks back inside a loop/, 'float e = 0.0', 'for i = 0 to 2', '    e := e + ta.sma(close, 3)', 'plot(request.security("SPY", timeframe.period, e))')
     refused(/a function of the script changes `a`/, 'var a = array.new<float>()', 'add(v) =>', '    array.push(a, v)', '    0', 'z = add(close)', 'plot(request.security("SPY", timeframe.period, array.sum(a)))')
     refused(/only draws|reads the drawing/, 'var label l = na', 'e = 0.0', 'if close > open', '    l := label.new(bar_index, high, "x")', 'if na(l)', '    e := close', 'plot(request.security("SPY", timeframe.period, e))')
-    refused(/asks for other bars/, 'float e = 0.0', 'e := request.security("QQQ", timeframe.period, close)', 'plot(request.security("SPY", timeframe.period, e))')
+    refused(/read where both ask for this chart's own symbol/, 'float e = 0.0', 'e := request.security("QQQ", timeframe.period, close)', 'plot(request.security("SPY", timeframe.period, e))')
   })
 })

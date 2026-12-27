@@ -1,0 +1,59 @@
+//@version=6
+strategy("Hist Check 535", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 100, pyramiding = 2, commission_type = strategy.commission.percent, commission_value = 0.1)
+k = bar_index % 40
+if k == 3
+    strategy.entry("Lo", strategy.long)
+if k == 9
+    strategy.entry("Lo2", strategy.long, qty = 50)
+if k == 17
+    strategy.close("Lo", comment = "out")
+if k == 23
+    strategy.entry("Sho", strategy.short, qty = 70, comment = "in")
+if k == 35
+    strategy.close_all()
+// a trade number that walks through those that are there and those that are not
+m = switch bar_index % 5
+    0 => -1
+    1 => 0
+    2 => 1
+    3 => 2
+    => 400
+plot(strategy.opentrades.size(m), "A1")
+plot(strategy.opentrades.entry_price(m), "A2")
+plot(strategy.opentrades.entry_bar_index(m), "A3")
+plot(strategy.opentrades.entry_time(m), "A4")
+plot(strategy.opentrades.profit(m), "A5")
+plot(strategy.opentrades.commission(m), "A6")
+plot(strategy.opentrades.max_drawdown(m), "A7")
+plot(strategy.opentrades.max_runup(m), "A8")
+plot(strategy.opentrades.profit_percent(m), "A9")
+plot(strategy.closedtrades.size(m), "A10")
+plot(strategy.closedtrades.entry_price(m), "A11")
+plot(strategy.closedtrades.exit_price(m), "A12")
+plot(strategy.closedtrades.entry_bar_index(m), "A13")
+plot(strategy.closedtrades.exit_bar_index(m), "A14")
+plot(strategy.closedtrades.entry_time(m), "A15")
+plot(strategy.closedtrades.exit_time(m), "A16")
+plot(strategy.closedtrades.profit(m), "A17")
+plot(strategy.closedtrades.commission(m), "A18")
+plot(strategy.closedtrades.max_runup(m), "A19")
+plot(strategy.closedtrades.max_drawdown_percent(m), "A20")
+plot(str.length(strategy.opentrades.entry_id(m)), "A21")
+plot(str.length(strategy.opentrades.entry_comment(m)), "A22")
+plot(str.length(strategy.closedtrades.entry_id(m)), "A23")
+plot(str.length(strategy.closedtrades.exit_id(m)), "A24")
+plot(str.length(strategy.closedtrades.exit_comment(m)), "A25")
+plot(na(strategy.opentrades.entry_id(m)) ? 1 : 0, "A26")
+plot(m, "A27")
+plot(strategy.opentrades, "A28")
+plot(strategy.closedtrades, "A29")
+plot(strategy.avg_trade, "A30")
+plot(strategy.avg_winning_trade, "A31")
+plot(strategy.avg_losing_trade, "A32")
+plot(strategy.max_contracts_held_all, "A33")
+plot(strategy.max_contracts_held_long, "A34")
+plot(strategy.max_contracts_held_short, "A35")
+plot(strategy.grossprofit_percent, "A36")
+plot(strategy.grossloss_percent, "A37")
+plot(strategy.openprofit_percent, "A38")
+plot(strategy.margin_liquidation_price, "A39")

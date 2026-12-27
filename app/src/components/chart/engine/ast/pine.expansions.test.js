@@ -191,8 +191,24 @@ describe('Pine names answered from vocabulary this table already holds', () => {
     // source2, length) -> series float. That description IS covariance-over-
     // stdevs, which is the tree this expansion builds.
     const ast = treeOf(translatePine(src('plot(ta.correlation(close, open, 5))')))
+    // the quotient, times 1 where both sides vary and 0 where one does not (engine 157)
     expect(ast.type).toBe('op')
-    expect(ast.name).toBe('/')
+    expect(ast.name).toBe('*')
+    expect(ast.args[0].name).toBe('/')
+  })
+  it('⭐ a side that does not vary gives 0, a rounding trace in its deviation or not; one that varies by a cent does not', () => {
+    // 125.32 five times over: the mean of the squares less the square of the mean is 3.6e-12, not 0 (`hist-check-680` p22, NYSE:RDDT 1D: TradingView's is 0 on all 39 flat bars)
+    const at = (closes, opens) => {
+      const col = interpret(treeOf(translatePine(src('plot(ta.correlation(close, open, 5))'))), barsOf(closes).map((b, i) => ({ ...b, o: opens[i] })))
+      return col[closes.length - 1]
+    }
+    const other = [113.59, 113.23, 107.99, 105.64, 95.85]
+    for (const flat of [125.32, 171.63, 7.5, 0]) {
+      expect(at(Array(5).fill(flat), other), `${flat}`).toBe(0)
+      expect(at(other, Array(5).fill(flat)), `${flat}, second`).toBe(0)
+    }
+    expect(at([125.32, 125.32, 125.32, 125.32, 125.33], other)).toBeCloseTo(pearson([125.32, 125.32, 125.32, 125.32, 125.33], other), 6)
+    expect(at([90000, 90000, 90000, 90000, 90000.01], [1, 2, 3, 4, 5])).toBeGreaterThan(0.5)
   })
 
   it('⭐⭐ `ta.correlation` equals a Pearson coefficient computed independently', () => {
@@ -228,6 +244,7 @@ describe('Pine names answered from vocabulary this table already holds', () => {
     expect(col[CLOSES2.length - 1]).toBeCloseTo(pearson(CLOSES2, wave), 9)
   })
 
+  // (engine 157: and `sign` over `highest` less `lowest`, for a side that does not vary, where TradingView answers 0: `hist-check-680`)
   it('⭐ it costs NO new vocabulary — the tree is `sma`, `stdev` and arithmetic', () => {
     const ast = treeOf(translatePine(src('plot(ta.correlation(close, open, 9))')))
     const called = new Set()
@@ -237,7 +254,7 @@ describe('Pine names answered from vocabulary this table already holds', () => {
       for (const a of n.args || []) walk(a)
     }
     walk(ast)
-    expect([...called].sort()).toEqual(['sma', 'stdev'])
+    expect([...called].sort()).toEqual(['highest', 'lowest', 'sign', 'sma', 'stdev'])
   })
 
   it('⛔ a length under 2 has no stdev to divide by, and declines rather than dividing by zero', () => {

@@ -773,6 +773,11 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
     global member budget, checked before every model call.
     """
     _charge_propose(str(user["id"]))
+    return _converse_answer(body, user)
+
+
+def _converse_answer(body: ConverseIn, user: dict) -> dict:
+    """One turn, charged already: the answer `/converse` returns (and the stream door's final event carries)."""
     from api.services import definition_conversation, door_speed
     # ⭐ (2026-12-12) fast mode for every member's turn, held to the member's own allowance (`door_speed.fits`)
     room = door_speed.member(user.get("id"), definition_conversation.conversation_cap_usd(admin=(user.get("role") == "admin")))
@@ -781,6 +786,85 @@ def converse_definition(body: ConverseIn, user: dict = Depends(require_paid),
         return _converse_turn(body, user)
     finally:
         door_speed.end(fast)
+
+
+#: (2026-12-25) the stream door's headers: as `/api/ai-search/stream` and the UCT Agent stream send them (proxies must not
+#: hold the body), and its idle line, so an edge never reads a long self-check as a dead connection
+_TURN_STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+TURN_STREAM_KEEPALIVE_S = 10.0
+
+
+def _event_line(event: dict) -> str:
+    """One server-sent event: the JSON as FastAPI writes a response body (`JSONResponse.render`), on one `data:` line."""
+    return "data: " + json.dumps(event, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":")) + "\n\n"
+
+
+@router.post("/converse/stream")
+async def converse_definition_stream(body: ConverseIn, user: dict = Depends(require_paid),
+                                     _dark: dict = Depends(require_admin_dark_rollout)):
+    """(2026-12-25, speed census) `/converse`, SAID AS IT GOES: the same turn, the same lock, the same hourly window (charged
+    once, here, before anything runs: a 429 is a 429 before the stream opens), the same one answer.
+
+    A ``text/event-stream`` of `door_turn_events`: ``stage`` events, at most one ``program_ready`` per program, then ONE
+    ``{"event": "result", "body": <exactly the body /converse returns>}`` (or ``{"event": "error", "status", "detail"}``
+    where `/converse` would have answered with that error status), and the stream ends. A ``: keep-alive`` comment every
+    `TURN_STREAM_KEEPALIVE_S` while nothing is said.
+
+    ⛔ IT STORES NOTHING EITHER, and nothing is charged or recorded twice: the one turn runs once, on its own thread, whether
+    or not the member is still reading (as `/converse` runs on after a closed tab). DOOR_TURN_STREAM=off: answered as
+    `/converse` answers, one JSON body and no event (the browser reads either)."""
+    _charge_propose(str(user["id"]))
+    from api.services import door_turn_events
+    if not door_turn_events.enabled():
+        from starlette.concurrency import run_in_threadpool
+        return await run_in_threadpool(_converse_answer, body, user)
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(_converse_events(body, user), media_type="text/event-stream", headers=_TURN_STREAM_HEADERS)
+
+
+async def _converse_events(body: ConverseIn, user: dict):
+    import asyncio
+    import contextvars
+    from fastapi.encoders import jsonable_encoder
+    from api.services import door_turn_events as ev
+    loop = asyncio.get_running_loop()
+    queue: "asyncio.Queue[str]" = asyncio.Queue()
+
+    def put(line: str) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, line)
+
+    heard = ev.Listener(lambda event: put(_event_line(event)))
+    context = contextvars.copy_context()           # the request's own context, as a sync route's thread gets it
+
+    def work() -> None:
+        token = ev.listen(heard)
+        try:
+            final = _event_line({"event": ev.RESULT_EVENT, "body": jsonable_encoder(_converse_answer(body, user))})
+        except HTTPException as exc:
+            final = _event_line({"event": ev.ERROR_EVENT, "status": exc.status_code,
+                                 "detail": exc.detail if isinstance(exc.detail, str) else None})
+        except Exception:                          # noqa: BLE001 -- `/converse` would have answered 500
+            _log.exception("[converse:stream] the turn raised")
+            final = _event_line({"event": ev.ERROR_EVENT, "status": 500, "detail": None})
+        finally:
+            heard.close()                          # nothing is said after the answer
+            ev.unlisten(token)
+        try:
+            put(final)
+        except RuntimeError:                       # the server is shutting down: nobody is reading
+            pass
+
+    threading.Thread(target=context.run, args=(work,), name="converse-stream", daemon=True).start()
+    yield ": open\n\n"
+    while True:
+        try:
+            line = await asyncio.wait_for(queue.get(), timeout=TURN_STREAM_KEEPALIVE_S)
+        except asyncio.TimeoutError:
+            yield ": keep-alive\n\n"
+            continue
+        yield line
+        if line.startswith('data: {"event":"result"') or line.startswith('data: {"event":"error"'):
+            return
 
 
 @router.post("/open-paste")

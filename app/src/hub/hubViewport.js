@@ -11,9 +11,9 @@ import { CHART_TOUCH_ATTR } from '../hooks/useChartTouchTuck'
 
 /**
  * The attribute `MobileChartsApp` stamps on `<html>` for as long as the phone/tablet chart
- * shell is mounted (`pages/charts/mobile/MobileChartsApp.jsx:87-88`) — already read by
- * `FloatingOrb.module.css` and `FeedbackWidget.module.css` to step their own FABs up over the
- * chart toolbar / hide them entirely. This hook reads the SAME attribute rather than inventing
+ * shell is mounted (`pages/charts/mobile/MobileChartsApp.jsx`) — already read by
+ * `FloatingOrb.module.css` to step the voice orb up over the chart toolbar / hide it
+ * entirely. This hook reads the SAME attribute rather than inventing
  * a second signal for "is the chart shell mounted."
  *
  * Exported (not just a local literal) so the test file never re-types it — a second copy of
@@ -24,7 +24,7 @@ export const CHART_SHELL_ATTR = 'data-mobile-chart-shell'
 
 /**
  * "The portrait phone chart" (master spec §2c: "the hub still mounts, but…"). Same width+pointer
- * gate `FloatingOrb.module.css` and `FeedbackWidget.module.css` already use to hide themselves on
+ * gate `FloatingOrb.module.css` already uses to hide the orb on
  * this exact screen (`@media (pointer: coarse) and (max-width: 640px)`), narrowed to
  * `orientation: portrait` because the landscape counterpart of the SAME shell is a DIFFERENT,
  * hidden state (see `LANDSCAPE_IMMERSIVE_QUERY`) and the two must never both read true at once.
@@ -38,8 +38,8 @@ export const CHART_PORTRAIT_QUERY = '(pointer: coarse) and (max-width: 640px) an
 
 /**
  * The chart shell's own landscape-immersive query — copied verbatim from
- * `FloatingOrb.module.css:282` / `FeedbackWidget.module.css:60-64`, where the rotated phone chart
- * owns the whole screen and both existing FABs go `display:none`. The hub follows the same
+ * `FloatingOrb.module.css` ("Landscape immersive charting"), where the rotated phone chart
+ * owns the whole screen and the orb goes `display:none`. The hub follows the same
  * precedent (master spec §2c, "Landscape — the hub hides").
  */
 export const LANDSCAPE_IMMERSIVE_QUERY = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)'
@@ -162,7 +162,7 @@ function useRootAttrPresent(attr) {
  *   reasons:
  *   (a) the chart shell's landscape-immersive mode — `pointer:coarse` + `orientation:landscape`
  *   + `max-height:500px`, scoped to `html[CHART_SHELL_ATTR]` — following the exact precedent
- *   `FloatingOrb` and `FeedbackWidget` already use to `display:none` themselves there (the
+ *   `FloatingOrb` already uses to `display:none` itself there (the
  *   rotated phone chart owns the whole screen); or
  *   (b) the current route resolves (`hubRoutes.routeToModeId`) to a registry mode with
  *   `hideOnRoute` set (`registry.js`). No shipped mode sets this today — it is read defensively,

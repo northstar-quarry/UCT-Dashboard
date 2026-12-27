@@ -1,0 +1,36 @@
+//@version=6
+indicator("Hist Check 564", overlay = false)
+type cell
+    float p
+    int t
+    bool up
+var array<cell> all = array.new<cell>()
+if close > open
+    all.push(cell.new(high, time, volume > volume[1]))
+if all.size() > 5
+    all.shift()
+newest() =>
+    var array<cell> a = array.new<cell>()
+    a.unshift(cell.new(open, time, close > open))
+    if a.size() > 3
+        a.pop()
+    a
+h = request.security(syminfo.tickerid, "W", all)
+g = request.security(syminfo.tickerid, "W", newest(), lookahead = barmerge.lookahead_on)
+m = request.security(syminfo.tickerid, "M", newest())
+plot(na(h) ? -1 : h.size(), "A1")
+plot(na(h) or h.size() == 0 ? na : h.first().p, "A2")
+plot(na(h) or h.size() == 0 ? na : h.last().p, "A3")
+plot(na(h) or h.size() == 0 ? na : (h.last().t - time) / 86400000, "A4")
+plot(na(g) ? -1 : g.size(), "A5")
+plot(na(g) ? na : g.get(0).p, "A6")
+plot(na(g) or g.size() < 3 ? na : g.get(2).p, "A7")
+plot(na(m) ? -1 : m.size(), "A8")
+plot(na(m) ? na : m.get(0).p, "A9")
+plot(na(m) ? na : m.get(m.size() - 1).up ? 1 : 0, "A10")
+float s = 0
+if not na(h) and h.size() > 0
+    for i = 0 to h.size() - 1
+        cell c = h.get(i)
+        s += c.p * (c.up ? 1 : -1)
+plot(s, "A11")

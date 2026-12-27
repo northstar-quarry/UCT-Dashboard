@@ -209,7 +209,13 @@ describe('the closed table declares scalars, and both lanes read the same one', 
     //   excluded 190 + 5 = 195      #4750's earnings-record columns (`sales_surprise_last`, `sales_beat_streak`,
     //                                `eps_growth_next_q`, `sales_growth_next_q`, `guide_eps_vs_est`), NULL until the first
     //                                build after they land (R8). Python pin: (149, 190) -> (149, 195).
-    expect(Object.keys(excluded).length).toBe(195)
+    //   excluded 195 + 1 = 196      `base_pivot_dist_pct` (2026-12-27, price against the head base's pivot), NULL
+    //                                until the first build after it lands (R8). Python pin: (149, 195) -> (149, 196).
+    //   excluded 196 + 8 = 204      the eight reported growth columns (2026-12-27, `growth_fields`), NULL until the first
+    //                                build after they land (R8). Python pin: (149, 196) -> (149, 204).
+    //   excluded 204 + 8 = 212      the eight weekly chart columns (2026-12-27, `weekly_chart.weekly_fields`), NULL until
+    //                                the first build after they land (R8). Python pin: (149, 204) -> (149, 212).
+    expect(Object.keys(excluded).length).toBe(212)
     for (const [column, why] of Object.entries(excluded)) {
       expect(names, `${column} is in BOTH halves of the partition`).not.toContain(column)
       expect(String(why).length).toBeGreaterThan(20)
@@ -459,7 +465,6 @@ describe('the badge is a MEASUREMENT — the schema and the lane gate', () => {
     const RIGHT_EDGE = {
       islast: 'preview-repaints',
       islastconfirmedhistory: 'preview-repaints',
-      isnew: 'preview-repaints',
       lastbarindex: 'repaints',
       lastbartime: 'repaints',
       lastbaryear: 'repaints',

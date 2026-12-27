@@ -44,14 +44,15 @@ describe('1. v6 integer point text sizes', () => {
     expect(firstOf(t, 'create', 'box').props.text_size).toEqual({ v: 'const', value: 8 })
   })
 
-  it('a NON-anchor int is withheld by name (pine:text-size-points-unwitnessed), label and cell', () => {
-    const l = tr("label.new(bar_index, close, 'x', size = 13)")
-    expect(firstOf(l, 'create', 'label')).toBeUndefined()
-    expect(drops(l)[ENUM_DROPS.pointsUnwitnessed.drop]).toBe(1)
+  it('⭐ engine 152: any other whole number is that many pixels (`hist-check-512`, `-515`); one below 0 or with a fraction is withheld by name', () => {
+    expect(firstOf(tr("label.new(bar_index, close, 'x', size = 13)"), 'create', 'label').props.size).toEqual({ v: 'const', value: 13 })
     // 12 is a LABEL anchor (normal) but not a table one (tables: normal is 14)
-    const c = cellWith('text_size', '12')
-    expect(firstOf(c, 'cell')).toBeUndefined()
-    expect(drops(c)[ENUM_DROPS.pointsUnwitnessed.drop]).toBe(1)
+    expect(firstOf(cellWith('text_size', '12'), 'cell').props.text_size).toEqual({ v: 'const', value: 12 })
+    for (const n of ['-3', '12.5']) {
+      const c = cellWith('text_size', n)
+      expect(firstOf(c, 'cell'), n).toBeUndefined()
+      expect(drops(c)[ENUM_DROPS.pointsUnwitnessed.drop], n).toBe(1)
+    }
   })
 
   it('an anchor int is drawn EXACTLY as its word, per family; the tables are not crossed', () => {

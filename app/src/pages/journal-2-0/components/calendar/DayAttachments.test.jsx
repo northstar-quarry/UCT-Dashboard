@@ -32,3 +32,26 @@ describe('DayAttachments: a refused upload', () => {
     expect(container.textContent).not.toContain('<html>')
   })
 })
+
+describe('DayAttachments: an image that uploaded', () => {
+  const image = { kind: 'image', url: '/x.png', label: 'chart.png', addedAt: 'now' }
+  it('says so when the day did not save, instead of nothing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(image), { status: 200 })))
+    const { container } = render(<DayAttachments date="2026-10-07" onSave={vi.fn(async () => false)} />)
+    choose(container)
+    await waitFor(() => expect(screen.getByText(/Couldn't upload this image\. Nothing was added/)).toBeTruthy())
+  })
+
+  it('keeps a link added while it was uploading, and saves the attachments alone', async () => {
+    let done
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((r) => { done = () => r(new Response(JSON.stringify(image), { status: 200 })) })))
+    const onSave = vi.fn(async () => true)
+    const link = { kind: 'link', url: 'https://a.test', label: '', addedAt: 'now' }
+    const { container, rerender } = render(<DayAttachments date="2026-10-07" attachments={[]} onSave={onSave} />)
+    choose(container)
+    rerender(<DayAttachments date="2026-10-07" attachments={[link]} onSave={onSave} />)
+    done()
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ attachments: [link, image] }))
+    expect(screen.queryByText(/Nothing was added/)).toBeNull()
+  })
+})

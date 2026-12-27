@@ -123,11 +123,10 @@ describe('RT2 — the right edge, measured by moving the fetch', () => {
 })
 
 describe('RT4 — the ruling, stated as a rail: one table, both lanes', () => {
-  it('the shared table declares exactly the sixteen right-edge leaves, at the measured reach', () => {
+  it('the shared table declares exactly the fifteen right-edge leaves, at the measured reach', () => {
     expect(EDGE).toEqual({
       islast: 1,
       islastconfirmedhistory: 1,
-      isnew: 1,
       lastbarindex: UNBOUNDED,
       lastbartime: UNBOUNDED,
       lastbaryear: UNBOUNDED,

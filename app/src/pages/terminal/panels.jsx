@@ -48,6 +48,7 @@ export const PANEL_IMPORTERS = {
   FilingChanges: () => import('../research/tabs/FilingChangesTab'),
   MyResearch: () => import('./panels/MyResearchPanel'),
   AskAi: () => import('../research/tabs/AskAiTab'),
+  Ask: () => import('./panels/AskPanel'),
   // wave 7 lane D: stock-lens panels (terminal-native)
   Peer: () => import('./panels/PeerPanel'),
   Etf: () => import('./panels/EtfPanel'),

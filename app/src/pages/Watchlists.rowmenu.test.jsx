@@ -39,7 +39,7 @@ const COMMUNITY_WL = {
 }
 const mutateMine = vi.fn()
 // Prebuilt rows are swapped per test (an alias pick needs one carrying `alias`).
-const hoisted = vi.hoisted(() => ({ prebuilt: [] }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], cohorts: [] }))
 // Keys are matched on the PATH: the prebuilt catalogue is now requested as the
 // slim directory (`?include_items=0`), and a prebuilt list's MEMBERSHIP arrives
 // through a separate array-keyed fetch. Matching whole URL strings made this mock
@@ -55,7 +55,7 @@ vi.mock('swr', () => ({
   },
 }))
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'u1', role: 'user', display_name: 'Pat' } }),
+  useAuth: () => ({ user: { id: 'u1', role: 'user', display_name: 'Pat' }, cohorts: hoisted.cohorts }),
 }))
 vi.mock('../hooks/useFlagged', () => ({
   useFlagged: () => ({
@@ -104,6 +104,7 @@ const Watchlists = (await import('./Watchlists')).default
 let fetchMock
 beforeEach(() => {
   hoisted.prebuilt = []
+  hoisted.cohorts = []
   mutateMine.mockClear()
   createAlert.mockClear()
   navigateMock.mockClear()
@@ -150,6 +151,21 @@ test('the row menu offers Full Research and canonical Ask AI, routed to /researc
 
   await user.click(screen.getByRole('button', { name: /full research/i }))
   expect(navigateMock).toHaveBeenCalledWith('/research/AAPL')
+})
+
+test('the row menu opens the stock in the Terminal, only while the Terminal is open to the member', async () => {
+  const user = userEvent.setup()
+  const { unmount } = renderOwned()
+  await openRowMenu(user, 'AAPL')
+  expect(screen.getByRole('button', { name: /full research/i })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /open in terminal/i })).toBeNull()
+  unmount()
+
+  hoisted.cohorts = ['terminal-next']
+  renderOwned()
+  await openRowMenu(user, 'AAPL')
+  await user.click(screen.getByRole('button', { name: /open in terminal/i }))
+  expect(navigateMock).toHaveBeenCalledWith('/terminal?cmd=%24AAPL%20PAGE')
 })
 
 test('the row menu Ask AI action routes to canonical Research Ask AI, not generic ai-search', async () => {

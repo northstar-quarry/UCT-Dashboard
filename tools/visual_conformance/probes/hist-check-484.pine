@@ -1,0 +1,4 @@
+//@version=6
+indicator("Hist Check 484", overlay = false)
+v = 50 + (bar_index % 6) * 0.12
+plot(v, "alone", color = color.new(color.red, 40), style = plot.style_histogram, linewidth = 3)

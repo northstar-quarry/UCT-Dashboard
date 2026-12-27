@@ -414,7 +414,7 @@ export const VWAP_MIN_INSTANT = 631152000
  * term is unknown, and every later total in the session contains it (the
  * `cumFrom` rule); the next session starts clean.
  */
-export function computeVWAP(bars, price = null) {
+export function computeVWAP(bars, price = null, utcDay = false) {
   if (!bars?.length) return []
   // THE UNIT GATE — all-or-nothing, before any accumulation. A per-bar skip
   // would leave the surviving bars in one bucket, which is the shape refused.
@@ -463,7 +463,8 @@ export function computeVWAP(bars, price = null) {
       // session ends in, so its day is read four hours on: the anchor moves from midnight to 20:00 ET, the start of
       // that session, and the 04:00 open continues the same day. No other bar carries the mark, so every other
       // series (a store row, a pair, a future) buckets exactly as before.
-      dayKey = etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)
+      // ⭐ (2026-12-26) `utcDay`: a COIN's day begins at 00:00 UTC, as its daily candle does (and as TradingView's VWAP does).
+      dayKey = utcDay ? Math.floor(bar.t / 86400) : etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)
       memoHour = hour; memoKey = dayKey
     }
     if (dayKey !== currentDay) { cumPV = 0; cumVol = 0; currentDay = dayKey; broken = false }
@@ -487,7 +488,7 @@ export function computeVWAP(bars, price = null) {
  * rounding. Same unit gate as `computeVWAP`: a series whose times are not real
  * instants answers all NaN. Returns plain numbers (NaN = no value).
  */
-export function computeVWAPDeviation(bars) {
+export function computeVWAPDeviation(bars, utcDay = false) {
   const n = bars ? bars.length : 0
   const out = new Array(n).fill(NA)
   if (!n) return out
@@ -504,7 +505,7 @@ export function computeVWAPDeviation(bars) {
     if (hour === memoHour) {
       dayKey = memoKey
     } else {
-      dayKey = etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)   // an overnight bar: see computeVWAP
+      dayKey = utcDay ? Math.floor(bar.t / 86400) : etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)   // see computeVWAP
       memoHour = hour; memoKey = dayKey
     }
     if (dayKey !== currentDay) { cumPV = 0; cumPV2 = 0; cumVol = 0; currentDay = dayKey }
@@ -1085,6 +1086,12 @@ function etParts(t) {
   return { y, m, d, wd }
 }
 
+/** The same parts in UTC: a coin's day, week, month and year begin at 00:00 UTC, as its candles do (2026-12-26). */
+function utcParts(t) {
+  const at = new Date(t * 1000)
+  return { y: at.getUTCFullYear(), m: at.getUTCMonth() + 1, d: at.getUTCDate(), wd: at.getUTCDay() }
+}
+
 /**
  * The anchor bucket a bar falls in, as a string key.
  *
@@ -1098,8 +1105,8 @@ function etParts(t) {
  * plain civil arithmetic (`Date.UTC` on the already-resolved y/m/d), so it
  * cannot re-enter a timezone and pick up an offset a second time.
  */
-function etAnchorKey(t, anchor) {
-  const { y, m, d, wd } = etParts(t)
+function etAnchorKey(t, anchor, utcDay = false) {
+  const { y, m, d, wd } = utcDay ? utcParts(t) : etParts(t)
   if (anchor === 'session') return `${y}-${m}-${d}`
   if (anchor === 'month') return `${y}-${m}`
   if (anchor === 'quarter') return `${y}-Q${Math.floor((m - 1) / 3) + 1}`
@@ -1128,9 +1135,10 @@ function etAnchorKey(t, anchor) {
  * @param {Array}  bars   `[{t,o,h,l,c,v}]`, `t` in UNIX SECONDS
  * @param {string|number} anchor one of `AVWAP_ANCHORS`, or a unix-seconds
  *   INSTANT — see the numeric branch below
+ * @param {boolean} utcDay a coin's bars: the calendar anchors are UTC's, as `computeVWAP`'s are
  * @returns {Array} `[{time, value}]`, NaN-padded, aligned to `bars`
  */
-export function computeAVWAP(bars, anchor = 'session') {
+export function computeAVWAP(bars, anchor = 'session', utcDay = false) {
   if (!bars?.length) return []
   // ⭐ A NUMBER IS AN INSTANT, AND IT IS THE ONE ANCHOR A CLOSED-TABLE FORMULA
   // CAN SPELL. `closedTable.json` has exactly two argument kinds, `series` and
@@ -1191,7 +1199,7 @@ export function computeAVWAP(bars, anchor = 'session') {
       if (hour === memoHour) {
         key = memoKey
       } else {
-        key = etAnchorKey(bar.t, anchor)
+        key = etAnchorKey(bar.t, anchor, utcDay)
         memoHour = hour; memoKey = key
       }
     }
@@ -2094,7 +2102,7 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
         // bar". @@ Row 7 completes the shape rather than contradicting it: with
         // no realtime bar to sit behind, it lands ON the last bar.
         cols.islastconfirmedhistory[i] = (lchI >= 0 && i === lchI) ? 1 : 0
-        cols.isnew[i] = i < lastI ? 1 : NA
+        cols.isnew[i] = cols.ishistory[i]
       }
     }
   } else if (newestBarIsForming === true || newestBarIsForming === false) {
@@ -2121,11 +2129,10 @@ export function computeClock(bars, tf, newestBarIsForming = null, opts = {}) {
     const lch = forming || unconfirmed ? lastI - 1 : lastI
     for (let i = 0; i < length; i++) {
       cols.islastconfirmedhistory[i] = (lch >= 0 && i === lch) ? 1 : 0
-      // ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and that run is
-      // its first, so `isnew` is 1 there (barstate-full-spy-1d-closed-2026-09-10's tail). The
-      // NEWEST bar stays BLANK, closed or forming: the vendor's value there is its own
-      // `ishistory`, which our inputs cannot tell (RULING-0927, `closedTable.json::_barstate`).
-      cols.isnew[i] = i === lastI ? NA : 1
+      // ⭐⭐ ENGINE 153 — `isnew` IS THIS BAR'S OWN `ishistory`, the newest bar's too: 1 where the chart ran the bar
+      // once, 0 on one still forming (its later runs). Every reading of TradingView's newest bar has the two equal,
+      // forming, closed and confirmed (`closedTable.json::_barstate._isnew_ruling`). ⚰️ Blank there from 2026-12-11 until now.
+      cols.isnew[i] = cols.ishistory[i]
     }
   }
 

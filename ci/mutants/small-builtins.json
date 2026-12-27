@@ -78,8 +78,8 @@
    "id": "SB9",
    "mutant": "a line that begins with an operator starts a statement",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": " && !continuesLineAbove(tok)) break",
-   "to": ") break",
+   "from": " && !continuesLineAbove(tok) && (opened",
+   "to": " && (opened",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
    "expectRed": "a line that begins with an operator"
   },
@@ -231,7 +231,7 @@
    "id": "SB43",
    "mutant": "three weeks are counted as two",
    "file": "app/src/components/chart/engine/requestPeriods.js",
-   "from": "(Number(code[0]) * 7 * DAY)",
+   "from": "(Number(code.slice(0, -1)) * 7 * DAY)",
    "to": "(14 * DAY)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
    "expectRed": "hist-check-63"
@@ -249,8 +249,8 @@
    "id": "SB45",
    "mutant": "two months are counted as three",
    "file": "app/src/components/chart/engine/requestPeriods.js",
-   "from": "Math.floor(month / 2) + 1",
-   "to": "Math.floor(month / 3) + 1",
+   "from": "Math.floor(month / Number(code.slice(0, -1)))",
+   "to": "Math.floor(month / (Number(code.slice(0, -1)) + 1))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
    "expectRed": "hist-check-63"
   },

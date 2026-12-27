@@ -1,0 +1,63 @@
+//@version=5
+indicator("Hist Check 457", max_bars_back = 300)
+// built-ins over a value that is missing on some bars, on every bar and in a block, with a length that stays
+x = bar_index % 7 == 3 or bar_index % 11 == 5 ? na : close
+z = bar_index < 6 ? na : x
+plot(ta.percentrank(x, 5), "A1")
+plot(ta.cci(x, 5), "A2")
+plot(ta.dev(x, 5), "A3")
+plot(ta.cog(x, 5), "A4")
+plot(ta.stoch(x, high, low, 5), "A5")
+plot(ta.pivothigh(x, 3, 2), "A6")
+plot(ta.pivotlow(x, 2, 3), "A7")
+plot(ta.pivothigh(z, 4, 4), "A8")
+plot(ta.percentile_nearest_rank(x, 12, 50), "A9")
+plot(ta.percentile_linear_interpolation(z, 12, 80), "B1")
+plot(ta.percentile_nearest_rank(z, 3, 50), "B2")
+plot(ta.stoch(x, x, x, 4), "B3")
+b4 = 0.0
+b5 = 0.0
+b6 = 0.0
+b7 = 0.0
+b8 = 0.0
+b9 = 0.0
+c1 = 0.0
+c2 = 0.0
+if close > open
+    b4 := ta.cci(x, 5)
+    b5 := ta.dev(x, 5)
+    b6 := ta.cog(x, 5)
+    b7 := ta.percentrank(x, 5)
+    b8 := ta.stoch(x, high, low, 5)
+    b9 := ta.stoch(x, x, x, 4)
+    c1 := ta.pivothigh(x, 2, 1)
+    c2 := ta.pivotlow(x, 1, 0)
+plot(b4, "B4")
+plot(b5, "B5")
+plot(b6, "B6")
+plot(b7, "B7")
+plot(b8, "B8")
+plot(b9, "B9")
+plot(c1, "C1")
+plot(c2, "C2")
+k = 1 + bar_index % 3
+plot(ta.pivothigh(x, k, 1), "C3")
+plot(ta.pivothigh(x, 1, k), "C4")
+f(n) =>
+    s = 0.0
+    for i = 1 to 3
+        s := s + nz(ta.pivothigh(x, i, n), 1000 * i)
+    s
+plot(f(1), "C5")
+flat = math.round(close / 20) * 20
+c6 = 0.0
+if close > open
+    c6 := ta.stoch(flat, flat, flat, 3)
+plot(c6, "C6")
+plot(ta.stoch(flat, flat, flat, 3), "C7")
+plot(ta.percentrank(x, k + 2), "C8")
+plot(ta.cci(x, k + 2), "C9")
+c10 = 0.0
+for i = 2 to 9
+    c10 := c10 + ta.stoch(close, high, low, i)
+plot(c10, "D1")

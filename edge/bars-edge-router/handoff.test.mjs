@@ -78,11 +78,11 @@ test("a symbol shaped like a pair is asked of web at once: the tier is never ask
 });
 
 test("no stock ticker reads as a pair, and the shape is the client's own rule", () => {
-  for (const t of ["USD", "BUSD", "CRUSD", "MSFT", "BRK.B", "BTC", "BTCUSDT", "X:BTCUSD", "BTC-USD"]) assert.equal(isPairShaped(t), false, t);
-  for (const t of ["BTCUSD", "1INCHUSD", "PEPEUSD"]) assert.equal(isPairShaped(t), true, t);
+  for (const t of ["USD", "BUSD", "WUSD", "MSFT", "BRK.B", "BTC", "BTCUSDT", "X:BTCUSD", "BTC-USD"]) assert.equal(isPairShaped(t), false, t);
+  for (const t of ["BTCUSD", "1INCHUSD", "PEPEUSD", "OPUSD", "ZKUSD"]) assert.equal(isPairShaped(t), true, t);
   const js = readFileSync(new URL("../../app/src/lib/cryptoPairs.js", import.meta.url), "utf8");
   assert.match(js, /export const PAIR_SHAPE = \/\^\[A-Z0-9\]\{1,20\}USD\$\//);
-  assert.match(js, /export const isPairShaped = \(s\) => s\.length > 5 && PAIR_SHAPE\.test\(s\)/);
+  assert.match(js, /export const isPairShaped = \(s\) => s\.length > 4 && PAIR_SHAPE\.test\(s\)/);
 });
 
 test("through the Worker: a symbol the tier hands over, then a stock read still answers from the tier", async () => {

@@ -29,15 +29,22 @@
 /* ── Buttons: soft (secondary), one step brighter (primary), text (quiet) ── */
 .btn, .btnPrimary {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none;
-  height: 34px; padding: 0 14px; border: 0; border-radius: 8px; cursor: pointer; white-space: nowrap;
+  height: 34px; padding: 0 14px; border: 0; border-radius: 7px; cursor: pointer; white-space: nowrap;
   font: 600 13px var(--font-sans); color: var(--set-text); background: var(--set-soft);
   transition: background .14s, color .14s, opacity .14s, transform .1s;
 }
-.btn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
+/* A button that is busy, or not ready, says so with aria-disabled and never with `disabled` (a disabled button drops
+   the keyboard focus it holds), so the dimmed look and the "nothing on hover or press" follow that attribute too. */
+.btn:hover:not(:disabled):not([aria-disabled='true']) { background: var(--set-soft-hi); color: var(--set-bright); }
 .btnPrimary { background: var(--set-soft-top); color: var(--set-bright); }
-.btnPrimary:hover:not(:disabled) { background: var(--set-soft-top-hi); }
-.btn:active:not(:disabled), .btnPrimary:active:not(:disabled) { transform: translateY(.5px); }
-.btn:disabled, .btnPrimary:disabled { opacity: .45; cursor: default; }
+.btnPrimary:hover:not(:disabled):not([aria-disabled='true']) { background: var(--set-soft-top-hi); }
+/* Pressed: the fill steps up under the finger (a touch screen has no hover to say "this took your tap") and the
+   button settles half a pixel. The settle is dropped for a member who asked for less motion. */
+.btn:active:not(:disabled):not([aria-disabled='true']),
+.btnPrimary:active:not(:disabled):not([aria-disabled='true']) {
+  background: var(--set-soft-top-hi); color: var(--set-bright); transform: translateY(.5px);
+}
+.btn:disabled, .btnPrimary:disabled, .btn[aria-disabled='true'], .btnPrimary[aria-disabled='true'] { opacity: .45; cursor: default; }
 .btnWide { width: 100%; margin-top: 12px; }
 .btnQuiet {
   display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; flex: none;
@@ -45,28 +52,41 @@
   font: 600 12.5px var(--font-sans); color: var(--set-dim); transition: background .14s, color .14s;
 }
 .btnQuiet:hover { color: var(--set-bright); background: var(--set-soft); }
+.btnQuiet:active { color: var(--set-bright); background: var(--set-soft-hi); }
 .iconBtn {
   display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none; padding: 0;
-  border: 0; border-radius: 7px; background: none; color: var(--set-faint); cursor: pointer;
+  border: 0; border-radius: 6px; background: none; color: var(--set-faint); cursor: pointer;
   transition: background .14s, color .14s;
 }
 .iconBtn:hover { background: var(--set-soft); color: var(--set-bright); }
+.iconBtn:active { background: var(--set-soft-hi); color: var(--set-bright); }
 .btn:focus-visible, .btnPrimary:focus-visible, .btnQuiet:focus-visible, .iconBtn:focus-visible,
 .backLink:focus-visible, .ticketRow:focus-visible, .faqQ:focus-visible, .voteBtn:focus-visible,
 .statusPill:focus-visible, .searchClear:focus-visible, .attachDrop:focus-visible, .attachRemove:focus-visible,
-.msgAttachThumb:focus-visible, .diagToggle:focus-visible, .lightboxClose:focus-visible, .walkthroughReplay:focus-visible {
+.msgAttachThumb:focus-visible, .diagToggle:focus-visible, .jumpBtn:focus-visible, .walkthroughReplay:focus-visible {
   outline: 2px solid var(--set-ring); outline-offset: 1px;
 }
 
 /* ── Service status: a quiet pill; opened, each part on its own line ── */
+/* Said up front when something is known to be wrong: one quiet line under the header, the warning's own dot. */
+.known {
+  position: relative; margin: 0; padding: 10px 12px 10px 30px; border-radius: 9px; background: var(--set-soft);
+  font-size: 13px; line-height: 1.5; color: var(--set-text); overflow-wrap: anywhere;
+}
+.known::before {
+  content: ""; position: absolute; left: 13px; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--set-warn);
+}
 .statusWrap { position: relative; }
 .statusPill {
   display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 12px;
-  border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+  border: 0; border-radius: 7px; background: transparent; cursor: pointer;
   font: 600 12.5px var(--font-sans); color: var(--set-rest); transition: background .14s, color .14s;
 }
-.statusPill:hover, .statusPill[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
+button.statusPill:hover, .statusPill[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
+button.statusPill:active { background: var(--set-soft-hi); color: var(--set-bright); }
 .statusPillBad { color: var(--set-warn); }
+/* nothing is listed, so there is nothing to open: the same line, as words and not a button */
+.statusPillPlain { margin: 0; cursor: default; }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dotGood { background: var(--set-good); }
 .dotWarn { background: var(--set-warn); }
@@ -74,6 +94,7 @@
 .statusPop {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 6px;
   background: var(--set-panel); border: 1px solid var(--set-outline); border-radius: 10px; box-shadow: var(--set-shadow);
+  list-style: none; margin: 0;
 }
 .statusRow { display: flex; align-items: center; gap: 9px; padding: 7px 8px; font-size: 12.5px; color: var(--set-text); }
 .statusRowName { flex: 1; }
@@ -147,7 +168,7 @@
 .searchIcon { position: absolute; left: 13px; color: var(--set-faint); pointer-events: none; }
 .searchInput {
   width: 100%; height: 42px; padding: 0 40px 0 38px; box-sizing: border-box;
-  background: var(--set-well); border: 1px solid var(--set-edge); border-radius: 9px; outline: none;
+  background: var(--set-well); border: 1px solid var(--set-edge); border-radius: 7px; outline: none;
   font: 500 14px var(--font-sans); color: var(--set-bright); transition: border-color .14s, box-shadow .14s;
 }
 .searchInput::placeholder { color: var(--set-faint); }
@@ -158,9 +179,10 @@
 .searchSmall .searchInput { height: 36px; font-size: 13px; }
 .searchClear {
   position: absolute; right: 6px; display: grid; place-items: center; width: 30px; height: 30px;
-  border: 0; border-radius: 7px; background: none; color: var(--set-faint); cursor: pointer;
+  border: 0; border-radius: 6px; background: none; color: var(--set-faint); cursor: pointer;
 }
 .searchClear:hover { background: var(--set-soft); color: var(--set-bright); }
+.searchClear:active { background: var(--set-soft-hi); color: var(--set-bright); }
 /* S14 (audit 2026-11-05): the Help search's one status line, mounted empty so the sentence it later holds is
    announced. */
 .searchStatus { margin: 8px 2px 0; font-size: 12px; color: var(--set-faint); }
@@ -179,6 +201,7 @@
 }
 .faqQ svg { flex: none; margin-top: 3px; color: var(--set-faint); }
 .faqQ:hover { color: var(--set-bright); }
+.faqQ:active { color: var(--set-bright); background: var(--set-soft); }
 .faqItemOpen > .faqQ { color: var(--set-bright); font-weight: 600; }
 .faqA {
   padding: 0 4px 14px 26px; font-size: 13px; line-height: 1.65; color: var(--set-dim); max-width: 72ch;
@@ -194,11 +217,18 @@
   font: 600 12px var(--font-sans); color: var(--set-dim); transition: background .14s, color .14s;
 }
 .voteBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.voteBtn:active { background: var(--set-soft-top-hi); color: var(--set-bright); }
 .voteBtnOn, .voteBtnOn:hover { background: var(--set-selected); color: var(--set-bright); box-shadow: inset 0 0 0 1px var(--set-square-on); }
 .voteBtnOn svg { color: var(--ut-gold); }
 .voteCount { font-variant-numeric: tabular-nums; }
 
-/* ── Your tickets ── */
+/* ── Your reports ──
+   A row reads top to bottom: the report's number and where it stands, what it was about, when it last moved. Calm on
+   purpose: the status is a quiet chip (green for Fixed alone), and gold marks one thing, a reply not yet read. */
+.reportsIntro { margin: -4px 0 12px; }
+.reportsIntro .cardLede { margin: 0; }
+/* where a problem on a page is best reported: one quiet line, words only (the page's one action is "Write to us") */
+.reportsHint { margin: 3px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--set-faint); max-width: 64ch; }
 .ticketList { list-style: none; margin: 0 -10px; padding: 0; }
 .ticketList > li + li { border-top: 1px solid var(--set-line); }
 .ticketRow {
@@ -207,29 +237,48 @@
   transition: background .14s;
 }
 .ticketRow:hover { background: var(--set-soft); }
-.ticketTop { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ticketSubject { font-size: 14px; font-weight: 600; color: var(--set-bright); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ticketRowFresh .ticketSubject::before {
-  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%;
-  background: var(--ut-gold); vertical-align: 1px;
+.ticketRow:active { background: var(--set-soft-hi); }
+.ticketTop { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.reportNo { font-size: 12.5px; font-weight: 600; color: var(--set-rest); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The subject is shown as the server gives it (the server shortens a long first line at a word). A long one wraps
+   and stops after two lines with the browser's own ellipsis; nothing is cut in JS. */
+.ticketSubject {
+  font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--set-bright); min-width: 0; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.ticketPreview { font-size: 12.5px; line-height: 1.5; color: var(--set-faint); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.ticketMeta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; color: var(--set-faint); }
+.reportNote { font-size: 12.5px; line-height: 1.5; color: var(--set-faint); overflow-wrap: anywhere; }
+.ticketMeta { font-size: 12px; color: var(--set-faint); }
 .skeleton { height: 58px; margin: 6px 10px; border-radius: 8px; background: var(--set-soft); }
 
+/* the status word, as the server gave it */
 .badge {
-  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 6px;
-  font-size: 11.5px; font-weight: 600; background: var(--set-soft); color: var(--set-text); white-space: nowrap;
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 600; background: var(--set-soft); color: var(--set-dim); white-space: nowrap;
 }
 .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .9; }
-.badgeOpen { color: var(--set-bright); }
-.badgeWorking { color: var(--set-warn); }
+.badgeOurs { color: var(--set-bright); }
 .badgeDone { color: var(--set-good); }
+/* Light: the faint grey reads 4.43:1 on a card and the gain green 4.45:1 on the chip, a hair under 4.5:1. Each takes
+   the next ink up from the tokens (5.8:1 and 5.1:1; 5.3:1 and 4.6:1 on a hovered row). Dark keeps its own
+   (Support.look.test.js works the ratios out from the token files). */
+:global([data-theme='light']) .reportNote,
+:global([data-theme='light']) .reportsHint,
+:global([data-theme='light']) .ticketMeta { color: var(--set-dim); }
+:global([data-theme='light']) .badgeDone { color: var(--success-ink); }
+/* The house dropdown button (the filter above the list, Topic on the form) is drawn for dark boards: near-white words
+   on a faint white wash. On the light theme that all but vanished on a card, so there it takes the page's own ink,
+   wash and ring. Its menu stays the house's dark one. */
+:global([data-theme='light']) .choiceBtn { background: var(--set-soft); color: var(--set-text); --menu-text-dim: var(--set-dim); }
+:global([data-theme='light']) .choiceBtn:hover,
+:global([data-theme='light']) .choiceBtn[aria-expanded='true'] { background: var(--set-soft-hi); }
+:global([data-theme='light']) .choiceBtn:focus-visible { outline-color: var(--set-ring); }
+/* "New reply": the one gold mark on the page */
 .freshTag {
-  flex: none; height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px;
+  flex: none; height: 20px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px;
   font-size: 11.5px; font-weight: 650; color: var(--set-bright); background: var(--set-selected);
   box-shadow: inset 0 0 0 1px var(--set-square-on);
 }
+.freshTag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); }
 .urgentTag {
   flex: none; height: 20px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 6px;
   font-size: 11.5px; font-weight: 600; color: var(--set-bad); background: var(--set-bad-soft);
@@ -246,13 +295,14 @@
 .note_bad { background: var(--set-bad-soft); color: var(--set-bright); box-shadow: inset 3px 0 0 var(--set-bad); }
 .noteBad { margin-top: 6px; font-size: 12px; color: var(--set-bad); }
 
-/* ── Write to support ── */
+/* ── Write to us ── */
 .backLink {
   display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; height: 30px; padding: 0 10px 0 6px;
   border: 0; border-radius: 7px; background: none; cursor: pointer;
   font: 600 12.5px var(--font-sans); color: var(--set-dim); transition: background .14s, color .14s;
 }
 .backLink:hover { background: var(--set-soft); color: var(--set-bright); }
+.backLink:active { background: var(--set-soft-hi); color: var(--set-bright); }
 .form { display: flex; flex-direction: column; gap: 16px; }
 .field { display: flex; flex-direction: column; gap: 7px; align-items: stretch; }
 .field > :global(button) { align-self: flex-start; }
@@ -260,7 +310,7 @@
 .optional { font-weight: 500; color: var(--set-faint); margin-left: 4px; }
 .input, .textarea {
   width: 100%; box-sizing: border-box; padding: 0 12px; outline: none;
-  background: var(--set-well); border: 1px solid var(--set-edge); border-radius: 9px;
+  background: var(--set-well); border: 1px solid var(--set-edge); border-radius: 7px;
   font: 500 14px var(--font-sans); color: var(--set-bright); transition: border-color .14s, box-shadow .14s;
 }
 .input { height: 40px; }
@@ -278,7 +328,7 @@
 .suggest .faqQ { padding: 8px 2px; font-size: 13px; }
 .suggest .faqA { padding-left: 24px; padding-bottom: 10px; }
 
-/* screenshots */
+/* pictures */
 .attachWrap { display: flex; flex-direction: column; gap: 8px; }
 .attachDrop {
   display: flex; align-items: center; gap: 11px; padding: 12px 14px; cursor: pointer;
@@ -286,6 +336,7 @@
   transition: border-color .14s, background .14s;
 }
 .attachDrop:hover, .attachDropActive { border-color: var(--set-square-hover); background: var(--set-soft); }
+.attachDrop:active { border-color: var(--set-square-hover); background: var(--set-soft-hi); }
 .attachText { display: flex; flex-direction: column; gap: 2px; }
 .attachMain { font-size: 13px; font-weight: 600; color: var(--set-text); }
 .attachHint { font-size: 12px; color: var(--set-faint); }
@@ -300,10 +351,19 @@
   position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
   border: 0; border-radius: 6px; cursor: pointer; background: var(--set-panel); color: var(--set-bright);
 }
+.attachRemove:active { background: var(--set-selected); }
+/* Pictures whose message was sent but which did not upload: kept above the reply box, with Try again and Remove. */
+.stuck {
+  display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 9px;
+  background: var(--set-bad-soft); box-shadow: inset 3px 0 0 var(--set-bad);
+}
+.stuckLine { margin: 0; font-size: 13px; line-height: 1.5; color: var(--set-bright); }
+.stuckActions { display: flex; justify-content: flex-start; }
 
 /* ── One conversation ── */
 .threadHead { display: flex; flex-direction: column; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--set-line); }
-.threadSubject { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; color: var(--set-bright); }
+.threadKicker { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin: 0; }
+.threadSubject { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; color: var(--set-bright); overflow-wrap: anywhere; }
 .threadMeta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--set-faint); }
 .resolved {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -311,7 +371,22 @@
   font-size: 13px; color: var(--set-text);
 }
 .messages { list-style: none; margin: 0; padding: 16px 0 4px; display: flex; flex-direction: column; gap: 12px; }
-.msg { max-width: 86%; padding: 11px 14px; border-radius: 12px; }
+/* The list (and the block of pictures that did not upload) takes focus when a control beside it goes away, so focus
+   never falls to the page. A keyboard sees where it went; a tap draws nothing. */
+.messages:focus, .stuck:focus { outline: none; }
+.messages:focus-visible, .stuck:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 9px; }
+/* "New reply" scrolls to a message: it lands clear of the edge (and, on touch, of the app's fixed top bar: below) */
+.msg { max-width: 86%; padding: 11px 14px; border-radius: 12px; scroll-margin-top: 12px; }
+/* "New reply": shown to a member reading further up when a reply arrives. It rides the bottom edge of what is on
+   screen and takes no room of its own, so the conversation does not move when it appears. */
+.jumpWrap { position: sticky; bottom: 14px; z-index: 2; display: flex; justify-content: center; height: 0; pointer-events: none; }
+.jumpBtn {
+  pointer-events: auto; align-self: flex-end; flex: none; display: inline-flex; align-items: center; gap: 7px;
+  height: 32px; padding: 0 14px; border: 1px solid var(--set-outline); border-radius: 7px; cursor: pointer;
+  background: var(--set-raised); box-shadow: var(--set-shadow); font: 600 12.5px var(--font-sans); color: var(--set-bright);
+}
+.jumpBtn::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); }
+.jumpBtn:hover, .jumpBtn:active { background: var(--set-selected); }
 .msgYou { align-self: flex-end; background: var(--set-selected); border-bottom-right-radius: 4px; }
 .msgUs { align-self: flex-start; background: var(--set-raised); border: 1px solid var(--set-edge); border-bottom-left-radius: 4px; }
 .msgMeta { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
@@ -324,6 +399,7 @@
   border: 0; border-radius: 6px; background: none; cursor: pointer; font: 600 12px var(--font-sans); color: var(--set-faint);
 }
 .diagToggle:hover { color: var(--set-bright); background: var(--set-soft); }
+.diagToggle:active { color: var(--set-bright); background: var(--set-soft-hi); }
 .diagCode {
   margin: 6px 0; padding: 10px 12px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   background: var(--set-well); font: 500 11.5px/1.6 var(--font-mono); color: var(--set-dim);
@@ -334,18 +410,10 @@
   border: 1px solid var(--set-edge); border-radius: 8px; background: var(--set-well);
 }
 .msgAttachThumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.msgAttachThumb:hover, .msgAttachThumb:active { border-color: var(--set-outline); }
 .composer { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--set-line); }
 .composer .textarea { min-height: 96px; }
 
-.lightbox {
-  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px;
-  background: rgba(0, 0, 0, .78); cursor: zoom-out;
-}
-.lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: var(--set-shadow-window); cursor: default; }
-.lightboxClose {
-  position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
-  border: 0; border-radius: 10px; cursor: pointer; background: var(--set-panel); color: var(--set-bright);
-}
 
 /* W14-keys: "Skip to Walkthroughs" (Support.jsx). Same recipe as every other skip link
    (NotebookTab.module.css .skipLink): invisible and pointer-transparent until it takes focus,
@@ -376,18 +444,7 @@
 }
 
 /* ── Touch (tablet and phone): one column, answers first; every control at least 44 px ── */
-/* ── Where a conversation stands; closing the loop (2026-12-10) ── */
-.progress { list-style: none; margin: 4px 0 0; padding: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.step { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--set-faint); }
-.step + .step::before { content: ''; width: 18px; height: 1px; background: var(--set-line); margin-right: 2px; }
-.stepDot {
-  display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%;
-  border: 1px solid var(--set-square-ring); color: var(--set-panel);
-}
-.stepDone { color: var(--set-rest); }
-.stepDone .stepDot { background: var(--set-good); border-color: var(--set-good); }
-.stepNow { color: var(--set-bright); }
-.stepNow .stepDot { border-color: var(--ut-gold); box-shadow: inset 0 0 0 3px var(--set-panel), inset 0 0 0 8px var(--ut-gold); }
+/* ── Closing the loop (2026-12-10) ── */
 .receipt { display: flex; align-items: center; gap: 4px; justify-content: flex-end; margin-top: 6px; font-size: 11px; color: var(--set-faint); }
 .solvedAsk {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -395,17 +452,18 @@
 }
 .solvedActions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .rateCard {
-  display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px; border-radius: 9px;
   border: 1px solid var(--set-line); background: var(--set-raised);
 }
 .rateCard .textarea { min-height: 72px; }
 .rateTitle { margin: 0; font: 600 14px var(--font-sans); color: var(--set-bright); }
 .rateRow { display: flex; gap: 6px; flex-wrap: wrap; }
 .rateBtn {
-  min-height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--set-line); background: var(--set-soft);
+  min-height: 32px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--set-line); background: var(--set-soft);
   color: var(--set-text); font: 600 12.5px var(--font-sans); cursor: pointer; transition: background .14s, border-color .14s;
 }
 .rateBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }
+.rateBtn:active { background: var(--set-soft-top-hi); color: var(--set-bright); }
 .rateBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .rateBtnOn { border-color: var(--ut-gold); color: var(--set-bright); background: var(--set-soft-hi); }
 .rateDone {
@@ -421,13 +479,16 @@
   /* the app's own top bar already says "Support" on touch */
   .heading { display: none; }
   .header { align-items: center; margin-bottom: 16px; }
-  .btn, .btnPrimary, .statusPill, .backLink, .btnQuiet, .voteBtn { min-height: var(--tap-min, 44px); }
+  .btn, .btnPrimary, .statusPill, .backLink, .btnQuiet, .voteBtn, .jumpBtn { min-height: var(--tap-min, 44px); }
+  /* a message "New reply" scrolls to lands below the app's fixed top bar, not under it */
+  .msg { scroll-margin-top: calc(var(--mobile-topbar-h, 0px) + env(safe-area-inset-top, 0px) + 12px); }
   .iconBtn, .searchClear, .attachRemove { width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
   .faqQ, .diagToggle { min-height: var(--tap-min, 44px); }
   /* QA L8: the Topic and "Show tickets" dropdown buttons (the house ChoiceMenu, 28px tall) sat under the floor.
      The class rides the menu's own `btnClassName`; min-height wins over its fixed height. */
   .choiceBtn { min-height: var(--tap-min, 44px); }
-  .searchInput, .input { height: var(--tap-min, 44px); font-size: 16px; }
+  /* ".searchSmall .searchInput" too: its 36 px above outranks a bare ".searchInput" here ("Search your reports") */
+  .searchInput, .searchSmall .searchInput, .input { height: var(--tap-min, 44px); font-size: 16px; }
   .textarea { font-size: 16px; }
 }
 
@@ -442,6 +503,10 @@
   .statusPop { left: 0; right: auto; min-width: min(300px, calc(100vw - 28px)); }
 }
 
+/* Less motion: nothing eases and nothing settles. A press still shows, as a plain change of fill. */
 @media (prefers-reduced-motion: reduce) {
-  .btn, .btnPrimary, .ticketRow, .faqQ { transition: none; }
+  .btn, .btnPrimary, .btnQuiet, .iconBtn, .statusPill, .backLink, .ticketRow, .faqQ, .voteBtn, .rateBtn,
+  .attachDrop, .searchInput, .input, .textarea { transition: none; }
+  .btn:active:not(:disabled):not([aria-disabled='true']),
+  .btnPrimary:active:not(:disabled):not([aria-disabled='true']) { transform: none; }
 }

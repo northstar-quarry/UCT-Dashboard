@@ -1168,7 +1168,7 @@ def _et_zone():
 VWAP_MIN_INSTANT = 631152000
 
 
-def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -> List[MaybeNum]:
+def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None, utc_day: bool = False) -> List[MaybeNum]:
     """Session-anchored VWAP, unrounded. Mirrors ``computeVWAP``.
 
     ⭐ H3 (2026-10-02) -- ``price``: the price the ONE session accumulator
@@ -1203,6 +1203,8 @@ def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -
     captured at import: a fixed offset is correct for half the year and silently
     an hour wrong for the other half, which is the same class of defect.
 
+    ``utc_day`` (2026-12-26): a COIN's day begins at 00:00 UTC, as its daily candle does (``computeVWAP``'s ``utcDay``).
+
     A one-entry memo on the UTC hour makes this cheap and is exact rather than an
     approximation — every ``America/New_York`` offset is a whole number of hours
     and every transition lands on a whole UTC hour, so the ET date cannot change
@@ -1235,7 +1237,7 @@ def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -
         if hour == memo_hour:
             day_key = memo_key
         else:
-            day_key = datetime.fromtimestamp(t, zone).strftime("%Y-%m-%d")
+            day_key = str(int(t // 86400)) if utc_day else datetime.fromtimestamp(t, zone).strftime("%Y-%m-%d")
             memo_hour = hour
             memo_key = day_key
         if day_key != current_day:
@@ -1258,9 +1260,9 @@ def compute_vwap_raw(bars: List[dict], price: Optional[List[MaybeNum]] = None) -
     return out
 
 
-def compute_vwap(bars: List[dict]) -> List[MaybeNum]:
+def compute_vwap(bars: List[dict], utc_day: bool = False) -> List[MaybeNum]:
     """DELIVERY wrapper (4dp — price-scale)."""
-    return _round_series(compute_vwap_raw(bars), 4)
+    return _round_series(compute_vwap_raw(bars, utc_day=utc_day), 4)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1727,8 +1729,8 @@ def confirmation_instant(bars: List[dict], tf, holidays=None, early_closes=None,
                          ) -> Optional[float]:
     """WHEN THE NEWEST BAR'S CLOSING UPDATE IS EXPECTED, or ``None``.
 
-    ⭐ 20:00 ET IS MEASURED (2026-12-23: 0 at 19:59:41, 1 at 20:00:17); the early-close
-    day's 17:00 is not. Both come from ``nyse_calendar.EXTENDED_CLOSE_HOUR`` /
+    ⭐ 20:00 ET IS MEASURED (2026-12-23: 0 at 19:59:41, 1 at 20:00:17), and so is an early-close
+    day's bar being confirmed by 17:00 (2026-12-24: 1 at 17:00:35). Both come from ``nyse_calendar.EXTENDED_CLOSE_HOUR`` /
     ``EARLY_EXTENDED_CLOSE_HOUR``.
 
     ⛔ INTRADAY HAS NO SEPARATE CONFIRMATION INSTANT. A 5-minute bar's closing
@@ -2217,7 +2219,7 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
             lch = last_i - 1 if live else last_i
             cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                               for i in range(n)]
-            cols["isnew"] = [1.0 if i < last_i else None for i in range(n)]
+            cols["isnew"] = list(cols["ishistory"])
     elif newest_bar_is_forming is not None:
         forming = bool(newest_bar_is_forming)
         # ⭐ THE EVENING OF A CLOSED DAILY BAR (``barstate-evening-2026-12-23.json``):
@@ -2243,11 +2245,9 @@ def compute_clock(bars: List[dict], tf: Optional[str] = None,
         lch = last_i - 1 if (forming or evening) else last_i
         cols["islastconfirmedhistory"] = [1.0 if (lch >= 0 and i == lch) else 0.0
                                           for i in range(n)]
-        # ⭐⭐ RULING-ISNEW-CLOSED (2026-12-11): a fetched history bar runs once and
-        # that run is its first, so ``isnew`` is 1 there. The NEWEST bar stays BLANK,
-        # closed or forming: the vendor's value there is its own ``ishistory``, which
-        # our inputs cannot tell (RULING-0927, ``closedTable.json::_barstate``).
-        cols["isnew"] = [None if i == last_i else 1.0 for i in range(n)]
+        # ⭐⭐ ENGINE 153: ``isnew`` is the bar's own ``ishistory``, the newest bar's
+        # too (``closedTable.json::_barstate._isnew_ruling``). Mirrors ``computeClock``.
+        cols["isnew"] = list(cols["ishistory"])
 
     # THE UNIT GATE — before any accumulation, so the answer is all-or-nothing.
     # ⭐ A date-keyed DAILY bar passes it as its session's opening instant

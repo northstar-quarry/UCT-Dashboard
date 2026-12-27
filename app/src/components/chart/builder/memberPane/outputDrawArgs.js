@@ -20,10 +20,8 @@
 // `trackprice` leaves the plot as TradingView draws it and misses an addition,
 // which the member is told.
 //
-// ⛔ NOT HERE, ON PURPOSE: `textcolor`, `join` and `force_overlay` on a plot are
-// read by NEITHER lane and named by neither (`runtimeOutputArguments.test.js`
-// pins that, as `unread-both`). Naming them on this lane alone would be a second
-// answer about one script; they are one change for both lanes.
+// `textcolor`, `join` and `force_overlay` are not here: since engine 152 both lanes
+// draw them, from the host translation's record (`pine.js::outputPresentation`).
 //
 // This is a reader of the SOURCE, not of a translation: a script the host lane
 // refuses (and the per-bar lane then draws) has no host note to lean on. It reads

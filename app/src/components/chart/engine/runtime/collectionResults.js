@@ -15,7 +15,7 @@
 const list = (result, family, names) => names.split(' ').map((n) => [`${family}.${n}`, result])
 
 export const COLLECTION_RESULT = Object.freeze(Object.fromEntries([
-  ...list('made', 'array', 'new new_float new_int new_bool new_string new_color new_box new_line new_label new_linefill from'),
+  ...list('made', 'array', 'new new_float new_int new_bool new_string new_color new_box new_line new_label new_linefill new_table from'),
   ['str.split', 'made'],
   ...list('element', 'array', 'get first last shift pop remove'),
   ...list('self', 'array', 'copy concat slice'),

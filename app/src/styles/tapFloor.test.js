@@ -456,10 +456,11 @@ describe('the template library floors every control at 44px at every width', () 
 })
 
 // Wave 11 campaign dry run, D-W11-004: the feedback "?" button (components/FeedbackWidget.jsx, app chrome
-// on every page) measured 40x40 at 820 and 390 px. Its touch-tier size is a fixed `width`/`height` with
-// `!important` (it has to beat the component's inline styles), so the relationship rule above, which reads
-// `min-*: var(--tap-min)`, never saw it. Retest: any campaign persona at 820 or 390 (P01 a.02 shows it).
-const FEEDBACK_CSS = join(SRC, 'components', 'FeedbackWidget.module.css')
+// on every page) measured 40x40 at 820 and 390 px. Its touch-tier size was a fixed `width`/`height` with
+// `!important`, so the relationship rule above, which reads `min-*: var(--tap-min)`, never saw it.
+// Release 2 of Help (2026-12-23): that button is deleted. What a finger presses for help now is a row of the Help
+// menu (components/help/HelpMenu.module.css `.item`), so the same reader holds each row to the floor instead.
+const HELP_MENU_CSS = join(SRC, 'components', 'help', 'HelpMenu.module.css')
 
 /** The last `prop` value for `selector` (alone or as a context selector's target) among the @media bodies that apply at `width`. */
 function lastAt(css, width, selector, prop) {
@@ -476,11 +477,10 @@ function lastAt(css, width, selector, prop) {
 }
 const isFloor = (v) => /^var\(--tap-min(?:,\s*44px)?\)(?:\s*!important)?$/.test(String(v || ''))
 
-describe('D-W11-004: the feedback "?" button is a 44 px finger target on the touch tier', () => {
-  it.each([390, 820])('at %i px its width and height are the --tap-min floor', (w) => {
-    const css = readFileSync(FEEDBACK_CSS, 'utf8')
-    expect(isFloor(lastAt(css, w, '.fab', 'width')), `width at ${w}`).toBe(true)
-    expect(isFloor(lastAt(css, w, '.fab', 'height')), `height at ${w}`).toBe(true)
+describe('D-W11-004: a row of the Help menu is a 44 px finger target on the touch tier', () => {
+  it.each([390, 820])('at %i px its min-height is the --tap-min floor', (w) => {
+    const css = readFileSync(HELP_MENU_CSS, 'utf8')
+    expect(isFloor(lastAt(css, w, '.item', 'min-height')), `min-height at ${w}`).toBe(true)
   })
 
   it('CONTROL: the measured 40 px declaration fails the check', () => {

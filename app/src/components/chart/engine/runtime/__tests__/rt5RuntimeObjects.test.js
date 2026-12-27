@@ -215,10 +215,10 @@ describe('engine 52 — an integer point size in the runtime lane', () => {
     expect(labels).toHaveLength(1)
     expect(labels[0].props.size).toBe(18)
   })
-  it('label size = 13 (no word) is withheld, never drawn at a guessed size', () => {
+  it('⭐ engine 152: label size = 13 (no word) is carried as the number too', () => {
     const { fin } = run(`if barstate.islast${NL}    label.new(bar_index, close, "x", size = 13)${NL}`)
     const labels = ofFamily(fin, 'label')
-    expect(labels.some((l) => l.props.size === 13)).toBe(false)
-    expect(JSON.stringify(fin)).toContain('not one of the sizes the Pine reference equates')
+    expect(labels.map((l) => l.props.size)).toEqual([13])
+    expect(JSON.stringify(fin)).not.toContain('not one of the sizes')
   })
 })
