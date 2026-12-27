@@ -11,7 +11,7 @@
 //   W5 a re-render while held (a new candle from the tail) does not end the hold
 //   X1/X2 (the review's) X3: a regular-hours view of a key that also holds pre- and post-market rows: the store counted as
 //      the view draws it (chartDerived.viewRowsOf); X1 and X3 red on the raw count (each waited the whole hold)
-//   W7 (red first) a wheel during the hold drops it; W8 (control) a click does not
+//   W7 (red first) a wheel during the hold drops it; W9 a drag past 8 px does too; W8 (control) a click does not
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
@@ -385,6 +385,17 @@ describe('an intraday range press reaching past the rows drawn (real StockChart)
     act(() => { fireEvent.wheel(plot, { deltaY: 100 }) })
     await wait(RANGE_WINDOW_HOLD_MS + 400)
     expect(isRange(frame()), 'the held press framed over the member\'s own move').toBe(false)
+  }, 30_000)
+  it('W9 a drag past 8 px during the hold drops it: never framed over the member later', async () => {
+    T.older = new Promise(() => {})
+    await mount()
+    await press()
+    await wait(100)
+    const plot = document.querySelector('[data-guide="chart.plot"]')
+    expect(plot, 'NON-VACUITY: the plot').not.toBeNull()
+    act(() => { fireEvent.pointerDown(plot, { clientX: 100, clientY: 100 }); fireEvent.pointerMove(plot, { clientX: 120, clientY: 100 }); fireEvent.pointerUp(plot) })
+    await wait(RANGE_WINDOW_HOLD_MS + 400)
+    expect(isRange(frame()), 'the held press framed over the member\'s own drag').toBe(false)
   }, 30_000)
   it('W8 (control for W7) a plain click during the hold (under 8 px) does not drop it', async () => {
     T.older = new Promise(() => {})
