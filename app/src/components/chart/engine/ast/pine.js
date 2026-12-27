@@ -17852,7 +17852,8 @@ export class Resolver {
     if (target.chartType) return null
     const { other, code, live } = target
     // ⭐⭐ (2026-12-27) a coin is the run's to read: its bars are placed by when they open and close, not by this chart's dates (`coinRequest.js`)
-    if (target.coin || (target.other && !TICKER_SHAPE.test(target.other))) return null
+    // ⛔ the run's own reader keeps the tree: whatever holds it is lowered bar by bar there (`columnOfTree`), a window over it too
+    if (!this.requestPeriodReads && (target.coin || (target.other && !TICKER_SHAPE.test(target.other)))) return null
     const positional = target.positional
     // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
     // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.

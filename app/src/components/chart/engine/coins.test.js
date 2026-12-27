@@ -72,6 +72,13 @@ describe('what each bar of the chart reads', () => {
     expect(run(ask('"D"', 'time'))[5]).toBe(unix('2026-12-20') * 1000)
     expect(run(ask('"W"', 'time_close'))[5]).toBe(unix('2026-12-21') * 1000)
   })
+  it('an average of it, asked for first and averaged after, is of the bars the chart reads', () => {
+    const src = (e) => `//@version=6\nindicator("a")\np = request.security("COINBASE:BTCUSD", "D", close)\nw = request.security("BTCUSD", "W", close)\nplot(${e})`
+    const plot = (e) => Array.from(computeRuntimeColumns({ id: 'c', meta: { runtimeHistory: 'listing' }, compute: { kind: 'runtime', fn: 'runtime:c', source: src(e), outputs: { p0: 0 } } }, SESSIONS,
+      { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: STOCK, exchangeOf: () => null, secondary: new Map([['BTCUSD', entry(COIN_DAYS)]]) }).p0)
+    expect(plot('ta.sma(p, 3)').slice(2, 6)).toEqual([1214, 1215, 1216, (1216 + 1217 + 1220) / 3])
+    expect(plot('ta.highest(w, 2) - p[1]').slice(5)).toEqual([1220 - 1217, 0, -1, -2])
+  })
   it('its volume is in coins', () => expect(run(ask('"D"', 'volume'))[0]).toBe(10))
   it('a bar still moving reads the coin as far as it has gone', () => {
     expect(run(ask('"D"'), { forming: true }).slice(-2)).toEqual([1222, 1227])

@@ -118,6 +118,15 @@
       "to": "const longName = (venue, ticker) => false",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
       "expectRed": "a pasted script that reads two coins"
+    },
+    {
+      "id": "CN14",
+      "mutant": "an average over a coin's price is asked of the page's columns",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (!this.requestPeriodReads && (target.coin || (target.other && !TICKER_SHAPE.test(target.other)))",
+      "to": "    if (target.coin || (target.other && !TICKER_SHAPE.test(target.other))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/coins.test.js",
+      "expectRed": "an average of it, asked for first"
     }
   ]
 }
