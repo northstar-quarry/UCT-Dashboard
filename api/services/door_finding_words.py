@@ -123,6 +123,42 @@ def past_changes(f: Any) -> str:
     return head[:-len("bars arrive")] + "candles arrive"
 
 
+#: ⭐⭐ (2026-12-22, shortfall themes: long_conversation-D004, the crowded-marks offer read as internal wording;
+#: capability-N073, the off-screen level named a chart setting and never said what it does) THE TWO OFFERS ABOUT THE
+#: LOOK, IN A TRADER'S WORDS. The checks' sentences (`door_self_verify.check_crowded`,
+#: `check_level_view`) are kept as written for the trace; these are what the member reads. Every fact stays: the name,
+#: the counts, the price and the range on screen, and what the member can do.
+#: (2026-12-24, after the master merge) the off-screen level keeps "(low to high), so it is off the chart": that is how
+#: `door_reply_lines` knows the sentence as a finding (`_FINDING_ADVICE_RX`) and drops the check's range (`_VIEW_RANGE`).
+_CROWDED = re.compile(r"^(`[^`]+`) marks (\d[\d,]*) of (\d[\d,]*) bars\b")
+CROWDED_GENERAL = ("it marks many bars in a row; if that looks crowded, ask me to mark only the first bar of each run")
+_OFF_VIEW = re.compile(r"^(`[^`]+`) at (\S+) sits (above|below) the bars in view \((\S+) to (\S+)\), ")
+OFF_VIEW_GENERAL = ("one of its levels is above or below the candles on screen, so it is off the chart until you zoom out")
+#: what the chart setting named in the sentence does (the setting's own description in Chart Settings)
+SCALE_SETTING_SAID = ("turn off \"Scale price chart only\" in Chart Settings, which makes the price scale fit this "
+                      "indicator as well as the candles")
+
+
+def marks_crowded(f: Any) -> str:
+    """"`Pinch` marks 114 of 260 bars, often several in a row; if that looks crowded, ask me to mark only the first bar
+    of each run": the crowded-marks offer without "in runs" and "one mark per occurrence"."""
+    m = _CROWDED.match(getattr(f, "sentence", None) or "") if isinstance(getattr(f, "sentence", None), str) else None
+    if not m:
+        return CROWDED_GENERAL
+    return (f"{m.group(1)} marks {m.group(2)} of {m.group(3)} bars, often several in a row; if that looks crowded, "
+            "ask me to mark only the first bar of each run")
+
+
+def level_off_view(f: Any) -> str:
+    """"`Slow EMA` at 743.1 is above the candles on screen (701.2 to 711.4), so it is off the chart: zoom out, or turn
+    off ...": the off-screen level said plainly, and the chart setting with what it does."""
+    m = _OFF_VIEW.match(getattr(f, "sentence", None) or "") if isinstance(getattr(f, "sentence", None), str) else None
+    if not m:
+        return OFF_VIEW_GENERAL
+    return (f"{m.group(1)} at {m.group(2)} is {m.group(3)} the candles on screen ({m.group(4)} to {m.group(5)}), so it "
+            f"is off the chart: zoom out, or {SCALE_SETTING_SAID}")
+
+
 #: code -> the member's words (`door_self_verify.MEMBER_FACTS`)
 MEMBER_WORDS: Dict[str, Callable[[Any], str]] = {
     "hardcoded-length": hardcoded_length,
@@ -134,6 +170,8 @@ MEMBER_WORDS: Dict[str, Callable[[Any], str]] = {
     "candle-handwritten": lambda f: OWN_CANDLE_RULE_SAID,
     "hardcoded-asked": asked_number,
     "lookahead": past_changes,
+    "marks-crowded": marks_crowded,
+    "level-off-view": level_off_view,
 }
 #: ⛔ what no sentence above may hold (`tests/test_member_words_are_plain.py`): the check's own vocabulary. The rail adds
 #: every finding's code to these, from `door_self_verify.MEMBER_FACTS`

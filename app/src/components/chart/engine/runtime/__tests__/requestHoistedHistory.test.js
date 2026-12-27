@@ -18,7 +18,7 @@
 //   * the PA ZigZag shape SERVES, with TradingView's zigzag over the weekly and monthly bars (look-ahead on and off);
 //   * a pure expression's `[1]` in a request's VALUE serves the requested bars' past;
 //   * a hoisted body's last line `(d * 2)[1]` serves the requested bars' past (not `na`);
-//   * the e78 guard stays the backstop: a DYNAMIC offset over an expression in a hoisted body still refuses by name;
+//   * a DYNAMIC offset over an expression in a hoisted body reads the requested bars (engine 155; it was the e78 guard's);
 //   * a hoisted `var` accumulator and a hoisted slot recurrence still serve, right;
 //   * the same function at the chart's own period (the identity, no region) still serves.
 import { describe, it, expect, beforeEach } from 'vitest'
@@ -157,9 +157,8 @@ describe('⭐ a pure expression\'s past inside a request is the requested bars\'
   })
 })
 
-describe('⛔ the e78 guard stays the backstop for a shape the lowering does not serve', () => {
-  // an offset with no bound the build can see (a `var` set on every bar) keeps its column in the helper's own frame, and the line that
-  // calls the helper is the region's (engine 153 reads the bounded ones there: `requestHelpers.test.js`)
+describe('a distance that changes from bar to bar, in a helper of a requested function', () => {
+  // an offset with no bound the build can see: a `var` set on every bar, in a helper the requested function calls
   const body = [
     'dyn () =>',
     '    var int k = 0',
@@ -174,16 +173,25 @@ describe('⛔ the e78 guard stays the backstop for a shape the lowering does not
     'plot(request.security(syminfo.tickerid, "W", outer()))',
   ].join('\n')
 
-  it('refuses `runtime:request-hoisted-history` by name, with the sentence a member reads', () => {
-    const b = build(body)
-    expect(b.ok).toBe(false)
-    expect(b.refusal.guard).toBe('runtime:request-hoisted-history')
-    expect(b.refusal.message).toMatch(/earlier values/)
-    expect(b.refusal.message).toMatch(/nothing is drawn rather than a wrong value/)
+  // ⭐ ENGINE 155 — read on TradingView (`hist-check-641`): the distance is each requested bar's own, over the requested bars
+  it('`(close > open)[k]` with a `k` a line sets on every bar: every bar is the count over the weeks', () => {
+    const { P, onChart } = periodsOf('W', false)
+    let y = 0
+    const perWeek = P.map((w, j) => {
+      const back = P[j - (w.c > w.o ? 1 : 2)]
+      y += back && back.c > back.o ? 1 : 0
+      return y
+    })
+    expect(new Set(perWeek).size).toBeGreaterThan(10)
+    sameEverywhere(run(body.replace('float y = 0.0', 'var float y = 0.0')), onChart(perWeek), 200)
   })
 
-  it('and the run refuses by the same name', () => {
-    expect(() => run(body)).toThrow(/runtime:request-hoisted-history|earlier values/)
+  it('no requested statement of it reads a column of this chart', () => {
+    const b = build(body)
+    expect(b.ok, b.refusal && b.refusal.message).toBe(true)
+    const req = b.ir.requests[0]
+    expect(req.statements.some((s) => hasKind(s, EXPR.COLUMN))).toBe(false)
+    expect(hasKind(req.value, EXPR.COLUMN)).toBe(false)
   })
 })
 

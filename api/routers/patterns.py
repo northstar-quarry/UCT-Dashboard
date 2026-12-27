@@ -31,6 +31,7 @@ Note: detectors must be imported at module load so they register themselves.
 """
 from __future__ import annotations
 
+import functools
 from typing import Optional
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query
@@ -759,7 +760,20 @@ def get_pattern_catalog(_user: dict = Depends(require_paid)):
     }}
 
 
+def _coin_aware(read):
+    """(2026-12-26) A coin's chart: the pattern layers read its own finished UTC days, and its prices come back in dollars
+    (`services/coin_patterns.py`). A stock's answer is the read's own object."""
+    @functools.wraps(read)
+    def get(sym: str, *args, **kwargs):
+        from api.services import coin_patterns
+        with coin_patterns.chart_of(sym) as coin:
+            out = read(sym, *args, **kwargs)
+        return coin_patterns.answer(sym, out) if coin else out
+    return get
+
+
 @router.get("/{sym}")
+@_coin_aware
 def get_detections(
     sym: str,
     _user: dict = Depends(require_paid),

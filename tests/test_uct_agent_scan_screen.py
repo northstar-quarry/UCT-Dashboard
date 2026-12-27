@@ -220,6 +220,20 @@ def test_mixed_sessions_are_stale_and_no_session_is_a_null_as_of_with_a_note():
     assert as_of is None and stale is False and notes     # absent date is said, never read as old
 
 
+def test_a_few_trailing_rows_are_counted_and_do_not_make_a_current_list_stale():
+    now = dt.datetime(2026, 12, 27, 22, 0, tzinfo=dt.timezone.utc)     # the Sunday after a Friday holiday
+    prov = {"snapshot_date": 20261224, "mixed": True, "oldest_snapshot_date": 20261216, "rows": 195}
+    _, stale, notes = screen._provenance_fields({**prov, "rows_on_snapshot_date": 193}, now)
+    assert stale is False
+    assert "2 of the 195 matched rows do not run through that session (oldest 2026-12-16)." in notes
+    _, stale, notes = screen._provenance_fields({**prov, "rows_on_snapshot_date": 194}, now)
+    assert stale is False and any(n.startswith("1 of the 195 matched rows does not") for n in notes)
+    # more than 1 in 20 off it, or a list that really is behind: still stale
+    _, stale, notes = screen._provenance_fields({**prov, "rows_on_snapshot_date": 185}, now)
+    assert stale is True and any("do not all run through the same session" in n for n in notes)
+    assert screen._provenance_fields({**prov, "snapshot_date": 20261218, "rows_on_snapshot_date": 195}, now)[1] is True
+
+
 def test_rows_the_screener_excludes_for_stopped_bars_are_dropped_in_coverage(on, snap):
     snap.upsert_rows([dict(_ROW, ticker="DEAD", rsi14=99, bars_asof=20260801)])
     out = _read("screen.run", {"spec": RSI_SPEC})

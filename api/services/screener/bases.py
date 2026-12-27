@@ -44,6 +44,7 @@ _NULL = {
     "base_relation_count": None,
     "base_render": None,
     "base_pivot_px": None,
+    "base_pivots": None,
 }
 
 
@@ -232,6 +233,30 @@ def primary_bias(base_matches: Optional[str]) -> Optional[str]:
     return st.bias if st else None
 
 
+def _px_text(p) -> str:
+    return f"{p:.6f}".rstrip("0").rstrip(".")
+
+
+def own_pivots(ctx, keys, known=None) -> str:
+    """Every matched structure's OWN buy point, as ",flat-base:95.37,three-weeks-tight:94.8,". A screen for one
+    pattern shows how far a stock is from THAT pattern's buy point (query.py reads it), where `base_pivot_px`
+    is the leading structure's, which on a Flat Base screen was another pattern's for 14 of 31 stocks
+    (2026-12-27). Wrapped at both ends like `base_matches`; "," = read, and none of them has one."""
+    known = known or {}
+    out = ","
+    for key in dict.fromkeys(keys):
+        s = base_catalog.by_key(key)
+        if s is None or s.pivot is None:
+            continue
+        try:
+            p = known[key] if key in known else s.pivot(ctx)
+        except Exception:  # noqa: BLE001 -- a detector bug must not cost the row
+            p = None
+        if p is not None:
+            out += f"{key}:{_px_text(p)},"
+    return out
+
+
 def classify(bars, bars_full=None) -> dict:
     """Name this symbol's multi-week structure.
 
@@ -274,4 +299,5 @@ def classify(bars, bars_full=None) -> dict:
         "base_relation_count": len(relation_keys),
         "base_render": _render(labels),
         "base_pivot_px": pivot_px,
+        "base_pivots": own_pivots(ctx, matches, {order[0]: pivot_px} if order else None),
     }

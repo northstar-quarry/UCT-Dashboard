@@ -78,7 +78,23 @@ describe('B10: the phone toolbar is one scrolling row', () => {
     expect(rule(TOUCH, '.seal')).toMatch(/min-height:\s*var\(--tap-min, 44px\)/)
     // the saved-view tabs: on every touch width, not the phone only (styles/tapFloor.test.js)
     expect(rule(TOUCH, '.presetTab')).toMatch(/min-height:\s*var\(--tap-min, 44px\)/)
+    expect(TOUCH).toMatch(/\.presetChip, \.presetManageBtn\s*\{\s*min-height:\s*var\(--tap-min, 44px\)/)
     expect(rule(TOUCH, '.presetDel')).toMatch(/min-width:\s*var\(--tap-min, 44px\)/)
+  })
+
+  it('the ready-made screens are one scrolling row on a phone, and the toolbar under them is never squashed', () => {
+    expect(PHONE).toMatch(/\.toolbar \{ flex-shrink: 0; \}/)
+    expect(rule(PHONE, '.presetChips')).toMatch(/flex-wrap:\s*nowrap/)
+    expect(rule(PHONE, '.presetChips')).toMatch(/width:\s*100%;\s*min-width:\s*0/) // else the row is as wide as its chips and Edit is off the screen
+    const list = rule(PHONE, '.presetChipList')
+    expect(list).toMatch(/overflow-x:\s*auto/)
+    expect(list).toMatch(/min-width:\s*0/)
+    expect(PHONE).toMatch(/\.presetChip, \.presetManageWrap \{ flex: 0 0 auto; \}/)
+    // the menu opens inward from the right end, outside the scrolling box that would clip it
+    expect(rule(PHONE, '.presetManageMenu')).toMatch(/right:\s*0/)
+    // above the phone the box is not there: chips and Edit wrap as they did
+    expect(rule(CSS, '.presetChipList')).toMatch(/display:\s*contents/)
+    expect(rule(CSS, '.presetChips')).toMatch(/flex-wrap:\s*wrap/)
   })
 
   it('canonical breakpoints only', () => {

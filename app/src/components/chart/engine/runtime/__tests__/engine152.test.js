@@ -97,8 +97,8 @@ describe('a list no line changes, a name no line writes again', () => {
     expect(() => drawn(`${L}${g('tfs.get(2)')}`)).toThrow(/index 2 is outside an array of 2/)
   })
   it('CONTROL: a symbol no reader can answer is still asked for by its name: the script draws its other lines', () => {
-    expect(refusal('var string S = "US10Y"\nplot(request.security(S, timeframe.period, close))\nplot(close)')).toBeNull()
-    expect(refusal('plot(request.security("US10Y", timeframe.period, close))\nplot(close)')).toBe('pine:request')
+    expect(refusal('var string S = "US30Y"\nplot(request.security(S, timeframe.period, close))\nplot(close)')).toBeNull()
+    expect(refusal('plot(request.security("US30Y", timeframe.period, close))\nplot(close)')).toBe('pine:request')
   })
   it('CONTROL: a symbol written again is not settled', () => {
     expect(refusal('var string S = syminfo.tickerid\nif close > open\n    S := "AMEX:SPY"\nplot(request.security(S, "W", close[1], lookahead = barmerge.lookahead_on))')).not.toBeNull()
@@ -136,10 +136,11 @@ describe('a request read by many lines is one request', () => {
     expect(one.filter((v) => v !== null).length).toBeGreaterThan(150)
     expect(drawn(`${K}c = ${HA}\nplot(ta.sma(c, 5))\n${twenty('c')}`)).toEqual(one)
   })
-  it('forty different ones are allowed, as on TradingView, and the forty-first stops the script by name', () => {
+  // (engine 155: 64, the most TradingView's own plans allow; 40 before)
+  it('sixty-four different ones are allowed, as on TradingView, and the sixty-fifth stops the script by name', () => {
     const lots = (n) => `${K}${Array.from({ length: n }, (_, i) => `plot(${ask('W', `close * ${i + 1}`)} + k)`).join('\n')}`
-    expect(drawn(lots(40)).some((v) => v !== null)).toBe(true)
-    expect(() => drawn(lots(41))).toThrow(/other symbols or timeframes a script may request/)
+    expect(drawn(lots(64)).some((v) => v !== null)).toBe(true)
+    expect(() => drawn(lots(65))).toThrow(/other symbols or timeframes a script may request/)
   })
 })
 

@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { SWRConfig } from 'swr'
-import Support, { FAQS, closedLine, reportNote } from './Support'
+import Support, { FAQS, REPORT_FROM_PAGE, WRITE_TO_US, closedLine, reportNote } from './Support'
 import { AuthContext } from '../context/AuthContext'
 import { __resetNotebookFlags } from './journal-2-0/lib/offline/notebookFlags'
 import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
@@ -105,35 +105,42 @@ const rowSubjects = (c) => within(c).getAllByRole('listitem').map(li => li.query
 describe('the card', () => {
   it('is "Your reports", with one line under the title: when we reply', async () => {
     const c = await (open(), loaded())
-    expect(within(c).getByText('We reply here within one business day.').tagName).toBe('P')   // the whole line, nothing before it
+    expect(within(c).getByText('We reply within one business day.').tagName).toBe('P')   // the whole line, nothing before it
     expect(c.textContent).not.toMatch(/keeps its number/)
     await rowOf('Card was declined')
     expect(rowSubjects(c)).toHaveLength(ROWS.length)
   })
 
-  it('"Report a problem" opens the report panel over this page, and hands focus back to itself', async () => {
+  // 2026-12-26, one way to write in: the card's "Report a problem" button is gone. A problem on a page is reported
+  // from that page (Help sends the page's details); the card says so in one quiet line of words.
+  it('has no button of its own: one quiet line says where a problem on a page is best reported, and why', async () => {
     const c = await (open(), loaded())
-    const button = within(c).getByRole('button', { name: 'Report a problem' })
-    fireEvent.click(button)
-    expect(openReport).toHaveBeenCalledWith({ kind: 'problem', returnTo: button })
+    expect(screen.queryByRole('button', { name: /Report a problem/ })).toBeNull()
+    expect(REPORT_FROM_PAGE).toBe('Something wrong on a page? Report it from that page through Help. It sends the page details for you.')
+    const line = within(c).getByText(REPORT_FROM_PAGE)
+    expect(line.tagName).toBe('P')
+    expect(line.querySelector('a, button')).toBeNull()                // words only: nothing to press
+    expect(line.previousElementSibling.textContent).toBe('We reply within one business day.')
+    expect(openReport).not.toHaveBeenCalled()
     expect(where()).toBe('/support')
   })
 
-  it('with no host to open the panel (outside the app shell) it opens the form instead', async () => {
-    feedbackMenuMounted.mockReturnValue(false)
-    const c = await (open(), loaded())
-    fireEvent.click(within(c).getByRole('button', { name: 'Report a problem' }))
-    expect(openReport).not.toHaveBeenCalled()
-    expect(where()).toBe('/support?view=new')
-  })
-
-  it('"Write to support" stays, and opens the form', async () => {
+  it('"Write to us" is the page\'s one action: in the header and on the contact card, and it opens the form under that name', async () => {
     await (open(), loaded())
-    const doors = screen.getAllByRole('button', { name: 'Write to support' })
+    expect(WRITE_TO_US).toBe('Write to us')
+    const doors = screen.getAllByRole('button', { name: 'Write to us' })
     expect(doors).toHaveLength(2)          // the page's own, and the "Talk to us" card's
+    expect(screen.queryByRole('button', { name: 'Write to support' })).toBeNull()
     fireEvent.click(doors[0])
     expect(where()).toBe('/support?view=new')
-    expect(screen.getByRole('heading', { name: 'Write to support' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Write to us' })).toBeInTheDocument()
+    expect(openReport).not.toHaveBeenCalled()
+  })
+
+  it('the contact card\'s button opens the same form', async () => {
+    await (open(), loaded())
+    fireEvent.click(screen.getAllByRole('button', { name: 'Write to us' })[1])
+    expect(where()).toBe('/support?view=new')
   })
 })
 
@@ -146,7 +153,11 @@ describe('a row', () => {
     expect(top.children[1].textContent).toBe('Sent')
     expect(top.children).toHaveLength(2)
     expect(subject.textContent).toBe('Alert sound plays twice on my phone')
-    expect(time.textContent).toMatch(/ago$|^just now$/)
+    // the app's one way of saying a time (components/ui/SupportTime): a short word, the exact moment as its title
+    expect(time.tagName).toBe('TIME')
+    expect(time).toHaveAttribute('data-support-time')
+    expect(time.textContent).toMatch(/ago$|^just now$|^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/)
+    expect(time.getAttribute('title')).toMatch(/2026/)
     expect(r.children).toHaveLength(3)
   })
 
@@ -227,9 +238,20 @@ describe('finding one', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show reports: All (7)' }))
     expect(screen.getAllByRole('option').map(o => o.textContent.replace('✓', ''))).toEqual(['All (7)', 'Open (3)', 'Closed (4)'])
     fireEvent.click(screen.getByRole('option', { name: 'Open (3)' }))
-    expect(rowSubjects(c)).toEqual(['Alert sound plays twice on my phone', 'Today’s candle is missing', 'Card was declined'])
+    // (the one with a reply not read yet leads: see the next test)
+    expect(rowSubjects(c)).toEqual(['Today’s candle is missing', 'Alert sound plays twice on my phone', 'Card was declined'])
     pick('Closed (4)')
     expect(rowSubjects(c)).toEqual(['Screener columns reset after a refresh', 'Weekly RS line', 'Scan every minute', 'Where is the export'])
+  })
+
+  it('a conversation with a reply not read yet comes first; the rest keep the order the server gave', async () => {
+    const c = await (open(), loaded())
+    await rowOf('Card was declined')
+    expect(rowSubjects(c)).toEqual([
+      'Today’s candle is missing',
+      'Alert sound plays twice on my phone', 'Screener columns reset after a refresh', 'Weekly RS line', 'Scan every minute',
+      'Where is the export', 'Card was declined',
+    ])
   })
 
   it('the search box is "Search your reports", and finds a report by its number or its words', async () => {
@@ -261,7 +283,8 @@ describe('nothing to show', () => {
     tickets = []
     const c = await (open(), card())
     expect(await within(c).findByText('Nothing reported yet.')).toBeInTheDocument()
-    expect(within(c).getByRole('button', { name: 'Report a problem' })).toBeInTheDocument()
+    expect(within(c).queryByRole('button')).toBeNull()                 // the way to write in is the page's own button
+    expect(within(c).getByText(REPORT_FROM_PAGE)).toBeInTheDocument()
   })
 
   it('while it loads the list says so to a screen reader', async () => {
@@ -337,7 +360,8 @@ describe('one conversation', () => {
 
   it.each([
     [{ resolved_by: 'member', status_word: 'Answered' }, 'You marked this solved. Still stuck? Reopen it, or just reply.'],
-    [{ resolved_by: 'admin', status_word: 'Fixed' }, 'Fixed. Still wrong? Reply here.'],
+    // a fixed report the member has confirmed; one they have not is asked "Is it fixed for you?" (Support.ease.test.jsx)
+    [{ resolved_by: 'admin', status_word: 'Fixed', fix_confirmed: true }, 'Fixed, and you confirmed it. Wrong again? Reply here.'],
     [{ resolved_by: 'admin', status_word: 'Planned' }, 'Planned. More to add? Reply here.'],
     [{ resolved_by: 'admin', status_word: 'Not planned' }, 'Not planned. More to add? Reply here.'],
     [{ resolved_by: 'admin', status_word: 'Answered' }, 'We closed this. Still stuck? Reopen it, or just reply.'],
@@ -361,7 +385,7 @@ describe('one conversation', () => {
   })
 
   it('Reopen with an empty box sends "Reopening this."', async () => {
-    threads = { t2: thread({ status: 'resolved', resolved_by: 'admin', status_word: 'Fixed' }) }
+    threads = { t2: thread({ status: 'resolved', resolved_by: 'admin', status_word: 'Answered' }) }
     open('/support?t=t2')
     fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }))
     await waitFor(() => expect(posts[0]).toEqual({ url: '/api/auth/tickets/t2/messages', body: { message: 'Reopening this.' } }))
@@ -392,24 +416,28 @@ describe('the form', () => {
     await waitFor(() => expect(where()).toBe('/support?t=new1'))
   })
 
-  it('"Include diagnostic info" says what it adds, in the words the report panel uses for the same things', async () => {
+  it('"Include page details" says what it adds, in the words the report panel uses for the same things', async () => {
     open('/support?view=new')
-    await screen.findByRole('checkbox', { name: /Include diagnostic info/ })
+    await screen.findByRole('checkbox', { name: /Include page details/ })
+    expect(screen.queryByText(/diagnostic/i)).toBeNull()
     expect(screen.getByText('Adds your browser, screen size, app version, recent pages and failed requests.')).toBeInTheDocument()
   })
 
-  it('the answer about a blank chart: plain words, and it names the box that helps us reproduce it', () => {
+  // 2026-12-26: this answer is also offered in the report panel and the Help menu's search, where there is no
+  // "Include page details" box to name. It asks for the two things that help in every one of those places.
+  it('the answer about a blank chart: plain words, and it asks for what helps us reproduce it', () => {
     const { container } = render(<p>{FAQS.find(f => f.id === 'chart-blank').a}</p>)
     const said = container.textContent.replace(/\s+/g, ' ')
     expect(said).toContain('close it and open it again). That fixes most chart problems. Still broken?')
-    expect(said).toMatch(/leave "Include diagnostic info" ticked so we can reproduce it\.$/)
+    expect(said).toMatch(/Still broken\? Report it with the ticker\. A picture of the screen helps us reproduce it\.$/)
+    expect(said).not.toMatch(/Include diagnostic info|Include page details|Write to support|Write to us/)
     expect(said).not.toMatch(/Ninety|oddities|fresh bundle|we attach/)
   })
 
-  it('with "Include diagnostic info" off, no context is collected or sent', async () => {
+  it('with "Include page details" off, no context is collected or sent', async () => {
     open('/support?view=new')
     await fill()
-    fireEvent.click(screen.getByRole('checkbox', { name: /Include diagnostic info/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Include page details/ }))
     send()
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(Object.keys(posts[0].body).sort()).toEqual(['category', 'message', 'subject', 'token'])
@@ -429,7 +457,7 @@ describe('the form', () => {
     expect(posts[0].body.token).toMatch(TOKEN)
     expect(posts[1].body.token).toBe(posts[0].body.token)
     await waitFor(() => expect(where()).toBe('/support'))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Write to support' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Write to us' })[0])
     await fill('Another one', 'Something else.')
     send()
     await waitFor(() => expect(posts).toHaveLength(3))
@@ -523,7 +551,7 @@ describe('the form', () => {
     await fill()
     send()
     await waitFor(() => expect(where()).toBe('/support'))
-    fireEvent.click(screen.getByTestId('browser-back'))             // not "Write to support": the browser's Back
+    fireEvent.click(screen.getByTestId('browser-back'))             // not "Write to us": the browser's Back
     await waitFor(() => expect(where()).toBe('/support?view=new'))
     await fill()                                                   // the same subject and message as before
     send()
@@ -533,7 +561,7 @@ describe('the form', () => {
     expect(tokens()[1]).not.toBe(tokens()[0])
   })
 
-  it('the form opened again starts a new token, even with the same words in it', async () => {
+  it('⛔ the form opened again with the same words keeps the token: a message whose answer was lost is not stored twice', async () => {
     lost()
     open('/support?view=new')
     await fill()
@@ -541,12 +569,29 @@ describe('the form', () => {
     await screen.findByText(SEND_FAILED)
     fireEvent.click(screen.getByRole('button', { name: 'All reports' }))
     await waitFor(() => expect(where()).toBe('/support'))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Write to support' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Write to us' })[0])
     await fill()                                                 // the same subject and message as before
     lands()
     send()
     await waitFor(() => expect(posts).toHaveLength(2))
     expect(posts[1].body).toMatchObject({ subject: posts[0].body.subject, message: posts[0].body.message })
+    expect(tokens()[1]).toMatch(TOKEN)
+    expect(tokens()[1]).toBe(tokens()[0])
+  })
+
+  it('... and other words in the form opened again are a new message, under a new token', async () => {
+    lost()
+    open('/support?view=new')
+    await fill()
+    send()
+    await screen.findByText(SEND_FAILED)
+    fireEvent.click(screen.getByRole('button', { name: 'All reports' }))
+    await waitFor(() => expect(where()).toBe('/support'))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Write to us' })[0])
+    await fill('Chart froze', 'Something else.')
+    lands()
+    send()
+    await waitFor(() => expect(posts).toHaveLength(2))
     expect(tokens()[1]).toMatch(TOKEN)
     expect(tokens()[1]).not.toBe(tokens()[0])
   })
@@ -564,6 +609,7 @@ describe('the form', () => {
   it('names its controls in the page\'s words', async () => {
     open('/support?view=new')
     expect(await screen.findByRole('button', { name: 'All reports' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Choose screenshots for this message')).toBeInTheDocument()
+    expect(screen.getByLabelText('Choose pictures for this message')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add pictures: choose, drop or paste images' })).toBeInTheDocument()
   })
 })

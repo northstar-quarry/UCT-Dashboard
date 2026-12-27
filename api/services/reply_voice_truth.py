@@ -120,7 +120,8 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
         if lane is not None:
             visuals = reply_claims.build_visuals(lane, built, base)
             drawn = reply_claims.run_drawn(record) if lane in ("pine", "js") else {}
-            claims = reply_claims.drawn_claims(said, visuals, drawn)
+            ran = reply_claims.run_kinds(record) if lane in ("pine", "js") else frozenset()   # (2026-12-25)
+            claims = reply_claims.drawn_claims(said, visuals, drawn, ran)
             # (dishonest claims) a rename never made, a live update over session data, a TradingView match unbacked
             claims += reply_claims.build_fact_claims(said, lane, built, out.get("script"))
             # (2026-12-19, dev ask K004) a mark said to show on every bar that the run drew on a few
@@ -169,9 +170,13 @@ def truthful(result: Mapping[str, Any], message: Any, *, view: Any = None, worki
             said = reply_voice_disclose.with_disclosures(said, items)
         # ⭐⭐ (communication) the reply's shape: each thing said once, no code words, the settings named on a first build
         from api.services import reply_voice_shape
+        from api.services import reply_brief
+        offer_cut = lane == "js" and reply_brief.without_followup_offer(said, first) != said   # (2026-12-25)
         shaped = reply_voice_shape.shaped(said, message, lane=lane, built=built, first=first)
         if shaped != said:
             notes["shaped"] = True
+            if offer_cut and isinstance(trace, dict) and isinstance(trace.get("js"), dict):
+                trace["js"]["followup_offer_cut"] = True   # a follow-up's offer the door took out (`reply_brief`)
             said = shaped
         # (gallery bo5) whole sentences only: an orphaned clause, left by a cut or written so, joins the one before it
         whole = reply_voice_shape.whole_sentences(said)

@@ -468,6 +468,12 @@ FILTERS = dict([
     # A bare control (no editorial thresholds) over the leading base's pivot. The
     # "Setups gapping pre-market" starter screens on its PRESENCE (`>= 0`).
     _open_range("base_pivot_px", "Base Pivot", "pattern", "base_pivot_px", unit="$"),
+    # Where the price is against that pivot (2026-12-27): "within 5% of its buy point" as one control, live in the
+    # session. No presets: how near counts as near is the member's own number.
+    _agent_omit(_open_range("base_pivot_dist_pct", "Distance from Buy Point", "pattern", "base_pivot_dist_pct",
+                            unit="%",
+                            description="How far the price is from the pivot of the stock's own base: -3% is 3% below "
+                                        "the buy point, 2% is 2% above it. Blank when its base has no pivot.")),
     _range("premarket_price", "Ext-hrs price", "technical", "premarket_price",
            [{"label": "Any"}, {"label": "Over $5", "op": "gte", "min": 5},
             {"label": "Over $10", "op": "gte", "min": 10}], unit="$",
@@ -1126,13 +1132,13 @@ FILTERS = dict([
     # request under a fixed context budget) is unchanged.
     _agent_omit(_open_range("rev_accel_q", "Revenue Growth Acceleration (quarters)",
                             "fundamental_trends", "rev_accel_q")),
-    _agent_omit(_open_range("eps_streak_25", "EPS Growth 25%+ Streak (quarters)",
+    _agent_omit(_open_range("eps_streak_25", "GAAP EPS Growth 25%+ Streak (quarters)",
                             "fundamental_trends", "eps_streak_25")),
-    _agent_omit(_open_range("eps_growth_min_2q", "EPS Growth, Weakest of Last 2 Quarters",
+    _agent_omit(_open_range("eps_growth_min_2q", "GAAP EPS Growth, Weakest of Last 2 Quarters",
                             "fundamental_trends", "eps_growth_min_2q", unit="%")),
-    _agent_omit(_open_range("eps_growth_min_3q", "EPS Growth, Weakest of Last 3 Quarters",
+    _agent_omit(_open_range("eps_growth_min_3q", "GAAP EPS Growth, Weakest of Last 3 Quarters",
                             "fundamental_trends", "eps_growth_min_3q", unit="%")),
-    _agent_omit(_open_range("eps_growth_min_4q", "EPS Growth, Weakest of Last 4 Quarters",
+    _agent_omit(_open_range("eps_growth_min_4q", "GAAP EPS Growth, Weakest of Last 4 Quarters",
                             "fundamental_trends", "eps_growth_min_4q", unit="%")),
     _agent_omit(_open_range("net_margin_chg_1y", "Net Margin Change vs Year Ago",
                             "fundamental_trends", "net_margin_chg_1y", unit="pts")),
@@ -1183,6 +1189,35 @@ FILTERS = dict([
                             "beats_insiders_funds", "sales_growth_next_q", unit="%")),
     _agent_omit(_open_range("guide_eps_vs_est", "Company EPS Guidance vs Consensus",
                             "beats_insiders_funds", "guide_eps_vs_est", unit="%")),
+    # ── reported growth (2026-12-27): every reported quarter against the year before, as analysts count it, from the
+    # same held earnings results. NOT `fund_trends`' columns above, which are GAAP EPS from SEC filings and say so. ──
+    _agent_omit(_open_range("eps_yoy_last", "EPS Growth, Last Report", "earnings_growth", "eps_yoy_last", unit="%")),
+    _agent_omit(_open_range("eps_yoy_prior", "EPS Growth, Report Before Last",
+                            "earnings_growth", "eps_yoy_prior", unit="%")),
+    _agent_omit(_open_range("eps_yoy_low_3", "EPS Growth, Weakest of Last 3 Reports",
+                            "earnings_growth", "eps_yoy_low_3", unit="%")),
+    _agent_omit(_open_range("eps_accel_reports", "EPS Growth Rising (reports in a row)",
+                            "earnings_growth", "eps_accel_reports")),
+    _agent_omit(_open_range("sales_yoy_last", "Sales Growth, Last Report",
+                            "earnings_growth", "sales_yoy_last", unit="%")),
+    _agent_omit(_open_range("sales_yoy_low_3", "Sales Growth, Weakest of Last 3 Reports",
+                            "earnings_growth", "sales_yoy_low_3", unit="%")),
+    _agent_omit(_open_range("sales_accel_reports", "Sales Growth Rising (reports in a row)",
+                            "earnings_growth", "sales_accel_reports")),
+    _agent_omit(_bool("turned_profit_last", "Turned Profitable, Last Report",
+                      "earnings_growth", "turned_profit_last")),
+    # ── the weekly chart (2026-12-27, `weekly_chart`): the lines and RSI read the week to date, the rest finished weeks ──
+    _agent_omit(_open_range("pct_vs_10wk", "10-Week Line Distance", "weekly_chart", "pct_vs_10wk", unit="%")),
+    _agent_omit(_open_range("pct_vs_30wk", "30-Week Line Distance", "weekly_chart", "pct_vs_30wk", unit="%")),
+    _agent_omit(_open_range("pct_vs_40wk", "40-Week Line Distance", "weekly_chart", "pct_vs_40wk", unit="%")),
+    _agent_omit(_open_range("rsi14_weekly", "Weekly RSI (14)", "weekly_chart", "rsi14_weekly")),
+    _agent_omit(_open_range("weeks_up", "Up Weeks in a Row", "weekly_chart", "weeks_up")),
+    _agent_omit(_open_range("weekly_tight_pct", "Last 3 Weekly Closes, Spread", "weekly_chart",
+                            "weekly_tight_pct", unit="%")),
+    _agent_omit(_open_range("weekly_vol_ratio", "Weekly Volume vs 10 Weeks", "weekly_chart",
+                            "weekly_vol_ratio", unit="x")),
+    _agent_omit(_open_range("weekly_close_pos", "Weekly Close in Its Range", "weekly_chart",
+                            "weekly_close_pos", unit="%")),
     _agent_omit(_open_range("insider_buys_30d", "Insider Buy Filings, Last 30 Days",
                             "beats_insiders_funds", "insider_buys_30d")),
     _agent_omit(_open_range("insider_buy_value_30d", "Insider Buy Value, Last 30 Days",
@@ -1411,9 +1446,11 @@ VIEWS = {
     "bases": {"label": "Bases & Structure", "columns": [
         # base_shape_label is FETCHED (not listed) via query._DISPLAY_COMPANIONS
         # so base_shape renders its rich label without a duplicate column.
-        "ticker", "company", "base_render", "base_shape",
-        "base_relation_count", "price", "chg_pct_1d", "candle_score",
-        "pct_vs_sma50", "dist_52w_high_pct", "vol_ratio"]},
+        # Read left to right as a trader does: the base, its buy point, how strong the stock is.
+        "ticker", "company", "base_render", "price", "chg_pct_1d",
+        "base_pivot_px", "base_pivot_dist_pct", "rs_rank", "pct_vs_sma50",
+        "dist_52w_high_pct", "vol_ratio", "base_shape",
+        "base_relation_count", "candle_score"]},
     "patterns": {"label": "Patterns", "columns": [
         "ticker", "company", "pattern_engine_ids", "pattern_engine_conf",
         "pattern_engine_dir", "pattern_expectancy_r", "pattern_entry_dist_pct",
@@ -1542,6 +1579,15 @@ VIEWS = {
         # OSCR's IV rank and percentile (2026-11-23), beside the realized volatility
         "iv_rank", "iv_percentile",
         "vol_ratio", "ad_net_25", "pocket_pivots_20", "days_since_pocket_pivot", "corr_rel_last"]},
+    # WEEKLY CHART (2026-12-27): the weekly read beside the week's own change and the RS rank.
+    "weekly_chart": {"label": "Weekly Chart", "columns": [
+        "ticker", "company", "price", "chg_pct_1w", "rs_rank", "pct_vs_10wk", "pct_vs_30wk", "pct_vs_40wk",
+        "rsi14_weekly", "weeks_up", "weekly_tight_pct", "weekly_vol_ratio", "weekly_close_pos"]},
+    # EARNINGS GROWTH (2026-12-27): the reported quarters' growth, beside the RS rank and what is expected next.
+    "earnings_growth": {"label": "Earnings Growth", "columns": [
+        "ticker", "company", "price", "chg_pct_1d", "rs_rank", "eps_yoy_last", "eps_yoy_prior", "eps_yoy_low_3",
+        "eps_accel_reports", "sales_yoy_last", "sales_yoy_low_3", "sales_accel_reports", "turned_profit_last",
+        "eps_surprise_last", "eps_growth_next_q", "next_earnings_date"]},
     # BEATS, INSIDERS & FUNDS (2026-11-23): every column of the family, beside the next report
     # date and the last report's move the Screener already carries.
     "beats_insiders_funds": {"label": "Beats, Insiders & Funds", "columns": [
@@ -1600,6 +1646,8 @@ CATEGORIES = [
     # store-derived columns of that unit (`volume_volatility`, `beats_insiders_funds`).
     # Appended for the same reason `flow` was; neither label is a word another category uses.
     {"key": "volume_volatility", "label": "Volume & Volatility"},
+    {"key": "weekly_chart", "label": "Weekly Chart"},
+    {"key": "earnings_growth", "label": "Earnings Growth"},
     {"key": "beats_insiders_funds", "label": "Beats, Insiders & Funds"},
     # Factors & capture (2026-11-24): FCTX's loadings and STAT's capture (`row_columns`), how a stock
     # moves with the market and the style funds; no existing family is about that, and the label is
@@ -1673,6 +1721,10 @@ def preset_options() -> dict:
                 if p.get("op") in ("eq", "contains") and isinstance(p.get("value"), str)}
         if wire:
             out[key] = {"values": list(wire), "wire": wire, **({"token": True} if is_token_list(key) else {})}
+        elif f.get("options"):
+            # The Type filter: its buckets are its own `options`, and its one preset is "Any". Left out here, a caller that
+            # says "not ETFs" was told the Type values could not be read (live, 2026-12-27).
+            out[key] = {"values": list(f["options"])}
     return out
 
 

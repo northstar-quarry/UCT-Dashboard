@@ -32,7 +32,8 @@ export function chipLabel(def, spec) {
   const pfx = isMoney ? '$' : ''
   const n = v => `${pfx}${v}${unit}`
   switch (spec.op) {
-    case 'between': return `${def.label}: ${n(spec.min)}–${n(spec.max)}`
+    // "-5%–0%" reads as three dashes: with a negative end the two are joined by a word
+    case 'between': return `${def.label}: ${n(spec.min)}${spec.min < 0 || spec.max < 0 ? ' to ' : '–'}${n(spec.max)}`
     case 'gte': return `${def.label}: ≥ ${n(spec.min)}`
     case 'lte': return `${def.label}: ≤ ${n(spec.max)}`
     // ⚠️ STRICT, and the chip must say so. `gt`/`lt` reach here only from the

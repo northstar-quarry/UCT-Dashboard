@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { arrange, boardFrom, boardSaid, listsOf, ontoBoard, share, wholeBoard, widgetsLeft } from '../boardPlan'
 import { onNamed } from '../createPlan'
 import { COLS, ROWS, cleanWidgets, overlaps } from '../boardModel'
-import { COMPARE, GROUPS, HEAT, MENU_TYPES, NUMBERS, PHONE_TYPES, RESULTS, SCREENS, TYPES, WHY } from '../widgetTypes'
+import { COMPARE, CONTRACT, CONTRACTS, GROUPS, HEAT, MENU_TYPES, NUMBERS, PHONE_TYPES, RESULTS, SCREENS, TYPES, VOLUME, WHY } from '../widgetTypes'
 
 const on = (widget, more = {}) => ({ widget, fields: [], measures: [], past_days: 0, changes: false, of_list: 1, ...more })
 const SPEC = { filters: [{ key: 'industry', op: 'in', values: ['Biotechnology'] }], logic: null, sort: { key: 'rs_rank', dir: 'desc' }, rank: null }
@@ -103,6 +103,22 @@ describe('the plan as a board', () => {
   test('two screens compared on it are the two lists of the board', () => {
     const b = boardFrom(wholeBoard(plan([on(COMPARE)], { more: [{ kind: 'screen', name: 'Tech', spec: TECH, rules: [] }] }), null), 'x', has)
     expect(at(b, COMPARE).opts.with).toMatchObject({ name: 'Tech', spec: { filters: TECH.filters } })
+  })
+  test('about options: the first of their lists is the tall column at the left, a stock that was named is on a colour of its own', () => {
+    const p = plan([on(VOLUME, { options: { floor: 10000 } }), on('chart'), on(CONTRACTS, { stock: 'NVDA', options: { of: 'stock', set: 'near_the_money', junk: 1 } }), on(CONTRACT, { stock: 'NVDA' })], { spec: undefined })
+    const whole = wholeBoard(p, null)
+    expect(whole.board.map(w => w.widget)).toEqual([VOLUME, 'chart', CONTRACTS, CONTRACT]) // no Results widget: nothing on it reads a list
+    const b = boardFrom(whole, 'NVDA options', has), color = at(b, CONTRACTS).color
+    expect(box(at(b, VOLUME))).toEqual([0, 0, 9, ROWS])
+    expect([at(b, VOLUME).opts, at(b, CONTRACTS).opts]).toEqual([{ floor: 10000 }, { of: 'stock', set: 'near_the_money' }])
+    expect(at(b, CONTRACT).color).toBe(color)
+    expect(at(b, VOLUME).color).not.toBe(color)
+    expect(b.stocks).toEqual({ [color]: 'NVDA' })
+    expect(cleanWidgets(b.widgets.map((w, i) => ({ ...w, id: `w-${i}` })), TYPES).map(box)).toEqual(b.widgets.map(box))
+  })
+  test('options of the stocks on a list bring that list', () => {
+    const p = wholeBoard(plan([on(CONTRACTS, { options: { of: 'list' } }), on('chart')]), null)
+    expect(p.board.map(w => w.widget)).toEqual([RESULTS, CONTRACTS, 'chart'])
   })
   test('about the open list, it takes that list, under its name', () => {
     const open = { name: 'My leaders', spec: { ...TECH, view: 'x' }, item: null }

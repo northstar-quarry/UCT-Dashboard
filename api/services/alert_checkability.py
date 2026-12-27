@@ -6,8 +6,10 @@ every check, because no price ever arrived for it (`watchlist_alert_service.chec
 price_data`). An indicator alert on the same names waited for bars nothing would ever store.
 
 THE TWO LANES read different things, so each is asked about its own:
-  PRICE   `price_alert_evaluator` and the page check: a price from the stocks snapshot, or UCT's own breadth value.
+  PRICE   `price_alert_evaluator` and the page check: a price from the stocks snapshot, or UCT's own breadth value. A coin
+          (2026-12-26): its own live price, looked at day and night (`price_alert_evaluator.run_coin_cycle`).
   BARS    `indicator_alert_evaluator`: bars in `bars_sqlite` under the symbol as written, kept by `alert_bars_freshness`.
+          A coin (2026-12-26): the candles its own chart draws (`crypto_bars.held_candles`).
 
 WHICH SOURCE a symbol has is `routers.bars.serve_family`, the route's own table. ⛔ Never a second list of symbols here.
 
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -40,7 +43,6 @@ ALTERNATIVES = {
     "RUT": ("IWM", "the ETF that follows the Russell 2000"), "^RUT": ("IWM", "the ETF that follows the Russell 2000"),
     "DJX": ("DIA", "the ETF that follows the Dow"), "^DJI": ("DIA", "the ETF that follows the Dow"),
     "VIX": ("VIXY", "an ETF of VIX futures, which moves with the VIX but is not the same number"),
-    "BTCUSD": ("IBIT", "an ETF that holds Bitcoin"), "ETHUSD": ("ETHA", "an ETF that holds Ether"),
 }
 
 #: What each family is called in a sentence. A family not named here is "this kind of symbol": never silence.
@@ -109,9 +111,56 @@ def _unsupported(sym: str, fam: str, name: str, lane: str) -> Verdict:
     why = f"UCT has no live price for {what}" if lane == PRICE else f"UCT keeps no bars for alerts on {what}"
     alt = ALTERNATIVES.get(name)
     text = f"This alert can't be checked: {why} ({sym})."
+    if fam == "crypto" and _coins_served():
+        text += f" Use {name} instead." if name and name != sym else " You can set a price alert on it."
     if alt:
         text += f" You can set it on {alt[0]} instead, {alt[1]}, at a level that fits {alt[0]}."
     return Verdict(UNSUPPORTED, text, alt[0] if alt else None)
+
+
+def _coins_served() -> bool:
+    from api import crypto_bars
+    return crypto_bars.serving()
+
+
+def _coin(sym: str) -> Verdict:
+    """A coin's PRICE answer at the door: it is checked, and it has a price that is current."""
+    from api import crypto_bars
+    from api.services import price_alert_evaluator as ev
+    if not ev.enabled():                                  # (the page check never sees a coin)
+        return Verdict(UNKNOWN, f"Alerts on coins aren't being checked right now, so the alert on {sym} was not saved. Try again later.")
+    q = crypto_bars.quote(sym)
+    if ev.coin_row(sym, q):
+        return Verdict(OK)
+    if q.get("price") and q.get("old"):
+        # quiet for an hour or more: its next trade is checked the moment it lands, unless the coin has stopped altogether
+        if time.time() - float(q.get("as_of") or 0) <= 86400:
+            return Verdict(OK)
+        return Verdict(UNSUPPORTED, f"This alert can't be checked: {sym} has not traded in the last day.")
+    return Verdict(UNKNOWN, f"We couldn't confirm a live price for {sym} just now, so the alert was not saved. Try again in a "
+                            "minute.")
+
+
+#: a coin whose newest candle ended longer ago than this has stopped trading (FMP's own bars run minutes behind)
+_COIN_QUIET_S = 3 * 86400
+
+
+def _coin_tfs() -> tuple:
+    from api import crypto_bars
+    return crypto_bars.SERVED_TFS
+
+
+def _coin_candles(sym: str, tf: str) -> Verdict:
+    """A coin's BARS answer at the door: its candles are held (or, the first time anybody asks, on their way)."""
+    from api import crypto_bars
+    from api.services import indicator_alert_evaluator as ev
+    rows = crypto_bars.held_candles(sym, tf, 2)
+    if rows:
+        ended = ev.bar_close_epoch(rows[-1]["t"], tf, sym)
+        if ended is not None and time.time() - ended > _COIN_QUIET_S:
+            return Verdict(UNSUPPORTED, f"This alert can't be checked: {sym} has not traded in the last days.")
+        return Verdict(OK)
+    return Verdict(UNKNOWN, f"UCT is still loading {sym}'s candles, so the alert was not saved. Try again in a minute.")
 
 
 def _known_verdict(sym: str, lane: str, tf: Optional[str] = None) -> tuple:
@@ -136,6 +185,8 @@ def _known_verdict(sym: str, lane: str, tf: Optional[str] = None) -> tuple:
         from api.services import breadth_symbols
         if sym in breadth_symbols.SYMBOLS:
             return Verdict(OK), fam
+    if fam == "crypto" and sym == name and _coins_served() and (lane == PRICE or str(tf or "D") in _coin_tfs()):
+        return Verdict(OK), fam
     return _unsupported(sym, fam, name, lane), fam
 
 
@@ -170,6 +221,8 @@ def check(sym, lane: str, tf: Optional[str] = None) -> Verdict:
     try:
         known, _fam = _known_verdict(s, lane, tf)
         if known is not None:
+            if known.ok and _fam == "crypto":
+                return _coin(s) if lane == PRICE else _coin_candles(s, str(tf or "D"))
             if known.ok and lane == PRICE and _breadth_row(s) is None:
                 return Verdict(UNKNOWN, f"UCT has no current value for {s} right now, so the alert was not saved. Try again "
                                         "in a few minutes.")

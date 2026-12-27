@@ -104,7 +104,7 @@
    "id": "HV12",
    "mutant": "written text has no method",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "          || prev.kind === 'string' || (prev",
+   "from": "          || prev.kind === 'string' || prev.kind === 'colour' || (prev",
    "to": "          || (prev",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/handedValues.test.js",
    "expectRed": "written text"

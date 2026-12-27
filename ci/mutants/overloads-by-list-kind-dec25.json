@@ -69,8 +69,8 @@
       "id": "OK-8",
       "mutant": "a number of arguments says nothing beside a built-in",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "ownMethodsBesideBuiltins(withoutFixedVars(withLiteralReceivers(withSplitLines(stmts))), listMemberTakes)",
-      "to": "withoutFixedVars(withLiteralReceivers(withSplitLines(stmts)))",
+      "from": "ownMethodsBesideBuiltins(withoutFixedVars(withLiteralReceivers(withBlockWrites(withSplitLines(stmts)))), listMemberTakes)",
+      "to": "withoutFixedVars(withLiteralReceivers(withBlockWrites(withSplitLines(stmts))))",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
       "expectRed": "hist-check-614"
     },
@@ -78,8 +78,8 @@
       "id": "OK-9",
       "mutant": "a `var` that is a literal is kept from bar to bar",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "withoutFixedVars(withLiteralReceivers(withSplitLines(stmts)))",
-      "to": "withLiteralReceivers(withSplitLines(stmts))",
+      "from": "withoutFixedVars(withLiteralReceivers(withBlockWrites(withSplitLines(stmts))))",
+      "to": "withLiteralReceivers(withBlockWrites(withSplitLines(stmts)))",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/overloadsByListKind.test.js",
       "expectRed": "is that literal"
     },
@@ -177,8 +177,8 @@
       "id": "HN-4",
       "mutant": "a symbol kept in a `var` is written out where no reader answers it",
       "file": "app/src/components/chart/engine/ast/pineFixedVars.js",
-      "from": "/(^|\\.)security(_lower_tf)?$/.test(String(h[i - 2].value))) written.add(t.value)",
-      "to": "false) written.add(t.value)",
+      "from": "/(^|\\.)security(_lower_tf)?$/.test(String(h[i - 2].value))) asked.add(t.value)",
+      "to": "false) asked.add(t.value)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
       "expectRed": "a symbol no reader can answer"
     }

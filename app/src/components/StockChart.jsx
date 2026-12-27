@@ -34,6 +34,7 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // to freeze an error card or a loading skeleton as the snapshot. Inert on every
 // other surface — it is a data attribute nothing styles.
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
+import ReportThis from './ReportThis'
 import { touchTodayPack } from '../lib/todayPackClient'
 import useSWR from 'swr'
 import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
@@ -2073,7 +2074,7 @@ import {
 } from './chart/engine/displayTarget'
 import { parsePaneOfTarget, parseSource, sourceInputsOf, symbolsNeeded } from './chart/engine/sourceRef'
 import { readsVendorPrefix, setIndexHistoryNote } from './chart/engine/indexHistoryNotice'
-import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
+import { chromePlan, lookbackTight, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
@@ -2127,7 +2128,7 @@ import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepL
 // so the rows a member is about to reach are derived in idle time and found on the switch.
 import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { readoutIsUp } from './chart/readoutIsUp'
-import { isPairShaped } from '../lib/cryptoPairs'
+import { COINGECKO_CREDIT, isPairShaped, useCryptoPair } from '../lib/cryptoPairs'
 import { COIN_LOGO_VERSION, looksLikeCoin } from '../lib/logoVersion'
 import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
@@ -4299,7 +4300,7 @@ function StockChartBody({
   // candles, on an invisible scale, at reduced opacity. See engine/volumePresentation.js.
   volumePaneByDefault = false,
   breadthSeries = false,      // a breadth pseudo-ticker / market-indicator series (ChartPane): no today-seed; breadth intraday is server-paced (live_poll_ms)
-  blankVolume = false,        // reserve an EMPTY, labeled volume pane (TC2000-style). For symbols with no volume (UCT breadth indicators): the pane still occupies its space + shows a "Volume" label, but renders no bars/line and no axis values (the vol series is fed whitespace, so the price scale has nothing to label). Implies a separate volume pane.
+  blankVolume: blankVolumeProp = false,        // reserve an EMPTY, labeled volume pane (TC2000-style). For symbols with no volume (UCT breadth indicators): the pane still occupies its space + shows a "Volume" label, but renders no bars/line and no axis values (the vol series is fed whitespace, so the price scale has nothing to label). Implies a separate volume pane.
   breadthLine = false,        // UCT breadth line-chart mode: paint the price LINE a single canvas-contrasting ink (black on a light canvas, white on a dark one), ignoring the user's candle/net-change colors. The 'line' chart TYPE itself is forced by the surface via settingsOverride={{chartType:'line'}}; this flag only governs that one auto-color. No-op unless the chart type is already 'line'.
   priceScaleBottomMargin = null, // small gap below price (above a separate vol pane)
   markVolumeExtremes = false, // gold the highest-volume-ever bar (Model Book)
@@ -4595,6 +4596,9 @@ function StockChartBody({
   // ⛔ never in study mode: its `sym` is an ITEM id.
   const _pairId = !studyMode && typeof sym === 'string' && isPairShaped(sym)
   const roundTheClock = roundTheClockProp || _pairId
+  // (2026-12-27) CoinGecko's candles carry no volume (stored as 0): an empty pane with its label, never a drawn zero.
+  const _coin = useCryptoPair(_pairId ? sym : null)
+  const blankVolume = blankVolumeProp || _coin?.source === 'CoinGecko'
   const forceExtendedHours = _pairId ? true : forceExtendedHoursProp
   // (a ratio trades nothing: its volume bars are its FIRST symbol's, and say whose)
   const volumeName = _ratioId ? `Volume ${parseRatio(sym).legs[0]}` : 'Volume'
@@ -5824,6 +5828,8 @@ function StockChartBody({
       industry: (tickerMeta && tickerMeta.industry) || null,
       sector: (tickerMeta && tickerMeta.sector) || null,
       securityType: (tickerMeta && tickerMeta.security_type) || null,
+      // (once our metadata has answered: a listing it holds no name for shows its ticker)
+      description: (tickerMeta && (tickerMeta.name || (tickerMeta.exchange ? sym : null))) || null,
       ...(_firstTradeDate ? { firstTradeDate: _firstTradeDate } : {}),
       ...(_firstTradeDatePending ? { firstTradeDatePending: true } : {}),
     } : null
@@ -13297,6 +13303,7 @@ function StockChartBody({
         // definition install; the preview id on open/close.
         defsGen: userDefsGeneration,
         preview: studioPreview ? studioPreview.instanceId : null,
+        blankVolume,      // (2026-12-27) known a moment after a coin's first paint: the volume rows change, its bars do not
       })
     } catch {
       // A non-serializable setting must never break the chart — fail safe to a
@@ -13879,6 +13886,7 @@ function StockChartBody({
         color: cs.watermark.color,
         opacity: watermarkOpacity ?? cs.watermark.opacity,
         sizeScale: cs.watermark.sizeScale,
+        fit: !watermarkFixed, // smaller in a small pane (watermarkFit); a lesson's mark is sized by its own surface
         weight: cs.watermark.weight ?? 700,
         // In adjust mode the PENDING dragged spot wins, so a data-poll re-render
         // can't snap the mark back to its saved position mid-drag.
@@ -13908,6 +13916,7 @@ function StockChartBody({
           boxW: COMPACT_WATERMARK.boxW,
           opacity: compactWatermarkOpacity(watermarkOpacity ?? cs.watermark.opacity),
           sizeScale: COMPACT_WATERMARK.sizeScale,
+          fit: false,
           weight: COMPACT_WATERMARK.weight,
           x: 0, y: 0, align: 'left', custom: false, hardCenterXPx: null,
           logoEnabled: false,
@@ -20430,15 +20439,19 @@ function StockChartBody({
         const paneHeights = (panes || []).map((p) => (p?.getHeight?.() || 0))
         let axisH = 0
         try { axisH = chart.timeScale().height() || 0 } catch { axisH = 0 }
+        let paneWidth = 0
+        try { paneWidth = chart.timeScale().width() || 0 } catch { /* not laid out yet */ }
         // ⭐ ONE PLAN, APPLIED. Every number below is decided in `chromePlan` and
         // asserted per layout in its rails; this block only measures and writes.
-        const plan = chromePlan({
+        const measured = {
           paneHeights,
           priceIndex: indexOfSeries(candleSeriesRef) ?? 0,
           volumeIndex: indexOfSeries(volumeSeriesRef),
           timeAxisHeight: axisH,
           separatorPx: SEPARATOR_PX,
-        })
+          paneWidth,
+        }
+        const plan = chromePlan(measured)
         const priceH = plan.priceHeight
         // Everything this pass reads that can move a surface: sizes, the plan's edges, and which
         // DOM nodes are mounted (a remount must be re-pinned). Price-chrome widths are covered by
@@ -20460,6 +20473,8 @@ function StockChartBody({
             // makes "the lookback bar does not move with Price" structural rather
             // than a number that happens to come out right today.
             const bottom = plan.lookbackBottom
+            const tight = lookbackTight(measured)
+            if (rb.hasAttribute('data-tight') !== tight) rb.toggleAttribute('data-tight', tight)
             if (bottom !== lastBottom || rb !== lastRb) { lastBottom = bottom; lastRb = rb; rb.style.bottom = `${bottom}px` }
             // Shown only once the anchor is final: the axis reserve has landed, and no separate
             // Volume pane is expected or that pane exists with a height. Before that the bar painted
@@ -23437,6 +23452,8 @@ function StockChartBody({
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => retryBars()}>Retry</button>
+          {/* a chart that keeps failing is worth a report: the sentence above goes in the box (ReportThis.jsx) */}
+          <ReportThis said={error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`} />
         </div>
       )}
       {showNoData && (
@@ -24893,7 +24910,7 @@ function StockChartBody({
       {blankVolume && showVolLegend && cs.volume?.labelVisible !== false && chartReady && (
         <div ref={volLegendRef} className={styles.volLegend}>
           <span className={styles.volLegItem}>
-            <span className={styles.volLegLabel}>Volume</span>
+            <span className={styles.volLegLabel}>{_coin?.source === 'CoinGecko' ? `Volume: none. ${COINGECKO_CREDIT}` : 'Volume'}</span>
           </span>
         </div>
       )}

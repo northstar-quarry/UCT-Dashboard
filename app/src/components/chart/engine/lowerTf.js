@@ -101,10 +101,12 @@
 
 import { etClockAt } from '../indicators.js'
 import { tradingViewCloseMinute, SESSION_OPEN_MINUTE } from '../../../lib/marketClock/tradingViewSession.js'
-import { interpret, isoDay, maxLookback, tfBucket } from './ast/interpret.js'
+import { interpret, isoDay, tfBucket } from './ast/interpret.js'
 // ⭐ W5-T2 — the gate through its leaf seam: the flag itself is read at the door (`lowerTfGate.js`)
 import { lowerTfServingEnabled, lowerTfCodeUnproven } from './lowerTfServing.js'
 import { boundAtInputs } from './knobBind.js'
+
+const EXTENDED_OPEN_MINUTE = 240
 
 /** Why a lower-timeframe request is not served — one code per sentence, so a
  *  rail and a surface can name the reason without matching prose. */
@@ -113,6 +115,7 @@ export const LOWER_TF_REFUSAL = Object.freeze({
   NOT_SERVED: 'lower-tf:not-served',
   LOOKAHEAD: 'lower-tf:lookahead',
   OTHER_SYMBOL: 'lower-tf:other-symbol',
+  OTHER_SYMBOLS: 'lower-tf:other-symbols',
   INTRADAY_CHART: 'lower-tf:intraday-chart',
   INTRABAR_ARRAY: 'lower-tf:intrabar-array',
   SESSION: 'lower-tf:session',
@@ -375,27 +378,26 @@ function ymdAddDays(ymd, k) {
  *  extended hours included). Kept: a bar whose New York start minute lies in
  *  TradingView's regular session for its day, [09:30, close) with close from
  *  `tradingViewCloseMinute`. Bucketed from 09:30 in `code` minutes, the last
- *  bucket cut at the close. A bucket is COMPLETE when every `sourceCode` slot
- *  inside it is present; a session is complete when all its buckets are.
+ *  bucket cut at the close.
  *
- *  @returns {{bars, sessions: Map<ymd,{complete, from, to}>, damage: number[]}}
- *    `bars` — complete buckets only, in time order, `{t,o,h,l,c,v,day}`;
- *    `damage` — positions q in `bars` with a bucket MISSING just before q (a gap
- *    between q-1 and q, or at the end: q = bars.length), from the first supplied
- *    session to the last.
+ *  ⭐⭐⭐ ENGINE 155 — EVERY BAR WE HOLD IS A BAR, AND NOTHING ELSE IS. A minute in which nothing traded has no bar on TradingView either
+ *  (`hist-check-647`: NYSE:RDDT has 384 one-minute bars on 2025-12-16, 389 the day after, of 390), so a missing one is not a gap, and a
+ *  longer bar is made of the ones there are. (Before, one missing minute made its day unknown and refused the script.)
  *
- *  ⭐⭐ `listedOn` (yyyymmdd, or absent) — THE SYMBOL'S FIRST TRADING DAY, where the caller knows it. Trading may begin
- *  late that day, and nothing is missing before it does: NYSE:RDDT, 2024-03-21, has 4 bars of 60 minutes, the first
- *  opening 12:30, 11 of 15 and 33 of 5, both from 13:15 (`hist-check-407` d1, `hist-check-398` a1 / a2). So on that day
- *  the slots before the first bar held are not a gap, and a supply whose first day it is holds the whole history
- *  (`fromListing`): nothing older exists for an expression to read. */
-export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(code), listedOn = null) {
+ *  @returns {{bars, closes, sessions: Map<ymd,{from, to, close}>, first, last, fromListing, step}}
+ *    `bars` in time order, `{t,o,h,l,c,v,day}`; `first` / `last` the first and the newest day held (yyyymmdd, null: none).
+ *
+ *  ⭐⭐ `listedOn` (yyyymmdd, or absent) — THE SYMBOL'S FIRST TRADING DAY, where the caller knows it: a supply whose first day it is holds
+ *  the whole history (`fromListing`). Trading may begin late that day (NYSE:RDDT, 2024-03-21: 4 bars of 60 minutes, `hist-check-407` d1). */
+export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(code), listedOn = null, extended = false) {
+  // ⭐⭐ ENGINE 155 — THE EXTENDED SESSION (`hist-check-659`, `-660`, NYSE:RDDT 1D): bars counted from 04:00 to 20:00 (17:00 on a short day)
+  const open = extended ? EXTENDED_OPEN_MINUTE : SESSION_OPEN_MINUTE
   const codeMin = minutesOf(String(code))
   const srcMin = minutesOf(String(sourceCode))
   if (!codeMin || !srcMin || codeMin % srcMin !== 0) {
     throw new Error(`intrabarSeries: '${code}' cannot be built from '${sourceCode}'`)
   }
-  const days = new Map() // ymd -> {close, buckets: Map<k,{slots:Set, rows:[]}>, misaligned}
+  const days = new Map() // ymd -> {close, buckets: Map<k, {m, b}[]>}
   for (const b of Array.isArray(storeBars) ? storeBars : []) {
     if (!b || typeof b.t !== 'number') continue
     const p = etClockAt(b.t)
@@ -403,55 +405,33 @@ export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(cod
     const ymd = ymdOf(p)
     const close = tradingViewCloseMinute(ymd)
     const m = p.h * 60 + p.min
-    if (close === null || m < SESSION_OPEN_MINUTE || m >= close) continue
+    if (close === null || m < open || m >= (extended ? close + 240 : close)) continue
     let day = days.get(ymd)
-    if (!day) { day = { close, buckets: new Map(), misaligned: false }; days.set(ymd, day) }
-    // ⛔ A source bar off the 09:30 grid cannot be placed in one bucket: the day
-    // is not complete (never split, never guessed).
-    if ((m - SESSION_OPEN_MINUTE) % srcMin !== 0) { day.misaligned = true; continue }
-    const k = Math.floor((m - SESSION_OPEN_MINUTE) / codeMin)
-    let bk = day.buckets.get(k)
-    if (!bk) { bk = { slots: new Set(), rows: [] }; day.buckets.set(k, bk) }
-    if (bk.slots.has(m)) continue // a duplicate slot is the same bar
-    bk.slots.add(m)
-    bk.rows.push({ m, b })
+    if (!day) { day = { close, buckets: new Map() }; days.set(ymd, day) }
+    const k = Math.floor((m - open) / codeMin)
+    const bk = day.buckets.get(k)
+    if (!bk) day.buckets.set(k, [{ m, b }])
+    else if (!bk.some((r) => r.m === m)) bk.push({ m, b }) // a duplicate slot is the same bar
   }
   const bars = []
   const closes = []   // when each of `bars` ends: its length on, or the session's close
-  const damage = []
+  const ends = []     // (extended: the minute of the day each ends)
   const sessions = new Map()
-  const ymds = [...days.keys()].sort((a, b) => a - b)
-  if (!ymds.length) return { bars, closes, sessions, damage, fromListing: false, step: codeMin }
-  // every TradingView session between the first and last supplied day, so a
-  // session the store is missing entirely is a gap, not an absence
-  const all = []
-  for (let d = ymds[0]; d <= ymds[ymds.length - 1]; d = ymdAddDays(d, 1)) {
-    if (tradingViewCloseMinute(d) !== null) all.push(d)
+  let ymds = [...days.keys()].sort((a, b) => a - b)
+  // ⛔ the supply may begin inside a longer bar: that one's open and volume would be those of a part of it, so the bars start with the next
+  if (ymds.length && ymds[0] !== listedOn) {
+    const { buckets } = days.get(ymds[0])
+    const k = Math.min(...buckets.keys())
+    if (Math.min(...buckets.get(k).map((r) => r.m)) - open - k * codeMin >= srcMin) buckets.delete(k)
+    if (!buckets.size) ymds = ymds.slice(1)
   }
-  const fromListing = listedOn !== null && ymds[0] === listedOn
-  for (const ymd of all) {
-    const day = days.get(ymd)
-    // the first slot of the listing day, or the open
-    const begins = fromListing && ymd === listedOn && day.buckets.size
-      ? Math.min(...[...day.buckets.values()].flatMap((bk) => [...bk.slots])) : SESSION_OPEN_MINUTE
-    const close = tradingViewCloseMinute(ymd)
-    const nb = Math.ceil((close - SESSION_OPEN_MINUTE) / codeMin)
+  for (const ymd of ymds) {
+    const { close, buckets } = days.get(ymd)
     const from = bars.length
-    let complete = !!day && !day.misaligned
-    for (let k = 0; k < nb; k++) {
-      const start = SESSION_OPEN_MINUTE + k * codeMin
-      const end = Math.min(start + codeMin, close)
-      // source slots on the 09:30 grid inside [start, end) — a final bucket cut at
-      // the close may hold part of one slot's span (60 from 60: 15:30–16:00 is one)
-      if (end <= begins) continue
-      const need = Math.ceil((end - Math.max(start, begins)) / srcMin)
-      const bk = day ? day.buckets.get(k) : null
-      if (!bk || bk.slots.size !== need || day.misaligned) {
-        complete = false
-        damage.push(bars.length)
-        continue
-      }
-      const rows = bk.rows.slice().sort((x, y) => x.m - y.m)
+    for (const k of [...buckets.keys()].sort((a, b) => a - b)) {
+      const start = open + k * codeMin
+      const end = Math.min(start + codeMin, extended ? close + 240 : close)
+      const rows = buckets.get(k).sort((x, y) => x.m - y.m)
       const first = rows[0]
       let h = -Infinity; let l = Infinity; let v = 0
       for (const r of rows) {
@@ -462,15 +442,13 @@ export function intrabarSeries(storeBars, code, sourceCode = lowerTfSourceOf(cod
       bars.push({ t: first.b.t - (first.m - start) * 60, o: first.b.o, h, l,
         c: rows[rows.length - 1].b.c, v, day: ymd })
       closes.push(first.b.t + (end - first.m) * 60)
+      if (extended) ends.push(end)
     }
-    sessions.set(ymd, { complete, from, to: bars.length, close, begins })
+    sessions.set(ymd, { from, to: bars.length, close })
   }
-  // ⭐ THE SUPPLY'S LEADING EDGE IS THE SERIES' START, not a gap: a gap before
-  // position 0 is where our history begins. Its (partial) first session stays
-  // incomplete, and `intrabarGroups` withholds every chart bar whose expression
-  // reaches back past position 0.
-  while (damage.length && damage[0] === 0) damage.shift()
-  return { bars, closes, sessions, damage, fromListing, step: codeMin }
+  const first = ymds.length ? ymds[0] : null
+  return { bars, closes, sessions, first, last: ymds.length ? ymds[ymds.length - 1] : null,
+    fromListing: first !== null && first === listedOn, step: codeMin, ...(extended ? { ends } : {}) }
 }
 
 /** The chart-period key a day belongs to on a `chartTf` chart. */
@@ -494,63 +472,49 @@ function sessionsOfPeriod(iso, chartTf) {
   return out
 }
 
-/** The intrabars of a D / W / M chart bar, or null where a session of its period is incomplete. */
+/** The intrabars of a D / W / M chart bar, or null where every session of its period comes after the newest one held. */
 function insidePeriod(bar, tf, series) {
   const iso = isoDay(bar && bar.t)
   const days = iso ? sessionsOfPeriod(iso, tf) : []
+  if (!days.length || !(days[0] <= series.last)) return null
   const idx = []
   for (const d of days) {
     const s = series.sessions.get(d)
-    if (!s || !s.complete) return null
-    for (let j = s.from; j < s.to; j++) idx.push(j)
+    // (extended: the ones that END inside the regular session, the hour from 09:00 among them and the one from 16:00 not: `hist-check-660`)
+    for (let j = s ? s.from : 0; s && j < s.to; j++) if (!series.ends || (series.ends[j] > SESSION_OPEN_MINUTE && series.ends[j] <= s.close)) idx.push(j)
   }
-  return idx.length ? idx : null
+  return idx
 }
 
-/** The intrabars of one bar of a `chartMin`-minute chart, or null where one of them is not held. */
+/** The intrabars of one bar of a `chartMin`-minute chart, or null where it opened after the newest one held. */
 function insideMinuteBar(bar, chartMin, series) {
   const p = bar && typeof bar.t === 'number' ? etClockAt(bar.t) : null
-  const s = p ? series.sessions.get(ymdOf(p)) : null
   const m = p ? p.h * 60 + p.min : 0
-  if (!s || m < SESSION_OPEN_MINUTE || (m - SESSION_OPEN_MINUTE) % chartMin !== 0) return null
+  if (!p || m < SESSION_OPEN_MINUTE || (m - SESSION_OPEN_MINUTE) % chartMin !== 0) return null
+  if (!series.bars.length || bar.t > series.bars[series.bars.length - 1].t) return null
+  const s = series.sessions.get(ymdOf(p))
   const idx = []
-  for (let j = s.from; j < s.to; j++) if (series.bars[j].t >= bar.t && series.bars[j].t < bar.t + chartMin * 60) idx.push(j)
-  // every one of them: up to the bar's end or the close, from its open (or the first trade of the listing day)
-  const want = []
-  for (let k = m; k < Math.min(m + chartMin, s.close); k += series.step) if (k + series.step > s.begins) want.push(bar.t + (k - m) * 60)
-  return want.length && want.length === idx.length && want.every((t, k) => series.bars[idx[k]].t === t) ? idx : null
+  for (let j = s ? s.from : 0; s && j < s.to; j++) if (series.bars[j].t >= bar.t && series.bars[j].t < bar.t + chartMin * 60) idx.push(j)
+  return idx
 }
 
-/** ⭐⭐ WHICH INTRABARS SIT INSIDE EACH CHART BAR, and whether that bar is KNOWN.
- *  `groups[i]` is the ordered list of `series.bars` indices inside chart bar i,
- *  or null when chart bar i is UNKNOWN: a session of its period is incomplete in
- *  the supply, an intrabar is missing within `reach` intrabars of the last one it
- *  holds, or (C41) those `reach` intrabars run off the FRONT of the supply — the
- *  expression would read bars TradingView holds and we do not. ⭐ A supply that begins on the listing day
- *  (`series.fromListing`) has nothing in front of it, so that last rule asks nothing of it.
+/** ⭐⭐ WHICH INTRABARS SIT INSIDE EACH CHART BAR: `groups[i]` is the ordered list of `series.bars` indices inside chart bar i.
+ *
+ *  ⭐⭐⭐ ENGINE 155 — AS TRADINGVIEW ANSWERS WHERE ITS OWN INTRADAY HISTORY BEGINS (`hist-check-647-rddt-1d-2026-12-25`, NYSE:RDDT 1D: its
+ *  one-minute bars start on day 435 of 694, in the middle of that day): a chart bar before the first one held has NONE, an empty list and
+ *  `na` for a single value; the first day has the ones there are; and the script runs from the chart's first bar all the same, its totals
+ *  growing from the day there is something to add. What an average reads there starts with the first bar held, as it does there.
+ *  null is a chart bar that is NOT YET KNOWN, never one with nothing in it: it comes after the newest intraday bar in hand.
  *
  *  ⭐⭐ ON AN INTRADAY CHART (`list`, the list form alone: `hist-check-398-rddt-60-2026-12-24`) a chart bar holds the intraday
  *  bars from its own open to the next one's, or to the session's close: 4 of "15" and 12 of "5" inside an hour, 2 and
- *  6 inside the 15:30 bar. It is known when every one of ITS OWN is held; the rest of its session is not asked. */
-export function intrabarGroups(chartBars, series, chartTf, reach, list = false) {
+ *  6 inside the 15:30 bar. */
+export function intrabarGroups(chartBars, series, chartTf, list = false) {
   const n = Array.isArray(chartBars) ? chartBars.length : 0
   const tf = String(chartTf)
   const chartMin = list ? minutesOf(tf) : null
   if (!CHART_PERIODS.has(tf) && !chartMin) throw new Error(`intrabarGroups: a '${tf}' chart is not a D/W/M chart`)
-  const r = Number.isFinite(reach) && reach >= 0 ? reach : Infinity
-  const groups = new Array(n).fill(null)
-  for (let i = 0; i < n; i++) {
-    const idx = chartMin ? insideMinuteBar(chartBars[i], chartMin, series) : insidePeriod(chartBars[i], tf, series)
-    if (!idx) continue
-    const last = idx[idx.length - 1]
-    // ⛔ C41 — the expression's reach must lie inside the supply: `last - r` below
-    // position 0 reads intrabars before our history begins.
-    if (last < r && !series.fromListing) continue
-    // a gap between q-1 and q is read by the child at `last` iff last-r < q <= last
-    if (series.damage.some((q) => q <= last && q > last - r)) continue
-    groups[i] = idx
-  }
-  return groups
+  return Array.from({ length: n }, (_, i) => (chartMin ? insideMinuteBar(chartBars[i], chartMin, series) : insidePeriod(chartBars[i], tf, series)))
 }
 
 /** ⭐ (b) `request.security_lower_tf` — the intrabar values of each chart bar, in
@@ -568,7 +532,7 @@ export function intrabarPicks(groups, bars, first) {
     if (!g || !g.length) return -1
     if (!first) return g[g.length - 1]
     const p = etClockAt(bars[g[0]].t)
-    return p && p.h * 60 + p.min === SESSION_OPEN_MINUTE ? g[0] : g[0] - 1
+    return p && p.h * 60 + p.min <= SESSION_OPEN_MINUTE ? g[0] : g[0] - 1
   })
 }
 
@@ -585,14 +549,14 @@ export function readLowerTf({ tree, code, chartTf, chartBars, storeBars, sourceC
     { ...(opts || {}), tf: String(code), historyFromListing: undefined, probeBase: undefined })
   const child = Float64Array.from({ length: series.bars.length },
     (_, j) => (raw && typeof raw === 'object' && raw.length !== undefined ? raw[j] : raw))
-  const groups = intrabarGroups(chartBars, series, chartTf, maxLookback(tree))
+  const groups = intrabarGroups(chartBars, series, chartTf)
   const n = groups.length
   const column = new Float64Array(n).fill(NaN)
   const unknown = new Float64Array(n)
   for (let i = 0; i < n; i++) {
     const g = groups[i]
     if (!g) { unknown[i] = 1; continue }
-    column[i] = child[g[g.length - 1]]
+    if (g.length) column[i] = child[g[g.length - 1]]
   }
   return { column, unknown, arrays: intrabarArrays(groups, child), series }
 }
@@ -629,6 +593,17 @@ export function lowerTfCodesOf(def) {
     .sort((a, b) => Number(a) - Number(b))
 }
 
+/** ⭐⭐ ENGINE 155 — …and those THIS INSTANCE's settings name, where the document says a setting may (`meta.lowerTfBySetting`): a run is
+ *  built again for the member's values, so a timeframe picked there is a request of its own. Every text setting that is a whole number
+ *  of minutes counts; at worst one window too many is fetched. */
+export function lowerTfCodesFor(def, inputs) {
+  const codes = lowerTfCodesOf(def)
+  if (!def || !def.meta || def.meta.lowerTfBySetting !== true) return codes
+  const picked = Object.values(inputs && typeof inputs === 'object' ? inputs : {})
+    .filter((v) => typeof v === 'string' && /^[1-9][0-9]{0,3}$/.test(v.trim()) && lowerTfSourceOf(v.trim())).map((v) => v.trim())
+  return [...new Set([...codes, ...picked])].sort((a, b) => Number(a) - Number(b))
+}
+
 /** How many CHART bars a chart on `chartTf` spans in sessions. */
 const sessionsPerChartBar = (chartTf) => (chartTf === 'W' ? 5 : 1)
 
@@ -640,21 +615,43 @@ const sessionsPerChartBar = (chartTf) => (chartTf === 'W' ? 5 : 1)
  *  The reach is a fixed allowance (`LOWER_TF_REACH_ALLOWANCE` intrabars): the
  *  plan is a fetch depth, and a deeper expression is simply unknown further back. */
 export const LOWER_TF_REACH_ALLOWANCE = 500
-export function lowerTfWindowsOf(def, chartTf, chartBarCount) {
+/** ⭐⭐ ENGINE 155 — ANOTHER SYMBOL'S INTRADAY BARS: which a document reads, `"SPY@60"` each (`meta.lowerTfOther`, `memberPaneDefinition.js::
+ *  lowerTfOfRun`), and the ones a setting of this instance names instead of the author's timeframe. The rules are the chart symbol's own
+ *  (`hist-check-657`, `-658`: AMEX:SPY's hours and four hours on NYSE:RDDT 1D, 694 days). The bar-by-bar run alone reads them. */
+export function lowerTfOthersFor(def, inputs = null) {
+  const said = def && def.meta && Array.isArray(def.meta.lowerTfOther) ? def.meta.lowerTfOther.map(String) : []
+  if (!said.length || def.meta.lowerTfBySetting !== true) return said
+  const picked = lowerTfCodesFor({ meta: { lowerTfBySetting: true } }, inputs)
+  return [...new Set([...said, ...said.map((s) => s.slice(0, s.indexOf('@'))).flatMap((t) => picked.map((c) => `${t}@${c}`))])]
+}
+/** The most other symbols one script reads intraday bars of: each is as many bars as the chart symbol's own. */
+export const LOWER_TF_OTHERS_MAX = 12
+
+export function lowerTfWindowsOf(def, chartTf, chartBarCount, inputs = null) {
   const tf = String(chartTf)
   // ⛔ nothing is fetched for a read the gate does not serve (`lowerTfGate.js`)
   if (!lowerTfServingEnabled()) return []
   if (!own(LOWER_TF_CHART_WITNESS, tf) || !LOWER_TF_CHART_WITNESS[tf]) return []
   const best = new Map()
-  for (const code of lowerTfCodesOf(def)) {
+  for (const read of [...lowerTfCodesFor(def, inputs), ...(tf === 'D' ? lowerTfOthersFor(def, inputs) : [])]) {
+    const at = read.lastIndexOf('@')
+    const code = read.slice(at + 1)
     if (lowerTfCodeUnproven(code)) continue
     const plan = lowerTfFetchPlan(code, Math.max(0, chartBarCount || 0) * sessionsPerChartBar(tf),
       LOWER_TF_REACH_ALLOWANCE)
     if (!plan) continue
-    if (!best.has(plan.tf) || best.get(plan.tf) < plan.bars) best.set(plan.tf, plan.bars)
+    const key = read.slice(0, at + 1) + plan.tf
+    if (!best.has(key) || best.get(key) < plan.bars) best.set(key, plan.bars)
   }
-  return [...best.entries()].sort(([a], [b]) => Number(a) - Number(b)).map(([t, bars]) => ({ tf: t, bars }))
+  return windowsOf(best)
 }
+/** The windows by key (`"15"`: this symbol's; `"SPY@15"`), this symbol's first. */
+const windowsOf = (best) => [...best.entries()].map(([key, bars]) => {
+  const at = key.lastIndexOf('@')
+  return { tf: key.slice(at + 1), bars, ...(at > 0 ? { symbol: key.slice(0, at) } : {}) }
+}).sort((a, b) => (a.symbol || '').localeCompare(b.symbol || '') || Number(a.tf) - Number(b.tf))
+/** The name a window's bars are handed over by (`ctx.lowerTf`). */
+export const lowerTfKeyOf = (w) => (w.symbol ? `${w.symbol}@${w.tf}` : w.tf)
 
 /** ⭐ EVERY WINDOW A CHART'S INSTANCES NEED, in one pass: the union of
  *  `lowerTfWindowsOf` over the (visible) instances' definitions, the deepest plan
@@ -669,39 +666,38 @@ export function lowerTfWindowsNeeded(instances, defOf, chartTf, chartBarCount) {
     // ⭐ (train e95, the 2b bind audit) as THIS instance's settings make the document: an unpicked knob arm's lower
     // timeframe is not fetched for (`knobBind.boundDocument` narrows `meta.lowerTf` with the pruned arms)
     const def = saved ? boundAtInputs(saved, inst.inputs) : null
-    if (!def || !def.meta || !Array.isArray(def.meta.lowerTf) || !def.meta.lowerTf.length) continue
-    for (const w of lowerTfWindowsOf(def, chartTf, chartBarCount)) {
-      if (!best.has(w.tf) || best.get(w.tf) < w.bars) best.set(w.tf, w.bars)
+    if (!def || !def.meta || !(def.meta.lowerTfBySetting === true || (Array.isArray(def.meta.lowerTfOther) && def.meta.lowerTfOther.length)
+      || (Array.isArray(def.meta.lowerTf) && def.meta.lowerTf.length))) continue
+    for (const w of lowerTfWindowsOf(def, chartTf, chartBarCount, inst.inputs)) {
+      const key = lowerTfKeyOf(w)
+      if (!best.has(key) || best.get(key) < w.bars) best.set(key, w.bars)
     }
   }
-  return [...best.entries()].sort(([a], [b]) => Number(a) - Number(b)).map(([tf, bars]) => ({ tf, bars }))
+  return windowsOf(best)
 }
 
 /** One built series per (store bars, code, source) — the store entry's `bars`
  *  array is a stable object, so a paint that changes nothing rebuilds nothing. */
 const _seriesMemo = new WeakMap()
-function seriesFor(storeBars, code, sourceCode, listedOn = null) {
+function seriesFor(storeBars, code, sourceCode, listedOn = null, extended = false) {
   let byKey = _seriesMemo.get(storeBars)
   if (!byKey) { byKey = new Map(); _seriesMemo.set(storeBars, byKey) }
-  const key = `${code}|${sourceCode}|${listedOn}`
-  if (!byKey.has(key)) byKey.set(key, intrabarSeries(storeBars, code, sourceCode, listedOn))
+  const key = `${code}|${sourceCode}|${listedOn}|${extended}`
+  if (!byKey.has(key)) byKey.set(key, intrabarSeries(storeBars, code, sourceCode, listedOn, extended))
   return byKey.get(key)
 }
 
 /** The supply `interpret` reads for one code: the series' bars, and the chart
- *  bars' groups for a given reach (memoised per chart-bar array). */
+ *  bars' groups (memoised per chart-bar array). */
 function supplyOf(series, chartTf, list) {
   const memo = new WeakMap()
   return Object.freeze({
     bars: series.bars,
     closes: series.closes,
-    groups(chartBars, reach) {
+    groups(chartBars) {
       if (!Array.isArray(chartBars)) return []
-      let byReach = memo.get(chartBars)
-      if (!byReach) { byReach = new Map(); memo.set(chartBars, byReach) }
-      const key = Number.isFinite(reach) ? reach : -1
-      if (!byReach.has(key)) byReach.set(key, intrabarGroups(chartBars, series, chartTf, reach, list))
-      return byReach.get(key)
+      if (!memo.has(chartBars)) memo.set(chartBars, intrabarGroups(chartBars, series, chartTf, list))
+      return memo.get(chartBars)
     },
   })
 }
@@ -759,7 +755,7 @@ export function resolveLowerTf(def, ctx = {}, form = {}) {
     const sourceCode = entry.sourceCode ? String(entry.sourceCode) : lowerTfSourceOf(code)
     let series
     try {
-      series = seriesFor(bars, code, sourceCode, Number.isInteger(form.listedOn) ? form.listedOn : null)
+      series = seriesFor(bars, code, sourceCode, Number.isInteger(form.listedOn) ? form.listedOn : null, form.extended === true)
     } catch (err) {
       no(code, LOWER_TF_REFUSAL.NO_BARS, String((err && err.message) || err))
       continue
@@ -776,12 +772,15 @@ export function resolveLowerTf(def, ctx = {}, form = {}) {
 /** A stable signature of what `resolveLowerTf` would supply — for a compute memo
  *  that must recompute when an intraday window lands. '' when none is read. */
 export function lowerTfSignature(def, lowerTf) {
-  const codes = lowerTfCodesOf(def)
+  // (ENGINE 155: a run may read whichever of the bars in hand the member's settings name)
+  const others = lowerTf && typeof lowerTf.keys === 'function' ? [...lowerTf.keys()].map(String).filter((k) => k.includes('@')).sort() : []
+  const codes = [...others, ...lowerTfCodesOf(def), ...(def && def.meta && def.meta.lowerTfBySetting === true && lowerTf && typeof lowerTf.keys === 'function'
+    ? [...lowerTf.keys()].map(String).filter((c) => lowerTfSourceOf(c)) : [])]
   if (!codes.length) return ''
   const seen = new Set()
   const parts = []
   for (const code of codes) {
-    const src = lowerTfSourceOf(code)
+    const src = code.includes('@') ? code : lowerTfSourceOf(code)
     if (seen.has(src)) continue
     seen.add(src)
     const e = lowerTf && typeof lowerTf.get === 'function' ? lowerTf.get(src) : null

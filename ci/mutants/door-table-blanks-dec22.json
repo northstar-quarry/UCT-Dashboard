@@ -24,8 +24,8 @@
    "id": "TB-3",
    "mutant": "a build that ships mostly n/a says nothing of it",
    "file": "api/services/script_js_conversation.py",
-   "from": "            said = door_table_blanks.said_with(said, getattr(verdict, \"record\", None))",
-   "to": "            said = said or door_table_blanks.said_with(said, getattr(verdict, \"record\", None))",
+   "from": "            said = door_table_blanks.said_with(said, getattr(verdict, \"record\", None), trace[\"js\"])",
+   "to": "            said = said or door_table_blanks.said_with(said, getattr(verdict, \"record\", None), trace[\"js\"])",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_table_blanks.py",
    "expectRed": "NO_ROOM_FOR_A_REPAIR"
   },

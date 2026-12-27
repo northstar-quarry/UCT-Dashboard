@@ -32,7 +32,7 @@ import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
 import { TickerHubProvider } from './mobile/TickerHubContext'
-import TickerHubSheet from './mobile/TickerHubSheet'
+import TickerHubDoor from './mobile/TickerHubDoor'
 import usePreferences from '../hooks/usePreferences'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
@@ -377,7 +377,7 @@ export default function Layout({ children }) {
               <Suspense fallback={null}><DoorBody door={moreDoor} open={moreOpen} onClose={() => setMoreOpen(false)} /></Suspense>
             </DoorBoundary>
           )}
-          <TickerHubSheet />
+          <TickerHubDoor />
           {/* X7: `?hub=SYM` on any page opens the hub over it (one-shot, stripped); Y4: the member's places. */}
           <Suspense fallback={null}><ContinuityHost /></Suspense>
           <CommandPaletteGate ref={paletteRef} />

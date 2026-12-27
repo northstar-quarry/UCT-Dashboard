@@ -14,8 +14,8 @@
     {
       "id": "OG-2",
       "mutant": "an exit already past at the entry's open waits for the path",
-      "from": "if (past.length === 1) { rule('B-PAST-AT-ENTRY')",
-      "to": "if (past.length === 9) { rule('B-PAST-AT-ENTRY')",
+      "from": "if (mode === 'open' && past.length === 1) { rule('B-PAST-AT-ENTRY')",
+      "to": "if (mode === 'open' && past.length === 9) { rule('B-PAST-AT-ENTRY')",
       "expectRed": "a stop and a target placed with the entry",
       "file": "app/src/components/chart/engine/runtime/broker.js",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"
@@ -32,8 +32,8 @@
     {
       "id": "OG-4",
       "mutant": "a stop entry is sized from the close",
-      "from": "let px = atLevel ? level : C[bar]",
-      "to": "let px = C[bar]",
+      "from": "let px = atLevel ? level : tickPx === null ? C[bar] : nextPx",
+      "to": "let px = tickPx === null ? C[bar] : nextPx",
       "expectRed": "a breakout stop entry",
       "file": "app/src/components/chart/engine/runtime/broker.js",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyOffGrid.test.js"

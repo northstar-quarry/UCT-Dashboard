@@ -3,7 +3,7 @@
 // ─── ⭐⭐ RENKO-OWN — `request.security(ticker.renko(<this chart's symbol>, "Traditional", box), <daily>, open|close)` ──
 //
 // Graded on every bar of `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` (#4882, UCT probe): R01 (close) and R02
-// (open), "Traditional" box 5, both from the listing, a finished day. The rule (`requestSupply.js::renkoRows`) was
+// (open), "Traditional" box 5, both from the listing, a finished day. The rule (`requestSupply.js::renkoBricks`) was
 // derived on these captures and is held to them here; "ATR" is refused BY NAME (the capture shows one whole-number box
 // per request and not how it is derived), as is every shape the capture does not grade.
 import { describe, it, expect, afterEach } from 'vitest'
@@ -11,8 +11,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from '../runtimeColumns.js'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
-import { renkoRows } from '../requestSupply.js'
+import { brickIndex, renkoBricks } from '../requestSupply.js'
 
+// what each chart bar shows of the bricks
+const NONE = { o: NaN, h: NaN, l: NaN, c: NaN }
+const renkoRows = (rows, box, opts) => {
+  const { bricks, newest } = renkoBricks(rows, box)
+  return Array.from(brickIndex(newest, opts), (k) => bricks[k] || NONE)
+}
 const REPO = path.resolve(process.cwd(), '..')
 const load = (sym) => JSON.parse(fs.readFileSync(path.join(REPO,
   `tests/fixtures/vendor/harness/vw-chart-type-tickers-${sym}-1d-2026-12-11.json`), 'utf8'))
@@ -134,7 +140,7 @@ describe('RENKO-OWN — refused by name: everything the capture does not grade',
     const free = { ...doc(TWO, ['R01', 'R02']), meta: {} }
     let own = null
     try { computeRuntimeColumns(free, rowsOf(load('rddt')), off) } catch (err) { own = err }
-    expect(String(own && own.message)).toMatch(/renko bricks, whose grid starts at the first bar/)
+    expect(String(own && own.message)).toMatch(/renko bricks, which are built from the first bar/)
   })
   it('a forming newest bar is withheld; every other bar is drawn', () => {
     const cap = load('rddt')
@@ -146,11 +152,9 @@ describe('RENKO-OWN — refused by name: everything the capture does not grade',
     expect(got.slice(0, -2).every((v, i) => same(v, want[i]))).toBe(true)
   })
   it.each([
-    // ⚰️ high and low over the bricks: the brick's two ends (`hist-check-449`), graded since engine 152
-    ['volume over the bricks', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), timeframe.period, volume))'],
-    ['an expression over the bricks', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), timeframe.period, ta.ema(close, 9)))'],
+    // ⚰️ high and low over the bricks (`hist-check-449`, engine 152); their volume, and any expression over them (`hist-check-866`, engine 159)
     ['a weekly read', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), "W", close))'],
-    ['request_wicks = true', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5, request_wicks = true), timeframe.period, close))'],
+    ['request_wicks from a price', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5, request_wicks = close > open), timeframe.period, close))'],
     ['source = "hl"', 'plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5, source = "hl"), timeframe.period, close))'],
     ['another symbol', 'plot(request.security(ticker.renko("NASDAQ:AAPL", "Traditional", 5), timeframe.period, close))'],
   ])('%s is refused', (_n, line) => {
@@ -161,5 +165,43 @@ describe('RENKO-OWN — refused by name: everything the capture does not grade',
   })
   it('an intraday chart is refused', () => {
     expect(refusalOf(SRC(['plot(request.security(ticker.renko(syminfo.tickerid, "Traditional", 5), timeframe.period, close))']), { tf: '60', basePeriod: '60' })).not.toBe(null)
+  })
+})
+
+// ⭐⭐ ENGINE 159 — the bricks are bars like any others: averages, counts, volume, gaps and look-ahead over them (`hist-check-866`, `-867`,
+// `-868`, `-869`, `-870`, NYSE:RDDT 1D, 694 bars). The lines about "ATR" renko, kagi, point and figure and a brick's time are taken out: those
+// are refused by name, and a line gone changes no other.
+describe('bricks and line break bars, every kept plot on every bar', () => {
+  const LEFT_OUT = /"ATR"|kagi|pointfigure/
+  const kept = (text) => {
+    const gone = new Set()
+    const mentions = (line) => [...gone].some((w) => new RegExp(`\\b${w}\\b`).test(line.replace(/"[^"]*"/g, '')))
+    const out = []
+    for (const line of text.split('\n')) {
+      const named = /^(?:\[([^\]]+)\]|(\w+)) = /.exec(line)
+      if (LEFT_OUT.test(line) || mentions(line)) {
+        if (named) (named[1] || named[2]).split(',').forEach((w) => gone.add(w.trim()))
+      } else out.push(line.replace('[volume, bar_index, time, ', '[volume, bar_index, 0, '))
+    }
+    return out
+  }
+  it.each([[866, 23], [867, 14], [868, 19], [869, 19], [870, 18]])('hist-check-%i', (n, plots) => {
+    const cap = JSON.parse(fs.readFileSync(path.join(REPO, `tests/fixtures/vendor/harness/hist-check-${n}-rddt-1d-2026-12-26.json`), 'utf8'))
+    const rows = rowsOf(cap)
+    const lines = kept(cap.source.text)
+    const titles = lines.map((l) => (/^plot\(.*"(\w\w)"\)$/.exec(l) || [])[1]).filter((t) => t)
+    const got = computeRuntimeColumns(doc(lines.join('\n'), titles), rows, ctxOf('RDDT'))
+    const off = []
+    let read = 0
+    for (const t of titles) {
+      if (n === 866 && t === 'bc') continue // the brick's time, written 0 above
+      const want = vendorCol(cap, t)
+      const first = rows.length - want.length
+      const bad = rows.findIndex((_, i) => !same(got[t][i], i < first ? null : want[i - first]))
+      if (bad >= 0) off.push([t, bad, got[t][bad], want[bad - first]])
+      read += 1
+    }
+    expect(off).toEqual([])
+    expect(read).toBe(plots)
   })
 })

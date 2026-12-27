@@ -17,6 +17,8 @@ Sections:
 """
 from __future__ import annotations
 
+import contextvars
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Optional
@@ -28,6 +30,30 @@ from ..v5 import swings as _swings
 
 Series = _series.Series
 build = _series.build            # bars -> Series (c/h/l/o/v, e9/e10/e20, s50/s200, Wilder atr, av50)
+
+
+#: (2026-12-26) The chart being read is a COIN's: seven sessions a week, 365 a year, no reports. Set by the pipeline around one
+#: read; a stock's read never sees it. ⛔ Every "5 sessions a week" and "252 a year" that ends in a word or a 52-week check
+#: asks `week_len()` / `year_len()`.
+COIN: contextvars.ContextVar = contextvars.ContextVar("chart_iq_coin", default=False)
+
+
+def coin() -> bool:
+    return COIN.get()
+
+
+def week_len() -> int:
+    return 7 if COIN.get() else 5
+
+
+def year_len() -> int:
+    return 365 if COIN.get() else 252
+
+
+def week_over(d: str) -> bool:
+    """Is `d` the last session of its week: a Friday, on a coin the Sunday (its week is Monday to Sunday, UTC)."""
+    import datetime as _d
+    return _d.date.fromisoformat(d).weekday() == (6 if COIN.get() else 4)
 
 
 def _finite(x) -> bool:
@@ -125,7 +151,7 @@ def data_break(bars: list, look: int = WINDOW) -> Optional[dict]:
             days = _ordinal(b["t"]) - _ordinal(a["t"])
             if kind is None and days > BREAK_GAP_DAYS:
                 kind = "missing"
-                miss = max(1, int(round(days * 5 / 7.0)) - 1)
+                miss = max(1, int(round(days * week_len() / 7.0)) - 1)
             if kind is not None:
                 found = {"k": k, "kind": kind, "d": b["t"], "ratio": round(r, 4), "split": ratio, "missing": miss}
     except (KeyError, TypeError, ValueError):
@@ -339,7 +365,7 @@ def extreme(h: list, l: list, c: list, k: Optional[int] = None) -> Optional[dict
     adr = adr_pct_at(h, l, k)
     if adr is not None and adr > EXTREME_ADR:
         return {"adr": round(adr, 1), "close": c[k], "why": "ADR %.0f%%" % adr}
-    if 0 < c[k] < EXTREME_PRICE:
+    if 0 < c[k] < EXTREME_PRICE and not COIN.get():      # (a coin's unit price says nothing about it)
         return {"adr": round(adr, 1) if adr is not None else None, "close": c[k], "why": "under $3"}
     return None
 
@@ -456,16 +482,22 @@ def mark_id(area: str, *anchors) -> str:
 
 # ---------------------------------------------------------------------------------------------------------------- text
 
+def _decimals(p: float) -> int:
+    if COIN.get() and 0 < abs(p) < 10:             # as its price is written on the chart (`lib/priceDecimals.js`)
+        return 4 if abs(p) >= 1 else min(12, 3 - math.floor(math.log10(abs(p))))
+    return 4 if abs(p) < 1 else 2
+
+
 def px(p) -> str:
-    """Price text: 2 decimals at $1 and over, 4 under $1."""
+    """Price text: 2 decimals at $1 and over, 4 under $1 (a small coin: its first four figures)."""
     p = float(p)
-    return ("%.4f" % p) if abs(p) < 1 else ("%.2f" % p)
+    return "%.*f" % (_decimals(p), p)
 
 
 def rp(p) -> float:
     """A price rounded the way px() prints it (for JSON geometry)."""
     p = float(p)
-    return round(p, 4 if abs(p) < 1 else 2)
+    return round(p, _decimals(p))
 
 
 def md(d: str, ref: Optional[str] = None) -> str:
@@ -527,7 +559,7 @@ DEFAULT_AREAS = ("sr", "trend", "pattern", "gap")                # on by default
 LABEL_MAX = 18                # C10
 GAP_LABEL_MAX = 19            # see AREA_API.md: "Breakaway gap 11/24" / "Breakdown gap 12/31" are 19 in the plan's own list
 
-_P = r"\d+\.\d{2}(?:\d{2})?"                  # a px() price
+_P = r"\d+\.(?:\d{2}|\d{4}|0\d{4,11})"        # a px() price (the last form: a coin under a dime)
 _MD = r"\d{1,2}/\d{1,2}"
 _N = r"[1-9]\d{0,2}"
 
@@ -647,7 +679,7 @@ def pivot_label(p: float) -> str:
 
 
 def weeks(n_bars: int) -> int:
-    return max(1, round(n_bars / 5))
+    return max(1, round(n_bars / week_len()))
 
 
 def pattern_label(name: str, n_bars: int) -> str:

@@ -43,12 +43,12 @@ function chartRefs() {
   const seriesRef = createRef(); seriesRef.current = series
   return { chartRef, seriesRef }
 }
-function mount(vis, undo, redo) {
+function mount(vis, undo, redo, more = {}) {
   const NOOP = () => {}
   const props = {
     ...chartRefs(), bars, activeTool: null, setActiveTool: NOOP, color: '#c9a84c', lineWidth: 1, drawings: [],
     addDrawing: () => 'id', updateDrawing: NOOP, removeDrawing: NOOP, selectedId: null, setSelectedId: NOOP,
-    undo, redo, snapshotHistory: NOOP, savedColors: [], repeatMode: false,
+    undo, redo, snapshotHistory: NOOP, savedColors: [], repeatMode: false, ...more,
   }
   return render(<BoardVisibilityContext.Provider value={vis}><ChartDrawingOverlay {...props} /></BoardVisibilityContext.Provider>)
 }
@@ -70,6 +70,16 @@ describe('the drawing overlay on a hidden layer board', () => {
     act(() => { vis.set('visible') })
     await press('y')
     expect(redo).toHaveBeenCalledTimes(1)
+  })
+
+  // The Screener's charts step their list on the arrow keys (pages/screener/workspace/ChartKeys.jsx), unless a drawing has them.
+  it('says that a drawing is selected, which then has the arrow keys', () => {
+    const held = () => document.querySelectorAll('canvas[data-drawing-held]').length
+    mount(createBoardVisibility({ layer: true }), () => {}, () => {})
+    expect(held()).toBe(0)
+    cleanup()
+    mount(createBoardVisibility({ layer: true }), () => {}, () => {}, { selectedId: 'd1', drawings: [{ id: 'd1', type: 'horizontal', price: 11 }] })
+    expect(held()).toBe(1)
   })
 
   it('D2 its view-watcher loop is gated on the board', () => {

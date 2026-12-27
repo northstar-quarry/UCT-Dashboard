@@ -24,6 +24,7 @@ import { noteChartFault } from '../chartFaults'
 import { useFlagged } from '../../../hooks/useFlagged'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import { alertRefusal, REFUSAL_MS } from '../../../lib/priceAlert'
+import { alertPriceText } from '../../../lib/alertPrice'
 import CellChartHeader from '../../../components/chart/pane/CellChartHeader'
 import { useCellSession, useCellStats } from '../../../components/chart/pane/useCellChart'
 import useTickerMeta from '../../../hooks/useTickerMeta'
@@ -45,6 +46,7 @@ import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { PaintMemberContext } from '../../../components/chart/paintLog'
 import OlderBarsNote from '../../../components/chart/pane/OlderBarsNote'
 import PendingSwitchCue, { usePendingCue } from '../../../components/chart/PendingSwitchCue'
+import { followRange } from './rangeSyncBus'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
 // table on every keystroke, and a miss would silently disable the binding.
@@ -78,6 +80,7 @@ function GridChartCell({
   onOpenSettings,     // opens the grid's Chart settings dialog (the main chart's); null = no gear
   onBarsReady,        // (shownSym | null) => void — the symbol this cell shows with its bars in, told when it changes: the grid frees its mount-queue slot
   isMaximized,        // this cell is expanded to fill the whole grid body
+  hiddenBehindMax = false, // another cell is maximized over this one: sync views are held until it shows again
   onToggleMaximize,   // () => void — expand/restore this cell
   chartApiById,       // the workspace's chart registry (ref) — this cell's UCT Agent adapter lives in it (gridAgentAdapter.js)
   onAgentChange,      // (write) => void — runs the Agent's write to this cell, so it counts as the Agent's ("the one you just changed")
@@ -147,12 +150,20 @@ function GridChartCell({
   const reportRange = useCallback((payload, { memberMoved } = {}) => {
     if (memberMoved) rangeBus?.emit(cellIdRef.current, payload)
   }, [rangeBus])
+  // Followed once a frame with the newest view, and held while this cell sits hidden behind a maximized chart; it lands
+  // when the grid is shown again (rangeSyncBus.followRange, owner 12-27: a synced drag / zoom must stay smooth).
+  const hiddenRef = useRef(!!hiddenBehindMax)
+  hiddenRef.current = !!hiddenBehindMax
+  const rangeFlushRef = useRef(null)
   const subscribeTimeRange = useCallback((cb) => {
     if (!rangeBus || !sym) return () => {}
-    return rangeBus.subscribe(({ sourceId, payload }) => {
-      if (sourceId !== cellIdRef.current) cb(payload)
-    })
+    const f = followRange(rangeBus, () => cellIdRef.current, cb, { isHidden: () => hiddenRef.current })
+    rangeFlushRef.current = f.flush
+    return () => { f.off(); if (rangeFlushRef.current === f.flush) rangeFlushRef.current = null }
   }, [rangeBus, sym])
+  useEffect(() => { if (!hiddenBehindMax) rangeFlushRef.current?.() }, [hiddenBehindMax])
+  // The member's hand on this chart makes it the one that drives the others (a follower's echo can't pull it back).
+  const claimRange = useCallback(() => { rangeBus?.claim?.(cellIdRef.current) }, [rangeBus])
 
   const handleSymbolChange = useCallback((s) => {
     if (!s) return
@@ -335,12 +346,12 @@ function GridChartCell({
     closeCtx()
     // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
     Promise.resolve(createAlert(sym, price, dir))
-      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} $${price.toFixed(2)}`))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} ${alertPriceText(sym, price)}`))
       .catch(() => setCtxToast('Could not set alert'))
   }, [ctxMenu, sym, createAlert, closeCtx])
 
   return (
-    <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id}>
+    <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id} onPointerDownCapture={claimRange} onWheelCapture={claimRange}>
       {/* ⭐⭐ The main chart's header (owner 2026-12-19): ONE row, the one component every sheet of charts wears */}
       <CellChartHeader
         className={styles.cellHead}
@@ -467,10 +478,12 @@ function GridChartCell({
             subscribeTimeRange={subscribeTimeRange}
             /* Grid lite profile — the workspace chart look without the
                speculative warms, patterns, or per-instance hotkey ownership.
-               hideReplay/hidePatterns/hideCompare are inert today (the toolbar
-               only mounts under showDrawingTools) — kept as future-proofing
-               for the v2 drawing-tools flip. */
-            showDrawingTools={false}
+               ⭐ Owner 2026-12-27: a /charts Multi Chart cell has the drawing toolbar, as the main chart does. Without
+               it the legend sat under an EMPTY toolbar band (the big gap under the header) and nothing could be drawn.
+               hideReplay/hidePatterns/hideCompare trim that toolbar to the grid profile. The screener's results grid
+               (no `writeMainChart`) stays read-only: it has no settings gear and no tools. */
+            showDrawingTools={writeMainChart != null}
+            legendFlush={writeMainChart == null}
             /* Owner 2026-12-23: the arrow before the date folds the indicator rows away, as on a workspace chart. */
             studyFold
             showSavedDrawings
@@ -536,7 +549,7 @@ function GridChartCell({
             {Number.isFinite(ctxMenu.price) && (
               <button type="button" className={wsStyles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                 <UIcon name="bell" size={14} className={wsStyles.chartCtxIcon} />
-                Set alert @ ${ctxMenu.price.toFixed(2)}
+                Set alert @ {alertPriceText(sym, ctxMenu.price)}
               </button>
             )}
             <button type="button" className={wsStyles.chartCtxItem} onClick={() => { ctxMenu.resetView?.(); closeCtx() }}>

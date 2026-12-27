@@ -10,6 +10,11 @@ import { ROW_STYLES } from '../focus/board/boardModel'
 // How a list draws its rows: the scan board's styles, a table, and the stocks' charts.
 export const LIST_STYLES = [...ROW_STYLES, ['table', 'Table'], ['charts', 'Charts']]
 export const TEXT_SIZES = [[10, 'Small'], [11, 'Standard'], [12, 'Large'], [13, 'Larger'], [14, 'Largest']]
+// What a list's rows show until the member says otherwise: the logos in every row style, the mini chart in the one-line row.
+// Kept only when it is not this, so a list nobody has set follows what is shown here.
+const SHOWN = { logos: () => true, spark: opts => (opts?.rows || 'line') === 'line' }
+export const shownByDefault = (key, opts) => !!SHOWN[key]?.(opts)
+export const showsIn = (key, opts) => (typeof opts?.[key] === 'boolean' ? opts[key] : shownByDefault(key, opts))
 const STANDARD = 11
 // The app's gold on its light theme and on its dark ones (styles/tokens.css). A widget's follows its own background, which
 // need not be the page's.

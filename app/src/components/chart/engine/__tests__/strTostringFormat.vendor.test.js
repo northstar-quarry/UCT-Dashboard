@@ -22,6 +22,7 @@
 //   D  the grammar the translator admits, and the formats it refuses by name;
 //   E  the tick is settled per BINDING, from the witnessed `syminfo.mintick`.
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
 import path from 'node:path'
 
 import {
@@ -258,7 +259,7 @@ describe('F — the object runtime draws what the vendor draws, and holds back t
   }, 600000)
 })
 
-describe('⭐ H5 — `format.volume` (`volumeNumberText`): the witnessed letters, the rest withheld', () => {
+describe('⭐ H5 — `format.volume` (`volumeNumberText`): as TradingView writes it', () => {
   it('the multicator-table witnesses, each its own value computed off the capture bars', () => {
     expect(volumeNumberText(3125951)).toBe('3.126M') // RDDT volume, last bar
     expect(volumeNumberText(46335295)).toBe('46.335M') // SPY volume, last bar
@@ -269,11 +270,17 @@ describe('⭐ H5 — `format.volume` (`volumeNumberText`): the witnessed letters
     expect([999, 1000, 1234, 12345, 999999, 1000000, 15500000, 1000000000, 2345678901, 0, -1500, 0.5].map(volumeNumberText))
       .toEqual(['999', '1K', '1.234K', '12.345K', '999.999K', '1M', '15.5M', '1B', '2.346B', '0', '-1.5K', '1'])
   })
-  it('withheld: an exact tie, a unit roll-over, 10^12', () => {
-    expect(volumeNumberText(3125500)).toBeNull()
-    expect(volumeNumberText(999999600)).toBeNull()
-    expect(volumeNumberText(999.7)).toBeNull()
-    expect(volumeNumberText(1e12)).toBeNull()
+  it('`hist-check-648`: 71 written values from 0.00005 to 10^15 and their negatives, ties, roll-overs and `T` among them', () => {
+    const cap = JSON.parse(fs.readFileSync(path.join(HARNESS_DIR, 'hist-check-648-rddt-1d-2026-12-25.json'), 'utf8'))
+    const written = cap.source.text.split('\n').map((l) => [...l.matchAll(/v\((-?[\d.]+)\)/g)].map((m) => Number(m[1]))).filter((l) => l.length)
+    const shown = cap.objects.records.labels.map((l) => l.t.split('|'))
+    let seen = 0
+    for (const values of written) {
+      const ours = values.map(volumeNumberText)
+      expect(shown).toContainEqual(ours)
+      seen += ours.length
+    }
+    expect(seen).toBe(71)
     expect(volumeNumberText(NaN)).toBe('NaN')
   })
 })

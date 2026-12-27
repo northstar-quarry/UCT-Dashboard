@@ -30,6 +30,11 @@ Design rules (this runs on the production web pod):
 * NEVER RAISES out of the loop, and cycles never overlap (non-blocking lock; the
   sleep is taken AFTER a cycle, so a slow cycle delays the next, not stacks).
 * ``market_closed`` rows are dropped, exactly as ``live_prices.py`` does.
+* COINS HAVE THEIR OWN CYCLE (2026-12-26, `run_coin_cycle`, its own thread): they trade nights,
+  weekends and holidays, so it never asks whether the market is open, and it looks every
+  `COIN_EVERY_S` because their prices are already in memory (`crypto_bars.alert_quote`): no stock
+  request is made for one. A ratio of coins goes with them; a ratio of a coin and a stock stays in
+  the stock cycle. Same flag, same fire-once guard, same delivery.
 * LOCK-SCREEN WATCHES RIDE THIS CYCLE (uct-ios lane L, ``app_live_activity.py``, dark behind
   ``APP_LIVE_ACTIVITY_ENABLED``): the symbols members are watching join the cycle's own batch
   (``_watched_symbols``), the rows it fetched are handed on (``_after_quotes``) and expired
@@ -52,11 +57,22 @@ FETCH_CHUNK = 200
 MAX_SYMBOLS_PER_CYCLE = 200
 MAX_CYCLE_SEC = 20.0
 HEARTBEAT_SEC = 900.0
+#: Seconds between two looks at the armed coins.
+COIN_EVERY_S = 5
+#: A coin outside the recorded list costs FMP bytes while it is followed: at most this many at a time, a minute each.
+MAX_UNRECORDED_COINS = 40
+UNRECORDED_TURN_S = 60
+#: A coin whose last trade is older than this has no price to compare: FMP goes on sending a dead pair's last one. The same
+#: hour as the header's "Last traded" (`crypto_bars.OLD_PRICE_S`; 24 h until 2026-12-27).
+COIN_TRADED_S = 3600
 
 _monotonic = time.monotonic
 _cycle_lock = threading.Lock()
 _running = threading.Event()
 _thread: threading.Thread | None = None
+_coin_lock = threading.Lock()
+_coin_thread: threading.Thread | None = None
+_coin_stats: dict = {}
 _cursor = 0  # rotation offset when armed symbols exceed the per-cycle cap
 _stats: dict = {}
 _last_heartbeat: float | None = None
@@ -71,6 +87,8 @@ def _reset_stats() -> None:
     _stats.clear()
     _stats.update({"cycles": 0, "ran": 0, "skipped": {}, "symbols": 0,
                    "fetched": 0, "triggered": 0, "errors": 0, "last_error": None})
+    _coin_stats.clear()
+    _coin_stats.update({"ran": 0, "armed": 0, "priced": 0, "triggered": 0, "errors": 0, "last_error": None})
 
 
 def _reset_for_tests() -> None:
@@ -183,8 +201,10 @@ def default_fetch_prices(symbols: list[str]) -> dict:
             out.update(breadth_symbols.latest_quotes(breadth))
         except Exception as e:  # noqa: BLE001
             _logger.warning("[price-alert-eval] breadth values unavailable: %s: %s", type(e).__name__, e)
+    coins = _coin_rows(symbols)
+    out.update(coins["rows"])
     for tk in symbols:
-        if tk in breadth:
+        if tk in breadth or tk in coins["pairs"]:
             continue
         hit = lp.cache.get(lp._px_key(tk))
         if hit is not None:
@@ -202,6 +222,48 @@ def default_fetch_prices(symbols: list[str]) -> dict:
         if row:
             rows[s] = row
     return rows
+
+
+def coin_row(pair: str, q: dict | None, now: float | None = None) -> dict | None:
+    """A coin's price row from its quote, or None while there is no price that is current (an old one never fires an alert)."""
+    try:
+        price = float((q or {}).get("price") or 0)
+        traded = q.get("as_of") if q else None
+        if not price > 0 or q.get("state") != "fresh":
+            return None
+        if traded is not None and (time.time() if now is None else now) - float(traded) > COIN_TRADED_S:
+            return None
+        return {"price": price, "prev_close": q.get("prev_close"), "coin": True}
+    except (TypeError, ValueError):
+        return None
+
+
+def _coin_rows(symbols: list[str]) -> dict:
+    """`{pairs: the coins among symbols, rows: {coin: row}}`. No vendor request is made here; one coin's fault never costs
+    the others their check. A pair UCT no longer lists is named too, with no row: asked of the stock service, an alert left on
+    one would cost a request every look."""
+    from api.services import crypto_rows
+    pairs = {s for s in symbols if crypto_rows.pair_shaped(s)}
+    rows: dict = {}
+    if not pairs:
+        return {"pairs": pairs, "rows": rows}
+    from api import crypto_bars
+    from api.services import crypto_recorder
+    served = [p for p in pairs if crypto_bars.is_pair(p)]
+    loose = sorted(p for p in served if not crypto_recorder.holds(p))
+    turn = set(loose)
+    if len(loose) > MAX_UNRECORDED_COINS:
+        start = int(time.time() // UNRECORDED_TURN_S) * MAX_UNRECORDED_COINS % len(loose)
+        turn = set((loose + loose)[start:start + MAX_UNRECORDED_COINS])
+    for p in served:
+        try:
+            row = coin_row(p, crypto_bars.alert_quote(p, ask=p in turn or p not in loose))
+        except Exception as e:  # noqa: BLE001
+            _logger.warning("[price-alert-eval] %s not priced: %s", p, type(e).__name__)
+            continue
+        if row:
+            rows[p] = row
+    return {"pairs": pairs, "rows": rows}
 
 
 def ratio_row(sym: str, rows: dict) -> dict | None:
@@ -291,10 +353,10 @@ def _heartbeat(force: bool = False) -> bool:
     if not force and _last_heartbeat is not None and now - _last_heartbeat < HEARTBEAT_SEC:
         return False
     _last_heartbeat = now
-    _logger.info("[price-alert-eval] heartbeat: %s", dict(_stats))
-    last = _stats.get("last_error")
+    _logger.info("[price-alert-eval] heartbeat: %s coins: %s", dict(_stats), dict(_coin_stats))
+    last, coin_last = _stats.get("last_error"), _coin_stats.get("last_error")
     _reset_stats()
-    _stats["last_error"] = last
+    _stats["last_error"], _coin_stats["last_error"] = last, coin_last
     return True
 
 
@@ -305,6 +367,7 @@ def run_cycle(fetch_prices, now: float) -> dict:
     if not enabled():
         report["skipped"] = "disabled"
         return report
+    from api.services import crypto_rows
     if not _market_open_now():
         report["skipped"] = "market_closed"
         _count(report)
@@ -314,7 +377,9 @@ def run_cycle(fetch_prices, now: float) -> dict:
         _count(report)
         return report
     try:
-        symbols = _select(_with_watched(_armed_symbols(), now))
+        # (coins: `run_coin_cycle`, which does not stop when the stock market does)
+        armed = [s for s in _armed_symbols() if not crypto_rows.round_the_clock(s)]
+        symbols = _select(_with_watched(armed, now))
         report["symbols"] = len(symbols)
         if not symbols:
             report["skipped"] = "no_armed_alerts"
@@ -383,6 +448,48 @@ def run_cycle(fetch_prices, now: float) -> dict:
         _count(report)
 
 
+def run_coin_cycle(fetch_prices, now: float) -> dict:
+    """One look at every armed coin, whatever the hour or the day. Never raises."""
+    report = {"now": now, "skipped": None, "symbols": 0, "fetched": 0, "triggered": 0, "error": None}
+    if not enabled():
+        report["skipped"] = "disabled"
+        return report
+    if not _coin_lock.acquire(blocking=False):
+        report["skipped"] = "cycle_in_progress"
+        return report
+    try:
+        from api.services import crypto_rows
+        symbols = [s for s in _armed_symbols() if crypto_rows.round_the_clock(s)]
+        report["symbols"] = _coin_stats["armed"] = len(symbols)
+        if not symbols:
+            report["skipped"] = "no_armed_alerts"
+            return report
+        from api.services.watchlist_alert_service import check_alerts_against_prices, prev_close_of
+        rows = {s: r for s, r in (fetch_prices(symbols) or {}).items()
+                if isinstance(r, dict) and (r.get("ratio") or (r.get("price") or 0) > 0)}
+        report["fetched"] = _coin_stats["priced"] = len(rows)
+        _coin_stats["ran"] += 1
+        if rows:
+            reports: list = []
+            fired = check_alerts_against_prices({s: r["price"] for s, r in rows.items()}, reports=reports,
+                                                prev_closes={s: prev_close_of(r) for s, r in rows.items()})
+            report["triggered"] = len(fired)
+            _coin_stats["triggered"] += len(fired)
+            bad = [r for r in reports if r.get("channels_failed")]
+            if bad:
+                _logger.warning("[price-alert-eval] COIN DELIVERY INCOMPLETE: %d of %d fire(s) missed a channel and will "
+                                "not be retried -- %s", len(bad), len(reports), [r.get("errors") for r in bad])
+    except Exception as e:  # noqa: BLE001
+        report["error"] = f"{type(e).__name__}: {e}"
+        _coin_stats["errors"] += 1
+        if _coin_stats["last_error"] != report["error"]:      # (every five seconds: said once, counted always)
+            _logger.exception("[price-alert-eval] coin cycle failed")
+        _coin_stats["last_error"] = report["error"]
+    finally:
+        _coin_lock.release()
+    return report
+
+
 def _sweep_watches(now: float) -> None:
     """End lock-screen watches whose time is up (their session ended, or 8 hours passed). Runs every tick,
     with the evaluator on or off and the market open or closed: an expiry needs a clock, not a price."""
@@ -405,7 +512,7 @@ def _tick() -> None:
 
 def start_evaluator(interval_sec: int = 60) -> None:
     """Start the background thread. Idempotent. Sleeps AFTER each cycle."""
-    global _thread
+    global _thread, _coin_thread
     if _running.is_set():
         return
     _running.set()
@@ -418,8 +525,15 @@ def start_evaluator(interval_sec: int = 60) -> None:
                     return
                 time.sleep(1)
 
+    def _coin_loop() -> None:
+        while _running.is_set():
+            run_coin_cycle(default_fetch_prices, time.time())
+            time.sleep(COIN_EVERY_S)
+
     _thread = threading.Thread(target=_loop, daemon=True, name="price-alert-eval")
     _thread.start()
+    _coin_thread = threading.Thread(target=_coin_loop, daemon=True, name="coin-alert-eval")
+    _coin_thread.start()
 
 
 def stop_evaluator() -> None:

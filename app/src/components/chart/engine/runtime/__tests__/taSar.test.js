@@ -103,6 +103,24 @@ describe('⛔ where no capture says what it answers, or the answer is neither si
     ['after an and', `c = close > open and ${S} > close\nplot(c ? 1 : 0)`],
     ['one such call leaves the others too', `plot(${S})\nplot(close > open ? ${S} : na)`],
   ])('%s', (_, body) => { expect(guard(6, body)).toBe('pine:function') })
+  // ⭐⭐ (2026-12-27) an arm of a `switch` over a setting runs on every bar or on none, its lines below the `=>` and its name a word as well
+  const ARMS = (pick, test = 's') => `string A = "A x"\nstring B = "B x"\ns = input.string(${pick}, options = [A, B])\n[p, q] = switch ${test}\n    A => [1.0, false]\n    B =>\n`
+    + `        float z = ${S}\n        [z, ta.cross(z, close)]\nplot(p)\nplot(q ? 1 : 0)`
+  it('under an arm of a switch over a setting it is the plain call, bar for bar', () => {
+    const bars = Array.from({ length: 60 }, (_, i) => { const c = 50 + 9 * Math.sin(i / 5); return { t: 1700006400 + i * 86400, o: c - 0.3, h: c + 1, l: c - 1.2, c, v: 10 } })
+    const plain = run(`${head(6)}z = ${S}\nplot(z)\nplot(ta.cross(z, close) ? 1 : 0)`, bars)
+    expect(run(head(6) + ARMS('B'), bars)).toEqual(plain)
+    expect(plain[1].filter((v) => v === 1).length).toBeGreaterThan(2)
+    expect(run(head(6) + ARMS('A'), bars)[0].every((v) => v === 1)).toBe(true)
+  })
+  it('… and refused where the switch, the arm or the word is not settled', () => {
+    expect(guard(6, ARMS('B', '(close > open ? "A x" : "B x")'))).toBe('pine:function')
+    const word = (moves) => `string B = "B x"\n${moves}s = input.string("B x")\nx = switch s\n    B =>\n        float z = ${S}\n        z\n    => 1.0\nplot(x)`
+    expect(guard(6, word(''))).toBe('ok')
+    expect(guard(6, word('if close > open\n    B := "C"\n'))).toBe('pine:function')
+    expect(guard(6, `[p, q] = switch\n    close > open => [1.0, false]\n    =>\n        float z = ${S}\n        [z, true]\nplot(p)`)).toBe('pine:function')
+    expect(guard(6, `s = input.string("A")\np = switch s\n    "A" =>\n        float z = 0.0\n        if close > open\n            z := ${S}\n        z\n    => 1.0\nplot(p)`)).toBe('pine:function')
+  })
   it('Pine v1 and v2 in a function, which was not captured', () => {
     for (const v of [1, 2]) expect(guard(v, `f(x) => ${S.slice(3)} + x\nplot(f(1))`)).toBe('pine:function')
   })

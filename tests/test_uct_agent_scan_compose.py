@@ -96,6 +96,7 @@ def test_preset_fields_give_their_vocabulary():
     assert "token" not in opts["candle_trend"] and opts["candle_trend"]["wire"]["Uptrend"] == "up"
     assert "total" not in opts["candle_type"], "a bar with no pattern is not a row we failed to classify"
     assert "sector" not in opts
+    assert opts["security_type"] == {"values": ["Stock", "ADR", "ETF"]}, "the Type filter's own buckets, as the rows hold them"
     assert filters.field_options()["candle_type"]["values"] == opts["candle_type"]["values"]
 
 

@@ -64,6 +64,22 @@ def closes_for(tickers) -> dict:
     return out
 
 
+def answer(raw: str) -> dict:
+    """``closes_for`` a comma list, under the bar store's spelling AND the caller's own.
+
+    The list asks for ``BRK.B`` and looks the line up as ``BRK.B``; answered only as ``BRK-B``, every class share's row
+    was drawn without one."""
+    from api.services import ticker_resolver
+
+    got = closes_for(parse_tickers(raw))
+    for part in (raw or "").split(","):
+        asked = part.strip()
+        t = ticker_resolver.route_symbol(asked)
+        if t in got:
+            got[asked] = got[t]
+    return got
+
+
 def parse_tickers(raw: str) -> list:
     """Comma list -> the one symbol spelling, de-duplicated, order kept, capped at MAX_TICKERS.
 

@@ -1,0 +1,39 @@
+/* The stock menu as Charts' own lists draw theirs (Watchlists.module.css, .ctxMenu), for TickerActions.jsx: its class names, the
+   Signature values (focus/FocusMenus.module.css). On touch the menu is the app's own sheet and wears its own styles. */
+.holder { outline: none; }
+/* under the symbol search (SymbolSearch.module.css, 9000), which the menu opens over itself */
+.backdrop { position: fixed; inset: 0; z-index: 8990; }
+.menu { position: fixed; box-sizing: border-box; min-width: 214px; max-width: 280px; padding: 5px; border: 1px solid var(--scr-outline); border-radius: 10px; background: var(--scr-menu); box-shadow: var(--scr-shadow); color: var(--scr-text); font: 500 13px/1.4 var(--font-sans); }
+.header { padding: 6px 10px 5px; font-size: 13px; font-weight: 700; color: var(--scr-bright); }
+.item { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--scr-text); font: inherit; text-align: left; cursor: pointer; }
+.item svg { flex: none; margin: 0 !important; color: var(--scr-dim) !important; filter: none !important; }
+.item svg * { stroke: currentColor !important; }
+.item:hover, .item:focus-visible { outline: none; background: var(--scr-card); color: var(--scr-bright); }
+.item:hover svg, .item:focus-visible svg { color: var(--scr-bright) !important; }
+
+.tagSection { padding: 6px 10px 8px; }
+.tagLabel { display: block; margin-bottom: 7px; font-size: 11px; font-weight: 600; color: var(--scr-faint); }
+.swatches { display: flex; gap: 8px; }
+.swatch { box-sizing: border-box; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 6px; cursor: pointer; }
+.swatch:hover, .swatch:focus-visible { outline: 1.5px solid var(--scr-faint); outline-offset: 2px; }
+.swatchActive, .swatchActive:hover { outline: 1.5px solid var(--scr-bright); outline-offset: 2px; }
+
+.listPicker, .compareSection, .alertSection, .sendNoteSection { margin: 3px 0; padding: 5px; border-radius: 8px; background: var(--scr-card); }
+.listPicker { max-height: 190px; overflow-y: auto; }
+.listOption, .sendNoteTarget { display: block; box-sizing: border-box; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--scr-text); font: inherit; text-align: left; cursor: pointer; }
+.listOption:hover, .listOption:focus-visible, .sendNoteTarget:not(:disabled):hover, .sendNoteTarget:focus-visible { outline: none; background: var(--scr-selected); color: var(--scr-bright); }
+.sendNoteTarget:disabled { opacity: 0.6; cursor: default; }
+.noLists, .sendNoteHint, .sendNoteStatus { display: block; padding: 5px 8px; font-size: 12px; color: var(--scr-faint); }
+.sendNoteStatus[data-empty='true'] { padding: 0; }
+.newListRow, .alertRow { display: flex; align-items: center; gap: 6px; padding: 4px; }
+.newListInput, .alertSelect, .alertInput { box-sizing: border-box; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--scr-outline); border-radius: 7px; background: var(--scr-well); color: var(--scr-text); font: 500 12.5px var(--font-sans); }
+.newListInput { flex: 1 1 auto; }
+.alertInput { flex: 1 1 70px; width: 70px; appearance: textfield; }
+.alertInput::-webkit-inner-spin-button, .alertInput::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.newListInput:focus, .alertSelect:focus, .alertInput:focus { outline: none; border-color: var(--scr-ring); }
+.newListBtn, .alertSet { flex: none; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--scr-soft-top-hi); color: var(--scr-bright); font: 600 12.5px var(--font-sans); cursor: pointer; }
+.newListBtn:disabled, .alertSet:disabled { opacity: 0.45; cursor: default; }
+.alertItem { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; font-size: 12px; color: var(--scr-dim); }
+.alertDel { padding: 0 4px; border: 0; background: none; color: var(--scr-dim); font-size: 14px; cursor: pointer; }
+.alertDel:hover, .alertDel:focus-visible { color: var(--danger-ink); }
+.alertRefused { padding: 4px 8px; font-size: 12px; color: var(--danger-ink); }

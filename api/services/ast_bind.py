@@ -273,7 +273,7 @@ SYMBOL_MIN_CONTRACT = min_contract_table(_SYMBOL_SCOPE.get("min_contract"))
 
 #: RS Rating L3 -- the classification fields (``syminfo.industry`` / ``syminfo.sector``) and where a
 #: substituted one comes from. Mirrors ``bind.js::CLASSIFICATION_FIELD_NAMES`` / ``CLASSIFICATION_SOURCE``.
-CLASSIFICATION_FIELD_NAMES = ("industry", "sector")
+CLASSIFICATION_FIELD_NAMES = ("industry", "sector", "description")
 CLASSIFICATION_SOURCE = "uct:ticker_meta"
 
 
@@ -716,6 +716,22 @@ def symbol_consts_within(consts: Mapping[str, Any], value: Any) -> Mapping[str, 
     return out
 
 
+#: The nodes whose value is read on the bars of a timeframe of their own.
+TIMEFRAME_NODES = ("tf", "tf_live", "tf_merge", "ltf")
+_UNIT_FLAG = {"D": "isdaily", "W": "isweekly", "M": "ismonthly"}
+
+
+def timeframe_consts_within(consts: Mapping[str, Any], value: Any) -> Mapping[str, Any]:
+    """ENGINE 159 -- the constants a value asked of ANOTHER timeframe is folded with (``hist-check-885`` A10): that
+    timeframe's ``timeframe.is*``, never the chart's. MIRROR of ``bind.js::timeframeConstsWithin``."""
+    unit = re.fullmatch(r"[0-9]*([SDWM]?)", str(value if value is not None else "").strip())
+    out = {k: v for k, v in consts.items() if k not in BIND_TIME_CLOCK}
+    if unit:
+        flag = _UNIT_FLAG.get(unit.group(1), "isintraday")
+        out.update({name: 1 if name == flag else 0 for name in BIND_TIME_CLOCK})
+    return out
+
+
 def fold_bound(ast: Any, consts: Mapping[str, Any] = None) -> Any:
     """The tree with every foldable INT-slot argument replaced by its literal.
 
@@ -748,6 +764,9 @@ def fold_bound(ast: Any, consts: Mapping[str, Any] = None) -> Any:
             inside = symbol_consts_within(consts, node.get("value"))
             if inside is not consts:
                 return {**node, "args": [fold_bound(a, inside) for a in node["args"]]}
+        if node.get("type") in TIMEFRAME_NODES:
+            within = timeframe_consts_within(consts, node.get("value"))
+            return {**node, "args": [fold_bound(a, within) for a in node["args"]]}
         # ⭐⭐ e95 unit 2b -- a knob ternary is the arm this binding picks (``prune_knob_arms``)
         if node.get("type") == "op" and node.get("name") == "?:" and len(node["args"]) == 3:
             v = knob_test_value(node["args"][0], consts)

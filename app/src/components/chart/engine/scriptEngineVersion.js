@@ -977,8 +977,98 @@
  *  tokens, and only a whole-numbered place was taken for one. `ta.tr(true)` on the requested bars. Rail: requestAfterImport.test.js.
  *  `varip` in a function: one value for each call, kept from tick to tick as the top level's is. Rail: varipInFunction.test.js. Faults of
  *  both: import-requests-dec24.json. ⛔ Refused by name: one that may hold a drawing, and one asked for on a request's bars.
+ *
+ * 155 — THE BARS INSIDE A DAY, ON A DAILY CHART, AND WHAT A SCRIPT ASKS FOR INSIDE A REQUEST.
+ *  ⭐⭐⭐ SERVED (the gate of 153 is open: `lowerTfServing.js`): a list of a day's bars, or one value of them, at any whole number of minutes, from
+ *  OUR OWN intraday bars (the owner's ruling of 2026-12-25: volume and pre-market too, without a note), of the chart's symbol, of up to twelve
+ *  others (`hist-check-657`, `-658`) and of its extended session (`-659`, `-660`: four in the morning to eight at night; a day holds the bars that
+ *  close inside it). Before our first bar a list is EMPTY and a value is missing, as before TradingView's own (`-647`). The limits of a run count
+ *  those bars (`runtime/limits.js::insideBarsOf`). Rails: lowerTfOwnBars, anotherSymbolIntraday, extendedIntraday, intradayOtherSpellings,
+ *  intradayToTheWorker .test.js; faults: lower-tf-own-bars, another-symbols-intraday-dec25, extended-intraday-dec25, intraday-other-spellings-dec25 .json.
+ *  ⚰️ The past and the averages of an hourly read inside a script the run draws were blank on every bar, and nothing said so.
+ *  ⛔ By name: seconds and ticks, a thirteenth symbol, another symbol's extended session, an extended day or week, a weekly chart's lists.
+ *  A REQUEST INSIDE THE VALUE OF ANOTHER (`-642` to `-644`): each outer bar reads the last inner one that closed by its own close. ⚰️ A day asked
+ *  for inside a week worked its value out on weeks. Rail: requestInsideRequest.test.js.
+ *  ON THE REQUESTED BARS a function keeps its own names, a distance and a length may change, and a v1 / v2 one may read its own past (`-645`,
+ *  `-646`). ⚰️ A called function that shared a name with its caller was blank there. A timeframe worked out by lines is read by running them
+ *  (`pineBeforeBars.js`). `calc_bars_count = n` beside requests: the last n bars' worth of each (`-649` to `-653`). Rail: requestsInAWindow.test.js.
+ *  A SYMBOL NO EXCHANGE LISTS, ignored as the script asks (`-661` to `-663`): a pair with no coin in it on a stock's chart, the stock's own name
+ *  with a derivative's ending. Missing, `false` for a yes or no, itself where it is fixed. Rail: symbolsNoExchangeLists.test.js.
+ *  `format.volume` as measured (`-648`), and old drawings cleared as TradingView clears a burst of them (`-654` to `-656`): burstsOfDrawings.test.js.
+ *  `strategy.position_entry_name` (`-664`, `B-ENTRY-NAME`). `na()` of a text setting, a list of lengths with a percentage beside it, a colour
+ *  handed on beside a timeframe (colourBesideARequest.test.js), tuples an `if` hands on, `x *= switch`.
+ *  ⚰️ `math.sum` in a block or an arm was the sum of every bar's, silently: it keeps its history as `ta.sma` does (sumInABlock.test.js).
+ *  ⚰️ A FUNCTION READ A VARIABLE OF THE SCRIPT AS IT STOOD WHERE THE FUNCTION IS DECLARED, silently: it reads it as it stands where it is
+ *  called (hist-check-666 to -668, v4 / v5 / v6; functionReadsAtTheCall.test.js), and so do the bars it asks for.
+ *  ⚰️ A name refused on its own line inside a request was asked again by every reader above it: twenty averages of averages never ended
+ *  (refusedOnce.test.js).
  */
-export const SCRIPT_ENGINE_VERSION = 154
+/** 156 = A SCRIPT DRAWS THE SAME WHICHEVER OF THE TWO ENGINES DRAWS IT, compared over 14,000 scripts written from the grammar. Every difference found
+ *  was a silent one, and TradingView settled which side was wrong (hist-check-669 to -674, -676, -678, -679). Rails: twoEnginesAgree.test.js,
+ *  twoEnginesAgree.wide.test.js; faults: two-engines-dec25.json.
+ *  ⚰️ A VALUE OF A PAIR WRITTEN AGAIN (`[macd, signal, hist] = …`, then `hist := …`) kept its first value in every line that held it: the same for a
+ *  value of a `switch` and of a request for a pair.
+ *  ⚰️ `ta.barssince(buy) > 10` READ TRUE BEFORE THE FIRST BUY: something that never happened is missing, and a comparison with it is false.
+ *  ⚰️ A `var` read above its own last write, or by a function, was blank for up to 250 bars from the listing; `if x > x[1]` / `x := …` was blank for
+ *  good; `x := ta.change(x)` was blank in the run; two running values that read each other's past could take one's for the other's.
+ *  ⚰️ Two that read each other through a function never finished building.
+ */
+/** 157 = THE BUILT-INS OVER VALUES THAT ARE NOT PRICES, as TradingView draws them (`hist-check-680` in version 5, `-681` in version 6: 34 plots each on
+ *  694 days, by the page and by the run). A count or a held price (`ta.barssince(up)`, `ta.valuewhen(up, close, 0)`) handed straight to `ta.cci`,
+ *  `ta.percentrank`, `ta.cog`, `ta.swma`, `ta.tsi`, `ta.cmo`, `ta.range`, `ta.bbw`, `ta.correlation` or `ta.percentile_nearest_rank` is drawn in the
+ *  bar-by-bar run, which refused it while the same count under a name was drawn; `ta.highestbars` and `ta.lowestbars` of one name the newest of a tie
+ *  there too. `ta.correlation` with a series that does not vary in its window is 0, not blank. `ta.range` over a source with days missing starts once it
+ *  has its `length` values. `ta.cci` of a window whose values are all the same keeps its last answer: it was blank, or a made-up 66.67 where the mean
+ *  rounds. Not on a screen, which has no history to keep an answer from.
+ *  ⚰️ A LINE THAT DECLARES ITS OWN `g` AND READS THE SCRIPT'S (`g = close`, then `g = nz(g[1]) + 1` in a function or an `if`) read the new variable's own
+ *  past, so it counted the bars where TradingView adds 1 to yesterday's close, on every day and with no word (`hist-check-682`, `-683`; from version 5,
+ *  `pineShadows.js`). Several of them in one script also took seconds to build.
+ *  ⚰️ A SCRIPT WITH NO VERSION LINE IS VERSION 1 (`hist-check-684`): `time("D")` was seconds, a thousandth of the number, a pivot was drawn before the
+ *  bars that confirm it, and `valuewhen` was refused by argument order.
+ *  ⭐⭐ `time` AND `time_close` OF A WEEK OR LONGER WITH A SESSION (`time("W", "0930-1600")`), on daily and intraday charts, days and midnight-crossing
+ *  sessions included; any number of days, weeks or months (`time("4M")`, `timeframe.change("5W")`) on a daily chart; and the timeframe or the session
+ *  held by a record or handed to a function that changes it from bar to bar. All were refused (`hist-check-685` to `-688`, 78 plots). */
+/** 158 = STRATEGIES AS TRADINGVIEW RUNS THEM, read over 160 scripts of our own (`hist-check-691` to `-851`, NYSE:RDDT 1D from its listing, every plot on
+ *  694 days; 282 captures match TradingView's own trade report, 117 before). The rules, one by one: `docs/pine/strategy-broker-spec.md`, "Engine 158".
+ *  Rail: engine158Strategy.test.js; faults: engine158-strategy.json.
+ *  ⚰️ A WAITING ENTRY WAS SIZED, AND ITS FUNDS ASKED, WHERE IT FILLED: TradingView settles both at the call. A breakout above and below the bar had the
+ *  wrong size on its second side, and at 100% of the equity a second order TradingView never places was filled.
+ *  ⚰️ A TRAILING STOP CALLED WITH ITS ENTRY read the close of the day it was bought on, hours before that close.
+ *  ⚰️ THE EXITS OF A TRADE A REFUSED REVERSAL LEFT OPEN went on filling (TradingView drops them until they are called again), and an order called again took
+ *  what the one before it had left over.
+ *  ⭐⭐ SERVED, refused before: `strategy.risk` limits of every kind; a stop beside a trailing stop; levels that are blank; percent and cash sizes with fees and
+ *  slippage; a fee per order; margin calls over several trades, at any margin, beside exits; sizes above 100% and of nothing; parts of several trades;
+ *  `strategy.order` with a fee; orders on the bar's close with parts; several orders at one open; an entry with a stop and a limit; `close_entries_rule = "ANY"`;
+ *  limits that wait for ticks past their level; closes at once; a script run again on its own fills; a function that ends in an order. */
+/** 159 = WHAT A SCRIPT SETTLES BEFORE ITS FIRST BAR, AND WHAT ITS HELPERS HAND ON (`hist-check-852` to `-891`, NYSE:RDDT 1D from its listing).
+ *  Faults: requested-running-values.json, RV1 to RV81. Rail: requestedRunningValues.test.js.
+ *  ⭐⭐ BREADTH: a script that reads TradingView's `ADVN`, `USI:UVOL`, `INDEX:S5TH`, `INDEX:HIGN` and their kin draws from UCT's own nearest series,
+ *  labelled UCT breadth data and never the exchange's official figure (owner, 2026-12-26; `pineBreadth.js`). `USI:PCC`, `USI:PCCE` and `USI:PCCI` read Cboe's own put/call figures (all options, stock and fund, index). A name with no near series is refused by name.
+ *  ⭐⭐ RENKO BRICKS AND LINE BREAK BARS: calculations over them (`hist-check-866` to `-870`); a box sized by ATR is refused by name.
+ *  ⭐⭐ SERVED, refused before: a length, session, zone, symbol or timeframe the script's own lines work out, keep in a `var`, or hand through helpers to a
+ *  request; a request's value built by a helper that ends in an `if` or a `switch`, or chosen by an enum; moving lengths inside a requested value; records
+ *  and lists out of a block; a library's function written twice; `while` as a name before version 4.
+ *  ⚰️ A LENGTH INSIDE A REQUEST THAT ASKS ITS TIMEFRAME answered for the chart's timeframe. A version 1 or 2 count kept in its own declaration was drawn
+ *  empty, and those versions' renko requests read one brick late. A local whose line could not be kept was read as a later line's value (an average of 7 bars
+ *  for one of 3). A length below nothing stops the script on bar 0, and only where it is taken. */
+/** 160 = NAMES A STOCK SCRIPT MEETS THAT ARE NOT STOCKS, AND SETTINGS THAT START ON ONE UCT DOES NOT HOLD (`hist-check-904` to `-918`, NYSE:RDDT).
+ *  ⭐⭐ SERVED, refused before: a script whose SYMBOL SETTING starts on a symbol UCT holds no bars of opens with that read blank and a note, and reads the
+ *  symbol the member picks (a symbol written into the script still refuses); the bare names TradingView opens an index or a breadth series for (`SPX`, `NDX`,
+ *  `RUT`, `VIX`, `ADD`); a coin on a stock's chart, placed by when its bars close; economic series by TradingView's `FRED:` and `ECONOMICS:` names;
+ *  `syminfo.description`, UCT's own name for the company, said so; `session.islastbar` and `session.islastbar_regular`; `ta.sar`, pivot levels and random
+ *  numbers under an arm a setting chooses; a list the script built, asked for on another timeframe by a helper of its own.
+ *  ⚰️ VERSIONS 1 TO 3 stepped a named built-in inside a request otherwise than version 4 does.
+ *  ⛔ A LIST OF THE BARS INSIDE A DAY of an index, a breadth or economic series or a coin is refused by name: only US listings are held that way.
+ *  Faults: requested-running-values, breadth-house, coins, economy, symbol-settings, company-name, sar-in-arms, session-last-bar .json. */
+/** 161 = WHAT A REQUEST RUNS, BAR BY BAR OF THE TIMEFRAME ASKED FOR (`hist-check-920` to `-948`, NYSE:RDDT 1D). Rails: requestShapes, requestedPeriods,
+ *  requestedBarsOwn, handedToLists, writtenChoiceDraws; faults in the manifests of the same names.
+ *  ⚰️ INSIDE A HIGHER TIMEFRAME'S REQUEST a helper called on only some of the bars looked back at the wrong one (it looks back over its own runs); a helper's own
+ *  parameter named `close` or `open` was ignored; a text, length or number worked out from `timeframe.*` was the chart's timeframe's; `ta.vwap` in an hourly request
+ *  began again every hour; `time("M")` and its kin in a weekly or monthly one drew blank with nothing said.
+ *  ⭐⭐ SERVED, refused before: calendar periods on requested bars, and when they end (`time_close("M")`); the last bar of a requested day; helpers that end on the
+ *  names they unpack, on a `var` line or on a loop; loops limited by a helper; a script's own names `barsAgo`, `change`, `max`; Heikin-Ashi inside a request; a
+ *  clock's arguments by name; `US10Y`, `US02Y` and `TVC:US03MY`, read as the Treasury's own daily yields and said so. */
+export const SCRIPT_ENGINE_VERSION = 161
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

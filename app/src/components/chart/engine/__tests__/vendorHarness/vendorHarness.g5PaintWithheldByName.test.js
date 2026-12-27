@@ -31,12 +31,12 @@ const row = (state, extra = {}) => ({ id: `plot_${state}`, kind: 'bgcolor', titl
 
 describe('G5 — what a withheld paint means for the verdict (comparePaints)', () => {
   it('⭐ withheld WITH a reason, where TradingView painted: INCONCLUSIVE, and the reason is said', () => {
-    const v = comparePaints({ rows: [row('withheld', { displayed: true, reason: '`bgcolor` (line 4) is not drawn: its colour reads `ADVN`' })], unpaired: [] })
+    const v = comparePaints({ rows: [row('withheld', { displayed: true, reason: '`bgcolor` (line 4) is not drawn: its colour reads `TICK`' })], unpaired: [] })
     expect(v.verdict).toBe('INCONCLUSIVE')
     expect(v.withheld).toBe(1)
     expect(v.reason).toContain('withheld by name')
-    expect(v.reason).toContain('its colour reads `ADVN`')
-    expect(v.rows[0]).toMatchObject({ state: 'withheld', reason: expect.stringContaining('ADVN') })
+    expect(v.reason).toContain('its colour reads `TICK`')
+    expect(v.rows[0]).toMatchObject({ state: 'withheld', reason: expect.stringContaining('TICK') })
   })
 
   it('beside agreeing paints it is still INCONCLUSIVE; beside a differing one the capture DIVERGEs', () => {
@@ -66,8 +66,8 @@ describe('G5 — which paints the bind withheld BY NAME (bindWithheldPaintsOf)',
     { kind: 'bgcolor', line: 5, colorMode: 'column:h2' },
     { kind: 'barcolor', line: 6, colorMode: '#ff0000' },
   ] }
-  const err = { guard: 'pine:request', code: 'other-symbol:bare', message: 'This indicator reads `ADVN`: …' }
-  const said = (line) => ({ code: 'other-symbol:bare', reason: `${paintStripName('bgcolor', line)} is not drawn: its colour reads \`ADVN\`` })
+  const err = { guard: 'pine:request', code: 'other-symbol:bare', message: 'This indicator reads `TICK`: …' }
+  const said = (line) => ({ code: 'other-symbol:bare', reason: `${paintStripName('bgcolor', line)} is not drawn: its colour reads \`TICK\`` })
 
   it('⭐ a refused colour column AND a strip notice naming the paint: withheld, with the strip\'s reason', () => {
     expect(bindWithheldPaintsOf(def, { columnErrors: { h1: err }, notices: [said(4)] }))
@@ -94,7 +94,7 @@ describe('G5 — which paints the bind withheld BY NAME (bindWithheldPaintsOf)',
 const SOURCE = [
   '//@version=5',
   'indicator("G5 paint reads a refused symbol")',
-  'adv = request.security("ADVN", timeframe.period, close)',
+  'adv = request.security("TICK", timeframe.period, close)',
   'plot(close, "Close")',
   'bgcolor(adv > 0 ? color.new(color.green, 80) : na, title = "Breadth Shading")',
 ].join('\n')
@@ -130,10 +130,10 @@ describe('G5 — the member door, end to end (needs the bind-time refusal of #12
     expect(drawn && Array.isArray(drawn.colors) && drawn.colors.some((c) => c)).toBeFalsy()
     const grade = gradePaints(capture, ours)
     expect(grade.rows).toHaveLength(1)
-    expect(grade.rows[0]).toMatchObject({ state: 'withheld', by: 'bind', reason: expect.stringMatching(/^`bgcolor` \(line \d+\) is not drawn: .*ADVN/) })
+    expect(grade.rows[0]).toMatchObject({ state: 'withheld', by: 'bind', reason: expect.stringMatching(/^`bgcolor` \(line \d+\) is not drawn: .*TICK/) })
     const v = comparePaints(grade)
     expect(v.verdict).toBe('INCONCLUSIVE')
-    expect(v.reason).toContain('ADVN')
+    expect(v.reason).toContain('TICK')
   }, 120000)
 
   it('⛔ CONTROL — with the bind\'s list ignored, the same paint is the unnamed `notDrawn` and DIVERGEs', () => {

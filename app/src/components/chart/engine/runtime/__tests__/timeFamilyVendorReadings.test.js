@@ -204,8 +204,9 @@ describe('⭐⭐ the `time()` family — the vendor readings, finally pinned', (
       [`time(${Q}2W${Q})`, `plot(time(${Q}2W${Q}) - time)`],
       [`time(${Q}1H${Q})`, `plot(time(${Q}1H${Q}) - time)`],
     ]
+    // ⚰️ (engine 157) and `"2W"` is counted in the run (`hist-check-686`), on a symbol of New York's clock; this chart names none, and says so
     for (const [label, src] of arms) {
-      expect(runtimeGuard(src), `${label} — runtime lane no longer refuses`).toBe('pine:function')
+      expect(runtimeGuard(src), `${label} — runtime lane no longer refuses`).toBe(label.includes('2W') ? 'runtime:clock-zone' : 'pine:function')
       expect(hostGuard(src), `${label} — host lane no longer refuses`).toBe('pine:function')
     }
     // ⚰️ 2026-09-30 (C36): `time(timeframe.period)` LEFT THE LIST — the rail's

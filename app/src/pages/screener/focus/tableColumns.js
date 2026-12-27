@@ -5,6 +5,7 @@
 import { COLUMN_DEFS } from '../columnDefs'
 import { DEFAULT_VIEW } from '../shell/specUrl'
 import { plainColumnLabel } from './plainWords'
+import { factColumns, rowFact } from './rowFact'
 import { columnTypes } from './sortKeys'
 
 export const MAX_COLUMNS = 30
@@ -37,13 +38,20 @@ function* leavesOf(node) {
 // A rule that leaves one answer (a yes, one sector) says the same thing on every row: no column for it.
 const varies = (rule, type) => type !== 'bool' && !(type === 'enum' && (rule.values ? rule.values.length : 1) < 2)
 
+// The number the screen is about ("Buy point" on a pattern screen, "EPS growth" on a growth one) stands right after the one it
+// is sorted by, where a narrow list still shows it.
+const factOf = (spec, meta) => {
+  const fact = rowFact(Object.fromEntries((spec?.filters || []).filter(f => f?.key).map(f => [f.key, f])), meta?.filters)
+  return fact === 'buy' ? ['base_pivot_dist_pct'] : factColumns(fact)
+}
+
 export function columnsForScreen(spec, meta) {
   // A screen that names a view of its own (UCT RS Leaders) has columns picked for it on the server.
   const view = spec?.view && spec.view !== DEFAULT_VIEW ? (meta?.views || []).find(v => v.key === spec.view)?.columns : null
-  if (view) return cleanColumns(['price', 'chg_pct_1d', sortShownAs(spec.sort)?.key, ...view.filter(k => k !== 'company')]).slice(0, VIEW_FULL)
+  if (view) return cleanColumns(['price', 'chg_pct_1d', sortShownAs(spec.sort)?.key, ...factOf(spec, meta), ...view.filter(k => k !== 'company')]).slice(0, VIEW_FULL)
   const types = columnTypes(meta)
   const rules = [...(spec?.filters || []), ...leavesOf(spec?.logic)].filter(r => r?.key && varies(r, types.get(r.key)))
-  const about = [...(spec?.rank?.criteria || []).map(c => c.key), sortShownAs(spec?.sort)?.key, ...rules.flatMap(r => [r.key, r.other])]
+  const about = [...(spec?.rank?.criteria || []).map(c => c.key), sortShownAs(spec?.sort)?.key, ...factOf(spec, meta), ...rules.flatMap(r => [r.key, r.other])]
   const own = cleanColumns(['price', 'chg_pct_1d', ...about.filter(Boolean)])
   return [...own, ...FILLERS.filter(k => !own.includes(k)).slice(0, Math.max(0, FULL - own.length))]
 }
@@ -59,20 +67,25 @@ export function describeColumns(keys, meta, rows = []) {
   })
 }
 
-const autoWidth = c => (c.text ? (c.key === 'company' ? 160 : 132) : Math.max(76, Math.min(124, Math.round(c.label.length * 7.2) + 26)))
+export const SETUP = 'setup' // not a column the server has: the list's own words
+const NARROW = { rs_rank: 48, chg_pct_1d: 64, price: 72 } // what their longest value takes
+const autoWidth = c => NARROW[c.key] || (c.text ? (c.key === 'company' ? 160 : 132) : Math.max(76, Math.min(124, Math.round(c.label.length * 7.2) + 26)))
 export const clampWidth = w => Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, w)))
 
 /** { cols, min }: grid-template-columns for every row, and the width under which the table scrolls sideways.
- *  A column without a width of its own grows with the text size and shares the room that is left. */
-export function tableLayout(columns, widths = null, { logos = false, spark = false, place = false } = {}) {
+ *  A column without a width of its own grows with the text size and shares the room that is left. `setup`: the setup's words stand after the symbol, as in a list, with twice the share. */
+export function tableLayout(columns, widths = null, { logos = false, spark = false, place = false, setup = false } = {}) {
   const sym = 78 + (logos ? 26 : 0) + (place ? 26 : 0)
   const scaled = px => `calc(${px}px * var(--scr-size, 1))`
   let grows = sym, fixed = spark ? 64 : 0
-  const cols = [scaled(sym), ...(spark ? ['64px'] : [])]
-  for (const c of columns) {
-    const own = Number(widths?.[c.key])
-    if (own) { fixed += clampWidth(own); cols.push(`${clampWidth(own)}px`) } else { const w = autoWidth(c); grows += w; cols.push(`minmax(${scaled(w)}, 1fr)`) }
+  const cols = [scaled(sym)]
+  const put = (key, auto, share) => {
+    const own = Number(widths?.[key])
+    if (own) { fixed += clampWidth(own); cols.push(`${clampWidth(own)}px`) } else { grows += auto; cols.push(`minmax(${scaled(auto)}, ${share}fr)`) }
   }
+  if (setup) put(SETUP, 86, 2)
+  if (spark) cols.push('64px')
+  for (const c of columns) put(c.key, autoWidth(c), 1)
   return { cols: cols.join(' '), min: `calc(${grows}px * var(--scr-size, 1) + ${fixed}px)` }
 }
 

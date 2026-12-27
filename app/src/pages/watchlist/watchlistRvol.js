@@ -14,10 +14,12 @@
 //
 // The value is a PERCENT (2.0x = 200), the column's sort-compatible convention; the cell
 // divides by 100.
-import { rvolForSymbol } from '../../lib/volumeCurve'
+import { coinRvol, rvolForSymbol } from '../../lib/volumeCurve'
+import { isPairShaped } from '../../lib/pairShape'
 
 export function watchlistRvol(sym, meta, quote, volCurve, now = new Date()) {
   if (Number.isFinite(meta?.rvol)) return meta.rvol
-  const r = rvolForSymbol(volCurve, sym, quote?.volume, meta?.avg_vol_30d, now)
+  const r = isPairShaped(sym) ? coinRvol(quote?.volume, meta?.usual_volume_by_hour, now)
+    : rvolForSymbol(volCurve, sym, quote?.volume, meta?.avg_vol_30d, now)
   return r == null ? null : r * 100
 }

@@ -128,7 +128,7 @@ def week_ends(S) -> list:
             wk = w
         else:
             ends[-1] = k
-    if ends and _dt.date.fromisoformat(S.t(ends[-1])).weekday() != 4:
+    if ends and not C.week_over(S.t(ends[-1])):
         ends = ends[:-1]
     return ends
 
@@ -164,12 +164,12 @@ def climax_run(S, arts: list, skip: Optional[set] = None) -> Optional[dict]:
     best = None
     skip = skip or set()
     for j in range(max(CLIMAX_BARS + 1, k - LOOK + 1), k + 1):
-        if S.c[j] <= S.c[j - 1] or S.c[j - CLIMAX_BARS] <= 0 or not _clean_at(arts, j, YEAR) or S.t(j) in skip:
+        if S.c[j] <= S.c[j - 1] or S.c[j - CLIMAX_BARS] <= 0 or not _clean_at(arts, j, C.year_len()) or S.t(j) in skip:
             continue
         run = S.c[j] / S.c[j - CLIMAX_BARS] - 1
         if run < CLIMAX_RUN or S.c[j - 1] / S.c[j - CLIMAX_BARS] - 1 < CLIMAX_PRIOR:
             continue
-        a = max(0, j - YEAR + 1)
+        a = max(0, j - C.year_len() + 1)
         if S.c[j] < max(S.c[a:j + 1]):
             continue
         lo_k = min(range(a, j + 1), key=lambda i: S.c[i])

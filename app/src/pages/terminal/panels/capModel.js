@@ -72,6 +72,14 @@ export const GAP_WORDS = Object.freeze({
   HISTORICAL_SPLIT_EVIDENCE_UNRESOLVED: 'old split history that cannot be proven',
   TRADING_BREAK_RECOUNT_PENDING: 'a long trading break: waiting for a fresh share count',
   PRE_LISTING_EVIDENCE_ONLY: 'only share counts dated before trading began',
+  REGISTERED_ISSUANCE_EXCEEDS_SHARE_STATE: 'the company registered far more new shares than it had, so its count may be out of date',
+  SUCCESSOR_ISSUER_RELATIONSHIP_UNRESOLVED: 'trading from before this company existed in its present form, and the link is not proven',
+  PREDECESSOR_DIFFERENT_ECONOMIC_ENTITY: 'before a merger or spin-off, when it was a different company',
+  PRICE_BASIS_INCONSISTENT_WITH_CORPORATE_ACTION: 'the price and the share count moved the same way around a split, so one of them is off',
+  LEDGER_SPLIT_UNRESOLVED: 'a recorded split that the share counts neither confirm nor rule out',
+  FOREIGN_MULTI_CLASS_UNRESOLVED: 'a foreign company with several share classes, and how they add up is not settled',
+  BUG: 'held back after a check failed',
+  OTHER_EXPLAINED: 'held back for a reason noted in the build',
 })
 export const gapWords = (reason) => GAP_WORDS[reason] || `held back (${String(reason || 'no reason given')})`
 
@@ -182,12 +190,13 @@ export function capRead({ series, latest, span = CAP_DEFAULT_SPAN } = {}) {
     ? { value: lt.company_market_cap, date: lt.date, security: typeof lt.security_market_cap === 'number' ? lt.security_market_cap : null }
     : last ? { value: last.v, date: last.d, security: null } : null
   const headReason = lt && lt.company_market_cap == null && lt.reason ? gapWords(lt.reason) : null
+  const sc = isObj(lt?.screener) && typeof lt.screener.market_cap === 'number' && isDay(lt.screener.as_of) ? lt.screener : null
   const cur = s.currentness
   const currentWords = cur ? (CUR_WORDS[cur.state] ?? null) : null
   const change = capChange(s.points)
   const words = chart
     ? `Market cap, daily, ${dayWords(chart.series[0].first ? s.points[0].d : '')} to ${dayWords(last.d)}: `
-      + `low ${usdText(chart.series[0].low.v)}, high ${usdText(chart.series[0].high.v)}, now ${usdText(last.v)}.`
+      + `low ${usdText(chart.series[0].low.v)}, high ${usdText(chart.series[0].high.v)}, ${sc ? 'last' : 'now'} ${usdText(last.v)}.`
       + (s.gaps.length ? ' The line breaks where a day has no proven value.' : '')
     : ''
   return {
@@ -195,6 +204,8 @@ export function capRead({ series, latest, span = CAP_DEFAULT_SPAN } = {}) {
     spanLabel,
     head,
     headReason,
+    // The Screener's figure, sent only when this history has no recent value. Beside the history, never in it.
+    now: sc ? { value: sc.market_cap, date: sc.as_of } : null,
     change,
     chart,
     words,

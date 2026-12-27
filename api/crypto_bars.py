@@ -157,6 +157,32 @@ PAGE_DAYS = 365 * 3
 #: series served is the newest run WITHOUT one (older rows are dropped, never bridged), and a
 #: series whose newest bar is older than this is not Bitcoin's chart today: not served.
 MAX_GAP_DAYS = 3
+
+#: Days FMP's rows of a coin are KNOWN to be another market's or frozen: {pair: ((first day, last day), ...)}. They are
+#: never served, on any timeframe. "" is the start of the history.
+#: ⭐⭐ (2026-12-25) Found by comparing every daily close with Coinbase's: 179,765 days of 119 coins. All but two agree
+#: (99.3% of days within 5%, and nearly all the rest is these two): XCNUSD stood at 0.00104 for a year and a half while
+#: the coin traded at 0.004 to 0.03, and BEAMUSD's days of 13 October to 27 November were 1.3 to 3.5 times its price (its
+#: hours are wrong on the same dates).
+#: The others are not on Coinbase or not that far back: WBTUSD's days at 80,000 to 109,000 dollars are Bitcoin's (the coin
+#: trades at 28), WUSD and IMXUSD have rows from before the coin existed (Wormhole 2024-04-03, Immutable 2021-11), and
+#: BTTUSD's before 2022-07-07 are the old BitTorrent token, worth 1,000 of today's. The 82 coins Coinbase does not list
+#: were compared with CoinGecko's year: QUBICUSD stood at a rounded 0.000001 for 14 days (0.00000048 to 0.0000007 on
+#: Gate). CKBUSD and XVSUSD differ there too, and theirs is the wrong one (KuCoin's closes of CKB are ours).
+#: ⛔ A LIST, NOT A RULE: BEAMUSD jumps 3.5x INTO its wrong days and slides out of them, so "keep what comes after the
+#: jump" would have kept the wrong month and dropped three right years.
+WRONG_DAYS: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "BEAMUSD": (("2026-10-13", "2026-11-27"),),
+    "BTTUSD": (("", "2022-07-06"),),
+    "IMXUSD": (("", "2021-11-05"),),
+    "QUBICUSD": (("2026-09-29", "2026-10-12"),),
+    "WBTUSD": (("2025-01-24", "2025-02-07"), ("2025-04-08", "2025-04-08")),
+    "WUSD": (("", "2024-04-02"),),
+    "XCNUSD": (("", "2022-12-31"), ("2023-11-05", "2024-10-13"), ("2025-01-01", "2025-01-01"), ("2025-02-08", "2026-09-26")),
+}
+#: A stretch of wrong days up to this long is stepped over and the history before it is served; a longer one is a hole
+#: like any other (`_newest_run`), and the history starts after it.
+WRONG_DAYS_BRIDGE = 60
 #: A refresh of a held series re-reads this many days before its newest bar and merges them.
 TAIL_OVERLAP_DAYS = 7
 #: Older than this, a held daily copy is served as it is and refreshed in the background.
@@ -165,6 +191,8 @@ TTL_S = 300
 FULL_REFRESH_S = 7 * DAY_S
 #: After a refresh that got nothing, the next one is not tried for this long.
 RETRY_S = 60
+#: ...except a pair with nothing held whose read was REFUSED (`_refused`): a member is waiting on its first chart.
+REFUSED_RETRY_S = 5
 FMP_TIMEOUT_S = 10
 
 #: A held quote older than this is read again (one read at a time, off the request thread).
@@ -188,13 +216,17 @@ _now = time.time                      # the serve clock (tests pin it)
 _lock = threading.Lock()
 _held: Dict[str, dict] = {}           # pair -> {saved_at, full_at, series}
 _failed_at: Dict[str, float] = {}     # pair -> unix s of the newest refresh that got nothing
+#: (2026-12-27) The keys (`BTCUSD`, `BTCUSD@5`, its quote `BTCUSD?`) whose newest read the vendor did not answer (its rate limit, our own reads-a-minute budget, a
+#: timeout). ⛔ That is "ask again", never "nobody carries it": GALUSD and FXSUSD said so for a minute in a busy one.
+_refused: set = set()
 _inflight: set = set()
 # Four workers (2 until 2026-12-23): a board of several coins opened at once queued behind two, and its last charts
 # were completed 0.6 s after its first. The jobs wait on the vendor, and FMP's shared token budget still bounds them.
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="crypto-bars", initializer=_cpu_pin.to_background)
 
 _listed: Dict[str, dict] = {}         # pair -> {name, base, quote}: FMP's list (XXXUSD rows only)
-_list_state: Dict[str, Any] = {"saved_at": None, "loaded": False, "failed_at": None, "inflight": False}
+_list_state: Dict[str, Any] = {"saved_at": None, "loaded": False, "failed_at": None, "inflight": False, "version": 0,
+                               "mtime": None, "looked_at": 0.0}
 _intra_lru: List[str] = []            # intraday keys in memory, oldest use first
 _deep_floor: Dict[str, int] = {}      # intraday key -> oldest t a scroll-back read found nothing before
 
@@ -205,8 +237,49 @@ _quote_inflight: Dict[str, threading.Event] = {}
 
 # ── the pair table and the switch ───────────────────────────────────────────────────────
 
-def normalize(symbol) -> str:
+_stands_in = False
+
+
+def stand_in(on: bool) -> None:
+    """bars-api answers coins while web restarts (`crypto_standin.arm`): the pairs are known and the live feed may run in
+    this process, though web's switch is not set here. `enabled` / `allowed` (who may read) are not touched by it."""
+    global _stands_in
+    _stands_in = bool(on)
+
+
+def serving() -> bool:
+    return _stands_in or enabled()
+
+
+#: ⭐ (2026-12-27) COINS THAT CHANGED THEIR NAME, WHICH FMP STILL LISTS UNDER THE OLD ONE: FMP's pair -> (the coin's ticker
+#: today, its name today). Both spellings open the same chart: RENDERUSD found nothing while RNDRUSD was charted. Each was
+#: checked against CoinGecko's coin and price that day. Once FMP lists the new symbol itself, that listing is the pair.
+RENAMED: Dict[str, Tuple[str, str]] = {
+    "RNDRUSD": ("RENDER", "Render"),
+    "TONUSD": ("GRAM", "Gram (prev. Toncoin)"),
+}
+_NEW_NAMES = {base + "USD": pair for pair, (base, _name) in RENAMED.items()}
+
+
+def _spelled(symbol) -> str:
     return symbol.strip().upper() if isinstance(symbol, str) else ""
+
+
+def normalize(symbol) -> str:
+    s = _spelled(symbol)
+    return _NEW_NAMES[s] if s in _NEW_NAMES and s not in _listed else s
+
+
+def asked(symbol) -> str:
+    """The symbol to answer under: the caller's own spelling of a renamed coin, else the pair."""
+    s = _spelled(symbol)
+    return s if s in _NEW_NAMES else normalize(s)
+
+
+def _as_asked(symbol, body: dict, field: str) -> dict:
+    """`body` naming the pair the way the caller spelled it: a page drops an answer that names another symbol."""
+    s = _spelled(symbol)
+    return {**body, field: s} if s in _NEW_NAMES else body
 
 
 def is_pair(symbol) -> bool:
@@ -217,7 +290,7 @@ def is_pair(symbol) -> bool:
     s = normalize(symbol)
     if s in PAIRS:
         return True
-    if not s.endswith("USD") or not enabled():
+    if not s.endswith("USD") or not serving():
         return False
     _ensure_list()
     return s in _listed and not _is_site_ticker(s)
@@ -231,8 +304,34 @@ def pair_info(symbol) -> Optional[dict]:
     row = _listed.get(s)
     if row is None or _is_site_ticker(s):
         return None
-    return {"fmp": s, "name": row["name"], "base": row["base"], "quote": row["quote"],
-            "history_start": None}
+    return {"fmp": s, "name": _name_now(s, row), "base": row["base"], "quote": row["quote"],
+            "history_start": None, "gecko": row.get("gecko")}
+
+
+def gecko_id(pair) -> Optional[str]:
+    """CoinGecko's id of a coin FMP does not carry (`crypto_gecko`), else None. ⛔ No FMP read may name such a pair: FMP's coin of
+    that ticker, if it has one, is another coin."""
+    return (_listed.get(pair) or {}).get("gecko")
+
+
+def source_of(symbol) -> str:
+    """Whose prices and candles this pair has: "FMP", or "CoinGecko" for a coin FMP does not carry."""
+    return "CoinGecko" if gecko_id(normalize(symbol)) else SOURCE
+
+
+def _name_now(pair: str, row: dict) -> str:
+    return RENAMED[pair][1] if pair in RENAMED else row["name"]
+
+
+def listed_name(symbol) -> str:
+    """The coin's name from the list held here or on disk, '' when it is not known. Never a vendor call: the jobs process
+    asks it too (`services/news/subject.py`)."""
+    s = normalize(symbol)
+    if s in PAIRS:
+        return PAIRS[s]["name"]
+    if not _listed:
+        _load_list_disk()
+    return _name_now(s, _listed[s]) if s in _listed else ""
 
 
 def stock_facts(kind: str, symbol) -> Optional[dict]:
@@ -253,9 +352,9 @@ def stock_facts(kind: str, symbol) -> Optional[dict]:
         return {"symbol": pair, "list_date": None, "first_trade_date": None, "first_trade_final": True}
     if kind == "markers":
         return {"earnings": [], "splits": [], "dividends": []}
-    if kind == "snapshot":                        # the route's own empty shape
-        return {"sym": pair, "name": _info(pair)["name"], "sector": None, "industry": None, "composite": None,
-                "components": {}, "checkup": [], "method": None, "metrics": {}}
+    if kind == "snapshot":                        # the route's own empty shape, with the coin's market cap (2026-12-26)
+        from api.services import crypto_facts
+        return crypto_facts.snapshot(pair, _info(pair)["name"])
     raise ValueError(f"stock_facts: unknown kind {kind!r}")
 
 
@@ -332,7 +431,7 @@ def _parse_list(raw) -> Dict[str, dict]:
     for r in raw if isinstance(raw, list) else []:
         if not isinstance(r, dict):
             continue
-        sym = normalize(r.get("symbol"))
+        sym = _spelled(r.get("symbol"))
         if not _PAIR_SHAPE.match(sym):
             continue
         name = r.get("name") if isinstance(r.get("name"), str) else ""
@@ -345,6 +444,7 @@ def _parse_list(raw) -> Dict[str, dict]:
 
 def _load_list_disk(again: bool = False) -> None:
     try:
+        _list_state["mtime"] = os.stat(_list_path()).st_mtime_ns
         with open(_list_path(), "r", encoding="utf-8") as fh:
             entry = json.load(fh)
     except FileNotFoundError:
@@ -354,9 +454,17 @@ def _load_list_disk(again: bool = False) -> None:
         return
     if isinstance(entry, dict) and isinstance(entry.get("pairs"), dict) and entry["pairs"]:
         with _lock:
+            took = [p for p, r in entry["pairs"].items() if r.get("gecko") and p in _listed and not _listed[p].get("gecko")]
             if again or not _listed:
                 _listed.update(entry["pairs"])
                 _list_state["saved_at"] = entry.get("saved_at")
+                _list_state["version"] += 1
+            for p in took:                        # the ticker is another coin's now (`crypto_gecko`): so are its prices
+                _quotes.pop(p, None)
+        if took:
+            from api.services import crypto_fmp_live
+            for p in took:
+                crypto_fmp_live.forget(p)
 
 
 def _refresh_list() -> bool:
@@ -372,22 +480,57 @@ def _refresh_list() -> bool:
     if len(rows) < 10:                            # a refusal or a stub is not the list
         _list_state["failed_at"] = now
         return False
+    from api.services import crypto_gecko
+    rows = crypto_gecko.with_coins(rows)
     with _lock:
         _listed.clear()
         _listed.update(rows)
         _list_state["saved_at"] = now
         _list_state["failed_at"] = None
-    try:
-        os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _list_path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"saved_at": now, "pairs": rows}, fh, separators=(",", ":"))
-        os.replace(tmp, _list_path())
-    except Exception as e:                        # noqa: BLE001 - memory still holds it
-        logger.warning("[crypto_bars] pair list disk save failed: %s", type(e).__name__)
+        _list_state["version"] += 1
+    _save_list()
     logger.info("[crypto_bars] pair list: %d USD pairs, %d not served (a site ticker has the "
                 "symbol): %s", len(rows), len(collisions()), ", ".join(collisions()[:20]))
     return True
+
+
+def _save_list() -> None:
+    with _lock:
+        body = {"saved_at": _list_state["saved_at"], "pairs": dict(_listed)}
+    try:
+        os.makedirs(_DISK_DIR, exist_ok=True)
+        tmp = _part(_list_path())
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(body, fh, separators=(",", ":"))
+        os.replace(tmp, _list_path())
+    except Exception as e:                        # noqa: BLE001 - memory still holds it
+        logger.warning("[crypto_bars] pair list disk save failed: %s", type(e).__name__)
+
+
+def relist() -> None:
+    """The coins FMP does not carry changed (`crypto_gecko.choose`): they join the list held, and its file."""
+    from api.services import crypto_gecko
+    rows = crypto_gecko.with_coins(dict(_listed))
+    with _lock:
+        _listed.update(rows)
+        _list_state["version"] += 1
+    _save_list()
+
+
+#: A follower looks this often whether the leader wrote the list again.
+LIST_LOOK_S = 20
+
+
+def _follow_list(now: float) -> None:
+    st = _list_state
+    if now - st["looked_at"] < LIST_LOOK_S:
+        return
+    st["looked_at"] = now
+    try:
+        if os.stat(_list_path()).st_mtime_ns != st["mtime"]:
+            _load_list_disk(again=True)
+    except OSError:
+        pass
 
 
 def _ensure_list() -> None:
@@ -398,13 +541,15 @@ def _ensure_list() -> None:
         st["loaded"] = True
         _load_list_disk()
     now = _now()
+    from api.services import crypto_mirror
+    if crypto_mirror.on_follower():
+        _follow_list(now)
     saved = st["saved_at"]
     if saved is not None and now - float(saved) < LIST_TTL_S:
         return
     failed = st["failed_at"]
     if failed is not None and now - failed < LIST_RETRY_S:
         return
-    from api.services import crypto_mirror
     if crypto_mirror.on_follower():
         st["failed_at"] = now                     # the leader reads FMP's list; its file is looked at again in a while
         _load_list_disk(again=True)
@@ -461,11 +606,17 @@ def _words(text: str) -> List[str]:
     return [w for w in re.split(r"[^a-z0-9]+", text.lower()) if w]
 
 
+def _shown(pair: str) -> str:
+    """The ticker a coin goes by today: its own, unless it changed its name and FMP does not list the new one yet."""
+    now = RENAMED[pair][0] + "USD" if pair in RENAMED else pair
+    return pair if now in _listed else now
+
+
 def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
     """[(tier, row)] for the symbol search, best first. Tier 0: the pair's own symbol, its coin
     ("btc", "eth") or its whole name ("bitcoin") typed; tier 1: a symbol, coin or name word that
     starts with the text (two letters at least). Rows: the ticker search's shape, typed "crypto"."""
-    text = normalize(q)
+    text = _spelled(q)
     if not text or not enabled():
         return []
     _ensure_list()
@@ -475,12 +626,13 @@ def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
         table.setdefault(s, r)
     hits = []
     for sym, r in table.items():
-        name = r.get("name") or sym
+        name = _name_now(sym, r) if r.get("name") else sym
         base = sym[:-3]
+        now = _shown(sym)                         # a renamed coin answers to both its tickers
         nwords = " ".join(_words(name))
-        if text in (sym, base) or (qn and qn == nwords):
+        if text in (sym, base, now, now[:-3]) or (qn and qn == nwords):
             tier = 0
-        elif len(text) >= 2 and (sym.startswith(text) or (qn and (nwords.startswith(qn)
+        elif len(text) >= 2 and (sym.startswith(text) or now.startswith(text) or (qn and (nwords.startswith(qn)
                                  or any(w.startswith(qn) for w in nwords.split())))):
             tier = 1
         else:
@@ -502,7 +654,7 @@ def search_pairs(q, limit: int = 10) -> List[Tuple[int, dict]]:
                     if sym not in hidden or text == sym)
     out = []
     for tier, _r, sym, name in ranked[:max(0, int(limit))]:
-        row = {"ticker": sym, "name": name, "type": "crypto", "exchange": "Crypto",
+        row = {"ticker": _shown(sym), "name": name, "type": "crypto", "exchange": "Crypto",
                "entity_id": None, "crypto": True}
         if logos.get(sym):
             row["logo"] = logos[sym]               # CoinGecko's coin image URL (their host)
@@ -551,18 +703,19 @@ def pairs_public(symbol=None) -> List[dict]:
     """The table as a member's client reads it (no vendor symbol). With `symbol`, that one pair
     (or nothing): how a chart asks "is SOLUSD a pair?" without reading 2,000 rows."""
     def _row(sym, p):
-        return {"symbol": sym, "name": p["name"], "base": p["base"], "quote": p["quote"]}
+        return {"symbol": sym, "name": p["name"], "base": p["base"], "quote": p["quote"],
+                **({"source": "CoinGecko"} if p.get("gecko") else {})}
     if symbol is not None:
         s = normalize(symbol)
         p = pair_info(s) if is_pair(s) else None
-        return [_row(s, p)] if p else []
+        return [_as_asked(symbol, _row(s, p), "symbol")] if p else []
     out = [_row(sym, p) for sym, p in PAIRS.items()]
     if enabled():
         _ensure_list()
         ranks = _market_view()[0]
         for sym in sorted(_listed, key=lambda x: _rank(x, ranks)):
             if sym not in PAIRS and not _is_site_ticker(sym):
-                out.append(_row(sym, _listed[sym]))
+                out.append(_row(sym, {**_listed[sym], "name": _name_now(sym, _listed[sym])}))
     return out
 
 
@@ -608,6 +761,12 @@ def _parse_rows(raw, start: _dt.date, end: _dt.date) -> Dict[_dt.date, dict]:
     return out
 
 
+def _note_read(key: str, error: Optional[Exception] = None) -> None:
+    """How the newest read of `key` ended: a refusal (over the rate, timed out) is a read to make again; all else is an answer."""
+    from api.services import fmp_client
+    (_refused.add if isinstance(error, (fmp_client.FMPRateLimited, fmp_client.FMPTransient)) else _refused.discard)(key)
+
+
 def _read_span(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.date, dict]]:
     """Every daily row FMP has for `pair` from `start` to `end`, paged oldest first. None
     when ANY page fails (the caller keeps what it holds); an empty page is not a failure
@@ -628,6 +787,7 @@ def _read_span(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
         except Exception as e:                    # noqa: BLE001 - recorded, the copy held stays
             logger.warning("[crypto_bars] FMP daily %s %s..%s failed: %s", pair, f, t_end,
                            type(e).__name__)
+            _note_read(pair, e)
             return None
         if not isinstance(raw, list):             # a refused endpoint answers no list
             logger.warning("[crypto_bars] FMP daily %s %s..%s: no list", pair, f, t_end)
@@ -661,6 +821,7 @@ def _read_back(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
         except Exception as e:                    # noqa: BLE001 - recorded, the copy held stays
             logger.warning("[crypto_bars] FMP daily %s %s..%s failed: %s", pair, f, t,
                            type(e).__name__)
+            _note_read(pair, e)
             return None
         if not isinstance(raw, list):
             logger.warning("[crypto_bars] FMP daily %s %s..%s: no list", pair, f, t)
@@ -673,14 +834,28 @@ def _read_back(pair: str, start: _dt.date, end: _dt.date) -> Optional[Dict[_dt.d
     return by_date
 
 
-def _newest_run(by_date: Dict[_dt.date, dict], today: _dt.date) -> List[dict]:
+def _is_wrong_day(pair: str, day: str) -> bool:
+    return any(a <= day <= b for a, b in WRONG_DAYS.get(pair, ()))
+
+
+def _bridged(pair: str, before: _dt.date, after: _dt.date) -> bool:
+    """Is the hole between two served days exactly a short stretch of known wrong ones?"""
+    return any(a and (_dt.date.fromisoformat(b) - _dt.date.fromisoformat(a)).days < WRONG_DAYS_BRIDGE
+               and (_dt.date.fromisoformat(a) - before).days <= MAX_GAP_DAYS
+               and (after - _dt.date.fromisoformat(b)).days <= MAX_GAP_DAYS
+               for a, b in WRONG_DAYS.get(pair, ()))
+
+
+def _newest_run(by_date: Dict[_dt.date, dict], today: _dt.date, pair: str = "") -> List[dict]:
     """The newest stretch of daily bars with no hole (`MAX_GAP_DAYS`), oldest first. []
-    when the newest bar itself is older than that: a series that stopped is not served."""
-    dates = sorted(by_date)
+    when the newest bar itself is older than that: a series that stopped is not served.
+    The days known to be wrong (`WRONG_DAYS`) are left out first."""
+    dates = sorted(d for d in by_date if not _is_wrong_day(pair, d.isoformat()))
     if not dates or (today - dates[-1]).days > MAX_GAP_DAYS:
         return []
     first = len(dates) - 1
-    while first > 0 and (dates[first] - dates[first - 1]).days <= MAX_GAP_DAYS:
+    while first > 0 and ((dates[first] - dates[first - 1]).days <= MAX_GAP_DAYS
+                         or _bridged(pair, dates[first - 1], dates[first])):
         first -= 1
     if first > 0:
         logger.warning("[crypto_bars] daily rows before %s are across a hole (%s -> %s): "
@@ -693,6 +868,13 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
     when nothing is held or the held copy's full read is old; otherwise the newest days,
     merged onto the held series."""
     today = _utc_today(now)
+    if gecko_id(pair):
+        from api.services import crypto_gecko
+        got = crypto_gecko.read_days(pair)
+        if got is None:
+            return None
+        run = _newest_run({**{_date_of(b["t"]): b for b in (held or {}).get("series") or []}, **got}, today, pair)
+        return {"saved_at": now, "full_at": now, "series": run} if run else None
     own_start = _info(pair).get("history_start")
     start = _dt.date.fromisoformat(own_start or LISTED_HISTORY_START)
     read_whole = _read_span if own_start else _read_back
@@ -713,10 +895,27 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
         by_date.update(tail)
     if by_date is None:
         return None
-    run = _newest_run(by_date, today)
+    run = _newest_run(by_date, today, pair)
+    if not run and by_date:
+        ended = _last_trade(pair, now)
+        run = _newest_run(by_date, _utc_today(ended), pair) if ended is not None else []
     if not run:
         return None
     return {"saved_at": now, "full_at": full_at, "series": run}
+
+
+def _last_trade(pair: str, now: float, key: str = "") -> Optional[float]:
+    """When a coin whose candles stop days ago last traded, asked of the vendor (one quote read, on the refresh's own
+    thread), or None: it traded within `MAX_GAP_DAYS`, or nobody can say (a refused read: `key`'s is to be made again).
+    ⭐ (2026-12-27) 249 of FMP's 1,992 coins had stopped trading and their daily and 5-minute charts said nobody carries them,
+    beside a header that said "Last traded 38 days ago". The coin's own last trade tells the two cases apart: it stopped
+    (its history is the chart, up to that day), or it trades on and the vendor's candles are behind (still not served)."""
+    if gecko_id(pair):
+        return None
+    at = _num((_read_quote(pair, now) or {}).get("as_of"))
+    if pair + "?" in _refused:
+        _refused.add(key or pair)
+    return at if at is not None and 0 < at < now - MAX_GAP_DAYS * DAY_S else None
 
 
 # ── the store ───────────────────────────────────────────────────────────────────────────
@@ -840,6 +1039,8 @@ def _drop_other_coins(pair: str, series: List[dict]) -> List[dict]:
 
 def _clean_intraday(pair: str, series: List[dict]) -> List[dict]:
     """What a held intraday copy is kept as."""
+    if pair in WRONG_DAYS:                        # (the newest bar stays: a series is never emptied here)
+        series = [b for b in series[:-1] if not _is_wrong_day(pair, _date_of(b["t"]).isoformat())] + series[-1:]
     try:
         series = _drop_other_coins(pair, series)
     except Exception as e:                        # noqa: BLE001 - the vendor's rows stand
@@ -887,15 +1088,23 @@ def _packed_path(key: str) -> str:
     return _key_path(key)[:-len(".json")] + ".pack"
 
 
+def _part(path: str) -> str:
+    """The name a file is written under before it takes its own. ⛔ ONE PER PROCESS (2026-12-25): bars-api answers coins
+    from many processes while web restarts (`routers/crypto.standin_answer`), and two saving one coin under one name mix
+    their bytes or take the file away from each other."""
+    return "%s.%d.tmp" % (path, os.getpid())
+
+
 def _save_packed_file(key: str, got: tuple, json_at: int) -> None:
     """The packed rows of the JSON whose time is `json_at` (ns). A failure costs speed only."""
     meta, flat, whole = got
     path = _packed_path(key)
     try:
-        with open(path + ".tmp", "wb") as fh:
+        tmp = _part(path)
+        with open(tmp, "wb") as fh:
             fh.write(json.dumps([PACKED_FORMAT, json_at, len(flat), whole, meta], separators=(",", ":")).encode() + b"\n")
             fh.write(flat.tobytes())
-        os.replace(path + ".tmp", path)
+        os.replace(tmp, path)
     except Exception as e:                        # noqa: BLE001 - the JSON answers
         logger.warning("[crypto_bars] packed save failed %s: %s", key, type(e).__name__)
 
@@ -999,7 +1208,7 @@ def _save_disk_key(key: str, entry: dict) -> None:
     got = _pack(key, entry)
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _key_path(key) + ".tmp"
+        tmp = _part(_key_path(key))
         with open(tmp, "w", encoding="utf-8") as fh:
             # dumps, not dump: `json.dump` always walks the rows in Python (43 ms of the GIL for a 1-minute copy
             # against 12, on every refresh and every preload job); the bytes are the same.
@@ -1031,6 +1240,7 @@ def _refresh(pair: str) -> bool:
     """One vendor read for `pair` -> memory + disk. False when it got nothing (recorded and
     logged by name; the copy held stays in place)."""
     now = _now()
+    _note_read(pair)
     try:
         entry = _build(pair, _entry(pair), now)
     except Exception as e:                        # noqa: BLE001 - never out of a worker thread
@@ -1096,7 +1306,13 @@ def _kick(pair: str) -> bool:
 
 def _refresh_due(pair: str, saved_at, now: float, ttl: float = TTL_S) -> bool:
     failed = _failed_at.get(pair)
-    if failed is not None and now - failed < RETRY_S:
+    retry = RETRY_S
+    if gecko_id(pair.partition("@")[0]):          # CoinGecko's candles cost credits: read when a new one can be there
+        from api.services import crypto_gecko
+        ttl, retry = crypto_gecko.ttl(pair, saved_at, now), crypto_gecko.RETRY_S if not pair.endswith("@1") else 10
+    elif saved_at is None and pair in _refused:
+        retry = REFUSED_RETRY_S
+    if failed is not None and now - failed < retry:
         return False
     return saved_at is None or now - float(saved_at) > ttl
 
@@ -1158,8 +1374,12 @@ def _parse_intraday(raw, step: int) -> Dict[int, dict]:
 def _read_intraday(pair: str, tf: str, frm: Optional[str] = None,
                    to: Optional[str] = None) -> Optional[Dict[int, dict]]:
     """One FMP intraday read (its default depth, or the `frm`..`to` window). None on failure."""
+    if gecko_id(pair):
+        from api.services import crypto_gecko
+        return crypto_gecko.read_candles(pair, tf)
     from api.services import fmp_client
     interval, step = INTRADAY[tf][0], INTRADAY[tf][1]
+    _note_read(_ikey(pair, tf))
     try:
         raw = fmp_client.get_crypto_intraday(_info(pair)["fmp"], interval, frm, to,
                                              timeout=FMP_TIMEOUT_S).value
@@ -1168,6 +1388,7 @@ def _read_intraday(pair: str, tf: str, frm: Optional[str] = None,
     except Exception as e:                        # noqa: BLE001 - recorded, the copy held stays
         logger.warning("[crypto_bars] FMP %s %s %s..%s failed: %s", interval, pair, frm, to,
                        type(e).__name__)
+        _note_read(_ikey(pair, tf), e)
         return None
     if not isinstance(raw, list):
         logger.warning("[crypto_bars] FMP %s %s: no list", interval, pair)
@@ -1186,6 +1407,13 @@ def _merge_tail(series: List[dict], new: Dict[int, dict], cap: int) -> List[dict
     by_t = {b["t"]: b for b in series}
     by_t.update(new)
     return [by_t[t] for t in sorted(by_t)][-cap:]
+
+
+def _merged(pair: str, tf: str, series: List[dict], new: Dict[int, dict]) -> List[dict]:
+    if gecko_id(pair):
+        from api.services import crypto_gecko
+        return crypto_gecko.merge(series, new, tf, INTRADAY[tf][2])
+    return _merge_tail(series, new, INTRADAY[tf][2])
 
 
 def _note_use(key: str) -> None:
@@ -1268,8 +1496,12 @@ def _refresh_intraday(pair: str, tf: str) -> bool:
             if frm is not None:
                 deep_at = held_deep
         new = _read_intraday(pair, tf, frm, to)
-        series = None if new is None else _merge_tail((held or {}).get("series") or [], new,
-                                                      INTRADAY[tf][2])
+        if new == {} and not (held or {}).get("series"):
+            ended = _last_trade(pair, now, key)   # FMP's default depth is counted back from today
+            if ended is not None:
+                day = _dt.datetime.fromtimestamp(ended, _zone()).date()
+                new = _read_intraday(pair, tf, (day - _dt.timedelta(days=INTRADAY[tf][3])).isoformat(), day.isoformat())
+        series = None if new is None else _merged(pair, tf, (held or {}).get("series") or [], new)
     except Exception as e:                        # noqa: BLE001 - never out of a worker thread
         logger.warning("[crypto_bars] intraday refresh %s raised %s", key, type(e).__name__)
         series = None
@@ -1296,6 +1528,9 @@ def _deep_intraday(pair: str, tf: str, before_t: int) -> bool:
     series = (held or {}).get("series") or []
     if not series:
         return False
+    if gecko_id(pair):                            # one read gave all there is
+        _deep_floor[key] = series[0]["t"]
+        return True
     end_day = _dt.datetime.fromtimestamp(before_t, _zone()).date()
     start_day = end_day - _dt.timedelta(days=INTRADAY[tf][3])
     try:
@@ -1371,7 +1606,7 @@ def _since_unix(since) -> Optional[int]:
     return s // 1000 if s > 10_000_000_000 else s
 
 
-def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
+def _serve_intraday(pair: str, tf: str, bars, since, to, viewed: bool = True) -> Tuple[int, dict]:
     key = _ikey(pair, tf)
     step = INTRADAY[tf][1]
     head = {"ticker": pair, "tf": tf}
@@ -1387,17 +1622,17 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
         _kick_job(key, lambda: _refresh_intraday(pair, tf))
     if not entry:
         with _lock:
-            building = key in _inflight
+            building = key in _inflight or key in _refused
         if building:
             return 503, {**head, "bars": [], "error": "warming"}
         entry = _ientry(pair, tf)
         if not entry:
             return 200, {**head, "bars": [], "no_data": True, "reason": "no_provider_data",
-                         "source": SOURCE, "refreshed_at": None, "refresh_state": "failed"}
+                         "source": source_of(pair), "refreshed_at": None, "refresh_state": "failed"}
         saved_at = entry.get("saved_at")
     series = entry["series"]
     to_s = _ny_day_end(to)
-    live = _live_watch(pair) if to_s is None else None
+    live = (_live_watch if viewed else _live_priced)(pair) if to_s is None else None
     folded, prov_from = (series, None)
     if live:
         folded, prov_from = _live_fold_intraday(pair, series, step, saved_at, now)
@@ -1434,10 +1669,13 @@ def _serve_intraday(pair: str, tf: str, bars, since, to) -> Tuple[int, dict]:
                 floor = min(floor, int(caught["from"]))
         out = [b for b in out if b["t"] >= floor]
     forming = bool(newest and newest["t"] <= now < newest["t"] + step)
-    body = {**head, "bars": [dict(b) for b in out], "source": SOURCE,
+    body = {**head, "bars": [dict(b) for b in out], "source": source_of(pair),
             "refreshed_at": float(saved_at) if saved_at else None,
             "refresh_state": _state(key, saved_at, now, INTRADAY_TTL_S),
             "newest_bar_is_forming": forming if newest else None, **body_extra}
+    partial = _partial_from(tf, out, saved_at, forming)
+    if partial is not None:
+        body["partial_from"] = partial
     if since_t is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf, newest if forming else None, now))
@@ -1502,7 +1740,7 @@ def preload_intraday(pair: str, tf: str) -> str:
             if frm is None:
                 series = []                       # too far behind: start again at the default depth
         new = _read_intraday(pair, tf, frm, to)
-        merged = None if new is None else _merge_tail(series, new, INTRADAY[tf][2])
+        merged = None if new is None else _merged(pair, tf, series, new)
         if not merged:
             _failed_at[key] = now
             return "failed"
@@ -1571,6 +1809,7 @@ def health() -> dict:
                             "rest_calls_today": b.get("calls"), "rest_calls_cap": b.get("daily_cap"),
                             "stream_credits_today": b.get("stream_credits"),
                             "stream_credits_cap": b.get("stream_daily_credit_cap"),
+                            "coin_calls_today": b.get("coin_calls"), "coin_calls_cap": b.get("coin_calls_cap"),
                             "worst_month_credits": b.get("worst_month_credits"),
                             "plan_monthly_credits": b.get("plan_monthly_credits")}
     except Exception as e:                        # noqa: BLE001
@@ -1600,6 +1839,11 @@ def health() -> dict:
         out["recorder"] = {**crypto_recorder.status(), "packed_series": len(_packed)}
     except Exception as e:                        # noqa: BLE001
         out["recorder"] = {"error": type(e).__name__}
+    try:
+        from api.services import crypto_gecko
+        out["coingecko_coins"] = crypto_gecko.status()       # the coins FMP does not carry (2026-12-27)
+    except Exception as e:                        # noqa: BLE001
+        out["coingecko_coins"] = {"error": type(e).__name__}
     d = diverged_pairs(now)
     out["price_check"] = {"threshold_pct": DIVERGE_PCT, "diverged_count": len(d), "diverged": d}
     return out
@@ -1762,7 +2006,7 @@ def _state(pair: str, saved_at, now: float, ttl: float = TTL_S) -> str:
     return "fresh"
 
 
-def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict]:
+def serve_bars(symbol, tf="D", bars=200, since=None, to=None, viewed: bool = True) -> Tuple[int, dict]:
     """(HTTP status, body) for one pair's bars. The caller has already checked the pair and
     the switch. Never raises and never waits on the vendor.
 
@@ -1771,13 +2015,17 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
                           contract's identity fields;
       200 no_data         a timeframe not served for a pair (`timeframe_not_carried`), or
                           nothing stored and the newest read got nothing (`no_provider_data`);
-      503 error: warming  nothing stored yet and the one background build is running: ask again.
+      503 error: warming  nothing stored yet and the one background build is running, or the vendor refused it
+                          (`_refused`): ask again.
+
+    `viewed` False: the server reads them for itself (`held_candles`), so the pair does not join the one-second feed.
     """
     pair = normalize(symbol)
     tf_s = tf if isinstance(tf, str) else "D"
-    head = {"ticker": pair, "tf": tf_s}
+    head = _as_asked(symbol, {"ticker": pair, "tf": tf_s}, "ticker")
     if tf_s in INTRADAY:
-        return _serve_intraday(pair, tf_s, bars, since, to)
+        status, body = _serve_intraday(pair, tf_s, bars, since, to, viewed)
+        return status, _as_asked(symbol, body, "ticker")
     if tf_s not in DAILY_TFS:
         return 200, {**head, "bars": [], "no_data": True, "reason": "timeframe_not_carried",
                      "source": SOURCE}
@@ -1788,17 +2036,17 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
         _kick(pair)
     if not entry:
         with _lock:
-            building = pair in _inflight
+            building = pair in _inflight or pair in _refused
         if building:
             return 503, {**head, "bars": [], "error": "warming"}
         entry = _entry(pair)                      # the build may have landed just now
         if not entry:
             return 200, {**head, "bars": [], "no_data": True, "reason": "no_provider_data",
-                         "source": SOURCE, "refreshed_at": None, "refresh_state": "failed"}
+                         "source": source_of(pair), "refreshed_at": None, "refresh_state": "failed"}
         saved_at = entry.get("saved_at")
     daily = _own_yesterday(pair, _withhold_ended_partial(entry["series"], saved_at, now), now)
     to_s = _parse_to(to)
-    live = _live_watch(pair) if to_s is None else None
+    live = (_live_watch if viewed else _live_priced)(pair) if to_s is None else None
     prov_from = None
     if live:
         daily, prov_from = _live_fold_daily(pair, daily, now)
@@ -1818,10 +2066,13 @@ def serve_bars(symbol, tf="D", bars=200, since=None, to=None) -> Tuple[int, dict
     if len(out) > limit:
         out = out[-limit:]
     forming = bool(bounds and bounds[0] <= now < bounds[1])
-    body = {**head, "bars": out, "source": SOURCE,
+    body = {**head, "bars": out, "source": source_of(pair),
             "refreshed_at": float(saved_at) if saved_at else None,
             "refresh_state": _state(pair, saved_at, now),
             "newest_bar_is_forming": forming if newest else None}
+    partial = _partial_from(tf_s, out, saved_at, forming)
+    if partial is not None:
+        body["partial_from"] = partial
     if since_s is not None:
         body["delta"] = True
     body.update(_contract_fields(pair, tf_s, newest if forming else None, now))
@@ -1871,6 +2122,9 @@ def catching_up(symbol, tf, to=None) -> bool:
         if running and (saved is None or (now - saved > BEHIND_S and int(saved) // step < int(now) // step)):
             return not (tf in INTRADAY and saved is not None and _recorded_since(pair, entry["series"], saved, step))
         from api.services import crypto_fmp_live
+        if gecko_id(pair):
+            from api.services import crypto_gecko
+            return crypto_gecko.connecting(pair)
         return crypto_fmp_live.first_price_due(pair)
     except Exception:                             # noqa: BLE001 - no wait, the answer already served stands
         return False
@@ -1896,6 +2150,38 @@ def _refreshing_cadence(body: dict, key: str) -> None:
 
 # ── the live feed (CoinGecko, `api/services/crypto_live.py`) ─────────────────────────────
 
+def held_candles(symbol, tf: str, count: int) -> List[dict]:
+    """The candles a member sees on this coin's chart, oldest first ([{t, o, h, l, c, v}], [] while none is held), for a
+    server job that reads a stock's from `bars_sqlite` (2026-12-26: indicator alerts, Chart IQ, patterns). `t` is that
+    store's key: unix seconds on an intraday bar, YYYYMMDD on a day, a week (its Friday) or a month (its 1st). Never waits
+    on the vendor and never raises; the newest bar may still be forming. A coin that stopped trading has its history on its
+    chart and no days here: its last one is not today's to a pattern, a fact or an alert."""
+    try:
+        status, body = serve_bars(symbol, tf, max(1, int(count)), viewed=False)
+        rows = body.get("bars") or [] if status == 200 else []
+        day = tf in DAILY_TFS
+        if day and rows and (_utc_today(_now()) - _date_of(_entry(normalize(symbol))["series"][-1]["t"])).days > MAX_GAP_DAYS:
+            return []
+        return [{"t": int(str(b["t"]).replace("-", "")) if day else int(b["t"]),
+                 **{k: float(b.get(k) or 0.0) for k in ("o", "h", "l", "c", "v")}} for b in rows]
+    except Exception as e:                        # noqa: BLE001 - no candles this time; the next read asks again
+        logger.warning("[crypto_bars] held candles failed: %s", type(e).__name__)
+        return []
+
+
+def _live_priced(pair: str) -> Optional[str]:
+    """`_live_watch` for a reader that is no viewer: the recorder's prices are here already (the ~200 on the board); any
+    other pair rides the list feed, a read every few seconds. Never raises."""
+    try:
+        from api.services import crypto_fmp_live, crypto_recorder
+        if not crypto_recorder.holds(pair) and not gecko_id(pair):
+            _list_watch([pair])
+        return crypto_fmp_live.SOURCE if crypto_fmp_live.latest(pair) else None
+    except Exception as e:                        # noqa: BLE001
+        logger.warning("[crypto_bars] live read failed: %s", type(e).__name__)
+        return None
+
+
 def _live_watch(pair: str) -> Optional[str]:
     """Mark `pair` as viewed by the live feeds; a truthy name when one will price it, else None (no key, switch
     off, no coin). Never raises: a feed problem leaves the answer exactly as it was.
@@ -1907,6 +2193,9 @@ def _live_watch(pair: str) -> Optional[str]:
         if crypto_mirror.on_follower():
             crypto_mirror.view(pair)
             return crypto_fmp_live.SOURCE if crypto_fmp_live.latest(pair) else None
+        if gecko_id(pair):
+            from api.services import crypto_gecko
+            return crypto_gecko.SOURCE if crypto_gecko.watch(pair) else None
         armed = crypto_fmp_live.watch(pair)
         if armed and crypto_fmp_live.healthy():
             return crypto_fmp_live.SOURCE
@@ -2019,6 +2308,14 @@ def _live_fold_daily(pair, series, now):
             day, series = own, [b for b in series if b["t"] < int(now) - int(now) % DAY_S]
         elif own is None:
             _want_hours(pair, now)
+            if _stands_in and day:
+                # bars-api for web: no hours held to judge the quote's day by, but web's own opening price of today is. A
+                # quote opened elsewhere is the last 24 hours': its range is not today's (web's answer widens the candle)
+                from api.services import crypto_standin
+                opened = crypto_standin.open_of(pair, now)
+                if crypto_days._off(day["o"], opened):
+                    day = {**day, "o": opened, "h": max(opened, day["c"]), "l": min(opened, day["c"])}
+                    series = [b for b in series if b["t"] < int(now) - int(now) % DAY_S]
         # FMP's live quote when held; else the overlay measures against the newest daily close with the wide band
         return crypto_live.overlay_daily(pair, series, now, DAY_S, ref=_live_ref(pair, now), day=day)
     except Exception as e:                        # noqa: BLE001
@@ -2086,7 +2383,10 @@ def _live_fields(body: dict, pair: str, prov_from, daily: bool, fmp_close=None) 
         ref = fmp_close
     # (2026-12-07) a live price that IS FMP's quote is not checked against FMP's quote
     from_coingecko = row is not None and row.get("source", coingecko.SOURCE) == coingecko.SOURCE
-    if from_coingecko and ref is not None:
+    own = source_of(pair) == coingecko.SOURCE     # its candles are CoinGecko's too: nothing to check them against
+    if own:
+        body["live_source"], body["live_attribution"] = coingecko.SOURCE, coingecko.ATTRIBUTION
+    if from_coingecko and not own and ref is not None:
         check = price_check(pair, ref, row.get("price"))
         if check:
             body["price_check"] = check
@@ -2094,7 +2394,7 @@ def _live_fields(body: dict, pair: str, prov_from, daily: bool, fmp_close=None) 
     if prov_from is not None:
         # whose prices rebuilt the forming candle: FMP's own quote, or CoinGecko's stream (its plan's credit
         # travels with a candle its stream priced, and only with it)
-        if from_coingecko or crypto_live.stream_priced(pair, float(prov_from)):
+        if from_coingecko or own or crypto_live.stream_priced(pair, float(prov_from)):
             body["live_source"] = coingecko.SOURCE
             body["live_attribution"] = coingecko.ATTRIBUTION
         else:
@@ -2103,11 +2403,16 @@ def _live_fields(body: dict, pair: str, prov_from, daily: bool, fmp_close=None) 
     if row is not None:
         body["live_price"] = row["price"]
         body["live_as_of"] = row.get("as_of")
-        body["live_poll_ms"] = crypto_live.live_poll_ms(daily)
+        body["live_poll_ms"] = _poll_ms(pair, daily)
     elif crypto_live.connecting(pair):
         # (2026-12-05) the first price is seconds away: ask again at the live cadence, not in 30 s
         body["live_poll_ms"] = crypto_live.live_poll_ms(daily)
         body["live_state"] = "connecting"
+
+
+def _poll_ms(pair: str, daily: bool = False) -> int:
+    from api.services import crypto_gecko, crypto_live
+    return max(crypto_live.live_poll_ms(daily), crypto_gecko.POLL_MS if gecko_id(pair) else 0)
 
 
 def _contract_fields(pair: str, tf: str, developing: Optional[dict], now: float) -> dict:
@@ -2134,14 +2439,22 @@ def _contract_fields(pair: str, tf: str, developing: Optional[dict], now: float)
 
 def _read_quote(pair: str, now: float) -> Optional[dict]:
     """One FMP quote read -> the payload, or None (refused, failed, or no usable price)."""
+    if gecko_id(pair):
+        from api.services import crypto_gecko
+        return crypto_gecko.read_now(pair)
     from api.services import fmp_client
+    _note_read(pair + "?")
     try:
         res = fmp_client.get_crypto_quote(_info(pair)["fmp"], timeout=QUOTE_TIMEOUT_S)
     except Exception as e:                        # noqa: BLE001 - recorded by the caller
         logger.warning("[crypto_bars] FMP quote %s failed: %s", pair, type(e).__name__)
+        _note_read(pair + "?", e)
         return None
     rows = res.value
     q = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+    if q:
+        from api.services import crypto_fmp_live
+        crypto_fmp_live.settle_row(pair, q, now)
     return _quote_payload(pair, q, _num(res.provenance.source_observed_at), now)
 
 
@@ -2158,7 +2471,15 @@ def _quote_payload(pair: str, q: Optional[dict], as_of: Optional[float], now: fl
             "day_low": _num(q.get("dayLow")), "prev_close": _num(q.get("previousClose")),
             "year_high": _num(q.get("yearHigh")), "year_low": _num(q.get("yearLow")),
             "volume": _num(q.get("volume")),
-            "as_of": as_of, "fetched_at": now, "source": SOURCE}
+            "as_of": as_of, "fetched_at": now, **_sourced(pair)}
+
+
+def _sourced(pair: str) -> dict:
+    """Whose price a quote is, with the credit CoinGecko's plan requires beside its own."""
+    if not gecko_id(pair):
+        return {"source": SOURCE}
+    from api.services import coingecko
+    return {"source": coingecko.SOURCE, "attribution": coingecko.ATTRIBUTION, "attribution_url": coingecko.ATTRIBUTION_URL}
 
 
 def accept_quote(pair: str, row: dict, now: Optional[float] = None) -> bool:
@@ -2223,7 +2544,8 @@ def _kick_quote(pair: str) -> threading.Event:
 
 def quote(symbol) -> dict:
     """The quote for one pair, with `state`: "fresh" (read within `QUOTE_TTL_S`), "stale"
-    (older: the read this call started or joined did not land within `QUOTE_STALE_WAIT_S`),
+    (older: the read this call started or joined did not land within `QUOTE_STALE_WAIT_S`, or the coin has
+    not traded for `OLD_PRICE_S`: `old` is then true),
     "failed" (the newest read got nothing; `price` is the
     last one read, or None when there has never been one) or "warming" (the first read has
     not landed yet). `as_of` is the vendor's own time for the price, never this server's."""
@@ -2232,14 +2554,59 @@ def quote(symbol) -> dict:
     q = _with_live_price(pair, _fmp_quote(pair))
     q = _utc_day(pair, q)
     if live_now(pair):
-        from api.services import crypto_live
-        q = {**q, "live_poll_ms": crypto_live.live_poll_ms()}      # the header moves on its charts' beat
-    return q
+        q = {**q, "live_poll_ms": _poll_ms(pair)}      # the header moves on its charts' beat
+    return _as_asked(symbol, q, "symbol")
 
 
 def _utc_day(pair: str, q: dict) -> dict:
     from api.services import crypto_days
-    return crypto_days.quote_day(pair, q)
+    q = crypto_days.quote_day(pair, q)
+    if _stands_in:
+        from api.services import crypto_standin
+        q = crypto_standin.with_web_open(pair, q)
+    return _aged(q)
+
+
+#: A coin that has not traded for this long shows WHEN it last did, and no move of a day. (2026-12-27, all 1,992 coins
+#: read on production: 1,730 had traded within five minutes, 13 within the hour and 249 not for hours, days or months,
+#: so the line falls in a gap.)
+OLD_PRICE_S = 3600
+
+
+def old_since(pair: str) -> Optional[float]:
+    """When `pair` last traded, when that was over `OLD_PRICE_S` before the newest price read of it; else None (traded since,
+    or not known). Memory only: a list of coins asks it (`crypto_board`)."""
+    try:
+        from api.services import crypto_fmp_live
+        row = crypto_fmp_live.last_read(pair)
+    except Exception:                             # noqa: BLE001 - nothing is said of its age
+        row = None
+    at, read = _num((row or {}).get("as_of")), _num((row or {}).get("received_at"))
+    return at if at is not None and read is not None and read - at > OLD_PRICE_S else None
+
+
+def _aged(q: dict) -> dict:
+    """`q` with its last trade's age told. ⭐⭐ (2026-12-27) `state` said how long ago THIS SERVER read the quote, and FMP goes
+    on sending a dead coin's last price: CLOUDUSD's from 38 days before read "fresh", with that day's -6% as today's move.
+    `old` marks such a price: nothing of its day (open, range, move, volume) is today's, so none of it is answered."""
+    at, read = _num(q.get("as_of")), _num(q.get("fetched_at"))
+    # judged when it was READ: a held quote nobody re-read for an hour is this server's age, not the coin's
+    if at is None or _num(q.get("price")) is None or (_now() if read is None else read) - at <= OLD_PRICE_S:
+        return q
+    return {**q, "old": True, "state": "failed" if q.get("state") == "failed" else "stale", "change": None,
+            "change_pct": None, "open": None, "prev_close": None, "day_high": None, "day_low": None, "volume": None}
+
+
+def _partial_from(tf: str, rows: List[dict], saved_at, forming: bool):
+    """bars-api's answer while web restarts: from this candle on, its candles are made of part of what traded (this server's
+    feed began when it was first asked), so the chart keeps the open and the range it had already seen (the page's
+    `partialRows.js`). None: every candle is whole."""
+    if not _stands_in or not rows:
+        return None
+    if tf in INTRADAY:
+        step, whole = INTRADAY[tf][1], float(saved_at or 0) - VENDOR_LAG_S
+        return next((b["t"] for b in rows if b["t"] + step > whole), None)
+    return rows[-1]["t"] if forming else None
 
 
 def _with_live_price(pair: str, q: dict) -> dict:
@@ -2253,7 +2620,7 @@ def _with_live_price(pair: str, q: dict) -> dict:
         return q
     if not row:
         return q
-    if row.get("source", coingecko.SOURCE) != coingecko.SOURCE:
+    if row.get("source", coingecko.SOURCE) != coingecko.SOURCE or gecko_id(pair):
         # (2026-12-07) FMP's own live price: the feed made it the held quote (`accept_quote`), no credit is owed.
         # (2026-12-23) Between two full rows the feed reads short ones (price and volume): the newest price is laid over.
         at, price = _num(row.get("received_at")), row["price"]
@@ -2313,10 +2680,34 @@ def list_quote(symbol) -> dict:
     return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=_quote_missing(pair))))
 
 
+def alert_quote(symbol, ask: bool = True) -> dict:
+    """`list_quote()` for the price alerts, which look every few seconds, day and night (`price_alert_evaluator`). A
+    recorded pair (`crypto_recorder`, the ~200 on the board) is read from memory and costs FMP nothing more; any other one
+    rides the list feed, and `ask` False leaves even that alone."""
+    pair = normalize(symbol)
+    from api.services import crypto_recorder
+    if gecko_id(pair):                            # read for everybody at once, slower than for a chart (`crypto_gecko.pace`)
+        from api.services import crypto_gecko
+        if ask:
+            crypto_gecko.watch(pair, "alert")
+        return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=False)))
+    if ask and not (crypto_recorder.holds(pair) and live_now(pair)):
+        return list_quote(pair)
+    return _utc_day(pair, _with_live_price(pair, _fmp_quote(pair, wait=False, kick=False)))
+
+
 def _list_watch(pairs) -> bool:
     """Tell the live feed that list rows show `pairs`. True when it will price them. Never raises."""
     try:
         from api.services import crypto_fmp_live
+        own = [p for p in pairs if gecko_id(p)]
+        if own:
+            from api.services import crypto_gecko
+            for p in own:
+                crypto_gecko.watch(p, "list")
+            pairs = [p for p in pairs if p not in own]
+            if not pairs:
+                return True
         return crypto_fmp_live.watch_list(pairs) and crypto_fmp_live.healthy()
     except Exception as e:                        # noqa: BLE001
         logger.warning("[crypto_bars] list watch failed: %s", type(e).__name__)
@@ -2354,8 +2745,9 @@ def _fmp_quote(pair: str, wait: bool = True, kick: bool = True) -> dict:
         held = _quotes.get(pair)
     failed = _quote_failed_at.get(pair)
     age = None if not held else now - float(held.get("fetched_at") or 0)
-    retry_ok = failed is None or now - failed >= RETRY_S
-    if (held is None or age > QUOTE_TTL_S) and retry_ok and kick:
+    refused = held is None and pair + "?" in _refused
+    retry_ok = failed is None or now - failed >= (REFUSED_RETRY_S if refused else RETRY_S)
+    if (held is None or age > _quote_ttl(pair)) and retry_ok and kick:
         ev = _kick_quote(pair)
         if wait:
             ev.wait(QUOTE_FIRST_WAIT_S if held is None else QUOTE_STALE_WAIT_S)
@@ -2366,13 +2758,20 @@ def _fmp_quote(pair: str, wait: bool = True, kick: bool = True) -> dict:
     if held is None:
         p = _info(pair)
         return {"symbol": pair, "name": p["name"], "base": p["base"], "quote": p["quote"],
-                "price": None, "as_of": None, "fetched_at": None, "source": SOURCE,
-                "state": "failed" if failed is not None else "warming"}
+                "price": None, "as_of": None, "fetched_at": None, **_sourced(pair),
+                "state": "failed" if failed is not None and pair + "?" not in _refused else "warming"}
     if failed is not None and failed >= float(held.get("fetched_at") or 0):
         state = "failed"
     else:
-        state = "fresh" if age is not None and age <= QUOTE_TTL_S else "stale"
+        state = "fresh" if age is not None and age <= _quote_ttl(pair) else "stale"
     return {**held, "state": state}
+
+
+def _quote_ttl(pair: str) -> float:
+    if not gecko_id(pair):
+        return QUOTE_TTL_S
+    from api.services import crypto_gecko
+    return crypto_gecko.held_for()
 
 
 def _reset_for_tests() -> None:
@@ -2380,13 +2779,16 @@ def _reset_for_tests() -> None:
     with _lock:
         _listed.clear()
         _intra_lru.clear()
-        _list_state.update({"saved_at": None, "loaded": False, "failed_at": None, "inflight": False})
+        _list_state.update({"saved_at": None, "loaded": False, "failed_at": None, "inflight": False, "version": 0,
+                            "mtime": None, "looked_at": 0.0})
         _held.clear()
         _packed.clear()
         _inflight.clear()
         _quotes.clear()
         _quote_inflight.clear()
+    stand_in(False)
     _failed_at.clear()
+    _refused.clear()
     _quote_failed_at.clear()
     _deep_floor.clear()
     _diverge.clear()

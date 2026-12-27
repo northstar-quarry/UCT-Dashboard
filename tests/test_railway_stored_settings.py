@@ -414,3 +414,41 @@ def test_a_bare_apply_on_the_command_line_refuses(monkeypatch):
     """Through `main`, with every Railway door patched to raise: nothing real is ever called."""
     _no_railway(monkeypatch)
     assert rss.main(["--apply"]) == 2
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# A SETTING THE READ CANNOT SEE IS INCONCLUSIVE, NOT A DIFFERENCE  (2026-12-26)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_a_setting_the_read_cannot_supply_is_not_reported_as_a_difference():
+    """`numReplicas` is not on `ServiceInstance` in the schema this CLI talks to.
+
+    Reading it back as absent and calling that a difference would have `--apply`
+    write a setting from a reading that never happened.
+    """
+    cfg = {"deploy": {"numReplicas": 1}}
+    assert rss.unreadable_keys(cfg, {"deploy": {}}) == ["deploy.numReplicas"]
+
+
+def test_a_reader_that_CAN_supply_it_is_still_compared():
+    """⛔ The guard must not blind the tool to real drift when the value is readable."""
+    cfg = {"deploy": {"numReplicas": 1}}
+    assert rss.unreadable_keys(cfg, {"deploy": {"numReplicas": 4}}) == []
+    assert rss.unreadable_keys(cfg, {"deploy": {"numReplicas": 1}}) == []
+    # per-region is how Railway actually stores it, and stored_replicas reads that
+    assert rss.unreadable_keys(cfg, {"deploy": {"multiRegionConfig": {"us-west": {"numReplicas": 2}}}}) == []
+    # and the drift is then reported for real
+    assert rss.differences(cfg, {"deploy": {"numReplicas": 4}})
+
+
+def test_a_file_that_never_declares_it_is_never_blind():
+    assert rss.unreadable_keys({"deploy": {"startCommand": "x"}}, {"deploy": {}}) == []
+    assert rss.unreadable_keys({}, {}) == []
+
+
+def test_the_read_query_asks_for_no_variable_values():
+    """The old read passed `--variables unmanaged` to keep values out. The GraphQL
+    read must not reintroduce them by selecting a variables field."""
+    assert "variable" not in rss.READ.lower()
+    for field in ("builder", "watchPatterns", "startCommand", "restartPolicyType"):
+        assert field in rss.READ

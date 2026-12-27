@@ -333,6 +333,17 @@ describe('the fold', () => {
     expect(foldRows(null).map((r) => r.key)).toEqual(['browser', 'account', 'failed'])
   })
 
+  it('a Recording row only while the panel holds a recording: last, after the Picture row, in the member\'s words', () => {
+    expect(foldRows(ctx).map((r) => r.key)).not.toContain('recording')
+    expect(foldRows(ctx, null, { attached: false, seconds: 7, hidden: true }).map((r) => r.key)).not.toContain('recording')
+    const rows = foldRows(ctx, { shot: 'page', hidden: true }, { attached: true, seconds: 18, hidden: true })
+    expect(rows.slice(-2).map((r) => [r.label, r.value])).toEqual([
+      ['Picture', 'This page, amounts hidden'], ['Recording', 'This tab, 0:18, amounts hidden'],
+    ])
+    const showing = foldRows(ctx, null, { attached: true, seconds: 5, hidden: false })
+    expect(showing.find((r) => r.key === 'recording').value).toBe('This tab, 0:05, amounts showing')
+  })
+
   it('failed requests are counted, and the row says their addresses go too', () => {
     const three = foldRows({ ...ctx, failed: [{ path: '/a', status: 500, at: 1 }, { path: '/b', status: 0, at: 2 }, { path: '/c', status: 404, at: 3 }] })
     expect(three.find((r) => r.key === 'failed').value).toBe('3, with their addresses')

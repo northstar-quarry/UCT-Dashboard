@@ -1,0 +1,38 @@
+//@version=4
+study("Hist Check 934")
+f(n) =>
+    var p = n + 1
+    a = correlation(close, bar_index, p)
+    b = variance(close, p)
+    c = stdev(close, p)
+    d = cci(close, p)
+    e = linreg(close, p, 0)
+    [a, b, c, d, e]
+g(n) =>
+    var p = n + 1
+    a = vwma(close, p)
+    b = mom(close, p)
+    c = correlation(close, open, p)
+    d = change(close, p)
+    e = highest(close, p)
+    [a, b, c, d, e]
+h(n) =>
+    var p = n
+    a = sma(close, p)
+    b = correlation(close, bar_index, p)
+    [a, b]
+[a1, a2, a3, a4, a5] = f(19)
+[b1, b2, b3, b4, b5] = g(input(14))
+[c1, c2] = h(bar_index + 5)
+plot(a1, "a1")
+plot(a2, "a2")
+plot(a3, "a3")
+plot(a4, "a4")
+plot(a5, "a5")
+plot(b1, "b1")
+plot(b2, "b2")
+plot(b3, "b3")
+plot(b4, "b4")
+plot(b5, "b5")
+plot(c1, "c1")
+plot(c2, "c2")

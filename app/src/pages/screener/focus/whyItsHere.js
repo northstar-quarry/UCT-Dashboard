@@ -3,13 +3,13 @@
 // (scan joins, logic trees, ranks, field-to-field, structure contains) is a
 // plain sentence. Never a ✓ we cannot back with the row's own value.
 import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
-import { plainColumnLabel, structureSentence, patternEngineSentence, lowerOperator } from './plainWords'
+import { plainColumnLabel, structureSentence, patternEngineSentence, relationWords, wholeWords, lowerOperator, compact, compactDigits, requiresFalse, yesNoWords, volumeRule, logicWords } from './plainWords'
 import { sessionCloseLabel } from './dates'
+import { countFilters, ownOf, savedOf } from './ownRules'
 
 export const NOT_CHECKABLE_KEYS = new Set([
   'universe', 'list', 'scan', 'tickers', 'arith', 'base_structure', 'pattern_engine_id',
 ])
-const POOLS = new Set(['universe', 'list'])
 const CHECK_OPS = new Set(['gte', 'lte', 'gt', 'lt', 'between', 'eq', 'in', 'not_in'])
 const MAX = 5
 // RS screens (unit U5): the strip's places kept for fact notes when the screen's own filter
@@ -23,9 +23,19 @@ export const FACT_SLOTS = 2
 export const isCheckable = (key, spec) =>
   !NOT_CHECKABLE_KEYS.has(key) && CHECK_OPS.has(spec?.op) && !String(spec?.op || '').endsWith('_col')
 
-export function whyColumns(filters) {
-  return Object.entries(filters || {}).filter(([k, v]) => v && isCheckable(k, v)).map(([k]) => k)
-}
+// The rules a stock's own row proves although they are no plain comparison: one column against another, and the pattern a
+// screen is about.
+const RELATIONS = { gte_col: (a, b) => a >= b, gt_col: (a, b) => a > b, lte_col: (a, b) => a <= b, lt_col: (a, b) => a < b }
+const isStructure = (key, spec) => key === 'base_structure' && spec?.op === 'contains' && !!spec.value
+const provenBy = (key, spec) => (isStructure(key, spec) ? ['base_matches'] : // the column that filter reads
+  RELATIONS[spec?.op] && spec.other ? [key, spec.other] : [])
+
+/** The columns the plain comparisons read: what "Why isn't a stock here?" judges a row by. */
+export const checkColumns = filters => Object.entries(filters || {}).filter(([k, v]) => v && isCheckable(k, v)).map(([k]) => k)
+// The one number a ranked screen goes by, or null when it weighs several.
+const rankedOn = rank => (Array.isArray(rank?.criteria) && rank.criteria.length === 1 && rank.criteria[0]?.key) || null
+/** Those, and the ones that prove the rest. */
+export const whyColumns = (filters, rank = null) => [...Object.entries(filters || {}).flatMap(([k, v]) => (!v ? [] : isCheckable(k, v) ? [k] : provenBy(k, v))), ...(rankedOn(rank) ? [rankedOn(rank)] : [])]
 
 // A row value we cannot read: absent, empty, or a non-finite number. Such a
 // filter cannot be backed by the row, so it is a note, never a ✓.
@@ -35,22 +45,7 @@ export const isMissing = v =>
 // Bool row value: only 1 / true / 'true' / '1' read Yes; 0 / false / '0' read No.
 export const isYes = v => Number(v) === 1 || v === true || v === 'true'
 
-// A bool filter requires the state named by its spec value; falsy means "Not …".
-export const requiresFalse = v => v === 0 || v === false || v === '0'
-
-// Compact only at |v| >= 10000. The unit is chosen AFTER rounding to one
-// decimal, so 999999 steps up to 1M instead of reading 1000K.
-export function compact(n) {
-  if (Math.abs(n) < 10000) return null
-  for (const [d, s] of [[1e3, 'K'], [1e6, 'M'], [1e9, 'B']]) {
-    const x = Number((n / d).toFixed(1))
-    if (Math.abs(x) < 1000 || d === 1e9) return `${x}${s}`
-  }
-  return null
-}
-
-// Labels from the shared chipLabel carry raw numbers; any run of 5+ digits reads compactly.
-export const compactDigits = s => String(s).replace(/\d{5,}(?:\.\d+)?/g, m => compact(Number(m)) ?? m)
+export { compact, compactDigits, requiresFalse }
 
 export function fmtValue(def, v) {
   if (isMissing(v)) return '—'
@@ -62,6 +57,8 @@ export function fmtValue(def, v) {
   const n = big ?? (Math.abs(v) >= 100 ? v.toFixed(2).replace(/\.00$/, '') : String(Math.round(v * 100) / 100))
   if (def?.unit === '$') return `$${n}`
   if (def?.unit === '%') return `${n}%`
+  if (def?.unit === 'x') return `${n}×`
+  if (def?.key === 'weeks_up') return `${n} week${v === 1 ? '' : 's'}`
   return n
 }
 
@@ -69,8 +66,9 @@ export function fmtValue(def, v) {
 const stripColon = s => s.replace(/:\s*/, ' ').replace(/\s+/g, ' ').trim()
 
 export function checkLabel(def, spec) {
-  // Mid-sentence after "Not" a word drops its capital ("Not above 50-day avg"); an acronym keeps it ("Not HVC").
-  if (def.type === 'bool') return requiresFalse(spec.value) ? `Not ${/^[A-Z][a-z]/.test(def.label) ? def.label[0].toLowerCase() + def.label.slice(1) : def.label}` : def.label
+  const whole = wholeWords(def.key, spec)
+  if (whole) return whole
+  if (def.type === 'bool') return yesNoWords(def.label, spec)
   if ((spec.op === 'in' || spec.op === 'not_in') && Array.isArray(spec.values) && spec.values.length) {
     const list = spec.values.map(v => valueWord(def, v)).join(', ')
     return stripColon(spec.op === 'not_in' ? `${def.label}: not ${list}` : `${def.label}: ${list}`)
@@ -97,7 +95,9 @@ const LIVE_FIELDS = { price: 'price', chg_pct_1d: 'chg' }
 // P10: a structure filter reads as what the stock has or is doing ("Has a short boxy base",
 // "In a downtrend: lower highs and lows"), from the preset names in plain words (plainWords
 // structureSentence); any other filter that cannot be checked per row reads its chip.
-export function noteLabel(key, def, spec) {
+export function noteLabel(key, def, spec, labelOf) {
+  const relation = relationWords(key, def.label, spec, labelOf)
+  if (relation) return relation
   const chip = stripColon(lowerOperator(chipLabel(def, spec) || ''))
   const preset = (def.presets || []).find(o => o.op === spec.op && o.value === spec.value && o.label && o.label !== 'Any')
   if (key === 'base_structure' && preset) {
@@ -109,6 +109,25 @@ export function noteLabel(key, def, spec) {
     return patternEngineSentence(preset?.label, spec.value)
   }
   return chip && chip !== def.label ? compactDigits(chip) : `Matches ${def.label}`
+}
+
+// The tick for such a rule when the row holds what proves it, else null (it stays a note). Two columns are shown side by
+// side, unless the sentence is not about their numbers ("Closed at or under the buy point the day before").
+function proven(key, def, spec, row, defs) {
+  const [mine, other] = provenBy(key, spec)
+  if (!mine || isMissing(row?.[mine])) return null
+  if (!other) return String(row[mine]).includes(spec.value) ? {} : null
+  if (isMissing(row[other]) || !RELATIONS[spec.op](row[mine], row[other])) return null
+  return relationWords(key, def.label, spec).startsWith(def.label) ? { value: `${fmtValue(def, row[mine])} vs ${fmtValue(defs[other], row[other])}` } : {}
+}
+
+// The screen's own criteria: the volume rule the ready-made screens share is ticked with the number that met it; any other
+// set is only named.
+function logicItem(logic, row) {
+  const rule = volumeRule(logic)
+  if (!rule) return { kind: 'note', label: "Matches the screen's custom criteria" }
+  const v = isMissing(row?.rvol_live) ? row?.vol_ratio : row.rvol_live
+  return !isMissing(v) && v >= rule.min ? { kind: 'check', label: logicWords(logic), value: `${v.toFixed(1)}×` } : { kind: 'note', label: logicWords(logic) }
 }
 
 // Trader archive (2026-10-16): ONE evidence item naming the team's newest call
@@ -138,19 +157,25 @@ export function archiveNote(row) {
 export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilters = [], row = {}, live = null, snapshotDate = null, facts = null } = {}) {
   const defs = Object.fromEntries((metaFilters || []).map(f => [f.key, f]))
   const all = []
-  const counted = Object.entries(filters || {}).filter(([k, v]) => v && !POOLS.has(k)).length + (logic ? 1 : 0)
+  const counted = countFilters(filters) + (logic ? 1 : 0)
   // The close the row's numbers describe: its own bars_asof, else the session before the build.
   const asOfClose = sessionCloseLabel(snapshotDate, row?.bars_asof)
   for (const [key, spec] of Object.entries(filters || {})) {
     if (!spec) continue
     if (key === 'universe') { all.push({ kind: 'pool', label: `In ${spec.label || 'UCT Universe'}` }); continue }
     if (key === 'list') { all.push({ kind: 'pool', label: `In ${spec.label || 'your list'}` }); continue }
-    if (key === 'scan') { all.push({ kind: 'note', label: `In My Scan ${spec.label || ''}`.trim() }); continue }
+    if (key === 'scan') {
+      const own = ownOf(spec) // rules in the member's own words, each by its name
+      for (const r of own) all.push({ kind: 'check', label: r.name, own: r.handle })
+      if (savedOf(spec).length) all.push({ kind: 'note', label: `In My Scan ${own.length ? '' : spec.label || ''}`.trim() })
+      continue
+    }
     const raw = defs[key] || { key, label: key, presets: [] }
     // Plain words (owner decision 5): the strip names a column as the list and sort menu do.
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
     if (!isCheckable(key, spec)) {
-      all.push({ kind: 'note', label: noteLabel(key, def, spec) }); continue
+      const met = proven(key, def, spec, row, defs)
+      all.push({ kind: met ? 'check' : 'note', label: noteLabel(key, def, spec, k => defs[k]?.label || k), ...met }); continue
     }
     const label = checkLabel(def, spec)
     const field = LIVE_FIELDS[key]
@@ -175,8 +200,13 @@ export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilter
     // No live price: the value is the snapshot's, and says which close it is.
     all.push({ kind: 'check', label, value: field && asOfClose ? `${value} at ${asOfClose}` : value })
   }
-  if (logic) all.push({ kind: 'note', label: 'Matches your custom criteria' })
-  if (rank) all.push({ kind: 'note', label: rank.top_n ? `Ranked in the top ${rank.top_n} by your weights` : 'Ranked by your weights' })
+  if (logic) all.push(logicItem(logic, row))
+  if (rank) {
+    // One number ranked by is named, and ticked with the row's own; several are the screen's weights, whoever wrote them.
+    const only = rankedOn(rank), name = only && (plainColumnLabel(only) || defs[only]?.label), by = name || "the screen's weights"
+    const label = rank.top_n ? `In the top ${rank.top_n} by ${by}` : `Ranked by ${by}`
+    all.push(name && rank.top_n && !isMissing(row?.[only]) ? { kind: 'check', label, value: fmtValue(defs[only], row[only]) } : { kind: 'note', label })
+  }
   const team = archiveNote(row)
   if (team) all.push(team)
   const notes = (facts || []).filter(f => f && f.label).map(f => ({ kind: 'note', label: f.label }))

@@ -310,7 +310,6 @@ describe('the front end\'s reads of the bars', () => {
       // engine 148: does the chart show extended hours (`bind.js::showsExtendedHours`), one of the binding's constants: a kept build compares
       // it (`readsHold`) and a session is keyed by it (`|xh`)
       'bars: opts.bars,',
-      'const settledConsts = opts.tf || (opts.bars && opts.bars.length) ? bindConsts : bindConstsFor({ tf: lanePeriod, inputs, symbol: opts.symbol, bars: opts.bars })',
       ': interpret(folded, bars, inputs, RUNTIME_COLUMN_BUDGET, undefined, columnOpts)',   // E1b: the ruling's lookback cap
       'if (!(opts.symbolAtBind === true && bars.length === 0',
       'const sinkRefusal = columnSinkRefusal(clockSink, bars.length, at)',
@@ -318,6 +317,9 @@ describe('the front end\'s reads of the bars', () => {
       'if (arr.length !== bars.length) {',
       'const blankRefusal = columnBlankRefusal(clockSink, arr, bars.length, at)',
       'if (bars.length === 0) return',
+      // engine 157: "are there bars at all" (the class `none`) beside the symbol's timezone, read through `bindConsts` as `exchangeZone` is: the days, weeks and months of
+      // a session are New York's own
+      "if (code === null || (/^1?[DWM]$/.test(code) && bars.length > 0 && bindConsts['syminfo.timezone'] !== 'America/New_York')) return null",
       // engine 144: "are there bars at all" (the class `none`) and the listing fact. Neither moves under a kept build: the
       // class and every build option but the bars and the symbol, `historyFromListing` with them, are in `buildMemoKey`; a
       // session is keyed by the listing fact too (`runKey`) and `columnsOver` refuses a build of another class
@@ -337,6 +339,9 @@ describe('the front end\'s reads of the bars', () => {
       // engine 149: "are there bars at all": a build made before a chart chose the symbol holds no tick size yet (`syminfo.mintick`
       // in a request): the count's class, `none`
       'const symbolLater = opts.symbolAtBind === true && bars.length === 0',
+      // engine 161: "are there bars at all" (the class `none`) beside the timezone of the symbol asked for, read through `bindConsts` or held for that symbol: a
+      // requested bar's day, week and month are New York's own
+      "return code === null || (symbolFactOf({ name: 'syminfo.timezone', tok: node.tok }) !== 'America/New_York' && (regionWho !== null || bars.length > 0)) ? null : code",
     ]
     const unknown = reads.filter((r) => !KNOWN.includes(r))
     expect(unknown).toEqual([])

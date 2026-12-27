@@ -22,6 +22,13 @@ test('active filters are removable pills', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Remove RS Rank: ≥ 80' }))
   expect(base.onSetFilter).toHaveBeenCalledWith('rs_rank', null)
 })
+test('rules in the member\'s own words are a pill each, and one comes off without the other', () => {
+  const own = [{ handle: 'sha256:a', name: 'Quiet days', rule: 'x' }, { handle: 'sha256:b', name: 'Second try', rule: 'y' }]
+  render(<FiltersDrawer {...base} filters={{ scan: { op: 'in', value: ['sha256:a', 'sha256:b'], label: 'Quiet days and Second try', own } }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Quiet days' }))
+  expect(base.onSetFilter).toHaveBeenCalledWith('scan', { op: 'in', value: 'sha256:b', label: 'Second try', own: [own[1]] })
+  expect(screen.getByRole('button', { name: 'Remove Second try' })).toBeInTheDocument()
+})
 test('picking a list sets list and clears universe', () => {
   render(<FiltersDrawer {...base} filters={{}} />)
   fireEvent.click(screen.getByRole('button', { name: /Universe: All stocks/ }))
@@ -47,6 +54,11 @@ test('custom criteria shows as one pill', () => {
   render(<FiltersDrawer {...base} filters={{}} logic={{ any: [] }} />)
   fireEvent.click(screen.getByRole('button', { name: 'Remove Custom criteria' }))
   expect(base.onSetLogic).toHaveBeenCalledWith(null)
+})
+test('the volume rule the ready-made screens share is named on its pill', () => {
+  render(<FiltersDrawer {...base} filters={{}} logic={{ any: [{ key: 'rvol_live', op: 'gte', min: 1.5 }, { all: [{ none: [{ key: 'rvol_live', op: 'gte', min: 0 }] }, { key: 'vol_ratio', op: 'gte', min: 1.5 }] }] }} />)
+  expect(screen.getByText('Volume 1.5×+ its usual')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Remove Volume 1.5×+ its usual' })).toBeInTheDocument()
 })
 test('rail renders preset buttons', () => {
   render(<FiltersDrawer {...base} filters={{}} />)

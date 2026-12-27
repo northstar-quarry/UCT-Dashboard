@@ -19,6 +19,13 @@ THE EPOCH. A browser replaces its cached history only when `history_rev` RISES (
 on every daily series' history_rev carries `EPOCH` once: each browser replaces its daily copies one time and holds the
 filler-free history after.
 
+⭐ A MUTUAL FUND IS NEVER READ FOR IT (2026-12-26). A fund has no trades and no range: its one price a day (the NAV) is
+stored with volume 0 and four equal prices, exactly the shape above, so the rule left JFHYX, BBNTX and 22 more with ONE
+daily bar, the newest. The symbol says it: in the US five letters ending in X is a mutual fund (bars-api held 25 such
+symbols; of the 24 with daily rows, 23 had volume 0 on every day and PCGPX on all but two stray rows). ⛔ NOT "a series with no volume at all": an answer
+can be a short window, and a thin stock's quiet stretch would bring its filler days back. A fund's daily history_rev
+carries `FUND_EPOCH` more, so a browser holding the one-bar copy replaces it.
+
 KILL SWITCH: BARS_DROP_NO_TRADE_FILLERS=0 (docs/feature_flags.json). Off under pytest unless a test turns it on
 (conftest.py). Never raises: any failure serves the bars as they came in.
 """
@@ -26,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 _log = logging.getLogger(__name__)
 
@@ -35,6 +43,15 @@ ENV = "BARS_DROP_NO_TRADE_FILLERS"
 EPOCH = 4_000_000   # 2026-11-29: raised each time the rule widened (1M -> 2M -> 3M) and once more AFTER the history URL
 #: revision (#3261): a browser that re-read at 3M took its deep rows from the OLD year-immutable /api/bars-history copy and
 #: stored them under the new history_rev, so only a further rise makes it read the clean URL
+
+#: Added on top of `EPOCH` for a mutual fund's daily series only (2026-12-26: its days are served again).
+FUND_EPOCH = 1_000_000
+_FUND_SYMBOL = re.compile(r"[A-Z]{4}X")
+
+
+def is_fund_symbol(ticker) -> bool:
+    """A US mutual fund's symbol: five letters, the last an X."""
+    return isinstance(ticker, str) and _FUND_SYMBOL.fullmatch(ticker.strip().upper()) is not None
 
 
 def enabled() -> bool:
@@ -60,9 +77,11 @@ def is_filler(bar: dict) -> bool:
         return False
 
 
-def drop(bars: list, tf: str) -> list:
-    """`bars` without its no-trade filler days (daily only; the first and the newest bar always kept)."""
+def drop(bars: list, tf: str, ticker: str | None = None) -> list:
+    """`bars` without its no-trade filler days (daily only; the newest bar always kept, and every day of a mutual fund)."""
     if str(tf).upper() != "D" or not enabled() or not isinstance(bars, list) or len(bars) < 3:
+        return bars
+    if is_fund_symbol(ticker):
         return bars
     try:
         out = []
@@ -78,6 +97,9 @@ def drop(bars: list, tf: str) -> list:
         return bars
 
 
-def history_epoch(tf: str) -> int:
-    """What to add to a series' served history_rev at `tf`: `EPOCH` for daily while the rule is on, else 0."""
-    return EPOCH if str(tf).upper() == "D" and enabled() else 0
+def history_epoch(tf: str, ticker: str | None = None) -> int:
+    """What to add to a series' served history_rev at `tf`: `EPOCH` for daily while the rule is on (a mutual fund's
+    carries `FUND_EPOCH` more), else 0."""
+    if str(tf).upper() != "D" or not enabled():
+        return 0
+    return EPOCH + (FUND_EPOCH if is_fund_symbol(ticker) else 0)

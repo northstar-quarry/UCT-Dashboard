@@ -23,6 +23,7 @@ import { MQ } from '../../styles/breakpoints'
 import { readProvidedContext } from '../feedbackDoor'
 import {
   ACCOUNT_VALUE, BROWSER_VALUE, CRASH_VALUE, ERRORS_NOTE, FOLD_LABELS, FOLD_TITLE, PICTURE_VALUES, WITH_TIMES, failedWords,
+  recordingValue,
 } from './reportCopy'
 
 export const CONTEXT_VERSION = 1
@@ -281,8 +282,9 @@ export function pictureWords(shot, hidden = true) {
  * Pure given the routes (a recent page is shown by its name).
  * `picture` is the picture as the panel holds it NOW, { shot, hidden } (the context's own word is only where it
  * starts: the picture comes and goes while the panel is open, and the fold says what Send would send).
+ * `recording` is the recording the panel holds now, { attached, seconds, hidden }: a row only while there is one.
  */
-export function foldRows(ctx, picture = null) {
+export function foldRows(ctx, picture = null, recording = null) {
   const c = ctx && typeof ctx === 'object' ? ctx : {}
   const rows = []
   const add = (key, value, note) => { if (value) rows.push(note ? { key, label: FOLD_LABELS[key], value, note } : { key, label: FOLD_LABELS[key], value }) }
@@ -318,6 +320,7 @@ export function foldRows(ctx, picture = null) {
   add('failed', failedWords(failed.length), ERRORS_NOTE)
   add('crash', c.crash === true ? CRASH_VALUE : '')
   add('picture', pictureWords(picture?.shot || c.shot, picture ? picture.hidden !== false : true))
+  add('recording', recording?.attached ? recordingValue(recording.seconds, recording.hidden !== false) : '')
   return rows
 }
 

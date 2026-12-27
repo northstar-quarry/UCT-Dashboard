@@ -90,7 +90,7 @@ export function recipeBars(kind) {
  * finding about the harness. `assistantPineReference.test.js` holds this object's fields, and the
  * context's, to the ones `StockChart.jsx` builds.
  */
-export const RECIPE_SYMBOL = Object.freeze({ ticker: 'SPY', exchange: 'NYSE Arca', industry: null, sector: null, securityType: 'ETF' })
+export const RECIPE_SYMBOL = Object.freeze({ ticker: 'SPY', exchange: 'NYSE Arca', industry: null, sector: null, securityType: 'ETF', description: 'SPDR S&P 500 ETF Trust' })
 
 /** The compute context a recipe's chart kind runs under: the five facts the chart hands its binder. */
 export function recipeContext(kind, history) {

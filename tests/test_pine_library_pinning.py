@@ -473,6 +473,7 @@ JS_LIBRARY_FIXTURE_FILES = {
     "app/src/components/chart/engine/ast/runtimePaletteScope.test.js":
         "the palette-scope rail's fixture library (tester/palettelib/1, a v5 colour component inside the version island)",
     "app/src/components/chart/engine/__tests__/libraryLinkParity.test.js": "the splice check's fixture library",
+    "app/src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js": "small fixture libraries written for engine 159's rails",
     "app/src/components/chart/engine/runtime/__tests__/requestAfterImport.test.js": "a five-line fixture library (tester/keeplib/1)",
     "app/src/components/chart/engine/runtime/__tests__/printedValues.test.js": "a two-line fixture library whose functions share a parameter's name (engine 135)",
     "app/src/components/chart/engine/__tests__/vendorHarness/storeHeld.test.js":
@@ -492,6 +493,8 @@ JS_LIBRARY_FIXTURE_FILES = {
     "app/src/components/chart/engine/ast/pine.test.js": "a three-line script that declares library(), to show the declaration is refused",
     "app/src/components/chart/engine/runtime/__tests__/runtimeStrategy.test.js": "the same three-line refusal case",
     "app/src/components/chart/engine/runtime/__tests__/sourceToRuntime.test.js": "the same three-line refusal case",
+    "app/src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js":
+        "a fixture library of our own whose functions read the visible bars (its name is the one the rule goes by)",
 }
 
 

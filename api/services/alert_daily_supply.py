@@ -31,6 +31,8 @@ import time
 from contextlib import contextmanager
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from api.services import crypto_rows
+
 #: the codes a daily read is withheld under
 NO_BARS = "daily-read:no-daily-bars"
 NOT_FINISHED = "daily-read:day-not-held"
@@ -417,7 +419,7 @@ def stale_series(now: float, alerts: Sequence[Mapping[str, Any]]) -> List[str]:
             wanted.update(aus.store_ticker(str(t or a.get("sym") or "").strip().upper()) for t in ("",) + tuple(reads))
     last = last_session(day_of(float(now)))
     out = []
-    for t in sorted(w for w in wanted if w):
+    for t in sorted(w for w in wanted if w and not crypto_rows.pair_shaped(w)):      # (a coin's days: `crypto_bars`)
         newest, at = day_of(bars_sqlite.get_last_ts(t, "D")), bars_fetch.tail_verified_through(t, "D")
         if newest and at and newest >= last and day_of(float(at)) > last:
             continue

@@ -69,6 +69,8 @@ def _columns(ask, known) -> list:
         cols = [_field(ask.get("by"), ("enum",), known)]
         if ask.get("field"):
             cols.append(_field(ask["field"], ("bool",) if _stat(ask) == "share" else ("range",), known))
+        if ask.get("tint"):                   # what each group is colored by: always the last column
+            cols.append(_field(ask["tint"], ("range",), known))
         return cols
     if kind == "spread":
         return [_field(ask.get("field"), ("range",), known)]
@@ -192,13 +194,16 @@ def _number(ask, rows, columns):
 
 def _groups(ask, rows, columns, market):
     many = scr_filters.is_token_list(ask["by"])
-    values = rows.column(columns[1]) if len(columns) > 1 else None
-    held, blank = {}, 0
+    values = rows.column(columns[1]) if ask.get("field") else None
+    tints = rows.column(columns[-1]) if ask.get("tint") else None
+    held, tinted, blank = {}, {}, 0
     for i, cell in enumerate(rows.column(columns[0])):
         keys = _keys(cell, many)
         blank += not keys
         for k in keys:
             held.setdefault(k, []).append(None if values is None else values[i])
+            if tints is not None:
+                tinted.setdefault(k, []).append(tints[i])
     stat = _stat(ask) if values is not None else None
     whole = None
     if market is not None:
@@ -207,7 +212,8 @@ def _groups(ask, rows, columns, market):
             for k in _keys(cell, many):
                 whole[k] = whole.get(k, 0) + 1
     out = [{"key": k, "n": len(v), **({"value": _measure(stat, v)} if stat else {}),
-            **({"of": whole.get(k, 0)} if whole is not None else {})} for k, v in held.items()]
+            **({"of": whole.get(k, 0)} if whole is not None else {}),
+            **({"tint": _measure("avg", tinted[k])} if tints is not None else {})} for k, v in held.items()]
     # Largest first by what is drawn, so the ones left off are the smallest of that.
     if whole is not None:
         drawn = lambda g: g["n"] / g["of"] if g["of"] else None

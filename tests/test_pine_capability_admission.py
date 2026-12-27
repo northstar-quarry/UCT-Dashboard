@@ -1377,7 +1377,7 @@ def test_DRAW1_every_newly_admitted_object_script_with_a_DIVERGE_capture_is_kill
 #: change and needs its own ruling.
 #: Engine 135 adds vw-w3-str-repeat-length on the same terms (runtime-on MATCH, production refused by name on the host lane).
 #: Engine 152 adds three more of our own (their polylines, which only the run draws: runtime-on MATCH, the host lane holds none).
-DRAW1_HOST_EXEMPT_SLUGS = {"vw-w3-loop-helper-text", "vw-w3-str-repeat-length",
+DRAW1_HOST_EXEMPT_SLUGS = {"vw-h5-format-volume", "vw-w3-loop-helper-text", "vw-w3-str-repeat-length",
                            "hist-check-500", "hist-check-502", "hist-check-513"}
 
 

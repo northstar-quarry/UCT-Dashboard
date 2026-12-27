@@ -125,10 +125,11 @@ describe('a request timeframe written as a call to the script\'s own function (S
     expect(refusedGuards(plotLane(fnSource('Multiday')))).toContain('pine:request')
     expect(refusedGuards(plotLane(fnSource('Multiday', "'W'")))).not.toContain('pine:request')
   })
-  it('⛔ CONTROL: the reader is the live path (stubbed out, the call is refused again)', () => {
+  // (engine 159: without this reader the script's own lines, run before the first bar, answer; the two must agree)
+  it('⛔ CONTROL: with this reader stubbed out, the lines run before the first bar give the same timeframe', () => {
     const orig = Resolver.prototype.throughSettledCall
     Resolver.prototype.throughSettledCall = function () { return null }
-    try { expect(probe(fnSource('Multiday')).ok).toBe(false) } finally { Resolver.prototype.throughSettledCall = orig }
+    try { expect(codes(probe(fnSource('Multiday')))).toEqual(['W']) } finally { Resolver.prototype.throughSettledCall = orig }
   })
 })
 
@@ -155,10 +156,10 @@ describe('a request timeframe read through a name bound once to such a call (Teh
     // and its refusal does not blame the top-level call
     if (!p.ok) expect(String(p.refusal.message)).not.toContain('getAlignedTimeframe')
   })
-  it('⛔ CONTROL: the name reader is the live path (stubbed out, `alignedTF` is refused again)', () => {
+  it('⛔ CONTROL: with the name reader stubbed out, the lines run before the first bar give the same timeframe', () => {
     const orig = Resolver.prototype.settledAliasOf
     Resolver.prototype.settledAliasOf = function () { return null }
-    try { expect(probe(alignedSource()).ok).toBe(false) } finally { Resolver.prototype.settledAliasOf = orig }
+    try { expect(codes(probe(alignedSource()))).toEqual(['M']) } finally { Resolver.prototype.settledAliasOf = orig }
   })
 })
 
@@ -202,10 +203,9 @@ describe('⛔ anything else is refused, and the refusal names the function and w
     expect(src).not.toBe(fnSource('Multiday'))
     expect(refusalOf(src)).toContain('`Multiday`')
   })
-  it('a function that writes the name in a loop: refused, named', () => {
-    const msg = refusalOf(fnSource('Multiday').replace(`${ELSE}pc =`, `${ELSE}    for i = 0 to 2${LF}        timeframe := 'M'${LF}    timeframe${LF}pc =`))
-    expect(msg).toContain('`tf_func()`')
-    expect(msg).toContain('a loop writes it')
+  it('a function that writes the name in a loop is that loop, run (engine 159)', () => {
+    const p = probe(fnSource('Multiday').replace(`${ELSE}pc =`, `${ELSE}    for i = 0 to 2${LF}        timeframe := 'M'${LF}    timeframe${LF}pc =`))
+    expect(codes(p)).toEqual(['M'])
   })
 })
 

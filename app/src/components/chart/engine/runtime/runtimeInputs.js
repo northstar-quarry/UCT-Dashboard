@@ -133,7 +133,7 @@ function timeframeSpecOf(name, node, def, label) {
 
 // ⭐ PHASE 3 WS-D — the same ruling, for the same reason, read for a symbol: a symbol setting
 // changes WHICH INSTRUMENT the script reads, and this pane is handed only the chart's own.
-const SYMBOL_SKIP = 'a symbol setting changes which instrument the script reads, and this pane is handed only '
+export const SYMBOL_SKIP = 'a symbol setting changes which instrument the script reads, and this pane is handed only '
   + "the chart's own — another symbol's bars are not made up; its default stays"
 
 /** `#RRGGBB` at a Pine TRANSPARENCY (0 = opaque, 100 = invisible): itself when opaque, else `#RRGGBBAA` with
@@ -253,7 +253,7 @@ const TEXT_KIND_OF_CALL = Object.freeze({
 const TEXT_KIND_OF_LEGACY_TYPE = Object.freeze({
   'input.string': 'string', 'input.resolution': 'timeframe', 'input.timeframe': 'timeframe',
   'input.session': 'session', 'input.symbol': 'symbol',
-  string: 'string', resolution: 'timeframe', session: 'session',
+  string: 'string', resolution: 'timeframe', session: 'session', symbol: 'symbol',
 })
 
 /** Which TEXT input this call is (`string`, `text_area`, `session`, `timeframe`, `symbol`),
@@ -369,16 +369,16 @@ export function timeInputDefaultOf(node, lookup, opts = {}) {
 const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
 const MONTH_WORD = '[A-Za-z]{3,9}'
 export const WITNESSED_TIME_DEFAULTS = Object.freeze([
-  new RegExp(`^${RFC_DATE}$`),
-  // (with seconds too: `1 Jan 2017 00:00:00` is 1483228800000 and `15 Aug 2025 09:30:15` 1755250215000, `hist-check-619` c1, c2)
-  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})?$`),
+  // the day first, no zone: GMT+0, with seconds too (`1 Jan 2017 00:00:00` is 1483228800000 and `15 Aug 2025 09:30:15` 1755250215000, `hist-check-619` c1, c2)
+  // ⭐ ENGINE 158 (`hist-check-865`): the month in full or short, in any case, an hour of one digit, a weekday before it
+  new RegExp(`^(?:[A-Z][a-z]{2}, )?\\d{1,2} ${MONTH_WORD} \\d{4}(?: \\d{1,2}:\\d{2}(?::\\d{2})?)?$`),
   // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
   // the month first, two digits of a day, the time to the second and no zone: GMT+0 (`Jan 01 2023 00:00:00` is 1672531200000 and
   // `Jun 24 2023 00:00:00` 1687564800000, `atr-god-strategy-by-tradesmart-{rddt,spy}-1d-2026-11-15`, the inputs as listed)
-  // ⭐ ENGINE 148 (`hist-check-307`) — and a day of one digit, a month in full, no seconds, no time at all: each GMT+0
-  new RegExp(`^${MONTH_WORD} \\d{1,2} \\d{4}(?: \\d{2}:\\d{2}(?::\\d{2})?)?$`),
+  // ⭐ ENGINE 148 (`hist-check-307`) — and a day of one digit, a month in full, no seconds, no time at all: each GMT+0; an hour of one digit too (`hist-check-865`)
+  new RegExp(`^${MONTH_WORD} \\d{1,2} \\d{4}(?: \\d{1,2}:\\d{2}(?::\\d{2})?)?$`),
   /^\d{4}-\d{2}-\d{2}$/,
   // ISO with no zone (GMT+0): `T` or a space, with or without seconds (r3; the spellings capture)
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,
@@ -692,7 +692,14 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   const legacyType = call === 'input' ? argOf(node, 'type', 2) : undefined
   const legacy = legacyType && legacyType.type === 'name' ? legacyType.name : null
   // ⭐ PHASE 3 WS-D — a symbol setting is skipped for the timeframe ruling's reason, by name.
-  if (call === 'input.symbol' || legacy === 'input.symbol') return { skip: SYMBOL_SKIP }
+  // ⭐⭐⭐ (2026-12-27) and, like it, a setting where it is asked for (`withSymbolSettings`)
+  if (call === 'input.symbol' || legacy === 'input.symbol') {
+    const d = argOf(node, 'defval', 0)
+    if (opts.symbols !== true) return { skip: SYMBOL_SKIP }
+    if (!d || d.type !== 'string') return { skip: 'its default is not literal text' }
+    const t = argOf(node, 'title', 1)
+    return { spec: { key: name, type: 'string', default: d.value, label: t && t.type === 'string' && t.value ? t.value : name, symbol: true } }
+  }
   if (call === 'input.enum') return { skip: ENUM_SKIP }
   if (UNSERVED.has(call)) return { skip: `\`${call}\` is not a setting this pane can carry yet` }
   let type = TYPE_OF_CALL[call]
@@ -1026,6 +1033,31 @@ export function withTimeframeInputs(def) {
     .map((s) => ({ ...s, options: s.options.map((p) => [...p]), fromTimeframe: true, ...lock }))
   if (!add.length) return def
   return { ...def, inputs: [...have, ...add] }
+}
+
+const _symbolSpecs = new Map()
+/** The symbol settings (`input.symbol`, a text default) a script declares, memoised per source text. */
+export function symbolSettingsOf(source) {
+  if (typeof source !== 'string' || !/\binput\.symbol\b/.test(source)) return []
+  let specs = _symbolSpecs.get(source)
+  if (!specs) {
+    specs = runtimeInputSpecsOf(source, { symbols: true }).specs.filter((s) => s.symbol === true)
+    if (_symbolSpecs.size >= TIMEFRAME_SPECS_MEMO) _symbolSpecs.delete(_symbolSpecs.keys().next().value)
+    _symbolSpecs.set(source, specs)
+  }
+  return specs
+}
+/** ⭐⭐⭐ (2026-12-27) A RUNTIME document with its symbol settings (`input.symbol`) declared on load (`fromSymbol`, never stored:
+ *  `paramInputs.stripParamInputs`), as `withTimeframeInputs` does its timeframes and `symbolInputs.withSymbolInputs` a host document's
+ *  symbols. ⚰️ A script drawn bar by bar kept the author's symbol for good: `NSE:NIFTY` could not be changed to one we hold.
+ *  The run reads the choice as any text setting's (`applyMemberDefault`); the chart fetches it (`symbolInputs.instanceDocumentForFetch`). */
+export function withSymbolSettings(def) {
+  const compute = def && def.compute
+  if (!compute || compute.kind !== 'runtime') return def
+  const have = Array.isArray(def.inputs) ? def.inputs : []
+  const taken = new Set(have.map((i) => i && i.key))
+  const add = symbolSettingsOf(compute.source).filter((s) => !taken.has(s.key)).map((s) => ({ ...s, fromSymbol: s.key }))
+  return add.length ? { ...def, inputs: [...have, ...add] } : def
 }
 
 /** ⭐ UIE PHASE 3 (M4) — the colour input a `plot(…)` call on `line` names as its FIXED

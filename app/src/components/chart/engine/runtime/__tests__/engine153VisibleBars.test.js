@@ -16,6 +16,8 @@ import { memberPaneDefinition } from '../../../builder/memberPane/memberPaneDefi
 import { computeRuntimeColumns, setRuntimeRunner } from '../runtimeColumns'
 import { workerRunner, resetRuntimeAsync } from '../runtimeAsync'
 import { runtimeErrorNotices, resetRuntimeErrorNotices } from '../../runtimeErrorNotice'
+import { registerPineLibrary, clearPineLibraries } from '../../ast/pineLibraryStore'
+import { fixtureLibrary } from '../../ast/__tests__/libraryFixture.js'
 
 beforeAll(openDoor)
 afterAll(closeDoor)
@@ -67,6 +69,32 @@ describe('graded bar by bar against TradingView', () => {
     const [a, b] = ['n', '2'].map((n) => run({ ...d, source: { ...d.source, text: src(n) } }, {}))
     expect(a[0].slice(5).every((x) => Number.isFinite(x))).toBe(true)
     expect(a).toEqual(b)
+  })
+})
+
+describe('read through a library (2026-12-27)', () => {
+  const LIB = 'PineCoders/VisibleChart/5'
+  const lib = '//@version=6\nlibrary("VisibleChart")\nexport inView() =>\n    time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time\nexport highest() =>\n    var float h = na\n    if inView()\n        h := math.max(nz(h, high), high)\n    h\n'
+  const byLibrary = `//@version=6\nindicator("x", overlay = true)\nimport ${LIB} as v\nplot(v.inView() ? 1 : 0)\nplot(v.highest())\n`
+  const byHand = '//@version=6\nindicator("x", overlay = true)\ninView = time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time\nvar float h = na\nif inView\n    h := math.max(nz(h, high), high)\nplot(inView ? 1 : 0)\nplot(h)\n'
+  beforeAll(() => registerPineLibrary(fixtureLibrary({ path: LIB, source: lib, licence: 'test-fixture', attribution: 'visible bars (test fixture)' })))
+  afterAll(() => clearPineLibraries())
+  it('the library\'s own lines read the bars in view, as the script\'s do', () => {
+    const d = capture(550)
+    const bars = barsOf(d)
+    const times = visibleTimesOf({ from: 400, to: 520 }, bars, 'D')
+    const [a, b] = [byLibrary, byHand].map((text) => run({ ...d, source: { ...d.source, text } }, { visibleBars: times }))
+    expect(a[0].reduce((s, x) => s + x, 0)).toBe(121)
+    expect(a).toEqual(b)
+  })
+  it('the chart knows such a script follows the view, and the door opens it', () => {
+    const built = memberPaneDefinition({ source: byLibrary, id: 'u_member-pane-view' })
+    expect(built.ok, built.reason).toBe(true)
+    expect(readsVisibleBars(built.definition)).toBe(true)
+    expect(readsVisibleBars({ compute: { source: '//@version=6\nindicator("x")\nimport TradingView/ta/10\nplot(close)' } })).toBe(false)
+  })
+  it('⛔ told no view it stops by name', () => {
+    expect(() => run({ ...capture(550), source: { text: byLibrary } }, {})).toThrow(/left_visible_bar_time/)
   })
 })
 

@@ -5,20 +5,31 @@
 // message opens its own thread with a confirmation, and a failed send, reply, reopen, upload or vote says so in words.
 //
 // Three views live in the URL so back/forward and refresh keep your place: the list (default), `?view=new` (the form,
-// `?prefill=` seeds its subject) and `?t=<id>` (one conversation).
+// `?prefill=` seeds its subject) and `?t=<id>` (one conversation). A half-written new message and a half-written
+// reply are kept on this device (pages/support/supportDrafts.js), so All reports, Back, a refresh or a closed tab
+// never loses them.
+//
+// One way to write in (2026-12-26): the page's single action is the form, "Write to us". A problem on a page is
+// reported from that page through Help, which sends the page's details; the reports card says so in one line.
 //
 // Release 2 (2026-12-23): the list is "Your reports". Every conversation has a number ("Report 1042") and one of the
 // server's words for where it stands (Sent, Seen, Looking into it, We replied, Answered, Fixed, Planned, Not planned).
 // ⛔ A member never reads "ticket", "resolved" or "in progress" on this page, FAQ answers included
 // (Support.words.test.jsx). The routes and the code keep their old names; the words on screen do not.
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react'
 import { Link, useSearchParams, useLocation } from 'react-router-dom'
 import UIcon from '../components/ui/UIcon'
 import ChoiceMenu from '../components/chart/ChoiceMenu'
 import { useAuth } from '../context/AuthContext'
 import { CheckRow } from './settings/SettingsKit'
 import { isAppVisible } from '../lib/deskVisibility'
-import { timeAgo } from '../lib/serverTime'
+import SupportTime from '../components/ui/SupportTime'
+import { stampDate } from '../lib/supportTime'
+import {
+  ADD_PICTURES, ADD_PICTURES_NAME, MIGHT_ANSWER_TITLE, NEW_REPLY_JUMP, NEW_REPLY_SPOKEN, PICTURE_KIND_REFUSED, PICTURE_ONLY_WORDS,
+  SIGNED_OUT_SEND, STANDING_PROMISE, WHAT_WE_SENT, isSignedOut, picturesNotUploaded, replyPromise, replyPromiseLine,
+  tooManyPictures,
+} from '../lib/supportWords'
 import { notebookFlag } from './journal-2-0/lib/offline/notebookFlags'
 import { TOUR_START_STATE } from './journal-2-0/components/notebook/onboarding/tourControl'
 import { replayableTours, startPath, startState, tourLive } from './journal-2-0/components/notebook/onboarding/tourRegistry'
@@ -42,20 +53,35 @@ import { SUPPORT_MESSAGE_MAX, SUPPORT_SUBJECT_MAX, refusalLine } from '../lib/su
 import { feedbackMenuMounted, openReport } from '../components/feedbackDoor'
 import { REPORT_KINDS, SEND_FAILED, reportLabel } from '../components/help/reportCopy'
 import { collectReportContext } from '../components/help/reportContext'
+import {
+  ACCEPTED_IMAGE_TYPES, FIX_ASK, FIX_NO, FIX_YES, FIX_YES_FAILED, FIX_YES_HEARD, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES,
+  RATING_OPTIONS, STILL_WRONG_MESSAGE, STILL_WRONG_NEXT, asksIfFixed, closedLine, confirmFixed, extractDiagnostics,
+  fetchRecording, hasFinePointer, hasNewReply, isClosed, markSeen, recordingHolder, releaseAll, reportNote, restAfterSend,
+  splitUrgent, uploadAll,
+  isAcceptedPicture,
+} from '../lib/supportThread'
+import { knownIssueLine } from '../components/help/knownIssue'
+import { watchPictures } from '../components/help/pictureDrop'
+import ClipChip from '../components/help/recording/ClipChip'
+import { onRecordingArrived } from '../components/help/reportOutbox'
+import useSupportStatus from '../hooks/useSupportStatus'
+import PictureSheet, { PICTURE_DELETED } from './support/PictureSheet'
+import { claimFirstRunStage } from '../components/firstRun/firstRunStage'
+import { listedParts, partWorks, statusSummary, statusTone } from './support/statusSummary'
+import {
+  SENDING_SETTLES_MS, clearReplySending, formDraft, formSendId, keepFormDraft, keepFormSendId, keepReplyDraft, markReplySending,
+  replyDraft, replySending,
+} from './support/supportDrafts'
+
+// Kept as this module's exports: the tests and the Help chunks read them from the page. The reply-time promise is
+// one sentence everywhere (lib/supportWords.js); it is handed on from here for the readers that took it from the page.
+export { closedLine, hasNewReply, reportNote, replyPromise }
 
 const CONTACT_EMAIL = 'patrick@uctintelligence.com'   // one address everywhere: /help, Terms, Privacy (pages/Help.jsx CONTACT)
-const RESPONSE_TIME = 'We reply within one business day'
-
-/** What a member is told to expect, from the measured median first reply (last 30 days). With fewer than five answered
- *  conversations the median is not worth quoting, and the standing promise stands. */
-export function replyPromise(rt) {
-  const m = rt?.median_minutes
-  if (!rt || rt.sample < 5 || m == null) return RESPONSE_TIME
-  if (m < 60) return 'We usually reply in under an hour'
-  if (m < 24 * 60) { const h = Math.round(m / 60); return `We usually reply in about ${h} hour${h === 1 ? '' : 's'}` }
-  const d = Math.round(m / 1440)
-  return `We usually reply in about ${d} day${d === 1 ? '' : 's'}`
-}
+/** The page's one action, said the same in the header, on the contact card and as the form's title. */
+export const WRITE_TO_US = 'Write to us'
+/** Where a problem on a page is best reported, and why: one quiet line on the reports card. */
+export const REPORT_FROM_PAGE = 'Something wrong on a page? Report it from that page through Help. It sends the page details for you.'
 
 const CATEGORIES = [
   { value: 'question', label: 'Question' },
@@ -79,70 +105,47 @@ function StatusWord({ word }) {
   return <span className={`${styles.badge} ${tone}`} data-status-word="">{word}</span>
 }
 
-/** Closed is the one thing the page reads from `status` itself (the filter, the reopen bar, the rating). */
-const isClosed = (t) => t?.status === 'resolved'
 
-const URGENT_PREFIX = /^\[URGENT\]\s*/i
-function splitUrgent(subject) {
-  const raw = subject || ''
-  return URGENT_PREFIX.test(raw) ? { urgent: true, subject: raw.replace(URGENT_PREFIX, '') } : { urgent: false, subject: raw }
-}
 
-// ── "We replied": a per-ticket seen marker ────────────────────────────────
-//
-// A ticket whose last word is ours, newer than the last time this browser opened it, reads "New reply" in the list.
-// The marker is the ticket's `updated_at` when it was last opened, kept per ticket in localStorage.
-const SEEN_KEY = (id) => `uct.support.seen.${id}`
-function readSeen(id) { try { return localStorage.getItem(SEEN_KEY(id)) || '' } catch { return '' } }
-function markSeen(id, stamp) { try { if (stamp) localStorage.setItem(SEEN_KEY(id), String(stamp)) } catch { /* private mode */ } }
-export function hasNewReply(t) {
-  // The server keeps it now (2026-12-10), so a reply read on the phone is not "new" on the desktop. The browser marker
-  // is the fallback for an answer from an older server.
-  if (t && t.unread != null) return Boolean(t.unread)
-  return t?.last_sender === 'admin' && !!t.updated_at && String(t.updated_at) > readSeen(t.id)
-}
 
-// Split a message into its human body and any trailing ```diagnostics``` fence captured on ticket creation. Members
-// read the words; the diagnostic block folds into "Diagnostic info" so it doesn't clutter the conversation.
-function extractDiagnostics(text) {
-  if (!text) return { body: '', diag: null }
-  const m = text.match(/^([\s\S]*?)\n*```diagnostics\n([\s\S]*?)\n```\s*$/)
-  if (!m) return { body: text, diag: null }
-  return { body: m[1].trim(), diag: m[2].trim() }
-}
 
-// Enter sends a reply only where there is a real keyboard; on a phone or tablet Enter is a new line.
-function hasFinePointer() {
-  try { return window.matchMedia?.('(pointer: fine)')?.matches !== false } catch { return true }
-}
 
-// ── Screenshots for a new ticket or a reply ───────────────────────────────
-//
-// Files live in local state until the message they belong to exists, then upload one by one. The server re-checks
-// type, size and count (api/services/support_attachments.py).
-const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
-const MAX_ATTACHMENTS = 5
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
 function AttachmentPicker({ files, setFiles, label }) {
   const inputRef = useRef(null)
+  const wrapRef = useRef(null)
   const [dragActive, setDragActive] = useState(false)
   const [error, setError] = useState('')
+  // A picture pasted while typing in the box this picker stands beside, or dropped anywhere on its form or its
+  // conversation (the nearest [data-picture-root]), is taken here: the same checks, the same words. A file dropped
+  // beside the drop area used to open in the tab, over the page. Pasted words stay the box's own (pictureDrop.js).
+  const addRef = useRef(null)
+  useEffect(() => {
+    const wrap = wrapRef.current
+    return watchPictures(wrap?.closest?.('[data-picture-root]') || wrap, {
+      accepts: () => true,
+      onFiles: (list) => addRef.current?.(list),
+      onOver: (on) => setDragActive(on),
+    })
+  }, [])
 
   const addFiles = (list) => {
     setError('')
     const additions = []
     for (const file of list) {
       if (!file.type.startsWith('image/')) { setError('Only images can be attached.'); continue }
+      // (a dropped or pasted file is not held to the picker's list: one the server would refuse is said here)
+      if (!isAcceptedPicture(file)) { setError(PICTURE_KIND_REFUSED); continue }
       if (file.size > MAX_ATTACHMENT_BYTES) { setError(`"${file.name}" is over 5 MB.`); continue }
       additions.push({ id: Math.random().toString(36).slice(2), file, previewUrl: URL.createObjectURL(file) })
     }
     setFiles(prev => {
       const remaining = Math.max(0, MAX_ATTACHMENTS - prev.length)
-      if (remaining < additions.length) setError(`Up to ${MAX_ATTACHMENTS} screenshots.`)
+      if (remaining < additions.length) setError(tooManyPictures(MAX_ATTACHMENTS))
       return [...prev, ...additions.slice(0, remaining)]
     })
   }
+  useEffect(() => { addRef.current = addFiles })
   const onPick = (e) => { addFiles(Array.from(e.target.files || [])); e.target.value = '' }
   const onDrop = (e) => {
     e.preventDefault(); setDragActive(false)
@@ -166,7 +169,7 @@ function AttachmentPicker({ files, setFiles, label }) {
   }
 
   return (
-    <div className={styles.attachWrap}>
+    <div className={styles.attachWrap} ref={wrapRef}>
       <div
         className={`${styles.attachDrop} ${dragActive ? styles.attachDropActive : ''}`}
         onDragOver={e => { e.preventDefault(); setDragActive(true) }}
@@ -175,13 +178,13 @@ function AttachmentPicker({ files, setFiles, label }) {
         onPaste={onPaste}
         tabIndex={0}
         role="button"
-        aria-label="Add screenshots: choose, drop or paste images"
+        aria-label={ADD_PICTURES_NAME}
         onClick={() => inputRef.current?.click()}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inputRef.current?.click() } }}
       >
         <UIcon name="paperclip" size={14} gold={false} />
         <span className={styles.attachText}>
-          <span className={styles.attachMain}>Add screenshots</span>
+          <span className={styles.attachMain}>{ADD_PICTURES}</span>
           <span className={styles.attachHint}>Drop, paste or choose images. Up to {MAX_ATTACHMENTS}, 5 MB each.</span>
         </span>
         <input
@@ -212,51 +215,12 @@ function AttachmentPicker({ files, setFiles, label }) {
   )
 }
 
-/** Upload picked files against one message, one by one. Resolves to how many failed. */
-async function uploadAll(ticketId, messageId, files) {
-  let failed = 0
-  for (const p of files) {
-    const fd = new FormData()
-    fd.append('file', p.file)
-    try {
-      const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
-      if (!r.ok) failed += 1
-    } catch { failed += 1 }
-  }
-  return failed
-}
-
-function releaseAll(files) {
-  files.forEach(p => { try { URL.revokeObjectURL(p.previewUrl) } catch { /* already released */ } })
-}
-
-// ── A screenshot, full size ───────────────────────────────────────────────
-function Lightbox({ item, onClose }) {
-  const closeRef = useRef(null)
-  useEffect(() => {
-    const back = document.activeElement
-    closeRef.current?.focus()
-    return () => { back?.focus?.() }
-  }, [])
-  // Escape is handled on the dialog itself (focus is inside it), never on document (keyListenerCensus).
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); onClose() }
-    else if (e.key === 'Tab') { e.preventDefault(); closeRef.current?.focus() }
-  }
-  return (
-    <div className={styles.lightbox} role="dialog" aria-modal="true" aria-label="Screenshot" onClick={onClose} onKeyDown={onKeyDown}>
-      <img src={item.url} alt={item.filename || 'Screenshot'} onClick={e => e.stopPropagation()} />
-      <button ref={closeRef} type="button" className={styles.lightboxClose} onClick={onClose} aria-label="Close screenshot">
-        <UIcon name="x" size={16} gold={false} />
-      </button>
-    </div>
-  )
-}
-
-function MessageBubble({ m, attachments, receipt }) {
+// A picture opens full size in the app's sheet (pages/support/PictureSheet.jsx), above the phone's top bar.
+function MessageBubble({ m, attachments, recording, receipt, onDeletePicture }) {
   const [showDiag, setShowDiag] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [lightbox, setLightbox] = useState(null)
+  // { item, from }: the picture that is open, and the thumbnail that opened it (focus goes back there)
+  const [picture, setPicture] = useState(null)
   const { body, diag } = extractDiagnostics(m.message)
   const fromUs = m.sender_role === 'admin'
   const copyDiag = async () => {
@@ -267,26 +231,42 @@ function MessageBubble({ m, attachments, receipt }) {
       setTimeout(() => setCopied(false), 1500)
     } catch { /* clipboard refused: the text is on screen to select */ }
   }
-  const closeLightbox = useCallback(() => setLightbox(null), [])
+  const closePicture = useCallback(() => setPicture(null), [])
+  // The member's own picture can be deleted from its sheet (never one of ours): PictureSheet asks first, and the
+  // delete is their press. Once it is gone the thumbnail that opened the sheet is gone too, so focus goes to the
+  // message it was under, and a line there says what happened.
+  const bubbleRef = useRef(null)
+  const [pictureGone, setPictureGone] = useState(false)
+  const focusMessage = useRef(false)   // once, for the delete that just happened (a picture closed later goes back to its thumbnail)
+  const deletePicture = useCallback(async (item) => {
+    const ok = await onDeletePicture(item)
+    if (ok) { focusMessage.current = true; setPictureGone(true); setPicture(null) }
+    return ok
+  }, [onDeletePicture])
+  useEffect(() => {
+    if (picture || !focusMessage.current) return
+    focusMessage.current = false
+    bubbleRef.current?.focus({ preventScroll: true })
+  }, [picture])
   return (
-    <li className={`${styles.msg} ${fromUs ? styles.msgUs : styles.msgYou}`}>
+    <li ref={bubbleRef} tabIndex={-1} className={`${styles.msg} ${fromUs ? styles.msgUs : styles.msgYou}`} data-message-id={m.id}>
       <div className={styles.msgMeta}>
         <span className={styles.msgSender}>{fromUs ? (m.display_name ? `${m.display_name} · UCT support` : 'UCT support') : 'You'}</span>
-        <span className={styles.msgTime}>{timeAgo(m.created_at)}</span>
+        <SupportTime className={styles.msgTime} value={m.created_at} />
       </div>
       {body && <div className={styles.msgText}>{body}</div>}
       {diag && (
         <div className={styles.diagBlock}>
           <button type="button" className={styles.diagToggle} onClick={() => setShowDiag(s => !s)} aria-expanded={showDiag}>
             <UIcon name={showDiag ? 'chevronDown' : 'chevronRight'} size={12} gold={false} />
-            Diagnostic info
+            {WHAT_WE_SENT}
           </button>
           {showDiag && (
             <>
               <pre className={styles.diagCode}>{diag}</pre>
-              <button type="button" className={styles.btnQuiet} onClick={copyDiag}>
+              <button type="button" className={styles.btnQuiet} onClick={copyDiag} aria-label={copied ? 'Copied' : 'Copy what we sent'}>
                 <UIcon name={copied ? 'check' : 'copy'} size={12} gold={false} />
-                {copied ? 'Copied' : 'Copy diagnostics'}
+                {copied ? 'Copied' : 'Copy'}
               </button>
             </>
           )}
@@ -299,8 +279,8 @@ function MessageBubble({ m, attachments, receipt }) {
               key={a.id}
               type="button"
               className={styles.msgAttachThumb}
-              onClick={() => setLightbox(a)}
-              aria-label={`Open screenshot ${a.filename || ''}`.trim()}
+              onClick={(e) => setPicture({ item: a, from: e.currentTarget })}
+              aria-label={`Open picture ${a.filename || ''}`.trim()}
               style={{ aspectRatio: a.width && a.height ? `${a.width} / ${a.height}` : undefined }}
             >
               <img src={a.url} alt="" loading="lazy" />
@@ -308,8 +288,14 @@ function MessageBubble({ m, attachments, receipt }) {
           ))}
         </div>
       )}
+      {/* the short recording a report can carry: under its first message, as in the report box */}
+      {recording ? <ClipChip recording={recording} /> : null}
       {receipt && <div className={styles.receipt}><UIcon name="check" size={11} gold={false} /> {receipt}</div>}
-      {lightbox && <Lightbox item={lightbox} onClose={closeLightbox} />}
+      {pictureGone && <div className={styles.receipt} role="status" data-picture-deleted="">{PICTURE_DELETED}</div>}
+      {picture && (
+        <PictureSheet item={picture.item} returnFocusTo={picture.from} onClose={closePicture}
+          onDelete={!fromUs && onDeletePicture ? deletePicture : undefined} />
+      )}
     </li>
   )
 }
@@ -371,6 +357,37 @@ function PublishSentence() {
   )
 }
 
+/** How many rows of a list beside the page show before "Show all". One more than this shows as it is (a fold that
+ *  hides a single row is not worth a press). */
+export const SIDE_ROWS_SHOWN = 5
+
+/** A long list beside the page shows its first rows, and the rest sit behind "Show all N" (2026-12-27: on the live
+ *  site three lists of twenty-odd rows ran the side column about 1,500 px past the end of the page's own content).
+ *  The rest is inside a <details>, so every row is still in the page: find-in-page opens it, and nothing in it can
+ *  take focus while it is shut. It opens one way. Opened, the button is gone, so focus goes to the first thing it
+ *  showed (a row's link, or the list itself where the rows have nothing to press). */
+function FoldedRows({ rows, listClass, renderRow, noun = '' }) {
+  const restRef = useRef(null)
+  if (rows.length <= SIDE_ROWS_SHOWN + 1) return <ul className={listClass}>{rows.map(renderRow)}</ul>
+  const opened = (e) => {
+    if (!e.currentTarget.open) return
+    const list = restRef.current
+    const to = list?.querySelector('a[href], button') || list
+    to?.focus({ preventScroll: true })
+  }
+  return (
+    <>
+      <ul className={listClass}>{rows.slice(0, SIDE_ROWS_SHOWN).map(renderRow)}</ul>
+      <details className={styles.sideMore} onToggle={opened} data-side-more="">
+        <summary className={styles.sideMoreBtn}>Show all {rows.length}{noun ? ` ${noun}` : ''}</summary>
+        <ul ref={restRef} tabIndex={-1} className={`${listClass} ${styles.sideMoreList}`}>
+          {rows.slice(SIDE_ROWS_SHOWN).map(renderRow)}
+        </ul>
+      </details>
+    </>
+  )
+}
+
 /** Help > Walkthroughs (wave 14, lane W14-0; plan section 4.3): every registered
  *  tour whose own capability is armed, by name, with a Start or Replay link --
  *  regardless of whether the member has seen it, dismissed it, or was never offered it.
@@ -415,40 +432,37 @@ function WalkthroughsSection() {
       <div ref={headingRef} id={WALKTHROUGHS_ID} tabIndex={-1} role="heading" aria-level={2} className={styles.sideTitle}>
         Walkthroughs
       </div>
-      <ul className={styles.walkthroughList}>
-        {live.map((t) => {
-          const verb = tourProgress(t.id, prefs) === TOUR_PROGRESS.new ? 'Start' : 'Replay'
-          return (
-            <li key={t.id} className={styles.walkthroughRow}>
-              <span>{t.title}</span>
-              <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
-                aria-label={`${verb} the ${t.title} tour`} data-walkthrough-verb={verb}>
-                {verb}
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+      <FoldedRows rows={live} listClass={styles.walkthroughList} noun="tours" renderRow={(t) => {
+        const verb = tourProgress(t.id, prefs) === TOUR_PROGRESS.new ? 'Start' : 'Replay'
+        return (
+          <li key={t.id} className={styles.walkthroughRow}>
+            <span>{t.title}</span>
+            <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
+              aria-label={`${verb} the ${t.title} tour`} data-walkthrough-verb={verb}>
+              {verb}
+            </Link>
+          </li>
+        )
+      }} />
     </div>
   )
 }
 
 /** Help > "What your Notebook can do" (go-live wave 1, A6): one line per capability ARMED for this member
  *  (capabilityList.js, each line on its own flag), nothing to press. It rides the same wave-14 switch as the
- *  walkthroughs beside it. */
+ *  walkthroughs beside it. (Past the first few lines the rest sit behind "Show all N", which only shows more of the
+ *  same lines: FoldedRows above.) */
 export function NotebookCapabilitiesSection() {
   const lines = checklistEnabled(notebookFlag) ? armedCapabilities() : []
   if (!lines.length) return null
   return (
     <section className={styles.sideBlock} aria-labelledby="support-notebook-can-do">
       <h2 id="support-notebook-can-do" className={styles.sideTitle}>{PREVIEW_COPY.heading}</h2>
-      <ul className={styles.capabilityList}>
-        {lines.map((c) => (
-          <li key={c.id} className={styles.capabilityRow}>
-            <strong>{c.label}.</strong> {capabilityLine(c)}
-          </li>
-        ))}
-      </ul>
+      <FoldedRows rows={lines} listClass={styles.capabilityList} renderRow={(c) => (
+        <li key={c.id} className={styles.capabilityRow}>
+          <strong>{c.label}.</strong> {capabilityLine(c)}
+        </li>
+      )} />
     </section>
   )
 }
@@ -471,17 +485,15 @@ function WhatsNewSection() {
     <section className={styles.sideBlock} aria-labelledby="support-whats-new">
       <h2 id="support-whats-new" className={styles.sideTitle}>{TOURS_HEADING}</h2>
       <p className={styles.sideLead}>{WHATS_NEW_COPY.lead}</p>
-      <ul className={styles.walkthroughList}>
-        {items.map((t) => (
-          <li key={t.id} className={styles.walkthroughRow}>
-            <span>{t.title}</span>
-            <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
-              aria-label={`${WHATS_NEW_COPY.start} the ${t.title} tour`}>
-              {WHATS_NEW_COPY.start}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <FoldedRows rows={items} listClass={styles.walkthroughList} noun="tours" renderRow={(t) => (
+        <li key={t.id} className={styles.walkthroughRow}>
+          <span>{t.title}</span>
+          <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
+            aria-label={`${WHATS_NEW_COPY.start} the ${t.title} tour`}>
+            {WHATS_NEW_COPY.start}
+          </Link>
+        </li>
+      )} />
     </section>
   )
 }
@@ -491,12 +503,11 @@ export const FAQS = [
     id: 'chart-blank',
     topic: 'charts',
     group: 'trouble',
-    q: 'A chart is blank, stuck, or showing wrong prices — what should I do?',
+    q: 'A chart is blank, stuck, or showing wrong prices. What should I do?',
     keywords: 'chart blank stuck frozen wrong price bar candle stale broken empty',
     a: <>Try a hard refresh first (Ctrl+Shift+R / Cmd+Shift+R; in the phone app, close it and open it again). That fixes
       most chart problems.
-      Still broken? Write to support with the ticker and a screenshot; leave
-      "Include diagnostic info" ticked so we can reproduce it.</>,
+      Still broken? Report it with the ticker. A picture of the screen helps us reproduce it.</>,
   },
   {
     id: 'not-loading',
@@ -506,7 +517,7 @@ export const FAQS = [
     keywords: 'page load loading blank white screen broken crash error 404 500',
     a: <>First try a hard refresh (Ctrl+Shift+R; in the phone app, close it and open it again). If a single
       page is broken but others work, its state is stuck: reload it. If
-      everything is down, check the service status at the top of this page: if
+      everything is down, check the service status at the top of the Support page: if
       we're investigating, you'll see it there.</>,
   },
   {
@@ -565,8 +576,8 @@ export const FAQS = [
     group: 'account',
     q: 'How will I know when you reply to my report?',
     keywords: 'reply response answer ticket hear back email notification support wait',
-    a: <>We email you when we reply, with a link straight to the conversation. Your open reports are also
-      listed on this page, and one with a reply you haven&apos;t read says New reply.</>,
+    a: <>We email you when we reply, with a link straight to the conversation. Your reports are also listed
+      under Help, in Your reports, and on the Support page. One with a reply you haven&apos;t read says New reply.</>,
   },
   {
     id: 'delete-account',
@@ -576,7 +587,7 @@ export const FAQS = [
     keywords: 'delete close remove account cancel erase data leave goodbye',
     a: <>Go to <Link to="/settings?section=account">Settings → Account &amp; security</Link> and open
       Delete account. It asks for your password, then sends us the request as a message to support, so you can follow
-      it on this page. Deleting also cancels any subscription.</>,
+      it in Your reports. Deleting also cancels any subscription.</>,
   },
   {
     id: 'data-export',
@@ -838,7 +849,7 @@ export const FAQS = [
   {
     id: 'joystick-onoff',
     topic: 'joystick',
-    q: 'How do I turn the joystick off — or get it back?',
+    q: 'How do I turn the joystick off, or get it back?',
     keywords: 'joystick hide turn off disable remove get rid gone missing restore show back tab edge sliver settings enable handedness left-handed haptics',
     a: <>Three doors, and they do different things.
       <ul>
@@ -956,7 +967,7 @@ function searchFaqs(query, faqs, limit = 3) {
 // Release 2: nothing is written into the message any more (the old fenced block carried the member's email and the
 // full address of the page). The form sends the SAME structured context the report panel does
 // (components/help/reportContext.js: the page, the screen's size, the build, the short trail), beside the message, and
-// only while "Include diagnostic info" is on. Messages sent before this keep their block (extractDiagnostics above).
+// only while "Include page details" is on. Messages sent before this keep their block (extractDiagnostics above).
 
 /** The form's token (16 to 64 of [A-Za-z0-9_-]): a send retried after a lost answer is one conversation, not two. */
 function newFormToken() {
@@ -974,7 +985,10 @@ function newFormToken() {
 // GET /api/support/status (30 s cache on the server). A quiet pill: what is working, and, opened, each part of the
 // service on its own line, so a member can see "is X down?" before writing to ask. The poll runs only while the app
 // is visible (CLAUDE.md rule 6) and once more when it comes back.
-const DOT = { operational: 'dotGood', degraded: 'dotWarn' }
+//
+// The pill draws whatever list the server sends: no part is named here and none is counted on, and its one line is
+// made from that list (pages/support/statusSummary.js), so it never says more than the list can.
+const DOT = { good: 'dotGood', warn: 'dotWarn', bad: 'dotBad' }
 function StatusPill() {
   const [status, setStatus] = useState(null)
   const [open, setOpen] = useState(false)
@@ -999,8 +1013,22 @@ function StatusPill() {
     document.addEventListener('mousedown', onDown, true)
     return () => { document.removeEventListener('mousedown', onDown, true) }
   }, [open])
-  if (!status) return null
-  const bad = status.status !== 'operational'
+  const summary = statusSummary(status)
+  if (!summary) return null
+  const parts = listedParts(status)
+  const bad = summary.tone !== 'good'
+  const pillClass = `${styles.statusPill} ${bad ? styles.statusPillBad : ''}`
+  // Nothing listed (the server only says something is wrong): there is nothing to open, so it is a line, not a button.
+  if (parts.length === 0) {
+    return (
+      <div className={styles.statusWrap}>
+        <p className={`${pillClass} ${styles.statusPillPlain}`} data-support-status="">
+          <span className={`${styles.dot} ${styles[DOT[summary.tone]]}`} aria-hidden="true" />
+          <span>{summary.line}</span>
+        </p>
+      </div>
+    )
+  }
   // Escape closes it from the pill (where focus is), handled here rather than on document (keyListenerCensus).
   const onKeyDown = (e) => {
     if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); wrapRef.current?.querySelector('button')?.focus() }
@@ -1009,26 +1037,33 @@ function StatusPill() {
     <div className={styles.statusWrap} ref={wrapRef} onKeyDown={onKeyDown}>
       <button
         type="button"
-        className={`${styles.statusPill} ${bad ? styles.statusPillBad : ''}`}
+        className={pillClass}
         onClick={() => setOpen(o => !o)}
         aria-expanded={open}
         aria-controls="support-status-detail"
-        aria-label={`Service status: ${status.label}`}
+        aria-label={`Service status: ${summary.line}`}
+        data-support-status=""
       >
-        <span className={`${styles.dot} ${styles[DOT[status.status] || 'dotBad']}`} />
-        <span>{status.label}</span>
+        <span className={`${styles.dot} ${styles[DOT[summary.tone]]}`} aria-hidden="true" />
+        <span>{summary.line}</span>
         <UIcon name={open ? 'chevronUp' : 'chevronDown'} size={12} gold={false} />
       </button>
       {open && (
-        <div id="support-status-detail" className={styles.statusPop} role="region" aria-label="Service status by part">
-          {(status.components || []).map(c => (
-            <div key={c.name} className={styles.statusRow}>
-              <span className={`${styles.dot} ${styles[DOT[c.status] || 'dotBad']}`} />
-              <span className={styles.statusRowName}>{c.name}</span>
-              {c.detail && <span className={styles.statusRowDetail}>{c.detail}</span>}
-            </div>
+        <ul id="support-status-detail" className={styles.statusPop} aria-label="Service status by part">
+          {parts.map((part, i) => (
+            // the position is part of the key: two parts with one name must not collapse into one row
+            <li key={`${i}:${part.name}`} className={styles.statusRow}>
+              <span className={`${styles.dot} ${styles[DOT[statusTone(part.status)]]}`} aria-hidden="true" />
+              <span className={styles.statusRowName}>{part.name}</span>
+              {/* the state in words, never by the dot's colour alone */}
+              <span className={styles.statusRowDetail}>
+                {part.detail
+                  ? <><span className={styles.srOnly}>{partWorks(part) ? 'Working. ' : 'Not working as it should. '}</span>{part.detail}</>
+                  : (partWorks(part) ? 'Working' : 'Not working as it should')}
+              </span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   )
@@ -1152,9 +1187,9 @@ function QuickAnswers({ faqs, votes, onVote }) {
         )}
       </div>
       <p role="status" className={styles.searchStatus}>
-        {/* Review Important 3: the sentence that says "write to support" is the door to the form. */}
+        {/* Review Important 3: the sentence that says "write to us" is the door to the form. */}
         {searching && shown.length === 0
-          ? <>No answer matches that. Try other words, or <Link to={NEW_TICKET_HREF}>write to support</Link>.</>
+          ? <>No answer matches that. Try other words, or <Link to={NEW_TICKET_HREF}>write to us</Link>.</>
           : searching ? `${shown.length} ${shown.length === 1 ? 'answer' : 'answers'}` : ''}
       </p>
       {groups.map(g => (
@@ -1176,7 +1211,7 @@ function ArticleSuggestions({ query, faqs, onDismiss }) {
   return (
     <div className={styles.suggest}>
       <div className={styles.suggestHead}>
-        <span>This might already answer it</span>
+        <span>{MIGHT_ANSWER_TITLE}</span>
         <button type="button" className={styles.iconBtn} onClick={onDismiss} aria-label="Hide suggestions">
           <UIcon name="x" size={13} gold={false} />
         </button>
@@ -1210,7 +1245,7 @@ function Note({ tone = 'neutral', children, onDismiss }) {
 
 /** Where to reach a person: the reply time, the email address, and the form. `noPlan` leaves out The Floor's line
  *  (a member without a plan has no Floor to report from). */
-function ContactCard({ onNew, promise = RESPONSE_TIME, noPlan = false }) {
+function ContactCard({ onNew, promise = STANDING_PROMISE, noPlan = false }) {
   return (
     <section className={styles.sideCard} aria-labelledby="support-contact">
       <h2 id="support-contact" className={styles.sideTitle}>Talk to us</h2>
@@ -1229,18 +1264,9 @@ function ContactCard({ onNew, promise = RESPONSE_TIME, noPlan = false }) {
           <span>Something wrong on The Floor? Use Report on the post, or email us. A moderator reviews every report within 24 hours.</span>
         </div>
       )}
-      <button type="button" className={`${styles.btnPrimary} ${styles.btnWide}`} onClick={onNew}>Write to support</button>
+      <button type="button" className={`${styles.btnPrimary} ${styles.btnWide}`} onClick={onNew}>{WRITE_TO_US}</button>
     </section>
   )
-}
-
-/** What a row adds under its subject: a Fixed report asks the member to check; a Planned or Not planned one carries
- *  the line we sent with it (`status_note`). Every other word adds nothing. */
-export function reportNote(t) {
-  const word = t?.status_word
-  if (word === 'Fixed') return 'Tell us if it is still wrong.'
-  if (word === 'Planned' || word === 'Not planned') return String(t?.status_note || '').trim()
-  return ''
 }
 
 /** One report: its number first, where it stands as a quiet chip, then what it was about and when it last moved. */
@@ -1259,13 +1285,16 @@ function ReportRow({ t, onOpen }) {
         </span>
         <span className={styles.ticketSubject}>{subject || 'Untitled'}</span>
         {note && <span className={styles.reportNote}>{note}</span>}
-        <span className={styles.ticketMeta}>{timeAgo(t.updated_at)}</span>
+        <SupportTime className={styles.ticketMeta} value={t.updated_at} />
       </button>
     </li>
   )
 }
 
-function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
+/** The member's conversations. The card has no button of its own: the page's one way to write in is the form
+ *  ("Write to us", in the header and on the contact card). `promiseLine` is the reply time, said as everywhere else;
+ *  `noPlan` leaves out the line about reporting from a page (a member without a plan has no other page to be on). */
+function ReportsCard({ tickets, loading, error, onRetry, onOpen, promiseLine = replyPromiseLine(null), noPlan = false }) {
   const [filter, setFilter] = useState('all')
   const [q, setQ] = useState('')
   const counts = useMemo(() => {
@@ -1281,6 +1310,8 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
       const said = (t.last_message || '').replace(/```diagnostics[\s\S]*?```/g, '')
       return `${reportLabel(t.kind, t.public_no)} ${t.subject} ${said} ${t.status_word || ''}`.toLowerCase().includes(s)
     })
+  // A conversation with a reply the member has not read leads; the rest keep the order they came in (newest first).
+  const ordered = [...filtered.filter(hasNewReply), ...filtered.filter(t => !hasNewReply(t))]
   const many = tickets.length > 3
   const freshCount = tickets.filter(hasNewReply).length
   return (
@@ -1301,8 +1332,8 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
         )}
       </div>
       <div className={styles.reportsIntro}>
-        <p className={styles.cardLede}>We reply here within one business day.</p>
-        <button type="button" className={styles.btn} onClick={onReport}>Report a problem</button>
+        <p className={styles.cardLede}>{promiseLine}</p>
+        {!noPlan && <p className={styles.reportsHint} data-report-from-page="">{REPORT_FROM_PAGE}</p>}
       </div>
       {many && (
         <div className={`${styles.searchWrap} ${styles.searchSmall}`}>
@@ -1326,7 +1357,7 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
         <p className={styles.emptyLine}>No reports match.</p>
       ) : (
         <ul className={styles.ticketList}>
-          {filtered.map(t => <ReportRow key={t.id} t={t} onOpen={onOpen} />)}
+          {ordered.map(t => <ReportRow key={t.id} t={t} onOpen={onOpen} />)}
         </ul>
       )}
     </section>
@@ -1334,22 +1365,8 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, onReport }) {
 }
 
 // ── Closing the loop ───────────────────────────────────────────────────────
+// (closedLine, the fixed question and the rating's choices: lib/supportThread.js, read by the panel too)
 
-/** The line over a closed conversation: who closed it, in the server's word when it was us, and how to say more. */
-export function closedLine(ticket) {
-  const word = ticket?.status_word
-  if (ticket?.resolved_by === 'member') return 'You marked this solved. Still stuck? Reopen it, or just reply.'
-  if (word === 'Fixed') return 'Fixed. Still wrong? Reply here.'
-  if (word === 'Planned') return 'Planned. More to add? Reply here.'
-  if (word === 'Not planned') return 'Not planned. More to add? Reply here.'
-  return 'We closed this. Still stuck? Reopen it, or just reply.'
-}
-
-const RATING_OPTIONS = [
-  { value: 3, label: 'Great' },
-  { value: 2, label: 'Okay' },
-  { value: 1, label: 'Not good' },
-]
 
 /** "How did we do?" on a closed conversation. A rating can be changed; a "Not good" reaches the team at once. */
 export function RatingCard({ ticketId, rating, onRated }) {
@@ -1405,7 +1422,8 @@ export function RatingCard({ ticketId, rating, onRated }) {
             placeholder={choice === 1 ? 'What should we have done better?' : 'Anything to add? (optional)'} maxLength={2000} />
           <div className={styles.formActions}>
             {editing && <button type="button" className={styles.btnQuiet} onClick={() => setEditing(false)}>Cancel</button>}
-            <button type="button" className={styles.btnPrimary} onClick={send} disabled={sending}>
+            {/* aria-disabled, never `disabled`: a disabled button drops keyboard focus to the page. send() refuses a second press. */}
+            <button type="button" className={styles.btnPrimary} onClick={send} aria-disabled={sending ? 'true' : undefined}>
               {sending ? 'Sending…' : 'Send rating'}
             </button>
           </div>
@@ -1416,19 +1434,102 @@ export function RatingCard({ ticketId, rating, onRated }) {
   )
 }
 
-function PageHeader({ children }) {
-  const { isPaid } = useAuth()
+/** A kept topic is used only while it is still one of the form's topics. */
+const topicOr = (value, fallback = 'question') => (CATEGORIES.some(c => c.value === value) ? value : fallback)
+
+// ── A reply that arrives while its conversation is open ─────────────────────
+// The page follows the conversation down only for a member who is already at its end. One reading further up keeps
+// their place, and gets a small "New reply" button instead.
+const NEAR_END_PX = 80
+
+/** What scrolls `el` (the app scrolls <main>, never the window); null when nothing between it and the window does. */
+function scrollerOf(el) {
+  for (let node = el?.parentElement; node; node = node.parentElement) {
+    const flow = window.getComputedStyle(node).overflowY
+    if ((flow === 'auto' || flow === 'scroll') && node.scrollHeight > node.clientHeight) return node
+  }
+  return null
+}
+
+/** True when the end of the conversation is on screen, or within NEAR_END_PX below it. */
+function nearEnd(end) {
+  if (!end || typeof end.getBoundingClientRect !== 'function') return true
+  const scroller = scrollerOf(end)
+  const bottom = scroller ? scroller.getBoundingClientRect().bottom : (window.innerHeight || document.documentElement.clientHeight || 0)
+  return end.getBoundingClientRect().top <= bottom + NEAR_END_PX
+}
+
+/** The member asked their device for less motion: a scroll lands, it does not glide. */
+function calmMotion() {
+  try { return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true } catch { return false }
+}
+
+/** Pictures go up one at a time through the shared uploader, so the ones that did not arrive are known by file
+ *  (uploadAll answers with a count). Resolves to the files that failed. */
+async function uploadEach(ticketId, messageId, files) {
+  const failed = []
+  for (const p of files) {
+    if (await uploadAll(ticketId, messageId, [p])) failed.push(p)
+  }
+  return failed
+}
+
+/** Pictures whose message was sent but which did not upload. They are kept: "Try again" attaches them to the
+ *  message they belong to (never a second message), and each can be taken away. */
+function StuckPictures({ files, busy, triedAgain, onRetry, onRemove, boxRef }) {
+  if (files.length === 0) return null
   return (
-    <div className={styles.header}>
-      <div className={styles.headText}>
-        <h1 className={styles.heading}>Support</h1>
-        <p className={styles.headLede}>{isPaid === false ? 'A direct line to the team.' : 'Answers, walkthroughs and a direct line to the team.'}</p>
-      </div>
-      <div className={styles.headerRight}>
-        <StatusPill />
-        {children}
+    <div ref={boxRef} className={styles.stuck} tabIndex={-1} role="group" aria-label="Pictures that didn’t upload" data-stuck-pictures="">
+      <p className={styles.stuckLine} role="alert">
+        {picturesNotUploaded(files.length)}{triedAgain ? ' It didn’t work this time either.' : ''}
+      </p>
+      <ul className={styles.attachThumbs}>
+        {files.map(p => (
+          <li key={p.id} className={styles.attachThumb}>
+            <img src={p.previewUrl} alt="" />
+            <span className={styles.attachName}>{p.file.name}</span>
+            <button type="button" className={styles.attachRemove} onClick={() => onRemove(p.id)} aria-label={`Remove ${p.file.name}`}>
+              <UIcon name="x" size={12} gold={false} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className={styles.stuckActions}>
+        {/* aria-disabled, never `disabled`: the button keeps the focus it holds while it works */}
+        <button type="button" className={styles.btn} onClick={onRetry} aria-disabled={busy ? 'true' : undefined}>
+          {busy ? 'Trying…' : 'Try again'}
+        </button>
       </div>
     </div>
+  )
+}
+
+/** A send that came back 401: the session ran out. The way back in is a full page load, as everywhere a session has
+ *  ended (pages/study/challenges/ChallengeError.jsx); the login page returns the member to `next`, this address,
+ *  where the words they wrote are waiting (supportDrafts.js). */
+function SignedOutLine({ next }) {
+  return <>{SIGNED_OUT_SEND} <a href={`/login?next=${encodeURIComponent(next)}`}>Sign in</a></>
+}
+
+function PageHeader({ children }) {
+  const { isPaid } = useAuth()
+  // Said up front when something is known to be wrong (the owner's notice, or a part of the service that is not
+  // working): a member about to write in reads that we know. The same line the Help menu and the report panel show.
+  const known = knownIssueLine(useSupportStatus(true))
+  return (
+    <>
+      <div className={styles.header}>
+        <div className={styles.headText}>
+          <h1 className={styles.heading}>Support</h1>
+          <p className={styles.headLede}>{isPaid === false ? 'A direct line to the team.' : 'Answers, walkthroughs and a direct line to the team.'}</p>
+        </div>
+        <div className={styles.headerRight}>
+          <StatusPill />
+          {children}
+        </div>
+      </div>
+      {known ? <p role="status" className={styles.known} data-support-known="">{known}</p> : null}
+    </>
   )
 }
 
@@ -1439,6 +1540,14 @@ export default function Support() {
   // Ticket IDs are UUIDs — accept any non-empty alphanumeric-ish string.
   const activeTicketId = tParam && /^[A-Za-z0-9-]{1,64}$/.test(tParam) ? tParam : null
   const view = activeTicketId ? 'thread' : searchParams.get('view') === 'new' ? 'new' : 'list'
+  // The conversation that is open NOW, for work that finishes later (a send, a refresh). It is asked before anything
+  // is drawn or kept, so one conversation's answer never lands under another's address or in another's reply box.
+  const activeNow = useRef(activeTicketId)
+  useLayoutEffect(() => { activeNow.current = activeTicketId })
+  // The page holds the first-run stage (components/firstRun/firstRunStage.js) while it is open, so a one-time tip
+  // waits for the next page. On the live site "Meet Compass" sat on top of "Send to support" and "Send reply"
+  // at the foot of this page (2026-12-27).
+  useEffect(() => claimFirstRunStage(), [])
 
   const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
@@ -1447,16 +1556,22 @@ export default function Support() {
   const [threadState, setThreadState] = useState('idle') // idle | loading | missing | error
   const [notice, setNotice] = useState(null) // { tone, text } shown above a thread after a send
 
-  // New ticket form
-  const [category, setCategory] = useState('question')
+  // Whose half-written words these are (pages/support/supportDrafts.js): kept for one member, on this device.
+  const { isPaid, user } = useAuth()
+  const memberId = user?.id ?? null
+
+  // New ticket form. What this member was writing when they last left it comes back: All reports, Back, a refresh
+  // and a closed tab keep the topic, the subject and the words (never a picture).
+  const [keptForm] = useState(() => formDraft(memberId))
+  const [category, setCategory] = useState(() => topicOr(keptForm?.category))
   // ⭐ `?prefill=` seeds a NEW ticket's subject, and exists for one reason: the joystick-hub
   // preview's Actions sheet sends feedback here, and those tickets need the `[joystick preview]`
   // tag to be triageable without asking the reporter to type it. Read-only, additive, and
   // ignored by every other entry point — a link without the param behaves exactly as before.
   const prefill = searchParams.get('prefill') || ''
-  const [subject, setSubject] = useState(prefill)
+  const [subject, setSubject] = useState(keptForm?.subject || prefill)
   useEffect(() => { if (prefill) setSubject(s => s || prefill) }, [prefill])
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(keptForm?.message || '')
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState('')
   const [urgent, setUrgent] = useState(false)
@@ -1465,24 +1580,91 @@ export default function Support() {
   const [pendingFiles, setPendingFiles] = useState([])
   // The token stands for one exact text, so it is kept WITH the words it went out with ({ subject, message, token }).
   // A retry of the same words sends the same token (the server answers with the conversation it already stored);
-  // different words, or a form opened again, get a new one. Before this a message written after a lost answer went
-  // out under the old token, and the member was shown the OLD conversation as "Sent".
+  // different words get a new one. Before this a message written after a lost answer went out under the old token,
+  // and the member was shown the OLD conversation as "Sent".
+  // The id is also kept on this device with the words (supportDrafts.js: formSendId), so the same words sent again
+  // after a refresh, or from a form opened again, still go out under it: a message whose answer was lost is not
+  // stored twice. Once a send has landed, the kept words and the id go, so the same words written again are a new
+  // message.
   const formToken = useRef(null)
 
-  // Reply
-  const [reply, setReply] = useState('')
+  // Reply. Each conversation keeps its own half-written reply (supportDrafts.js) through All reports, Back, a
+  // refresh and a closed tab.
+  const [reply, setReply] = useState(() => (activeTicketId ? replyDraft(memberId, activeTicketId) : ''))
+  const [replyOf, setReplyOf] = useState(activeTicketId)
+  if (replyOf !== activeTicketId) {
+    // Another conversation, or none: its own words, never the last one's. Set while drawing, so the box is never
+    // shown, or saved, holding another conversation's reply.
+    setReplyOf(activeTicketId)
+    setReply(activeTicketId ? replyDraft(memberId, activeTicketId) : '')
+  }
+  // The member is known only after this page first drew: boxes nobody has typed in take what was kept for them.
+  // While drawing too, so the two effects below can never save an empty box over kept words.
+  const [draftsOf, setDraftsOf] = useState(memberId)
+  if (draftsOf !== memberId) {
+    setDraftsOf(memberId)
+    const kept = formDraft(memberId)
+    if (kept && !message.trim() && (!subject.trim() || subject === prefill)) {
+      setCategory(topicOr(kept.category, category))
+      setSubject(kept.subject || prefill)
+      setMessage(kept.message)
+    }
+    if (activeTicketId && !reply.trim()) setReply(replyDraft(memberId, activeTicketId))
+  }
+  useEffect(() => {
+    // a subject that only repeats the link's own ?prefill= is not something the member wrote
+    const untouched = !message.trim() && (!subject.trim() || subject === prefill)
+    keepFormDraft(memberId, untouched ? { category, subject: '', message: '' } : { category, subject, message })
+  }, [memberId, category, subject, message, prefill])
+  useEffect(() => {
+    if (activeTicketId) keepReplyDraft(memberId, activeTicketId, reply)
+  }, [memberId, activeTicketId, reply])
+  // A reply on its way: { of, files }. Its words stay kept until it is known they were stored (supportDrafts.js:
+  // markReplySending), so a refresh in the middle of a send loses nothing, and the conversation itself says whether
+  // they arrived, so they are never left in the box to be sent twice.
+  const replyOut = useRef(null)
   const [replying, setReplying] = useState(false)
   const [replyError, setReplyError] = useState('')
   const [replyFiles, setReplyFiles] = useState([])
+  // Pictures picked for one conversation never ride into another one's reply (words are kept per conversation;
+  // pictures are not kept at all). Going to the list and back to the same conversation leaves them where they were.
+  const replyFilesOf = useRef(activeTicketId)
+  useEffect(() => {
+    if (!activeTicketId || replyFilesOf.current === activeTicketId) return
+    const had = replyFilesOf.current
+    replyFilesOf.current = activeTicketId
+    if (had && replyFiles.length) {
+      // (pictures going up with a reply right now are that send's to let go of: one that fails is still shown)
+      const goingUp = replyOut.current?.files || []
+      releaseAll(replyFiles.filter(p => !goingUp.includes(p)))
+      setReplyFiles([])
+    }
+  }, [activeTicketId, replyFiles])
+  // Pictures that did not upload after their message was sent. Kept, each with the message it belongs to, so "Try
+  // again" attaches it to THAT message and never sends a second one: [{ id, file, previewUrl, of, messageId }].
+  const [stuck, setStuck] = useState([])
+  const [retrying, setRetrying] = useState(false)
+  const [triedAgain, setTriedAgain] = useState(false)
+  const stuckNow = useRef(stuck)
+  useEffect(() => { stuckNow.current = stuck }, [stuck])
+  useEffect(() => () => releaseAll(stuckNow.current), [])   // leaving the page lets their previews go
+  const stuckBoxRef = useRef(null)
+  const messagesRef = useRef(null)   // the list of messages: it takes focus when a control near it goes away
+  // A reply from us that arrived while its conversation was open
+  const [spoken, setSpoken] = useState('')        // said once, politely, to a screen reader
+  const [jump, setJump] = useState(null)          // { id }: the first new message, for a member reading further up
+  const shown = useRef({ of: null, count: 0 })    // what the conversation held when it was last drawn
+  const wasNearEnd = useRef(true)                 // measured just before a refresh is drawn
   const [attachmentsByMsg, setAttachmentsByMsg] = useState({})
+  const [threadClip, setThreadClip] = useState(null)   // { of, clip }: the recording of the report `of`, as the server has it
   const messagesEndRef = useRef(null)
+  const closedRef = useRef(null)     // the line over a closed conversation: it takes focus when "Yes, it's fixed" leaves
   const threadRef = useRef(null)
   useEffect(() => { threadRef.current = thread }, [thread])
   const finePointer = useMemo(hasFinePointer, [])
 
   // ── Contextual FAQ + votes ──
   const location = useLocation()
-  const { isPaid } = useAuth()
   // A signed-in member WITHOUT a paid plan can open this page (AuthGuard, 2026-12-23) to read our replies and write to
   // us. They get the line to the team and nothing else: the answers, tours, feature lists and Floor line describe paid
   // pages, and their links would land on the upgrade screen. Only a definite "not paid" trims the page.
@@ -1541,6 +1723,8 @@ export default function Support() {
       .catch(() => { /* the standing promise stands */ })
   }, [])
   const promise = replyPromise(responseTime)
+  // this address, for the way back in after a send found the session had run out (SignedOutLine)
+  const here = `${location.pathname}${location.search}`
 
   // ── Tickets ──
   const fetchTickets = useCallback(() => {
@@ -1555,7 +1739,7 @@ export default function Support() {
   useEffect(() => { fetchTickets() }, [fetchTickets])
 
   // ── One conversation ──
-  // The thread and its screenshots load together so a message and its images arrive in the same paint. `quiet`
+  // The thread and its pictures load together so a message and its images arrive in the same paint. `quiet`
   // refreshes in place (after a reply, or when the poll sees something new) without the loading state.
   const fetchThread = useCallback((ticketId, { quiet = false } = {}) => {
     if (!quiet) setThreadState('loading')
@@ -1566,9 +1750,14 @@ export default function Support() {
         return r.json()
       }),
       fetch(`/api/auth/tickets/${ticketId}/attachments`).then(r => (r.ok ? r.json() : { attachments: [] })).catch(() => ({ attachments: [] })),
+      fetchRecording(ticketId),
     ])
-      .then(([t, atts]) => {
+      .then(([t, atts, clip]) => {
+        // An answer for a conversation that is no longer the open one (a send that landed after the member moved on).
+        if (String(ticketId) !== String(activeNow.current)) return
         if (t === 'missing') { setThread(null); setThreadState('missing'); return }
+        // where the member is reading, before this refresh moves anything (see the effect on `thread` below)
+        wasNearEnd.current = nearEnd(messagesEndRef.current)
         setThread(t)
         setThreadState('idle')
         if (t?.ticket) markSeen(t.ticket.id, t.ticket.updated_at)
@@ -1576,22 +1765,114 @@ export default function Support() {
         const map = {}
         for (const a of atts?.attachments || []) (map[a.message_id] ||= []).push(a)
         setAttachmentsByMsg(map)
+        // one that did not answer this time keeps the one already shown
+        if (clip) setThreadClip({ of: String(ticketId), clip })
       })
-      .catch(() => { if (!quiet) setThreadState('error') })
+      .catch(() => { if (!quiet && String(ticketId) === String(activeNow.current)) setThreadState('error') })
   }, [])
+
+  // The member deletes a picture they sent. It is gone from the server (the file and its row), and the conversation
+  // is read again. Their press, after the sheet asked; never offered for a picture of ours. A 404 means it was
+  // already gone (a second press, or another tab), and reading again shows that.
+  const deletePicture = useCallback(async (item) => {
+    const of = activeNow.current
+    try {
+      const r = await fetch(`/api/auth/attachments/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      if (!r.ok && r.status !== 404) return false
+    } catch { return false }
+    if (of) await fetchThread(of, { quiet: true })
+    return true
+  }, [fetchThread])
 
   // Load (or clear) the thread whenever ?t= changes — clicks, back/forward, and opening a ticket link directly.
   useEffect(() => {
     if (activeTicketId) fetchThread(activeTicketId)
-    else { setThread(null); setReply(''); setReplyError(''); setThreadState('idle') }
+    else { setThread(null); setReplyError(''); setThreadState('idle') }
   }, [activeTicketId, fetchThread])
 
+  // A reply that was on its way when the page went away (a refresh, a closed tab, a lost answer): the conversation
+  // says whether it arrived. It did: its words leave the box and the kept draft. It did not, and a minute has gone:
+  // the mark goes and the words stay, to be sent by the member. In between, the next read asks again.
   useEffect(() => {
-    if (thread && messagesEndRef.current) messagesEndRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
-  }, [thread?.messages?.length])
+    if (!thread || !activeTicketId || replyOut.current?.of === activeTicketId) return
+    if (thread.ticket?.id != null && String(thread.ticket.id) !== String(activeTicketId)) return
+    const out = replySending(memberId, activeTicketId)
+    if (!out) return
+    const list = thread.messages || []
+    const from = out.after == null ? -1 : list.findIndex(m => String(m.id) === out.after)
+    const same = (a, b) => String(a || '').replace(/\r\n/g, '\n').trim() === String(b || '').replace(/\r\n/g, '\n').trim()
+    const arrived = list.slice(from + 1).some(m => m.sender_role === 'user' && same(m.message, out.words))
+    if (arrived) {
+      clearReplySending(memberId, activeTicketId)
+      keepReplyDraft(memberId, activeTicketId, restAfterSend(replyDraft(memberId, activeTicketId), out.words))
+      setReply(now => restAfterSend(now, out.words))
+      setReplyError('')
+    } else if (Date.now() - out.at > SENDING_SETTLES_MS) {
+      clearReplySending(memberId, activeTicketId)
+    }
+  }, [thread, memberId, activeTicketId])
+
+  // A recording goes up after the report's words, and takes a while: a conversation opened meanwhile shows it the
+  // moment it has arrived (the panel's own conversation does the same: components/help/Conversations.jsx).
+  useEffect(() => {
+    if (!activeTicketId) return undefined
+    let gone = false
+    const stop = onRecordingArrived((reportId) => {
+      if (String(reportId) !== String(activeTicketId)) return
+      fetchRecording(activeTicketId).then((clip) => { if (!gone && clip) setThreadClip({ of: String(activeTicketId), clip }) })
+    })
+    return () => { gone = true; stop() }
+  }, [activeTicketId])
+
+  // What a change in the conversation does to where the member is reading:
+  //   it just opened                          start at its latest message
+  //   the member's own message was added      follow it down
+  //   a reply from us was added               say so, politely, to a screen reader; follow it down only for a member
+  //                                           who was at the end; one reading further up gets the "New reply" button
+  useEffect(() => {
+    const list = thread?.messages || []
+    const of = thread?.ticket ? String(thread.ticket.id) : null
+    const before = shown.current
+    shown.current = { of, count: list.length }
+    if (!of) { setJump(null); return }
+    const toEnd = () => messagesEndRef.current?.scrollIntoView?.({ behavior: calmMotion() ? 'auto' : 'smooth', block: 'nearest' })
+    if (before.of !== of) { setJump(null); toEnd(); return }
+    if (list.length <= before.count) return
+    const ours = list.slice(before.count).find(m => m.sender_role === 'admin')
+    if (!ours) { toEnd(); return }
+    setSpoken(NEW_REPLY_SPOKEN)
+    if (wasNearEnd.current) toEnd()
+    else setJump(now => now || { id: ours.id })   // stays on the first one not yet read
+  }, [thread])
+  // The spoken line is taken away again, so the next reply is a change a screen reader announces.
+  useEffect(() => {
+    if (!spoken) return undefined
+    const t = setTimeout(() => setSpoken(''), 4000)
+    return () => clearTimeout(t)
+  }, [spoken])
+  // The button goes once the member has scrolled to the end themselves.
+  useEffect(() => {
+    if (!jump) return undefined
+    const scroller = scrollerOf(messagesEndRef.current) || window
+    const onScroll = () => {
+      if (!nearEnd(messagesEndRef.current)) return
+      // the button goes: if it held focus the messages take it, never the page's body
+      if (document.activeElement?.closest?.('[data-new-reply-jump]')) messagesRef.current?.focus({ preventScroll: true })
+      setJump(null)
+    }
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [jump])
+  function jumpToNew() {
+    const first = Array.from(messagesRef.current?.children || []).find(li => li.getAttribute('data-message-id') === String(jump?.id))
+    ;(first || messagesEndRef.current)?.scrollIntoView?.({ behavior: calmMotion() ? 'auto' : 'smooth', block: 'start' })
+    setJump(null)
+    // the button is gone: focus goes to the messages, never to the page's body
+    messagesRef.current?.focus({ preventScroll: true })
+  }
 
   // While a conversation is open, look for a new message or a status change every 5 s, only while the app is
-  // visible (CLAUDE.md rule 6). Anything new reloads the thread with its screenshots.
+  // visible (CLAUDE.md rule 6). Anything new reloads the thread with its pictures.
   useEffect(() => {
     if (view !== 'thread' || !activeTicketId) return undefined
     let stopped = false
@@ -1602,8 +1883,11 @@ export default function Support() {
         .then(d => {
           if (stopped || !d) return
           const prev = threadRef.current
+          // (attachment_count: a picture we attach to a reply arrives a moment after the reply, with no new message)
           const changed = !prev || d.messages?.length !== prev.messages?.length || d.ticket?.status !== prev.ticket?.status
             || d.ticket?.status_word !== prev.ticket?.status_word || d.ticket?.admin_seen_at !== prev.ticket?.admin_seen_at
+            || d.ticket?.fix_confirmed !== prev.ticket?.fix_confirmed
+            || (d.ticket?.attachment_count ?? null) !== (prev.ticket?.attachment_count ?? null)
           if (changed) fetchThread(activeTicketId, { quiet: true })
         })
         .catch(() => { /* the next tick tries again */ })
@@ -1620,17 +1904,10 @@ export default function Support() {
     fetchTickets()
   }
 
-  // "Report a problem" opens the report panel over this page (components/help, through the door). Outside the app
-  // shell there is no panel to open, and the form is the way in.
-  const reportProblem = useCallback((e) => {
-    if (feedbackMenuMounted()) openReport({ kind: 'problem', returnTo: e?.currentTarget || null })
-    else startNew()
-  }, [startNew])
-
   // `?report=problem` (or idea, question): the link Discord's /report hands a member (Release 6 spec B4). The report
   // panel opens as that kind over this page, once, and the parameter leaves the address by a REPLACE: a refresh or
   // Back does not open it a second time. Any other value does nothing and is left where it is. Outside the app shell
-  // there is no panel to open, and the form is the way in (as for "Report a problem" above).
+  // there is no panel to open, and the form is the way in.
   const reportParam = searchParams.get('report')
   const reportLinkDone = useRef(null)
   useEffect(() => {
@@ -1653,16 +1930,23 @@ export default function Support() {
   // message opens its own thread with a confirmation.
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!subject.trim() || !message.trim() || submitting) return
+    if (submitting) return
+    if (!subject.trim() || !message.trim()) {
+      // Send is never `disabled` (that would drop keyboard focus), so an early press lands on what is still missing
+      document.getElementById(!subject.trim() ? 'support-subject' : 'support-message')?.focus()
+      return
+    }
     setSubmitting(true)
     setFormError('')
     try {
       const finalSubject = (urgent ? '[URGENT] ' : '') + subject.trim()
       const words = message.trim()
-      const held = formToken.current
-      if (!held || held.subject !== finalSubject || held.message !== words) {
-        formToken.current = { subject: finalSubject, message: words, token: newFormToken() }
-      }
+      // (after a refresh in the middle of a send, the id is the one kept with the words: supportDrafts.js)
+      const kept = formSendId(memberId)
+      const held = formToken.current || (kept ? { subject: kept.subject, message: kept.message, token: kept.sendId } : null)
+      formToken.current = held && held.subject === finalSubject && held.message === words
+        ? held : { subject: finalSubject, message: words, token: newFormToken() }
+      keepFormSendId(memberId, { subject: finalSubject, message: words, sendId: formToken.current.token })
       let context = null
       if (includeDiag) { try { context = collectReportContext() } catch { context = null } }   // it never stops a send
       const res = await fetch('/api/auth/tickets', {
@@ -1673,6 +1957,9 @@ export default function Support() {
         }),
       })
       if (!res.ok) {
+        // The session ran out: say that, not "it didn't send". The words stay in the boxes, and are kept on this
+        // device, so they are still here after signing in again.
+        if (isSignedOut(res.status)) { setFormError(SIGNED_OUT_SEND); return }
         // A limit the server set (too long, too many in an hour) is said as what it is, not as a connection problem.
         const why = await refusalLine(res)
         if (!why) throw new Error(String(res.status))
@@ -1681,18 +1968,23 @@ export default function Support() {
       }
       const body = await res.json().catch(() => ({}))
       formToken.current = null
-      const failed = body.id && body.message_id && pendingFiles.length ? await uploadAll(body.id, body.message_id, pendingFiles) : 0
-      releaseAll(pendingFiles)
+      // The message is stored. The words kept on this device for the form go now, before any picture uploads: a
+      // reload or a closed tab during an upload never brings them back to be sent a second time.
+      keepFormDraft(memberId, { category, subject: '', message: '' })
+      // The message is sent. A picture that does not upload now is kept beside its conversation, with Try again.
+      const failed = body.id && body.message_id && pendingFiles.length ? await uploadEach(body.id, body.message_id, pendingFiles) : []
+      releaseAll(pendingFiles.filter(p => !failed.includes(p)))
+      if (failed.length) {
+        setTriedAgain(false)
+        setStuck(now => [...now, ...failed.map(p => ({ ...p, of: String(body.id), messageId: body.message_id }))])
+      }
       setPendingFiles([])
       setSubject('')
       setMessage('')
       setCategory('question')
       setUrgent(false)
       setSuggestionsDismissed(false)
-      const sent = `Sent. ${promise}, and we’ll email you when we do.`
-      setNotice(failed
-        ? { tone: 'bad', text: `${sent} ${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload: add ${failed === 1 ? 'it' : 'them'} in a reply.` }
-        : { tone: 'good', text: sent })
+      setNotice({ tone: 'good', text: `Sent. ${promise}, and we’ll email you when we do.` })
       fetchTickets()
       if (body.id) setSearchParams({ t: String(body.id) })
       else setSearchParams({})
@@ -1706,18 +1998,23 @@ export default function Support() {
   // ── Reply (and reopen) ──
   // Posting any member message to a closed conversation reopens it on the server.
   async function sendMessage(text, files) {
-    const res = await fetch(`/api/auth/tickets/${activeTicketId}/messages`, {
+    const of = activeTicketId
+    const res = await fetch(`/api/auth/tickets/${of}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: text }),
     })
     if (!res.ok) {
       const refused = new Error(String(res.status))
+      refused.status = res.status
       refused.why = await refusalLine(res)
       throw refused
     }
     const body = await res.json().catch(() => ({}))
-    return body.id && files.length ? uploadAll(activeTicketId, body.id, files) : 0
+    if (!body.id || !files.length) return []
+    // the pictures that did not go up, each with the message it belongs to
+    const failed = await uploadEach(of, body.id, files)
+    return failed.map(p => ({ ...p, of: String(of), messageId: body.id }))
   }
 
   async function handleReply() {
@@ -1726,18 +2023,73 @@ export default function Support() {
     setReplying(true)
     setReplyError('')
     setNotice(null)
+    const of = activeTicketId
+    const words = reply
+    const sentFiles = replyFiles
+    replyOut.current = { of, files: sentFiles }
+    const shown = threadRef.current?.messages || []
+    markReplySending(memberId, of, words, shown.length ? shown[shown.length - 1].id : null)
     try {
-      const failed = await sendMessage(reply.trim() || '(screenshot attached)', replyFiles)
-      releaseAll(replyFiles)
-      setReplyFiles([])
-      setReply('')
-      if (failed) setReplyError(`${failed === 1 ? 'One screenshot' : `${failed} screenshots`} didn’t upload. Try adding ${failed === 1 ? 'it' : 'them'} again.`)
-      await fetchThread(activeTicketId, { quiet: true })
+      const failed = await sendMessage(words.trim() || PICTURE_ONLY_WORDS, sentFiles)
+      replyOut.current = null
+      // Stored. What is kept for this conversation is now only what was typed after the press, wherever the member
+      // is by now (the list, another conversation): they never come back to a sent reply waiting to be sent again.
+      clearReplySending(memberId, of)
+      keepReplyDraft(memberId, of, restAfterSend(replyDraft(memberId, of), words))
+      releaseAll(sentFiles.filter(p => !failed.some(f => f.id === p.id)))
+      // the box stays open while it sends: what was typed, and a picture added, meanwhile is the next reply
+      setReplyFiles((now) => now.filter((p) => !sentFiles.includes(p)))
+      // (only while the box is still this conversation's: another one's words are its own)
+      if (activeNow.current === of) setReply((now) => restAfterSend(now, words))
+      // the reply is sent: a picture that did not upload is kept under the conversation, with Try again
+      if (failed.length) { setTriedAgain(false); setStuck(now => [...now, ...failed]) }
+      await fetchThread(of, { quiet: true })
     } catch (e) {
-      setReplyError(e?.why ? `${e.why} Your reply is still in the box.` : 'Your reply didn’t send. Try again; it is still in the box.')
+      replyOut.current = null
+      // A refusal is certain: nothing was stored, and the words are still kept, whole. No answer at all is not
+      // certain (the reply may have been stored and the answer lost): that mark stays, and the next read of the
+      // conversation settles it.
+      if (e?.status) clearReplySending(memberId, of)
+      // The member has left this conversation: no line about it is drawn over the one that is open now.
+      if (activeNow.current !== of) return
+      setReplyError(isSignedOut(e?.status) ? SIGNED_OUT_SEND
+        : e?.why ? `${e.why} Your reply is still in the box.` : 'Your reply didn’t send. Try again; it is still in the box.')
     } finally {
       setReplying(false)
     }
+  }
+
+  // "Try again" on pictures that did not upload: each goes to the message it was sent with. Nothing new is sent.
+  async function retryStuck() {
+    if (retrying || !activeTicketId) return
+    const mine = stuck.filter(p => p.of === String(activeTicketId))
+    if (mine.length === 0) return
+    setRetrying(true)
+    try {
+      const still = []
+      for (const p of mine) still.push(...await uploadEach(p.of, p.messageId, [p]))
+      const done = mine.filter(p => !still.includes(p))
+      releaseAll(done)
+      setStuck(now => now.filter(p => !done.includes(p)))
+      setTriedAgain(still.length > 0)
+      if (done.length) await fetchThread(activeTicketId, { quiet: true })
+      if (still.length === 0) {
+        setNotice({ tone: 'good', text: 'Added to your message.' })
+        // the block and its button are gone: focus goes to the messages, never to the page's body
+        requestAnimationFrame(() => messagesRef.current?.focus({ preventScroll: true }))
+      }
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  function removeStuck(id) {
+    const gone = stuck.find(p => p.id === id)
+    if (!gone) return
+    releaseAll([gone])
+    setStuck(now => now.filter(p => p.id !== id))
+    // its Remove button is gone: focus stays with the block while it has pictures, then goes to the messages
+    requestAnimationFrame(() => (stuckBoxRef.current || messagesRef.current)?.focus({ preventScroll: true }))
   }
 
   async function handleSolved() {
@@ -1750,6 +2102,41 @@ export default function Support() {
       await fetchThread(activeTicketId, { quiet: true })
     } catch {
       setReplyError('We couldn’t mark it solved. Try again.')
+    } finally {
+      setReplying(false)
+    }
+  }
+
+  // "Is it fixed for you?" on a report we closed as fixed. Yes is kept by the server, so it is asked once; "Still
+  // wrong" is a reply, and a reply reopens it (lib/supportThread.js).
+  async function handleFixed() {
+    if (!activeTicketId || replying) return
+    setReplying(true)
+    setReplyError('')
+    try {
+      if (!(await confirmFixed(activeTicketId))) throw new Error('fix')
+      await fetchThread(activeTicketId, { quiet: true })
+      setNotice({ tone: 'good', text: FIX_YES_HEARD })
+      // the two buttons are gone: focus goes to the line that took their place, never to the page's body
+      requestAnimationFrame(() => closedRef.current?.focus({ preventScroll: true }))
+    } catch {
+      setReplyError(FIX_YES_FAILED)
+    } finally {
+      setReplying(false)
+    }
+  }
+
+  async function handleStillWrong() {
+    if (!activeTicketId || replying) return
+    setReplying(true)
+    setReplyError('')
+    try {
+      await sendMessage(STILL_WRONG_MESSAGE, [])
+      await fetchThread(activeTicketId, { quiet: true })
+      setNotice({ tone: 'good', text: STILL_WRONG_NEXT })
+      document.getElementById('support-reply')?.focus()
+    } catch {
+      setReplyError('We couldn’t reopen it. Try again.')
     } finally {
       setReplying(false)
     }
@@ -1774,13 +2161,13 @@ export default function Support() {
   if (view === 'list') {
     const ticketsCard = (
       <ReportsCard tickets={tickets} loading={loading} error={listError} onRetry={fetchTickets} onOpen={openThread}
-        onReport={reportProblem} />
+        promiseLine={replyPromiseLine(responseTime)} noPlan={noPlan} />
     )
     const haveTickets = !loading && !listError && tickets.length > 0
     return (
       <div className={`uct-sig ${styles.page}`}>
         <PageHeader>
-          <button type="button" className={styles.btnPrimary} onClick={startNew}>Write to support</button>
+          <button type="button" className={styles.btnPrimary} onClick={startNew}>{WRITE_TO_US}</button>
         </PageHeader>
         <div className={styles.layout}>
           <div className={styles.main}>
@@ -1816,10 +2203,10 @@ export default function Support() {
           </button>
           <section className={styles.card} aria-labelledby="support-new">
             <div className={styles.cardHead}>
-              <h2 id="support-new" className={styles.cardTitle}>Write to support</h2>
+              <h2 id="support-new" className={styles.cardTitle}>{WRITE_TO_US}</h2>
             </div>
-            <p className={styles.cardLede}>{promise}. Screenshots and a line on what you expected help us fix things faster.</p>
-            <form onSubmit={handleSubmit} className={styles.form}>
+            <p className={styles.cardLede}>{replyPromiseLine(responseTime)} Pictures and a line on what you expected help us fix things faster.</p>
+            <form onSubmit={handleSubmit} className={styles.form} data-picture-root="">
               <div className={styles.field}>
                 <span className={styles.fieldLabel} id="support-topic-label">Topic</span>
                 <ChoiceMenu value={category} onChange={setCategory} ariaLabel="Topic" options={CATEGORIES} btnClassName={styles.choiceBtn} />
@@ -1852,19 +2239,22 @@ export default function Support() {
                 />
               </div>
               <div className={styles.field}>
-                <span className={styles.fieldLabel}>Screenshots <span className={styles.optional}>optional</span></span>
-                <AttachmentPicker files={pendingFiles} setFiles={setPendingFiles} label="Choose screenshots for this message" />
+                <span className={styles.fieldLabel}>Pictures <span className={styles.optional}>optional</span></span>
+                <AttachmentPicker files={pendingFiles} setFiles={setPendingFiles} label="Choose pictures for this message" />
               </div>
               <div className={styles.checks}>
                 <CheckRow checked={urgent} onChange={setUrgent} label="Mark as urgent"
                   hint="For account access, billing, or something broken during the trading day." />
-                <CheckRow checked={includeDiag} onChange={setIncludeDiag} label="Include diagnostic info"
+                <CheckRow checked={includeDiag} onChange={setIncludeDiag} label="Include page details"
                   hint="Adds your browser, screen size, app version, recent pages and failed requests." />
               </div>
-              <Note tone="bad">{formError}</Note>
+              <Note tone="bad">{formError === SIGNED_OUT_SEND ? <SignedOutLine next={here} /> : formError}</Note>
               <div className={styles.formActions}>
                 <button type="button" className={styles.btnQuiet} onClick={goBack}>Cancel</button>
-                <button className={styles.btnPrimary} type="submit" disabled={submitting || !subject.trim() || !message.trim()}>
+                {/* aria-disabled, never `disabled`: a disabled button drops keyboard focus to the page. handleSubmit
+                    refuses a press while it sends, and one with a box still empty lands on that box. */}
+                <button className={styles.btnPrimary} type="submit"
+                  aria-disabled={submitting || !subject.trim() || !message.trim() ? 'true' : undefined}>
                   {submitting ? 'Sending…' : 'Send to support'}
                 </button>
               </div>
@@ -1879,11 +2269,16 @@ export default function Support() {
   const head = thread ? splitUrgent(thread.ticket.subject) : null
   // "Seen by support" sits under the member's latest message once the team has opened the thread after it.
   const msgs = thread?.messages || []
+  // the report's recording sits under its first message (never one kept from another conversation)
+  const clip = thread && threadClip?.of === String(thread.ticket.id) ? threadClip.clip : null
+  const clipUnder = recordingHolder(msgs, clip)
   const lastMine = [...msgs].reverse().find(m => m.sender_role !== 'admin')
   const seenBySupport = Boolean(lastMine && thread?.ticket?.admin_seen_at
     && String(thread.ticket.admin_seen_at) >= String(lastMine.created_at))
   const awaitingMember = thread && !isClosed(thread.ticket) && msgs.length > 0
     && msgs[msgs.length - 1].sender_role === 'admin'
+  const fromForm = thread && (!thread.ticket.kind || thread.ticket.kind === 'message')
+  const stuckHere = stuck.filter(p => p.of === String(activeTicketId))
   return (
     <div className={`uct-sig ${styles.page}`}>
       <PageHeader />
@@ -1892,6 +2287,8 @@ export default function Support() {
           <UIcon name="chevronLeft" size={14} gold={false} /> All reports
         </button>
         <Note tone={notice?.tone} onDismiss={() => setNotice(null)}>{notice?.text}</Note>
+        {/* always here while a conversation is open, so the words put into it are announced: a reply arrived */}
+        <p className={styles.srOnly} role="status" aria-live="polite" data-new-reply-spoken="">{spoken}</p>
         {threadState === 'loading' ? (
           <div className={styles.card} aria-busy="true"><p className={styles.emptyLine}>Loading the conversation…</p></div>
         ) : threadState === 'missing' ? (
@@ -1904,7 +2301,7 @@ export default function Support() {
             </div>
           </div>
         ) : (
-          <section className={styles.card} aria-labelledby="support-thread">
+          <section className={styles.card} aria-labelledby="support-thread" data-picture-root="">
             <div className={styles.threadHead}>
               {/* the number and where it stands lead, as they do on its row in the list */}
               <p className={styles.threadKicker}>
@@ -1915,42 +2312,55 @@ export default function Support() {
               <h2 id="support-thread" className={styles.threadSubject}>{head.subject || 'Untitled'}</h2>
               <div className={styles.threadMeta}>
                 {/* a message from the form keeps its topic; a report, an idea and a question are named by their kind */}
-                {(!thread.ticket.kind || thread.ticket.kind === 'message') && (
-                  <>
-                    <span>{categoryLabel(thread.ticket.category)}</span>
-                    <span aria-hidden="true">·</span>
-                  </>
-                )}
-                <span>Opened {timeAgo(thread.ticket.created_at)}</span>
+                {fromForm && <span>{categoryLabel(thread.ticket.category)}</span>}
+                {fromForm && stampDate(thread.ticket.created_at) && <span aria-hidden="true">·</span>}
+                <SupportTime prefix="Opened " value={thread.ticket.created_at} />
               </div>
             </div>
-            {isClosed(thread.ticket) && (
-              <div className={styles.resolved}>
+            {asksIfFixed(thread.ticket) ? (
+              <div className={styles.resolved} data-fix-ask="">
+                <span>{FIX_ASK}</span>
+                <span className={styles.solvedActions}>
+                  {/* aria-disabled, never disabled: a disabled button drops the focus it holds to the page's body */}
+                  <button type="button" className={styles.btnPrimary} onClick={handleFixed} aria-disabled={replying ? 'true' : undefined}>{FIX_YES}</button>
+                  <button type="button" className={styles.btn} onClick={handleStillWrong} aria-disabled={replying ? 'true' : undefined}>{FIX_NO}</button>
+                </span>
+              </div>
+            ) : isClosed(thread.ticket) && (
+              <div ref={closedRef} className={styles.resolved} tabIndex={-1}>
                 <span>{closedLine(thread.ticket)}</span>
-                <button type="button" className={styles.btn} onClick={handleReopen} disabled={replying}>Reopen</button>
+                <button type="button" className={styles.btn} onClick={handleReopen} aria-disabled={replying ? 'true' : undefined}>Reopen</button>
               </div>
             )}
-            <ol className={styles.messages} aria-label="Messages">
+            <ol ref={messagesRef} className={styles.messages} aria-label="Messages" tabIndex={-1}>
               {msgs.map(m => (
-                <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]}
-                  receipt={seenBySupport && m === lastMine ? 'Seen by support' : null} />
+                <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]} recording={m.id === clipUnder ? clip : null}
+                  receipt={seenBySupport && m === lastMine ? 'Seen by support' : null} onDeletePicture={deletePicture} />
               ))}
             </ol>
-            <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} data-messages-end="" />
+            {jump && (
+              <div className={styles.jumpWrap}>
+                <button type="button" className={styles.jumpBtn} onClick={jumpToNew} data-new-reply-jump="">{NEW_REPLY_JUMP}</button>
+              </div>
+            )}
             {awaitingMember && (
               <div className={styles.solvedAsk}>
                 <span>Did this answer it?</span>
                 <span className={styles.solvedActions}>
-                  <button type="button" className={styles.btnPrimary} onClick={handleSolved} disabled={replying}>Yes, it’s solved</button>
+                  <button type="button" className={styles.btnPrimary} onClick={handleSolved} aria-disabled={replying ? 'true' : undefined}>Yes, it’s solved</button>
                   <button type="button" className={styles.btnQuiet}
                     onClick={() => document.getElementById('support-reply')?.focus()}>I still need help</button>
                 </span>
               </div>
             )}
-            {isClosed(thread.ticket) && (
+            {/* one question at a time: "How did we do?" waits until "Is it fixed for you?" has its answer */}
+            {/* (a rating already given is a line, not a question: it stays where it was) */}
+            {isClosed(thread.ticket) && (!asksIfFixed(thread.ticket) || thread.ticket.rating) && (
               <RatingCard ticketId={thread.ticket.id} rating={thread.ticket.rating}
                 onRated={() => fetchThread(activeTicketId, { quiet: true })} />
             )}
+            <StuckPictures files={stuckHere} busy={retrying} triedAgain={triedAgain} onRetry={retryStuck} onRemove={removeStuck} boxRef={stuckBoxRef} />
             <div className={styles.composer}>
               <label className={styles.srOnly} htmlFor="support-reply">Your reply</label>
               <textarea
@@ -1961,18 +2371,19 @@ export default function Support() {
                 placeholder="Write a reply"
                 maxLength={SUPPORT_MESSAGE_MAX}
                 onKeyDown={e => {
-                  if (finePointer && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
+                  // an input method is still composing: the Enter is its own (Safari says so only with keyCode 229)
+                  if (finePointer && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing && e.keyCode !== 229) {
                     e.preventDefault()
                     handleReply()
                   }
                 }}
               />
-              <AttachmentPicker files={replyFiles} setFiles={setReplyFiles} label="Choose screenshots for this reply" />
-              <Note tone="bad">{replyError}</Note>
+              <AttachmentPicker files={replyFiles} setFiles={setReplyFiles} label="Choose pictures for this reply" />
+              <Note tone="bad">{replyError === SIGNED_OUT_SEND ? <SignedOutLine next={here} /> : replyError}</Note>
               <div className={styles.formActions}>
                 {finePointer && <span className={styles.keysHint}><kbd>Enter</kbd> sends · <kbd>Shift</kbd> <kbd>Enter</kbd> new line</span>}
                 <button type="button" className={styles.btnPrimary} onClick={handleReply}
-                  disabled={replying || (!reply.trim() && replyFiles.length === 0)}>
+                  aria-disabled={replying || (!reply.trim() && replyFiles.length === 0) ? 'true' : undefined}>
                   {replying ? 'Sending…' : 'Send reply'}
                 </button>
               </div>

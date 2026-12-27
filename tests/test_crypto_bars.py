@@ -615,8 +615,56 @@ def test_a_failed_refresh_keeps_the_stored_copy_and_says_so(clock, fmp, inline):
     assert crypto_bars.serve_bars(PAIR, "D", 3)[1]["refresh_state"] == "fresh"
 
 
-def test_with_nothing_stored_a_failing_vendor_is_an_honest_empty_answer(clock, fmp, deferred):
-    fmp.eod_error = RuntimeError("down")
+@pytest.mark.parametrize("error", [fc.FMPRateLimited("busy", vendor="fmp"), fc.FMPTransient("timed out", vendor="fmp")])
+def test_a_refused_first_read_is_asked_again_never_a_coin_nobody_carries(clock, fmp, deferred, error):
+    # (2026-12-27, production) a coin opened in a minute when the read budget was spent said "nobody carries it" for that minute
+    fmp.eod_error = error
+    crypto_bars.serve_bars(PAIR, "D", 5)
+    deferred.run()
+    status, body = crypto_bars.serve_bars(PAIR, "D", 5)
+    assert (status, body["error"], deferred.jobs) == (503, "warming", [])      # still loading; not hammered
+    clock.now += crypto_bars.REFUSED_RETRY_S
+    fmp.eod_error = None
+    assert crypto_bars.serve_bars(PAIR, "D", 5)[0] == 503
+    deferred.run()
+    status, body = crypto_bars.serve_bars(PAIR, "D", 5)
+    assert status == 200 and len(body["bars"]) == 5
+
+
+def test_a_refused_first_intraday_read_is_asked_again_too(clock, fmp, deferred, monkeypatch):
+    def busy(*a, **k):
+        raise fc.FMPRateLimited("busy", vendor="fmp")
+    monkeypatch.setattr(fc, "get_crypto_intraday", busy)
+    crypto_bars.serve_bars(PAIR, "5", 5)
+    deferred.run()
+    assert crypto_bars.serve_bars(PAIR, "5", 5)[0] == 503
+    clock.now += crypto_bars.REFUSED_RETRY_S
+    monkeypatch.setattr(fc, "get_crypto_intraday", lambda *a, **k: SimpleNamespace(value=[]))
+    crypto_bars.serve_bars(PAIR, "5", 5)
+    deferred.run()
+    assert crypto_bars.serve_bars(PAIR, "5", 5)[1]["reason"] == "no_provider_data"      # read, and nothing there
+
+
+def test_a_stopped_coin_whose_last_trade_could_not_be_read_is_asked_again(clock, fmp, inline):
+    fmp.last_day = dt.date(2026, 10, 1)
+    fmp.quote_error = fc.FMPRateLimited("busy", vendor="fmp")
+    assert crypto_bars._refresh(PAIR) is False
+    assert crypto_bars.serve_bars(PAIR, "D", 5)[0] == 503
+
+
+def test_a_refused_first_price_is_asked_again_in_seconds(clock, fmp, inline):
+    fmp.quote_error = fc.FMPRateLimited("busy", vendor="fmp")
+    assert crypto_bars._fmp_quote(PAIR)["state"] == "warming"
+    n = len(fmp.quote_calls)
+    crypto_bars._fmp_quote(PAIR)
+    assert len(fmp.quote_calls) == n
+    clock.now += crypto_bars.REFUSED_RETRY_S
+    fmp.quote_error = None
+    assert crypto_bars._fmp_quote(PAIR)["price"] == 1234.5
+
+
+def test_with_nothing_stored_a_vendor_that_will_not_serve_it_is_an_honest_empty_answer(clock, fmp, deferred):
+    fmp.eod_error = fc.FMPAuthError("not in the plan", vendor="fmp")
     assert crypto_bars.serve_bars(PAIR, "D", 5)[0] == 503
     deferred.run()
     status, body = crypto_bars.serve_bars(PAIR, "D", 5)

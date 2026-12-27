@@ -55,7 +55,7 @@ export function installFetch() {
       const body = JSON.parse(o.body)
       const out = net.scan ? net.scan(body) : net.rows
       const rows = Array.isArray(out) ? out : out.rows
-      return { ok: true, json: async () => ({ rows, total: Array.isArray(out) ? rows.length : out.total, page: body.page || 1, ...(out.coverage ? { coverage: out.coverage } : {}), ...(out.whole != null ? { whole: out.whole } : {}) }) }
+      return { ok: true, json: async () => ({ rows, total: Array.isArray(out) ? rows.length : out.total, page: body.page || 1, ...(out.coverage ? { coverage: out.coverage } : {}), ...(out.whole != null ? { whole: out.whole } : {}), ...(out.joins ? { scan_joins: out.joins } : {}) }) }
     }
     if (url === '/api/screener/count') {
       const n = net.count ? net.count(JSON.parse(o.body)) : net.rows.length

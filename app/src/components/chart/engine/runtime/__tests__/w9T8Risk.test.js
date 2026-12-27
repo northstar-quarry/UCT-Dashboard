@@ -1,7 +1,7 @@
 // W9-T8 rails: strategy.risk.* (W9 design section 4 T8; capture rows W9-R1 and W9-R1i).
 //
-// ⛔ EVERY RULE HERE IS UNPINNED (ruling D1). The committed ledger pins none of B-RISK-ALLOW, B-RISK-DDOWN or
-// B-RISK-INTRADAY-ORDERS, so on the member door every risk script below refuses `runtime:strategy-unpinned` by name.
+// ⭐ Every command was read on NYSE:RDDT 1D (engine 158, `hist-check-692` to `-703`): what each does where it is REACHED, which
+// stopped the run by name before, and the committed ledger pins them all.
 // The behaviour rails run through the TEST-ONLY pin predicate (`execute(..., { brokerPinned })`, the path the W9-T1,
 // T4, T5, T6 and T7 rails use) on hand-built bars. Every expected number is worked by hand in the comment beside it
 // from the rule the broker states (`broker.js`, `docs/pine/strategy-broker-spec.md` "W9-T8"); where that rule is a
@@ -21,7 +21,7 @@ import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import { BROKER_RULE_IDS, BROKER_RULES, RISK_RULES } from '../brokerRules.js'
 import RESOLVED from '../brokerPins.resolved.json'
-import { strategyScorecardWording } from '../../ast/strategyScorecard.js'
+import { pinnedBrokerRules, strategyScorecardWording } from '../../ast/strategyScorecard.js'
 import { computeRuntimeColumns } from '../runtimeColumns.js'
 import { registerStrategyBrokerGate } from '../../strategyBrokerGateRegistry.js'
 
@@ -31,7 +31,7 @@ const DAY = 86400
 const barsOf = (rows) => rows.map(([o, h, l, c], i) => ({ t: T0 + i * DAY, o, h, l, c, v: 1000 }))
 const ALL = () => true
 const except = (...ids) => (id) => !ids.includes(id)
-const T8_RULES = ['B-RISK-ALLOW', 'B-RISK-DDOWN', 'B-RISK-INTRADAY-ORDERS']
+const T8_RULES = ['B-RISK-ALLOW', 'B-RISK-DDOWN', 'B-RISK-DDOWN-HALT', 'B-RISK-DAY-LOSS', 'B-RISK-LOSS-DAYS', 'B-RISK-MAX-SIZE', 'B-RISK-DAY-ORDERS']
 const S1 = new Set(BROKER_RULE_IDS.slice(0, 22))
 const HEAD = [[100, 101, 99, 100], [100, 101, 99, 100], [100, 101.5, 99.5, 101], [101, 104, 100.5, 103.5]]
 const FILL = (n, row) => Array.from({ length: n }, () => row)
@@ -137,21 +137,37 @@ describe('W9-T8 allow_entry_in (W9-R1, B-RISK-ALLOW)', () => {
     expect(trades).toHaveLength(1)
     expect(cols[0][9]).toBe(0)
   })
-  it('a forbidden PRICE entry refuses by name (W9-R1: the probe places market entries only)', () => {
-    const src = `${DECL()}${ALLOW('long')}${ENTER}if bar_index == 2\n    strategy.entry("S", strategy.short, limit = 103)\n${READS}`
-    const err = unsettled(src, 'W9-R1')
-    expect(err.message).toMatch(/limit entry `S` is short, which strategy\.risk\.allow_entry_in\(long\) forbids/)
+  it('a forbidden limit or stop entry closes, at its level, the position it was called against; called flat it is not placed', () => {
+    // bar 3 rises through 103 and sells the 2 held there
+    const limit = served(`${DECL()}${ALLOW('long')}${ENTER}if bar_index == 2\n    strategy.entry("S", strategy.short, limit = 103)\n${READS}`)
+    expect(limit.trades.map((t) => [t.exit.time, t.exit.price])).toEqual([[at(3), 103]])
+    expect(limit.cols[0][9]).toBe(0)
+    const flat = served(`${DECL()}${ALLOW('long')}if bar_index == 2\n    strategy.entry("S", strategy.short, limit = 103)\n${READS}`)
+    expect(flat.trades).toEqual([])
+    // a sell stop at 103 waiting from bar 3's close (103.5): bar 4 falls through it to 102.5 (`hist-check-796`)
+    const stop = served(`${DECL()}${ALLOW('long')}${ENTER}if bar_index == 3\n    strategy.entry("S", strategy.short, stop = 103)\n${READS}`)
+    expect(stop.trades).toHaveLength(1)
+    expect([stop.trades[0].exit.time, stop.trades[0].exit.price]).toEqual([at(4), 103])
+    expect(stop.cols[0][9]).toBe(0)
   })
-  it('strategy.order beside a risk command refuses by name (R6 and the manual name strategy.entry only)', () => {
-    const src = `${DECL()}${ALLOW('long')}if bar_index == 1\n    strategy.order("O", strategy.long)\n${READS}`
-    expect(unsettled(src, 'W9-R1').message).toMatch(/`strategy\.order` with a strategy\.risk\.\* command/)
+  it('⭐ of two called against one long, the second to be reached opens a short all the same (`hist-check-819`, bar 151)', () => {
+    // 2 held; limits at 103 and 103.4 both called on bar 2; bar 3 rises to 104 through both: 2 sold, and 2 more
+    const { cols, trades } = served(`${DECL()}${ALLOW('long')}${ENTER}if bar_index == 2\n    strategy.entry("S", strategy.short, limit = 103)\n    strategy.entry("S2", strategy.short, limit = 103.4)\n${READS}`)
+    expect(cols[0].slice(2, 5)).toEqual([2, -2, -2])
+    expect(trades.map((t) => [t.id, t.entry.price])).toEqual([['L', 100], ['S2', 103.4]])
+  })
+  it('strategy.order is not limited by it: the order opens, and turns round, as without it', () => {
+    const src = (allow) => `${DECL()}${allow}if bar_index == 1\n    strategy.order("O", strategy.short)\n${READS}`
+    expect(served(src(ALLOW('long'))).cols).toEqual(served(src('')).cols)
+    expect(served(src(ALLOW('long'))).cols[0][9]).toBe(-2)
   })
   it('a T7 kind beside a risk command refuses by name (a trailing stop)', () => {
     const src = `${DECL()}${ALLOW('long')}${ENTER}if bar_index == 2\n    strategy.exit("T", "L", trail_points = 50, trail_offset = 10)\n${READS}`
     expect(unsettled(src, 'W9-R1').message).toMatch(/trailing stop with a strategy\.risk\.\* command/)
   })
-  it('allow_entry_in under a commission, a slippage or process_orders_on_close refuses by name (W9-R1)', () => {
-    for (const [extra, re] of [['commission_type = strategy.commission.percent, commission_value = 0.1', /commission \(percent\)/],
+  it('allow_entry_in under a percent commission is served (`hist-check-698`); under another fee, a slippage or process_orders_on_close it refuses by name (W9-R1)', () => {
+    served(`${DECL('commission_type = strategy.commission.percent, commission_value = 0.1')}${ALLOW('long')}${ENTER}${SHORT3}${READS}`)
+    for (const [extra, re] of [['commission_type = strategy.commission.cash_per_order, commission_value = 1', /commission \(cash_per_order\)/],
       ['slippage = 2', /slippage of 2 ticks/], ['process_orders_on_close = true', /process_orders_on_close/]]) {
       const err = unsettled(`${DECL(extra)}${ALLOW('long')}${ENTER}${SHORT3}${READS}`, 'W9-R1')
       expect(err.message).toMatch(re)
@@ -160,65 +176,35 @@ describe('W9-T8 allow_entry_in (W9-R1, B-RISK-ALLOW)', () => {
   })
 })
 
-describe('W9-T8 max_drawdown (W9-R1, B-RISK-DDOWN): served below the limit, refused where it may be reached', () => {
-  // long 2 @ 100 (bar 2 open), closed by strategy.close at bar 4's open 103.5.
-  // Equity WITH open profit at every tick (capital 100000): bar 2: open 100 -> 100000, low 99.5 -> 99999, high 101.5
-  // -> 100003, close 101 -> 100002; bar 3: open 101 -> 100002, low 100.5 -> 100001, high 104 -> 100008, close 103.5 ->
-  // 100007; bar 4: open 103.5 -> 100007 (closed: 100007 from here on). Its peak-to-trough is largest at bar 3's low:
-  // 100003 - 100001 = 2. Closed-only equity: 100000, then 100007: no drawdown.
-  // At the CLOSES only (a coarser reading) it would be 0: the widest reading (every tick) is the one the check takes.
-  const RUN = (dd) => `${DECL()}strategy.risk.max_drawdown(${dd})\n${ENTER}${CLOSE3}${READS}`
-  it('a cash limit of 2.5 is never reached: the run is the run without the call, and asks B-RISK-DDOWN', () => {
+// ⚰️ Until engine 158 the limit was measured with the open trade's profit in it, tick by tick, and a run that might reach it stopped by name. TradingView's
+// is the net profit of CLOSED trades below its highest (`hist-check-694`, `-699`), and what it does there is read.
+describe('W9-T8 max_drawdown (B-RISK-DDOWN, B-RISK-DDOWN-HALT)', () => {
+  const RUN = (dd, body = `${ENTER}${CLOSE3}`) => `${DECL()}strategy.risk.max_drawdown(${dd})\n${body}${READS}`
+  it('an open trade under water is no drawdown: the run is the run without the call', () => {
+    // long 2 @ 100, 1 under water at bar 2's low and 2 below its peak at bar 3's; closed at 103.5: nothing was ever lost
     const plain = served(`${DECL()}${ENTER}${CLOSE3}${READS}`)
-    const r = served(RUN('2.5, strategy.cash'))
+    const r = served(RUN('0.5, strategy.cash'))
     expect(r.cols).toEqual(plain.cols)
     expect(r.trades).toEqual(plain.trades)
     expect(r.used).toEqual([...plain.used, 'B-RISK-DDOWN'].sort())
   })
-  it('a cash limit of exactly 2 MAY be reached at bar 3\'s low (100.5): refused by name (W9-R1), never a halt served', () => {
-    const err = unsettled(RUN('2, strategy.cash'), 'W9-R1')
-    expect(err.message).toMatch(/max_drawdown\(2, cash\) may reach its limit at 100\.5: a drawdown of 2 from an equity of 100003/)
+  // short 2 @ 100 (bar 2), turned round at bar 4's open 103.5 (a loss of 7), and a new entry called on bar 6
+  const LOSES = 'if bar_index == 1\n    strategy.entry("S", strategy.short)\nif bar_index == 3\n    strategy.entry("L", strategy.long)\n'
+    + 'if bar_index == 6\n    strategy.entry("S2", strategy.short)\n'
+  it('reached by a reversal: the new trade closes where it opened, and no order is taken again', () => {
+    const { cols, trades, used } = served(RUN('7, strategy.cash', LOSES))
+    expect(cols[0]).toEqual([0, 0, -2, -2, 0, 0, 0, 0, 0, 0])
+    expect(trades.map((t) => [t.entry.price, t.exit && t.exit.price])).toEqual([[100, 103.5], [103.5, 103.5]])
+    expect(used).toContain('B-RISK-DDOWN-HALT')
   })
-  it('a cash limit of 1 is reached first at bar 2\'s low (99.5), 1 below the initial capital', () => {
-    expect(unsettled(RUN('1, strategy.cash'), 'W9-R1').message).toMatch(/at 99\.5: a drawdown of 1 from an equity of 100000/)
+  it('a hair above it, nothing halts', () => {
+    const { cols, used } = served(RUN('7.01, strategy.cash', LOSES))
+    expect(cols[0]).toEqual([0, 0, -2, -2, 2, 2, 2, -2, -2, -2])
+    expect(used).not.toContain('B-RISK-DDOWN-HALT')
   })
-  it('percent: taken of the initial capital (the smaller base): 0.002 % of 100000 = 2 refuses, 0.0025 % = 2.5 is served', () => {
-    unsettled(RUN('0.002, strategy.percent_of_equity'), 'W9-R1')
-    served(RUN('0.0025, strategy.percent_of_equity'))
-  })
-  it('a short: the peak is an intrabar FAVOURABLE extreme (bar 2\'s low), the trough the next bar\'s high', () => {
-    // short 2 @ 100 (bar 2 open), closed at bar 4's open 103.5 (a loss of 7). Bar 2: low 99.5 -> 100001 (the peak),
-    // high 101.5 -> 99997; bar 3: low 100.5 -> 99999, high 104 -> 99992. Drawdown 100001 - 99992 = 9 at 104.
-    // (The closed trade's loss, 7, is inside it: the open series already went under water on the way to that fill.)
-    const src = (dd) => `${DECL()}strategy.risk.max_drawdown(${dd}, strategy.cash)\nif bar_index == 1\n    strategy.entry("S", strategy.short)\n`
-      + `if bar_index == 3\n    strategy.close("S")\n${READS}`
-    expect(unsettled(src(9), 'W9-R1').message).toMatch(/at 104: a drawdown of 9 from an equity of 100001/)
-    served(src(9.5))
-  })
-  it('a REVERSAL at a level on the path is an equity extreme no vertex holds: sampled there', () => {
-    // bars 0..2: 100 / 100.2 / 99.9 / 100 (low nearer). Long 2 @ 100 (bar 2 open); a short LIMIT at 105, placed on
-    // bar 2 (above the market: it waits). Bar 3: 100 / 106 / 99.8 / 105.5, low nearer: 100 -> 99.8 -> 106 -> 105.5.
-    // Rising through 105 the short fills and reverses the long (+10: equity 100010, the PEAK, at 105); the short then
-    // loses to 106 (100008) and gains back to 105.5 (100009). Drawdown 2 at 106, from the reversal's 100010. The
-    // vertices alone (99.8 -> 99999.6, 106 -> 100008, 105.5 -> 100009) read at most 0.4: a limit of 1.5 would be served.
-    const B = barsOf([[100, 100.2, 99.9, 100], [100, 100.2, 99.9, 100], [100, 100.2, 99.9, 100], [100, 106, 99.8, 105.5],
-      ...FILL(3, [105.5, 105.6, 105.4, 105.5])])
-    const src = (dd) => `${DECL()}strategy.risk.max_drawdown(${dd}, strategy.cash)\n${ENTER}`
-      + `if bar_index == 2\n    strategy.entry("S", strategy.short, limit = 105)\n${READS}`
-    expect(unsettled(src(1.5), 'W9-R1', { bars: B }).message).toMatch(/at 106: a drawdown of 2 from an equity of 100010/)
-    const r = served(src(2.5), { bars: B })
-    expect(r.trades[0].exit).toEqual({ time: at(3), price: 105, rule: 'B-PATH' })
-    expect(r.used).toContain('B-REVERSE')
-  })
-  it('a stop-loss: the trough is the stop level, where the trade closed, not the bar\'s low past it', () => {
-    // long 2 @ 100 (bar 2 open) with a stop at 99.6: bar 2's path 100 -> 99.5 reaches 99.6 first, so the trade closes
-    // there (2 x -0.4 = -0.8; equity 99999.2) and is flat at the low. Drawdown 0.8: a limit of 0.8 refuses at 99.6,
-    // 0.81 is served (the trade held to the low would read 1).
-    const src = (dd) => `${DECL()}strategy.risk.max_drawdown(${dd}, strategy.cash)\n${ENTER}`
-      + `if bar_index == 1\n    strategy.exit("X", "L", stop = 99.6)\n${READS}`
-    expect(unsettled(src(0.8), 'W9-R1').message).toMatch(/at 99\.6: a drawdown of 0\.8\d* from an equity of 100000/)
-    const r = served(src(0.81))
-    expect(r.trades[0].exit).toEqual({ time: at(2), price: 99.6, rule: 'B-PATH' })
+  it('a percent is of the initial capital and the highest net profit: 0.007 % of 100,000 is 7', () => {
+    expect(served(RUN('0.007, strategy.percent_of_equity', LOSES)).cols[0][9]).toBe(0)
+    expect(served(RUN('0.0071, strategy.percent_of_equity', LOSES)).cols[0][9]).toBe(-2)
   })
   it('max_drawdown under process_orders_on_close refuses by name before the first bar', () => {
     expect(unsettled(`${DECL('process_orders_on_close = true')}strategy.risk.max_drawdown(50, strategy.percent_of_equity)\n${READS}`, 'W9-R1')
@@ -226,37 +212,64 @@ describe('W9-T8 max_drawdown (W9-R1, B-RISK-DDOWN): served below the limit, refu
   })
 })
 
-describe('W9-T8 max_intraday_filled_orders (W9-R1i, B-RISK-INTRADAY-ORDERS)', () => {
-  const RUN = (n, body = `${ENTER}${CLOSE3}`) => `${DECL()}strategy.risk.max_intraday_filled_orders(${n})\n${body}${READS}`
-  const EACH_BAR = { tradingDays: A.map((b, i) => `d${i}`) }
-  it('the run must be told each bar\'s trading day: without it the first fill refuses by name (W9-R1i)', () => {
-    expect(unsettled(RUN(3), 'W9-R1i').message).toMatch(/trading day of each bar \(its session and exchange time zone\) is not known/)
+describe('W9-T8 max_intraday_loss (B-RISK-DAY-LOSS, `hist-check-692`)', () => {
+  const RUN = (v, body) => `${DECL()}strategy.risk.max_intraday_loss(${v})\n${body}${READS}`
+  it('reached inside the bar: the position closes at that point of the bar, and the next day trades again', () => {
+    // long 2 @ 100 at bar 2's open, 1 down at its low of 99.5: closed there. The entry called on bar 3 fills on bar 4 at 103.5,
+    // is 2 down at that bar's low of 102.5, and is closed there too
+    const { trades, cols, used } = served(RUN('1, strategy.cash', `${ENTER}if bar_index == 3\n    strategy.entry("L2", strategy.long)\n`))
+    expect(trades.map((t) => [t.entry.price, t.exit.time, t.exit.price])).toEqual([[100, at(2), 99.5], [103.5, at(4), 102.5]])
+    expect(cols[0][9]).toBe(0)
+    expect(used).toContain('B-RISK-DAY-LOSS')
   })
+  it('it is counted from the day\'s own open, not from the entry: 2 down since the entry over two days is no 2 in a day', () => {
+    // bars fall 1 a day: 100 -> 99, 99 -> 98 …; 2 units lose 2 a day, never 2.01
+    const down = barsOf([[100, 100, 99, 100], [100, 100, 99, 100], ...Array.from({ length: 6 }, (_, i) => [100 - i, 100 - i, 99 - i, 99 - i])])
+    expect(served(RUN('2.01, strategy.cash', ENTER), { bars: down }).cols[0][7]).toBe(2)
+    expect(served(RUN('2, strategy.cash', ENTER), { bars: down }).trades[0].exit.price).toBe(99)
+  })
+})
+
+describe('W9-T8 max_cons_loss_days (B-RISK-LOSS-DAYS, `hist-check-693`, `-700`)', () => {
+  const down = barsOf([[100, 100, 99, 100], [100, 100, 99, 100], ...Array.from({ length: 6 }, (_, i) => [100 - i, 100 - i, 99 - i, 99 - i])])
+  it('after that many lower closes in a row the position is sold at the next open, and nothing is taken again', () => {
+    // long 2 @ 100 (bar 2); bars 2 and 3 close at 99 and 98: two losing days, sold at bar 4's open of 98
+    const { trades, cols, used } = served(`${DECL()}strategy.risk.max_cons_loss_days(2)\n${ENTER}if bar_index == 5\n    strategy.entry("L2", strategy.long)\n${READS}`, { bars: down })
+    expect(trades.map((t) => [t.entry.price, t.exit.time, t.exit.price])).toEqual([[100, at(4), 98]])
+    expect(cols[0]).toEqual([0, 0, 2, 2, 0, 0, 0, 0])
+    expect(used).toContain('B-RISK-LOSS-DAYS')
+  })
+})
+
+describe('W9-T8 max_position_size (B-RISK-MAX-SIZE, `hist-check-701`)', () => {
+  it('an entry is cut to the limit, a reversal to the limit on the other side, and strategy.order is not limited', () => {
+    const src = (limit) => `${DECL()}strategy.risk.max_position_size(${limit})\n${ENTER}${SHORT3}${READS}`
+    expect(served(src(1)).cols[0].slice(1, 6)).toEqual([0, 1, 1, -1, -1])
+    expect(served(src(5)).cols[0].slice(1, 6)).toEqual([0, 2, 2, -2, -2])
+    expect(served(`${DECL()}strategy.risk.max_position_size(1)\nif bar_index == 1\n    strategy.order("O", strategy.long)\n${READS}`).cols[0][3]).toBe(2)
+  })
+})
+
+describe('W9-T8 max_intraday_filled_orders (B-RISK-DAY-ORDERS, `hist-check-695`, `-702`)', () => {
+  const RUN = (n, body = `${ENTER}${CLOSE3}`) => `${DECL()}strategy.risk.max_intraday_filled_orders(${n})\n${body}${READS}`
+  const EACH_BAR = {}
   it('below the limit on every day: the run is the run without the call', () => {
-    // one fill on day d2 (the entry), one on d4 (the close): 1 < 2 on each
-    const plain = served(`${DECL()}${ENTER}${CLOSE3}${READS}`)
-    const r = served(RUN(2), { ctx: EACH_BAR })
+    // one fill on bar 2 (the entry), one on bar 4: a reversal is ONE order
+    const plain = served(`${DECL()}${ENTER}${SHORT3}${READS}`)
+    const r = served(RUN(2, `${ENTER}${SHORT3}`))
     expect(r.cols).toEqual(plain.cols)
     expect(r.trades).toEqual(plain.trades)
-    expect(r.used).toEqual([...plain.used, 'B-RISK-INTRADAY-ORDERS'].sort())
   })
-  it('a day that REACHES the limit refuses by name: R6 "is reached" against the manual "fills more orders than the limit"', () => {
-    // the five bars 0..4 are ONE trading day: the entry (bar 2) and the close (bar 4) are its 2nd fill
-    const oneDay = { tradingDays: A.map((b, i) => (i < 5 ? 'd0' : `d${i}`)) }
-    const err = unsettled(RUN(2), 'W9-R1i', { ctx: oneDay })
-    expect(err.message).toMatch(/max_intraday_filled_orders\(2\) may reach its limit on trading day d0 \(2 fills/)
-    served(RUN(3), { ctx: oneDay })
+  it('reached: the position closes at that point of the bar, and the next day trades again', () => {
+    // a limit of 1: the entry at bar 2's open closes there; the short called on bar 3 opens and closes at bar 4's open
+    const { trades, cols, used } = served(RUN(1, `${ENTER}${SHORT3}`))
+    expect(trades.map((t) => [t.entry.price, t.exit.price, t.exit.time])).toEqual([[100, 100, at(2)], [103.5, 103.5, at(4)]])
+    expect(cols[0].every((v) => v === 0)).toBe(true)
+    expect(used).toContain('B-RISK-DAY-ORDERS')
   })
-  it('a reversal counts each trade it closes and opens (an upper bound on filled orders): 2 on day d4', () => {
-    // bar 4's open: the long closes and the short opens on ONE order; counted as 2, so a limit of 2 refuses there
-    const err = unsettled(RUN(2, `${ENTER}${SHORT3}`), 'W9-R1i', { ctx: EACH_BAR })
-    expect(err.message).toMatch(/trading day d4 \(2 fills/)
-    served(RUN(3, `${ENTER}${SHORT3}`), { ctx: EACH_BAR })
-  })
-  it('a limit of 1 is reached by the first fill, the entry on d2; a bar whose day is not stated refuses there', () => {
-    expect(unsettled(RUN(1), 'W9-R1i', { ctx: EACH_BAR }).message).toMatch(/trading day d2 \(1 fills/)
-    const gap = unsettled(RUN(5), 'W9-R1i', { ctx: { tradingDays: A.map((b, i) => (i === 4 ? null : `d${i}`)) } })
-    expect(gap.message).toMatch(/not known to this run/)
+  it('on a chart of less than a day it refuses by name (W9-R1i)', () => {
+    const hours = A.map((b, i) => ({ ...b, t: T0 + i * 3600 }))
+    expect(unsettled(RUN(1), 'W9-R1i', { bars: hours }).message).toMatch(/only a daily or a longer chart is witnessed/)
   })
   it('under a commission it refuses by name with its own row (W9-R1i)', () => {
     const err = unsettled(`${DECL('commission_type = strategy.commission.cash_per_order, commission_value = 1')}`
@@ -266,30 +279,24 @@ describe('W9-T8 max_intraday_filled_orders (W9-R1i, B-RISK-INTRADAY-ORDERS)', ()
 })
 
 describe('W9-T8 read at build: what a capture witnesses, and every other shape refused by name', () => {
-  it('the three commands no probe calls refuse at build, naming why', () => {
-    expect(buildRefused(`${DECL()}strategy.risk.max_intraday_loss(10, strategy.percent_of_equity)\n${READS}`).message)
-      .toMatch(/max_intraday_loss\(\)` is not served: capture row W9-R1i's probe \(`w9-r1-risk-intraday\.pine`\) calls only/)
-    expect(buildRefused(`${DECL()}strategy.risk.max_cons_loss_days(3)\n${READS}`).message)
-      .toMatch(/max_cons_loss_days\(\)` is not served: no TradingView capture row is queued for it/)
-    expect(buildRefused(`${DECL()}strategy.risk.max_position_size(10)\n${READS}`).message)
-      .toMatch(/max_position_size\(\)` is not served: no TradingView capture row is queued for it/)
-  })
   it('a risk command inside a block refuses at build (the probes call it at the top level)', () => {
     expect(buildRefused(`${DECL()}if bar_index > 2\n    ${ALLOW('long')}${ENTER}${READS}`).message).toMatch(/inside a block/)
   })
-  it('a version before 4, a version other than 6 but for `allow_entry_in`, a second call, a non-literal and a bad argument refuse at build', () => {
-    expect(buildRefused(`${DECL().replace('@version=6', '@version=5')}strategy.risk.max_drawdown(5, strategy.cash)\n${READS}`).message).toMatch(/Pine version 5/)
-    expect(buildRefused(`//@version=3\nstrategy("t")\n${ALLOW('long')}${READS}`).message).toMatch(/Pine version 3/)
+  it('`allow_entry_in` before version 3 and the others before version 5, a second call, a non-literal and a bad argument refuse at build', () => {
+    expect(buildRefused(`${DECL().replace('@version=6', '@version=4')}strategy.risk.max_drawdown(5, strategy.cash)\n${READS}`).message).toMatch(/Pine version 4/)
+    expect(buildRefused(`//@version=2\nstrategy("t")\n${ALLOW('long')}${READS}`).message).toMatch(/Pine version 2/)
     expect(buildRefused(`${DECL()}${ALLOW('long')}${ALLOW('short')}${READS}`).message).toMatch(/more than once/)
-    expect(buildRefused(`${DECL()}x = input.float(10)\nstrategy.risk.max_drawdown(x, strategy.cash)\n${READS}`).message)
-      .toMatch(/`value` is not a positive literal/)
+    // (a number the settings give is read, `hist-check-695`; one that changes from bar to bar is not)
+    served(`${DECL()}x = input.float(10)\nstrategy.risk.max_drawdown(x, strategy.cash)\n${READS}`)
+    expect(buildRefused(`${DECL()}strategy.risk.max_drawdown(close, strategy.cash)\n${READS}`).message)
+      .toMatch(/`value` is not a positive number the settings give/)
     expect(buildRefused(`${DECL()}strategy.risk.max_drawdown(150, strategy.percent_of_equity)\n${READS}`).message)
       .toMatch(/at most 100/)
     expect(buildRefused(`${DECL()}strategy.risk.max_drawdown(5)\n${READS}`).message).toMatch(/`type` is not/)
     expect(buildRefused(`${DECL()}strategy.risk.max_drawdown(5, strategy.fixed)\n${READS}`).message).toMatch(/`type` is not/)
     expect(buildRefused(`${DECL()}strategy.risk.max_drawdown(5, strategy.cash, alert_message = str.tostring(close))\n${READS}`)
       .message).toMatch(/`alert_message` is not a text literal/)
-    expect(buildRefused(`${DECL()}strategy.risk.max_intraday_filled_orders(2.5)\n${READS}`).message).toMatch(/whole-number/)
+    expect(buildRefused(`${DECL()}strategy.risk.max_intraday_filled_orders(2.5)\n${READS}`).message).toMatch(/positive whole number/)
     expect(buildRefused(`${DECL()}strategy.risk.allow_entry_in("long")\n${READS}`).message).toMatch(/strategy\.direction/)
   })
   it('alert_message is read past as a label (a text literal)', () => {
@@ -303,53 +310,49 @@ describe('W9-T8 read at build: what a capture witnesses, and every other shape r
 
 describe('W9-T8 pin before serve (D1): nothing T8 adds serves without its own pin', () => {
   afterEach(() => registerStrategyBrokerGate(() => false))
-  const EACH_BAR = { tradingDays: A.map((b, i) => `d${i}`) }
+  const down = barsOf([[100, 100, 99, 100], [100, 100, 99, 100], ...Array.from({ length: 6 }, (_, i) => [100 - i, 100 - i, 99 - i, 99 - i])])
+  const LOSS = 'if bar_index == 1\n    strategy.entry("S", strategy.short)\nif bar_index == 3\n    strategy.close("S")\n'
   const SAMPLES = {
-    'B-RISK-ALLOW': [`${DECL()}${ALLOW('long')}${ENTER}${SHORT3}${READS}`, {}],
-    'B-RISK-DDOWN': [`${DECL()}strategy.risk.max_drawdown(50, strategy.percent_of_equity)\n${ENTER}${CLOSE3}${READS}`, {}],
-    'B-RISK-INTRADAY-ORDERS': [`${DECL()}strategy.risk.max_intraday_filled_orders(5)\n${ENTER}${CLOSE3}${READS}`, EACH_BAR],
+    'B-RISK-ALLOW': [`${DECL()}${ALLOW('long')}${ENTER}${SHORT3}${READS}`],
+    'B-RISK-DDOWN': [`${DECL()}strategy.risk.max_drawdown(50, strategy.percent_of_equity)\n${ENTER}${CLOSE3}${READS}`],
+    'B-RISK-DDOWN-HALT': [`${DECL()}strategy.risk.max_drawdown(7, strategy.cash)\n${LOSS}${READS}`],
+    'B-RISK-DAY-LOSS': [`${DECL()}strategy.risk.max_intraday_loss(1, strategy.cash)\n${ENTER}${READS}`],
+    'B-RISK-LOSS-DAYS': [`${DECL()}strategy.risk.max_cons_loss_days(2)\n${ENTER}${READS}`, down],
+    'B-RISK-MAX-SIZE': [`${DECL()}strategy.risk.max_position_size(1)\n${ENTER}${CLOSE3}${READS}`],
+    'B-RISK-DAY-ORDERS': [`${DECL()}strategy.risk.max_intraday_filled_orders(1)\n${ENTER}${READS}`],
   }
-  it('each T8 rule is named; the ledger pins B-RISK-ALLOW and B-RISK-DDOWN and leaves B-RISK-INTRADAY-ORDERS unpinned', () => {
-    expect(T8_RULES.map((r) => BROKER_RULES[r].capture)).toEqual(['W9-R1', 'W9-R1', 'W9-R1i'])
+  it('each T8 rule is named, and the ledger pins them all', () => {
     expect(Object.values(RISK_RULES).sort()).toEqual([...T8_RULES].sort())
-    for (const r of ['B-RISK-ALLOW', 'B-RISK-DDOWN']) expect(Object.keys(RESOLVED.rules), r).toContain(r)
-    expect(Object.keys(RESOLVED.rules)).not.toContain('B-RISK-INTRADAY-ORDERS')
+    for (const r of T8_RULES) { expect(BROKER_RULES[r].capture, r).toMatch(/^W9-R1i?$/); expect(Object.keys(RESOLVED.rules), r).toContain(r) }
   })
   for (const rule of T8_RULES) {
-    const [src, ctx] = SAMPLES[rule]
+    const [src, bars = A] = SAMPLES[rule]
     it(`${rule}: served with every rule pinned, and stops naming ${rule} (and its row) when only it is unpinned`, () => {
-      const full = attempt(src, { ctx })
+      const full = attempt(src, { bars })
       expect(full.err, full.err && full.err.message).toBeUndefined()
       expect(full.used).toContain(rule)
-      const { err } = attempt(src, { pins: except(rule), ctx })
+      const { err } = attempt(src, { pins: except(rule), bars })
       expect(err && err.guard).toBe('runtime:strategy-unpinned')
       expect(err.rule).toBe(rule)
       expect(err.message).toContain(BROKER_RULES[rule].capture)
     })
     it(`${rule}: S1's 22 rules pinned never serve it (it stops naming ${rule})`, () => {
-      const { err } = attempt(src, { pins: (id) => S1.has(id), ctx })
+      const { err } = attempt(src, { pins: (id) => S1.has(id), bars })
       expect(err && err.guard).toBe('runtime:strategy-unpinned')
-      expect(err.rule).toBe(rule)
+      expect(err.rule).toBe(rule === 'B-RISK-DDOWN-HALT' ? 'B-RISK-DDOWN' : rule) // (asked first, below the limit)
     })
-    it(`${rule}: with the committed ledger - B-RISK-ALLOW and B-RISK-DDOWN run; B-RISK-INTRADAY-ORDERS stops by name`, () => {
-      const r = attempt(src, { pins: 'ledger', ctx })
-      if (rule === 'B-RISK-ALLOW' || rule === 'B-RISK-DDOWN') { expect(r.err, r.err && r.err.message).toBeUndefined(); expect(r.res.broker.record.rulesUsed).toContain(rule); return }
-      expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned')
-      expect(r.err.rule).toBe('B-RISK-INTRADAY-ORDERS')
-    })
-    it(`${rule}: the member door (gate on, committed ledger) - pinned rules run; B-RISK-INTRADAY-ORDERS stops by name`, () => {
+    it(`${rule}: runs with the committed ledger, and at the member door`, () => {
+      const r = attempt(src, { pins: 'ledger', bars })
+      expect(r.err, r.err && r.err.message).toBeUndefined()
+      expect(r.used).toContain(rule)
       registerStrategyBrokerGate(() => true)
       const doc = { id: `w9t8-${rule}`, meta: { runtimeHistory: 'strategy-window' },
         compute: { kind: 'runtime', fn: `runtime:w9t8-${rule}`, outputs: { p: 0 }, source: src } }
-      let err
-      try { computeRuntimeColumns(doc, A, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, historyWindowBars: 30 }) } catch (e) { err = e }
-      if (rule === 'B-RISK-ALLOW' || rule === 'B-RISK-DDOWN') { expect(err, err && err.message).toBeUndefined(); return }
-      expect(err && err.guard).toBe('runtime:strategy-unpinned')
-      expect(err.message).toMatch(/is not pinned by a matching TradingView capture/)
+      expect(() => computeRuntimeColumns(doc, bars, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, historyWindowBars: 30 })).not.toThrow()
     })
   }
-  it('the D7 scorecard stays derived: 98 of every named rule', () => {
+  it('the D7 scorecard stays derived: of every named rule, derived', () => {
     for (const r of T8_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^98 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^${pinnedBrokerRules().length} of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

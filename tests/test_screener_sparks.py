@@ -75,6 +75,20 @@ def test_the_ticker_list_is_cleaned_deduped_and_capped():
     assert sparks.parse_tickers("brk.b,BRK-B,<script>") == ["BRK-B"]           # the bar store's spelling, junk refused
 
 
+def test_a_class_share_is_answered_under_the_name_it_was_asked_by(monkeypatch):
+    calls = _bars(monkeypatch, {"BRK-B": [(1, 0, 0, 0, 5.0, 0), (2, 0, 0, 0, 6.0, 0)], "AAA": [(1, 0, 0, 0, 3.0, 0)]})
+    got = sparks.answer("BRK.B, AAA,<script>")
+    assert got["BRK.B"]["c"] == [5.0, 6.0]                                     # what the list looks the row up by
+    assert got["BRK.B"] is got["BRK-B"] and got["AAA"]["c"] == [3.0]
+    assert "<script>" not in got and len(calls) == 2                           # junk is not echoed; one read a stock
+
+
+def test_the_route_answers_that_way(monkeypatch):
+    from api.routers import screener as r
+    _bars(monkeypatch, {"BRK-B": [(1, 0, 0, 0, 5.0, 0)]})
+    assert r.screener_sparks(tickers="BRK.B", user={})["sparks"]["BRK.B"]["c"] == [5.0]
+
+
 def test_the_route_carries_the_paid_gate():
     from api.routers import screener as r
     sig = inspect.signature(r.screener_sparks)

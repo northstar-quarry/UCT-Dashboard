@@ -44,6 +44,18 @@ describe('C46 — the source rule', () => {
     expect(scriptKey(lexPine(c).tokens)).not.toBe(scriptKey(lexPine(a).tokens))
   })
 
+  it('⛔⛔ the script key is of what was TYPED, whatever spelling it is read as', () => {
+    for (const [typed, readAs] of [
+      ['//@version=5\nindicator("t")\nplot(timeframe.change() ? 1 : 0)\n', 'timeframe.period'],
+      ['//@version=4\nstudy("t")\nk = input.string\ns = input("large", type=k)\nplot(close)\n', 'type=input.string'],
+    ]) {
+      const { tokens } = lexPine(typed)
+      const flat = tokens.map((t) => t.value).join('')
+      expect(flat).toContain(readAs)
+      expect(tokens.written.map((t) => t.value).join('')).not.toContain(readAs)
+    }
+  })
+
   it('⛔⛔ a legacy id and a source id can never be the same number', () => {
     // legacy[k] is the ordinal holding id k+1; anything else is BASE + ordinal.
     const legacy = [3, 1]

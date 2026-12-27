@@ -213,9 +213,10 @@ describe('⭐⭐ what it does NOT serve keeps its refusal by name', () => {
     stops('bar_index > 2 ? 5001 : 2', 'beyond the ring (5000)')
   })
 
-  it('a constant length that is no whole length (2.5, -3) keeps its build refusal in v5 and v6, not a per-bar window', () => {
+  // (engine 159: a negative whole one builds and stops the script where the call runs, `Hist Check 887` to `891`: `finiteWindow.test.js`)
+  it('a constant length that is no whole length (2.5) keeps its build refusal in v5 and v6, not a per-bar window', () => {
     for (const v of [5, 6]) {
-      for (const bad of ['2.5', '-3']) {
+      for (const bad of ['2.5']) {
         const b = build(`${X}plot(ta.sma(x, ${bad}))\n`, v)
         expect(b.ok, `v${v} length ${bad} must not build`).toBe(false)
       }

@@ -737,6 +737,11 @@ def _build_uncached(sid: str) -> Optional[DerivedSeries]:
     row = reg.get(sid)
     if row is None or row.universe is None:
         return None
+    if sid in reg.HOUSE_SERIES_IDS:              # made by the breadth creation engine: read, never recomputed
+        from api.services import breadth_house
+        dates, values = breadth_house.daily(sid)
+        return DerivedSeries(series_id=sid, dates=dates, values=values, universe=row.universe,
+                             methodology_version=row.methodology_version) if dates else None
     uni = row.universe
     # ⭐ The derived ratios are computed the same way for every universe: the exchange
     # authority answers `history()` for nyse/nasdaq (fail-closed), so no branch is needed.
