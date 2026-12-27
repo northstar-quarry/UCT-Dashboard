@@ -5,7 +5,8 @@
 import { reloadNativeWidgets } from '../../../lib/nativeBridge'
 import useSWR, { mutate as swrMutate } from 'swr'
 import { writeListIntoCaches } from '../../../lib/watchlistCache'
-import { useFlagged, FLAGGED_LIST_LABEL } from '../../../hooks/useFlagged'
+import { useFlagged } from '../../../hooks/useFlagged'
+import { FLAGGED_LIST_LABEL } from '../../../hooks/flaggedLabel'
 import { aliasKey } from '../../watchlist/communityPick'
 import { PREBUILT_DIRECTORY_URL, PICKER_MY_LISTS_URL } from '../../watchlist/prebuiltDirectory'
 

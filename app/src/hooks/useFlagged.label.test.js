@@ -1,6 +1,6 @@
 // (owner 2026-12-27) The Flagged list is "Flagged List" everywhere — never "Flagged (<the member's name>)".
 import { describe, it, expect } from 'vitest'
-import { FLAGGED_LIST_LABEL, isAutoFlaggedName } from './useFlagged'
+import { FLAGGED_LIST_LABEL, isAutoFlaggedName } from './flaggedLabel'
 
 describe('the Flagged list name', () => {
   it('is "Flagged List"', () => expect(FLAGGED_LIST_LABEL).toBe('Flagged List'))

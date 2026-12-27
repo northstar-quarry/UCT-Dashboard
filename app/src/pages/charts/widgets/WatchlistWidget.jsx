@@ -16,7 +16,7 @@ import UIcon from '../../../components/ui/UIcon'
 import railStyles from './LibraryRail.module.css'
 import { useUctControlsSlot } from '../uctHeaderSlot'
 import { WidgetDoorContext } from '../widgetDoors'
-import { FLAGGED_LIST_LABEL, isAutoFlaggedName } from '../../../hooks/useFlagged'
+import { FLAGGED_LIST_LABEL, isAutoFlaggedName } from '../../../hooks/flaggedLabel'
 
 // Default column layout for a prebuilt (curated UCT) list. Prebuilt lists ALWAYS open in
 // their default columns and NEVER persist edits (ephemeralCols) — a curated list is a fixed
