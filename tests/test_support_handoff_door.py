@@ -333,8 +333,15 @@ def test_a_database_that_could_not_migrate_is_a_503_and_never_a_500(door, monkey
     # again" the way the rest of support does, and the tool reads no stack trace.
     report = _queued(door)
 
+    # Raise the class the app registered its 503 answer for when api.main was imported. Another file's fixture
+    # reloads auth_db (tests/test_notebook_upload_cap.py, `db_path`), and a reload makes a second class of the
+    # same name that the handler was never given: run after that file, this test read 500 for a reason that has
+    # nothing to do with the door. Nothing reloads in production, so there the two are one class.
+    registered = next((exc for exc in app.exception_handlers
+                       if isinstance(exc, type) and exc.__name__ == "SupportNotReady"), auth_db.SupportNotReady)
+
     def not_ready():
-        raise auth_db.SupportNotReady("the support tables are still being brought up to date")
+        raise registered("the support tables are still being brought up to date")
     monkeypatch.setattr(handoff, "ensure_support_ready", not_ready)
     client = TestClient(app, raise_server_exceptions=False)             # a 500 would be an answer here
 
