@@ -200,6 +200,16 @@ describe('helpers and names a request goes through', () => {
     const uses = '[c, d] = w(close > open, "W", 3)\n[e, h] = w(close < open, "M", 2)\nplot(nz(c) + nz(e))\nplot(nz(d) + nz(h))'
     sameAs(`${G}w(b, t, n) =>\n    if b\n        g(t, n)\n${uses}`, `${G}w(b, t, n) =>\n    [x, y] = g(t, n)\n    [b ? x : na, b ? y : na]\n${uses}`)
   })
+  it('a parameter called what the script calls the value it is handed', () => {
+    const at = (n) => `gs(x) => x == "a" ? hlc3 : close\nf(sym, src) =>\n    r = request.security(sym, "W", src)\n    r + 1\n${n} = gs("a")\nplot(f(syminfo.tickerid, ${n}) + ${n})`
+    sameAs(at('src'), at('q'))
+  })
+  it('the past of a field of a record made on each bar', () => {
+    const B = 'type B\n    float c = close\n    float v = volume\n'
+    sameAs(`${B}B b = B.new()\nn = nz(b.v)\nf() =>\n    u = 0.\n    if b.c > nz(b.c[1])\n        u += n\n    u\nplot(request.security(syminfo.tickerid, "W", f()))`,
+      'f() =>\n    u = 0.\n    if close > nz(close[1])\n        u += volume\n    u\nplot(request.security(syminfo.tickerid, "W", f()))')
+    expect(run(`${B}var b = B.new()\nplot(request.security(syminfo.tickerid, "W", b.c[1]))`).ok).toBe(false)
+  })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
     expect(r.ok && r.plots[1].some((x) => x === 1)).not.toBe(null)

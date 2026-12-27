@@ -16409,6 +16409,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             const kept = hoistCommittedSeries(node.arg, scope, 'text history')
             if (kept) varSlot = kept.slot
           }
+          // ⭐ ENGINE 159 — a field of a record made on each bar and never written again (`bar b = bar.new()`, `b.c[1]`), in lines run on requested
+          // bars: the past of what it was made with
+          if (varSlot === null && !atObjectDoor && inRequestValue && node.arg.name.includes('.')) {
+            const w = settledWritesOf(node.arg.name.split('.')[0])
+            const made = w && !w.kept ? settledNameOf(node.arg.name, (node.arg.tok || node.tok || {}).index) : null
+            if (made) return lowerExpr({ ...node, arg: made }, scope, opts)
+          }
           if (varSlot === null) throw unaddressedNameRefusal(node.arg.name, `\`${node.arg.name}[…]\``, at)
           let back
           try {
@@ -24865,7 +24872,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (!b || b.kind !== 'expr' || !(b.fixedParam || bodyBinds.has(arg.name))) break
           arg = b.node
         }
-        if (namesIn(arg).some((n) => bodyBinds.has(n) || (env.get(n) && env.get(n).fixedParam))) return
+        // ⭐ ENGINE 159 — `f(sym, src)` handed the script's own `src`, a value the run holds: the parameter has a name of its own in the copy
+        const renamed = (n) => src.params.includes(n) && !bodyOnly.has(n) && root.lookup(n) !== null
+        if (namesIn(arg).some((n) => (bodyBinds.has(n) && !renamed(n)) || (env.get(n) && env.get(n).fixedParam))) return
         // (a whole number handed to a `float` parameter divides as a decimal: T17)
         if (both) inRequest.add(p)
         fixed.set(both ? `${p}${IN_REQUEST}` : p, (typed.get(p) || {}).word === 'float' && !definedNames.has('float')

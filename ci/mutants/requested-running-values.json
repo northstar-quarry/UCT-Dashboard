@@ -316,6 +316,33 @@
       "to": "    const ds = declsOf(sc, nm)\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "hands on another helper"
+    },
+    {
+      "id": "RV37",
+      "mutant": "a shared name is no argument",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "some((n) => (bodyBinds.has(n) && !renamed(n)) ||",
+      "to": "some((n) => bodyBinds.has(n) ||",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a parameter called what the script calls"
+    },
+    {
+      "id": "RV38",
+      "mutant": "the past of a field made on each bar is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "            const made = w && !w.kept ? settledNameOf(",
+      "to": "            const made = false ? settledNameOf(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "the past of a field of a record"
+    },
+    {
+      "id": "RV39",
+      "mutant": "a record kept from the first bar is made on each",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "            const made = w && !w.kept ? settledNameOf(",
+      "to": "            const made = w ? settledNameOf(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "the past of a field of a record"
     }
   ]
 }
