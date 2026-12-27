@@ -495,9 +495,11 @@ def test_the_over_route_is_a_closed_js_step_name_above_the_reply_colours():
     assert dconv.routes_of({"js": {"size_over_said": True}}) == "js:size_over_said"
 
 
-#: the uncapped size with a 5% risk: a tight stop buys more than the account holds
+#: the uncapped size with a 2% risk and the helper's buying-power cap off (`bar.size` holds the count to what the account
+#: buys unless ``cap: false``: measured, its largest size here is 99.8): a stop a few percent away buys more than the account
 UNCAPPED = "bar.trade.enter('long', { stop: lo, size: 100 * sh * bar.close / (i.acct * bar.trade.equity / 100) })"
-OVER = HELPER.replace("ENTRY", UNCAPPED).replace("default: 0.5, min: 0.1", "default: 5, min: 0.1")
+OVER = (HELPER.replace("ENTRY", UNCAPPED).replace("default: 0.5, min: 0.1", "default: 2, min: 0.1")
+        .replace("riskPct: i.riskPct, stop: lo })", "riskPct: i.riskPct, stop: lo, cap: false })"))
 
 
 def _days(n: int):
@@ -527,6 +529,8 @@ def test_THE_RUN_records_a_trade_larger_than_the_account_and_the_capped_one_none
     assert over > 100
     v = dsv.verify_js(OVER, ASK, {"sym": "OLD", "tf": "D"})
     assert v.ran and v.facts.get(dts.OVER_FACT) == over
+    # the check's first run alone (bars given: no longer run is made) records it too
+    assert dsv.verify_js(OVER, ASK, {"sym": "OLD", "tf": "D"}, bars=list(store)).facts.get(dts.OVER_FACT) == over
     capped = OVER.replace(UNCAPPED, SIZED)
     assert dts.book_fact(ssl.run(capped, store)["trades"]) == {}
     assert dts.OVER_FACT not in dsv.verify_js(capped, ASK, {"sym": "OLD", "tf": "D"}).facts

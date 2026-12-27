@@ -316,6 +316,15 @@
    "to": "\n",
    "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_TURN_a_silent_reply_on_a_size",
    "expectRed": "failed"
+  },
+  {
+   "id": "TS-36",
+   "mutant": "(2026-12-26) the self-check's longer run no longer records the largest size",
+   "file": "api/services/door_self_verify.py",
+   "from": "                    v.facts.update(door_trade_sizing.book_fact(full2.get(\"trades\")))\n",
+   "to": "\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_RUN_records",
+   "expectRed": "failed"
   }
  ]
 }

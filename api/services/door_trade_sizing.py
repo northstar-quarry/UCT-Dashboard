@@ -398,7 +398,7 @@ OVER_SAID = ("UCT's check: some trades on this chart take a position larger than
              "the results assume borrowed money); a lower {risk} or a wider stop makes them smaller.")
 #: a reply that already says a position can be larger than the account (or capped at it)
 _SAYS_OVER = re.compile(r"(?i)\b(?:larger|bigger|more|greater)\s+than\s+(?:the|your)\s+(?:whole\s+)?account\b|"
-                        r"\bexceeds?\s+(?:the|your)\s+account\b|\blever(?:age|ed)\b|\bmargin\b|\bborrow\w*")
+                        r"\bexceeds?\s+(?:the|your)\s+account\b|\bleverag\w*|\bmargin\b|\bborrow\w*")
 #: the member's own risk setting, by its label (``riskPct: { ..., label: 'Risk per trade %' }``)
 _RISK_LABEL = re.compile(r"\blabel\s*:\s*(['\"])([^'\"\n]{0,40}\brisk\b[^'\"\n]{0,40})\1", re.I)
 
