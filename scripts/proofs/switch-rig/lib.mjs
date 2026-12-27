@@ -88,7 +88,8 @@ export const same4 = (a, b) => a >= 1 && b >= 1 && Math.abs(a - b) < 1e-4 - 1e-9
  *  came or went: null), 'volumeSmall' (less) */
 export const volumeKind = (v, w) => v === undefined || w === undefined || v === w ? null : v == null || w == null ? 'volume' : Math.abs(w - v) * 100 >= Math.abs(v) ? 'volume' : 'volumeSmall'
 /** the staged check's rules, written into every record: two runs that differ in one of them cannot be compared (sumsweep.py) */
-export const STAGED_RULES = ['lost-newest', 'volume-1pct', 'invisible-both']
+// (design 7) 'range-moved-view': a range press's first paint is its view's move (page-probe viewThere), the views read in order (viewSteps)
+export const STAGED_RULES = ['lost-newest', 'volume-1pct', 'invisible-both', 'range-moved-view']
 /** A bar [t, o, h, l, c, v] drawn one way and then another (page-probe changeKind is the same rule): null | volumeKind's |
  *  'invisible' (all four prices the same at 4 decimals, a dollar and up, the volume read on both sides and moved by under 1%) | 'changed' */
 export function changeKind(p, b) {
@@ -211,6 +212,22 @@ export function splitJumps({ tf, drawn }) {
  * A live append is fine: the newest bar may move, and up to two bars newer than the first paint's may appear.
  * Older rows joined LEFT of the view change nothing drawn: `deep`, not staged (--strict counts it).
  */
+/**
+ * (rig design 7, 2026-12-27) THE VIEWS OF ONE WATCH IN THE ORDER THEY WERE READ: [{at, fr, tr, ...}]. page-probe reads the first
+ * paint again one frame later (`first`, its `at`: ms after the first frame; design 6 did not record it: the base snapshot's, taken in
+ * the same callback) and logs every later change (`log`). That callback can run frames late (583 ms on the slow device while ~50,000
+ * history rows land), so log entries can be OLDER than `first`: design 6 compared them with it all the same and read the order
+ * backwards ("origin -> right edge" for a move to the origin). Each view is held against the EARLIEST one here; the set of watches
+ * with two views is what it was, only the order and the moment of the move are now the real ones. (The first frame's own read,
+ * taken before that frame was drawn, stays out, as before.)
+ */
+export function viewSteps(c) {
+  if (!c || !c.first) return []
+  const snap0 = (c.snaps || [])[0]
+  const at1 = c.first.at ?? (snap0 && snap0.label === 'first' ? snap0.at : 0) ?? 0
+  const log = c.log || []
+  return [...log.filter((s) => s.at < at1), { ...c.first, at: at1 }, ...log.filter((s) => !(s.at < at1))]
+}
 export function stagedOf(c, { target = null } = {}) {
   const why = []
   const snaps = (c.snaps || []).filter((s) => !s.err)
@@ -240,8 +257,9 @@ export function stagedOf(c, { target = null } = {}) {
   const rem = later.find((s) => s.removed > 0); if (rem) why.push(`${rem.removed} candle(s) removed from the view at +${rem.at} ms`)
   if (app > 2) why.push(`${app} newer bars appended (a stale first paint)`)
   const tol = 1.5 + Math.min(app, 2)
-  const mv = (c.log || []).find((s) => s.fr != null && c.first.fr != null && (Math.abs(s.fr - c.first.fr) > tol || Math.abs(s.tr - c.first.tr) > tol))
-  if (mv) why.push(`view moved (${c.first.fr}/${c.first.tr} -> ${mv.fr}/${mv.tr} bars) at +${mv.at} ms`)
+  const vw = viewSteps(c), v0 = vw[0]
+  const mv = v0 && vw.find((s) => s.fr != null && v0.fr != null && (Math.abs(s.fr - v0.fr) > tol || Math.abs(s.tr - v0.tr) > tol))
+  if (mv) why.push(`view moved (${v0.fr}/${v0.tr} -> ${mv.fr}/${mv.tr} bars) at +${mv.at} ms`)
   if (target) { const left = (c.log || []).find((s) => s.sym && s.sym !== target); if (left) why.push(`flipped back to ${left.sym} at +${left.at} ms`) }
   const last = later[later.length - 1]
   const deep = Math.max(0, (last.rows || 0) - (base.rows || 0) - app)
@@ -915,7 +933,11 @@ export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${
 // while both run every stage; a skipped stage still splits them, sweep.mjs boxedRounds): design 5 took ceil(left / 2),
 // so a stage that began a second later on one side took one ticker fewer and every later round of that pair typed and clicked
 // DIFFERENT tickers on the two sides (c-d5w pairs 2 and 3: 13 and 15 typed tickers of each side unmatched).
-export const TURN_DESIGN = 6
+// DESIGN 7 (2026-12-27): everything of design 6, and a range press's first paint is the move of its VIEW (page-probe viewThere), no
+// longer a change of the store's row count under the old view; the views of a watch are read in their order (viewSteps). The range
+// rows' `ms` and every staged count of the all mix change meaning (Origin@60 was staged on 44 of 115 slow presses of master's own
+// design-6 rows with no second picture), so design 7 reads only its own A/A (`<device>/all@7`), never design 6's.
+export const TURN_DESIGN = 7
 /** (design 6) THE TYPED GAP's spacing: from the peer's stamp of a ticker to this side's typing of it (past 4 s no warm server was seen) */
 export const TYPED_GAP_MS = 8000
 const typedStamp = (dir, sym, slot) => join(dir, `typed-${String(sym).replace(/[^A-Za-z0-9._-]/g, '_')}-${slot}.json`)
@@ -1295,6 +1317,137 @@ export async function boxSelfCheck({ plan: planOf = boxPlan, windowOf = boxWindo
   return fails
 }
 
+// node lib.mjs --self-check: (design 7) THE RANGE PRESS'S FIRST PAINT and the order of a watch's views. Two halves:
+//   stagedViewSelfCheck: stagedOf on recorded traces (design 6's shape and design 7's);
+//   probeSelfCheck: the REAL page-probe.js in a simulated page (node:vm, a fake chart handle, frames and late frame callbacks under
+//   the test's control), its record read by stagedOf: what the sweep would write.
+export function stagedViewSelfCheck(staged = stagedOf) {
+  const fails = []
+  const R = (fr, tr, at, x = {}) => ({ at, sym: 'X', tf: '60', hk: '50000|1', ni: 49999, fr, tr, ...x })
+  const snap = (label, at, visN, from, to, x = {}) => ({ label, at, rows: 50000, visN, from, to, oldest: 1, ...x })
+  const flat = (from, to) => [snap('first', 20, 35, from, to), snap(300, 320, 35, from, to, { shift: [0, 0, 0] })]
+  const ORIGIN = [50033.77, -49965.23], EDGE = [63.6, 3.95]
+  const vm = (sg) => sg.staged.find((w) => w.startsWith('view moved')) || null
+  // (a) design 6's record of a pending Origin press (DG, c-d6w pair 1): a log read (the old view) OLDER than the late first read (the
+  // origin). Two views: still staged, but in their real order now (design 6 said "origin -> right edge"); design 7's probe never
+  // writes this record (its first paint is the origin itself, (b))
+  const a = staged({ first: R(...ORIGIN, undefined), log: [R(...EDGE, 294)], snaps: [snap('first', 583, 35, 10, 20), snap(60, 1044, 35, 10, 20, { shift: [0, 0, 0] })] })
+  if (vm(a) !== 'view moved (63.6/3.95 -> 50033.77/-49965.23 bars) at +583 ms') fails.push(`a late first read after an older log read: ${JSON.stringify(a.staged)}, wanted "view moved (63.6/3.95 -> 50033.77/-49965.23 bars) at +583 ms"`)
+  // (b) the ARTIFACT's shape as design 7 records it: rows arriving (hk, ni) before and after the late first read, the view never moving
+  const b = staged({ first: R(...ORIGIN, 583), log: [R(...ORIGIN, 120, { hk: '55995|1' }), R(...ORIGIN, 700, { hk: '55995|1', ni: 55994 })], snaps: flat(10, 20) })
+  if (b.staged.length) fails.push(`rows arriving under one view, read before and after a late first read: ${JSON.stringify(b.staged)}, wanted not staged`)
+  // (c) a view that REALLY reverses: at the origin, then back at the right edge after the first read
+  const c = staged({ first: R(...ORIGIN, 20), log: [R(...EDGE, 300)], snaps: flat(10, 20) })
+  if (vm(c) !== 'view moved (50033.77/-49965.23 -> 63.6/3.95 bars) at +300 ms') fails.push(`a reversal after the first read: ${JSON.stringify(c.staged)}`)
+  // (d) a fill under a stale view (DD, c-d6n pair 5: framed on the held first bar, the older rows fill the left half; no view move)
+  const d = staged({ first: R(5130.77, -5063.23, 13), log: [R(5130.77, -5063.23, 161, { hk: '7093|1' })], snaps: [snap('first', 13, 35, 100, 200), snap(300, 313, 69, 90, 200, { shift: [0, 34, 0] })] })
+  if (!d.staged.some((w) => w.startsWith('filled 35->69')) || vm(d)) fails.push(`a fill under the view: ${JSON.stringify(d.staged)}, wanted filled 35->69 and no view move`)
+  // (e) two views both read before a late first read: the move between them, in order
+  const e = staged({ first: R(300, 3.95, 340), log: [R(1900, 3.95, 150), R(300, 3.95, 250)], snaps: flat(10, 20) })
+  if (vm(e) !== 'view moved (1900/3.95 -> 300/3.95 bars) at +250 ms') fails.push(`two views before a late first read: ${JSON.stringify(e.staged)}`)
+  // (f) a design-6 record without a 'first' snapshot reads its log in log order against the first read, as before
+  const f = staged({ first: R(...ORIGIN, undefined), log: [R(...EDGE, 300)], snaps: [snap(60, 100, 35, 10, 20), snap(150, 400, 35, 10, 20, { shift: [0, 0, 0] })] })
+  if (!vm(f)) fails.push(`no first snapshot: ${JSON.stringify(f.staged)}, wanted the view move`)
+  return fails
+}
+
+/** a page for page-probe.js: one chart `a`, its state `st` ({sym, tf, rows, store, from, to, toTime}), frames and message tasks on a test clock */
+async function probePage(src) {
+  const vm = await import('node:vm')
+  const P = { clock: 1000, raf: [], msgs: [], timers: [], listeners: {} }
+  const ctx = {
+    console, __uctChartDebug: {},
+    performance: { now: () => P.clock, setResourceTimingBufferSize() {}, addEventListener() {}, clearResourceTimings() {}, getEntriesByType: () => [], timeOrigin: 0 },
+    requestAnimationFrame: (f) => P.raf.push(f),
+    MessageChannel: function MessageChannel() { const p1 = { onmessage: null, close() {} }; this.port1 = p1; this.port2 = { postMessage: () => P.msgs.push({ at: P.clock, f: () => p1.onmessage && p1.onmessage({}) }) } },
+    addEventListener: (t, f) => { (P.listeners[t] ||= []).push(f) },
+    setTimeout: (f, ms = 0) => P.timers.push({ at: P.clock + ms, f }),
+    document: { querySelector: () => null, visibilityState: 'visible' },
+    sessionStorage: { getItem: () => null, removeItem() {} },
+  }
+  ctx.window = ctx; ctx.top = ctx
+  vm.createContext(ctx); vm.runInContext(src, ctx)
+  P.api = ctx.__sweep
+  P.chart = (st) => {
+    const at = () => { const n = st.rows.length; return [Math.max(0, Math.ceil(st.from - 0.5)), Math.min(n - 1, Math.floor(st.to + 0.5))] }
+    ctx.__uctChartDebug.a = {
+      drawnSeries: () => (st.rows.length ? { sym: st.sym, tf: st.tf } : null), visibleRange: () => ({ from: st.from, to: st.to }),
+      newestIndex: () => (st.rows.length ? st.rows.length - 1 : null), historyKey: () => `${st.store}|${st.rows.length ? st.rows[0].time : 0}`,
+      visibleTimeRange: () => (st.toTime != null ? { to: st.toTime } : null), renderedTail: () => { const [lo, hi] = at(); return st.rows.slice(lo, hi + 1) },
+      history: () => ({ oldest: st.rows.length ? st.rows[0].time : null, count: st.rows.length }), newestBar: () => st.rows[st.rows.length - 1] || null }
+  }
+  // one frame: the due timers, then the frame callbacks; then the message tasks posted at least `late` ms ago (0: right after the frame)
+  P.frame = (late) => {
+    P.clock += 16.7
+    for (const t of P.timers.filter((x) => x.at <= P.clock)) { P.timers.splice(P.timers.indexOf(t), 1); t.f() }
+    const q = P.raf; P.raf = []; for (const f of q) f(P.clock)
+    const due = P.msgs.filter((m) => P.clock - m.at >= late); P.msgs = P.msgs.filter((m) => !due.includes(m)); for (const m of due) m.f()
+  }
+  return P
+}
+/** the bars of a chart: n rows ending at the same newest bar whatever n is (older rows join on the left; a bar's prices by its time) */
+const probeRows = (n, step = 3600, end = 1577880000) => Array.from({ length: n }, (_, i) => { const time = end - (n - 1 - i) * step, p = 100 + ((time / step) % 13); return { time, open: p, high: p + 1, low: p - 1, close: p + 0.5 } })
+
+/** one press through the real probe: before = the chart's state, steps = [{at (ms after the press), set(st)}], late = how late the probe's
+ *  after-frame task runs (ms). {ms, staged: [reasons], first, log} */
+async function probePress(src, { before, steps, late = 0, kind = 'range', viewMs = null, ms = 5600 }) {
+  const P = await probePage(src)
+  const st = { sym: 'X', tf: '60', ...before }
+  P.chart(st)
+  P.api.arm({ sym: 'X', kind, charts: [{ id: 'a', tf: st.tf }], view: kind === 'date' ? { kind: 'date', ms: viewMs } : { kind: 'range' }, observe: 900, hang: 4000 })
+  P.frame(0)
+  const t0 = P.clock
+  for (const f of P.listeners[kind === 'date' ? 'keydown' : 'click'] || []) f({ type: kind === 'date' ? 'keydown' : 'click', key: 'Enter', isTrusted: true, timeStamp: t0, target: null })
+  const todo = steps.map((s) => ({ ...s }))
+  while (P.clock - t0 < ms) { for (const s of todo) if (!s.done && P.clock - t0 >= s.at) { s.done = true; s.set(st) } P.frame(late) }
+  const raw = JSON.parse(await P.api.finished()), c = raw.charts[0]
+  return { status: raw.status, ms: c.ms, staged: c.ms == null ? null : stagedOf(c, { target: 'X' }).staged, first: c.first, log: c.log }
+}
+
+export async function probeSelfCheck({ probeSrc = null } = {}) {
+  const src = probeSrc ?? readFileSync(new URL('./page-probe.js', import.meta.url), 'utf8')
+  const fails = []
+  const vmv = (r) => (r.staged || []).find((w) => w.startsWith('view moved'))
+  const edge = (n, fr = 63.6, tr = 3.95) => ({ from: n - 1 - fr, to: n - 1 + tr })
+  const prepend = (st, k) => { st.rows = probeRows(st.rows.length + k); st.from += k; st.to += k }   // older rows in, the view on the same bars
+  const say = (name, r, want) => fails.push(`${name}: status ${r.status}, ms ${r.ms == null ? '-' : Math.round(r.ms)}, staged ${JSON.stringify(r.staged)}; wanted ${want}`)
+  // (A) THE ARTIFACT: an Origin press pending on a 60m pane; the store's rows (30 ms), then the chart's (120 ms), arrive under the OLD
+  // view; the view moves to the origin at 400 ms; the probe's after-frame task runs 500 ms late (the slow device). Design 7: ONE
+  // paint, at the move (ms ~400), not staged. (Design 6 painted it at 30 ms and staged it "view moved".)
+  const A = (late) => probePress(src, { late, before: { rows: probeRows(5000), store: 5000, ...edge(5000) }, steps: [
+    { at: 30, set: (st) => { st.store = 50000 } },
+    { at: 120, set: (st) => { prepend(st, 45000) } },
+    { at: 400, set: (st) => { st.from = -33.77; st.to = 33.77 } }] })
+  for (const late of [500, 0]) {
+    const r = await A(late)
+    if (r.status !== 'ok' || r.staged == null || r.staged.length || !(r.ms >= 383 && r.ms <= 420)) say(`an Origin press pending under the old view (after-frame ${late} ms late)`, r, 'one paint at the move (~400 ms), not staged')
+  }
+  // (B) a FILL UNDER A STALE VIEW: the origin framed on the 5,098 rows held (the left half blank), 1,995 older rows fill it at 300 ms
+  const B = await probePress(src, { before: { rows: probeRows(5098), store: 5098, ...edge(5098) }, steps: [
+    { at: 40, set: (st) => { st.from = -33.77; st.to = 33.77 } },
+    { at: 300, set: (st) => { st.store = 7093; prepend(st, 1995) } }] })
+  if (!(B.staged || []).some((w) => w.startsWith('filled 35->69')) || vmv(B)) say('rows filling the blank left half under the origin', B, 'staged "filled 35->69", no view move')
+  // (C) a BLANK LEFT EDGE (3M on a 5m pane framed past the 100 rows drawn; 300 older rows drawn 260 ms later)
+  const C = await probePress(src, { before: { tf: '5', rows: probeRows(100, 300), store: 100, ...edge(100, 62, 4) }, steps: [
+    { at: 40, set: (st) => { st.from = -200; st.to = 103 } },
+    { at: 300, set: (st) => { st.store = 400; st.rows = probeRows(400, 300); st.from += 300; st.to += 300 } }] })
+  if (!(C.staged || []).some((w) => w.startsWith('filled 100->300'))) say('a blank left edge filled', C, 'staged "filled 100->300"')
+  // (D) a view that REALLY reverses: 1Y at 40 ms, back to the old view at 300 ms; and (E) the same, the reversal after a late first read
+  const D = (late, back) => probePress(src, { late, before: { rows: probeRows(2000), store: 2000, ...edge(2000) }, steps: [
+    { at: 40, set: (st) => { Object.assign(st, edge(2000, 1763.6, 3.95)) } },
+    { at: back, set: (st) => { Object.assign(st, edge(2000)) } }] })
+  const d1 = await D(0, 300), d2 = await D(200, 600)
+  if (!vmv(d1) || !/^view moved \(1763\.6\/3\.95 -> 63\.6\/3\.95 bars\)/.test(vmv(d1))) say('1Y then back to the old view', d1, 'staged "view moved (1763.6/3.95 -> 63.6/3.95 bars)"')
+  if (!vmv(d2)) say('1Y then back after a late first read', d2, 'staged "view moved"')
+  // (F) a DATE JUMP whose window replaces the series at the same distance from its newest bar (fr / tr unchanged, the rows changed,
+  // the right edge at the date): it paints when the window is drawn (the row count stays a date jump's sign, design 6 and 7)
+  const day = Date.UTC(2020, 0, 15)
+  const F = await probePress(src, { kind: 'date', viewMs: day, before: { rows: probeRows(2000), store: 2000, ...edge(2000), toTime: 1577880000 }, steps: [
+    { at: 150, set: (st) => { st.rows = probeRows(1800, 3600, day / 1000); st.store = 1800; Object.assign(st, edge(1800)); st.toTime = day / 1000 } }] })
+  if (F.status !== 'ok' || !(F.ms >= 133 && F.ms <= 170)) say('a date window drawn at the same distance from its newest bar', F, 'painted at ~150 ms')
+  return fails
+}
+
 // node lib.mjs --self-check: the candle comparison's regular-hours window can be wrong both ways (2026-12-25)
 export function halfDaySelfCheck(compare = compareBars) {
   const fails = []
@@ -1322,8 +1475,8 @@ if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('/switch-rig
   const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os')
   const tmpDir = mkdtempSync(join(tmpdir(), 'rig-box-'))
   let fails
-  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...await typedGapSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck(), ...packWaitSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
+  try { fails = [...halfDaySelfCheck(), ...await boxSelfCheck({ tmpDir }), ...await turnSelfCheck({ tmpDir }), ...await typedGapSelfCheck({ tmpDir }), ...planSelfCheck(), ...bootRowsSelfCheck(), ...packWaitSelfCheck(), ...stagedViewSelfCheck(), ...await probeSelfCheck()] } finally { rmSync(tmpDir, { recursive: true, force: true }) }
   for (const f of fails) console.log('self-check FAILED:', f)
-  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the typed gap (design 6): the second side waits out 8 s from the first side stamp, a peer long ahead costs nothing, a tie goes to slot 1, a stopped side stops; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport; the pack wait: a jitter wait never reopened before the longest jitter, any other stall after 3 minutes, the device facts named')
+  console.log(fails.length ? `${fails.length} failure(s)` : 'lib self-check: a half day drawn to 13:00 matches its post-market server, a stalled one is behind by 12, a full day closes at 16:00 both ways; the time box: its windows and refusals, two sides ready 7 minutes apart on one epoch, a gone or absent peer; the quiet date turn: first by turns, each jump after the other side settled, a truthful stamp, lost and back, gone / departed / stopped / skipped peers, steps per window; the typed gap (design 6): the second side waits out 8 s from the first side stamp, a peer long ahead costs nothing, a tie goes to slot 1, a stopped side stops; the range plan (design 5): one plan in the order of its source, one per (seed, pair), a block a round, keyed by (round, step); the boot check: the c-d5s board clear, a real cover caught, rows clipped to the viewport; the pack wait: a jitter wait never reopened before the longest jitter, any other stall after 3 minutes, the device facts named; the range press (design 7, the real page-probe in a simulated page): an Origin press pending under the old view paints once at its move, not staged, a fill under the origin, a blank left edge filled and a view that reverses are staged, a date window drawn at the same distance from its newest bar paints; a watch\'s views in the order they were read')
   process.exit(fails.length ? 1 : 0)
 }

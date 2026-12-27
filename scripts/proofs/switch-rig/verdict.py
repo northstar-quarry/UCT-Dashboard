@@ -137,6 +137,13 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          TYPED_CLOSE_S apart, typed is UNRESOLVED (MORE, never an ARM). Design 6 reads only its own A/A (`<device>/all@6`).
          An --aa of design 6 prints the gap too, with each side's typed p50 of the rows that waited against the rest, and when
          the gap did not hold its WHOLE noise entry is REFUSED (exit 2, --write-noise writes nothing): the pair's sync failed.
+  THE RANGE PRESS'S FIRST PAINT (design 7, 2026-12-27): the move of its view (page-probe viewThere), never the store's rows arriving
+         under the old view (design 6 timed an Origin press pending on a 60m pane there and scored the real move STAGED: Origin@60
+         44 of 115 slow, 25 of 189 normal on master's own design-6 rows, one view change for the member); a watch's views are read
+         in their order (lib.mjs viewSteps). The range rows' times and every staged count of the all mix are not design 6's, so
+         DESIGN 7 IS NEVER AN ARM WITHOUT ITS OWN A/A (`<device>/all@7`): with none on file the A/B is MORE ("needs its A/A"),
+         and design 6's noise is never read for it (load_noise keys by design). reclassify.mjs reads design-6 rows the design-7
+         way, offline, and changes no verdict.
   ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
@@ -177,7 +184,9 @@ FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
 #: the rig design of each mix (pair.py MIX_DESIGN, held to this by the self-check): THE RIG DESIGN above
-DESIGN = {"core": 2, "all": 6}
+DESIGN = {"core": 2, "all": 7}
+#: (design >= 7) THE RANGE PRESS'S FIRST PAINT: from this design an A/B of the all mix is never an ARM without an A/A of its own design
+OWN_AA_FROM = 7
 #: (design >= 6) THE TYPED GAP (lib.mjs typedGap, DESIGN 6): a matched typed step (one ticker typed, scored, on both sides of a pair)
 #: whose two switches are under TYPED_CLOSE_S apart was timed with the peer's request warming the server for the side that typed it
 #: second (design 5: second over first median ln -0.41 / -0.69 / -0.21 under 1 / 1-2 / 2-4 s on normal, nothing past 4 s). Past
@@ -2029,6 +2038,10 @@ def run_ab(pairs, device, noise, min_pairs):
         lines += ["", typed_gap_line(tg, design)]
     if design >= 6 and tg_why:
         unresolved.append(tg_why)
+    if design >= OWN_AA_FROM and mix == "all" and not noise:   # (design 7) fails closed: never another design's noise, never the pairs' own
+        unresolved.append(f"rig design {design} needs its own A/A before an ARM: no {noise_key(device, mix, design)} in noise.json (a range press's first paint "
+                          f"and the staged counts changed meaning at design {OWN_AA_FROM}; design {design - 1}'s noise is never read for it)")
+        lines += ["", f"RIG DESIGN {design}: NO A/A OF THIS DESIGN ON FILE ({noise_key(device, mix, design)}): never an ARM (the noise of another design is never read)"]
     tw = tripwires(good, noise, design, ext, asked)   # (the date turns' tripwires, one budget)
     unresolved.extend(tw["unresolved"])
     lines += tw["lines"]
@@ -3055,6 +3068,21 @@ def extra_self_check() -> int:
         _c, L, o = run_ab(pairs, "slow", noise, 4)
         if o["verdict"] not in want or not check(o, L):
             fails.append(f"{name}: {o['verdict']} ({o.get('why')}; typed gap {o.get('typedGap')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
+    # DESIGN 7: THE RANGE PRESS'S FIRST PAINT. Never an ARM without an A/A of design 7: design 6's noise is never read for it, and the
+    # pairs' own spread does not stand in for it (MORE, named); with its own A/A it grades as design 6 did
+    n_all7 = noise_of(mk(0.0, k=10, u=U1, edit=turns6(aa_settle=True, design=7)))
+    own7 = lambda o: any(u.startswith("rig design 7 needs its own A/A") for u in o["unresolved"])  # noqa: E731
+    if n_all7.get("design") != 7:
+        fails.append(f"an A/A of design 7 kept design {n_all7.get('design')}")
+    for name, pairs, noise, want, check in (
+            ("design 7, its own A/A on file: ARM", mk(edit=turns6(design=7)), n_all7, ("ARM",), lambda o, L: o["design"] == 7 and o["noiseFrom"] == "aa" and not own7(o)),
+            ("design 7 handed design 6's A/A: never read, MORE (needs its own)", mk(edit=turns6(design=7)), n_all6, ("MORE",),
+             lambda o, L: o["noiseFrom"] == "pairs" and own7(o) and any(x.startswith("RIG DESIGN 7: NO A/A") for x in L)),
+            ("design 7, no A/A on file: MORE (needs its own)", mk(edit=turns6(design=7)), None, ("MORE",), lambda o, L: own7(o)),
+            ("design 6, no A/A on file: its own spread, as before (no design-7 gate)", mk(edit=turns6()), None, ("ARM", "MORE", "NO-ARM"), lambda o, L: not own7(o))):
+        _c, L, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want or not check(o, L):
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}; noise from {o.get('noiseFrom')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
     # noise.json per rig design: an entry is read by an A/B of its own design alone, its key AND its field; a folder of two designs
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "noise.json")
@@ -3066,6 +3094,10 @@ def extra_self_check() -> int:
         if not one or one["sd"][("date", "p50")] != 47.8 or not two or two["sd"][("date", "p50")] != 9.0 or unfielded is not None \
                 or len({noise_key("slow", "all"), noise_key("slow", "all", 2), noise_key("slow", "core")}) != 3 or noise_key("slow", "core") != "slow":
             fails.append(f"noise.json is not read per rig design: design 1 {one and one['sd']}, design 2 {two and two['sd']}, an @2 entry without its field {unfielded}")
+        with open(f, "w", encoding="utf-8") as fh:   # (design 7) a book holding design 6 only: nothing for design 7
+            json.dump({"device": {noise_key("slow", "all", 6): {"sd": {"date|p50": 9.0}, "pairs": 8, "mix": "all", "design": 6}}}, fh)
+        if load_noise(f, "slow", "all", 7) is not None or not load_noise(f, "slow", "all", 6):
+            fails.append("noise.json: design 7 must read nothing from a book holding design 6 alone")
     if design_of(mk(k=2)) != 1 or design_of(mk(k=2, edit=turns())) != 2 or design_of(mk(k=2) + mk(k=2, edit=turns())) is not None:
         fails.append("design_of: one design per run, none = 1, two designs refused")
     for f in fails:
