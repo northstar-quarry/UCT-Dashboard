@@ -33,6 +33,7 @@ export const FALLBACK_GROUP = {
   starter_near_20d_high_volume: 'breakouts',
   starter_near_buy_point: 'breakouts',
   starter_through_buy_point: 'breakouts',
+  starter_growth_near_buy_point: 'breakouts',
   starter_setup_cup_with_handle: 'bases',
   starter_setup_flat_base: 'bases',
   starter_setup_double_bottom: 'bases',
@@ -43,6 +44,9 @@ export const FALLBACK_GROUP = {
   starter_setup_buyable_gap_up: 'breakouts',
   starter_setup_green_line_breakout: 'breakouts',
   starter_setup_ema_crossback: 'breakouts',
+  starter_earnings_leaders: 'earnings',
+  starter_earnings_accelerating: 'earnings',
+  starter_turned_profitable: 'earnings',
   starter_earnings_momentum: 'earnings',
   starter_value_quality: 'quality',
 }

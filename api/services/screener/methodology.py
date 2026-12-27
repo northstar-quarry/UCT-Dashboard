@@ -1839,6 +1839,8 @@ def _beats_methods() -> list:
             f"on or before the build's session count, newest fiscal quarter first. Never a vendor call.")
     behind = ("Blank while the copy is behind: its own next report date has passed (on or before the session) with "
               "no result for it in the copy yet; and when UCT holds no copy.")
+    basis = ("EPS as analysts follow it (GAAP against GAAP where the two quarters are on different bases); not the GAAP "
+             "EPS columns, which are read from SEC filings. ")
     band = (f"a surprise above {ec.IN_LINE_PCT:g}% (or, for a consensus under 5 cents, above "
             f"{ec.IN_LINE_ABS:g} dollars) is a beat, within that band either way is in line")
     window = (f"FILED in the {bif.INSIDER_DAYS} calendar days ending on the build's session, from INS CLUSTER's "
@@ -1898,6 +1900,46 @@ def _beats_methods() -> list:
                  "match the consensus), against the consensus for that quarter. " + copy),
          "caveat": ("Blank for the many companies that give no quarterly EPS range, when the newswire's print did not "
                     "prove itself against the record, or the consensus is under 5 cents. " + behind + " " + _BLANK)},
+        {"column": "eps_yoy_last", "label": "EPS Growth, Last Report",
+         "one_line": "The newest report's EPS against the same quarter a year before, in percent.",
+         "scale": "percent (25 = 25% above the year-ago EPS)",
+         "how": "(actual - year-ago actual) / year-ago actual for the newest reported quarter, to two decimals. " + basis + copy,
+         "caveat": "Blank when the year-ago quarter was a loss or zero, or this one is a loss: a growth rate off a loss is not a number (Turned Profitable says when a loss became a profit). " + behind + " " + _BLANK},
+        {"column": "eps_yoy_prior", "label": "EPS Growth, Report Before Last",
+         "one_line": "The same growth one report earlier, in percent.",
+         "scale": "percent",
+         "how": "As the last report's, for the fiscal quarter right before it. " + basis + copy,
+         "caveat": "Blank when that quarter is missing or has no growth figure. " + behind + " " + _BLANK},
+        {"column": "eps_yoy_low_3", "label": "EPS Growth, Weakest of Last 3 Reports",
+         "one_line": "The lowest EPS growth among the last three reports: at 25 or more, each of them grew 25% or more.",
+         "scale": "percent",
+         "how": "The smallest of the three newest reports' growth figures. " + basis + copy,
+         "caveat": "Blank unless all three have a growth figure and are consecutive fiscal quarters. " + behind + " " + _BLANK},
+        {"column": "eps_accel_reports", "label": "EPS Growth Rising (reports in a row)",
+         "one_line": "How many reports in a row EPS growth was higher than the report before.",
+         "scale": "a count of reports",
+         "how": "Counted from the newest report back while growth rose against the report before it; 0 when the newest did not. " + basis + copy,
+         "caveat": "The count stops at the first quarter that is missing or has no growth figure. Blank when the newest two cannot be compared. " + behind + " " + _BLANK},
+        {"column": "sales_yoy_last", "label": "Sales Growth, Last Report",
+         "one_line": "The newest report's revenue against the same quarter a year before, in percent.",
+         "scale": "percent",
+         "how": "(actual - year-ago actual) / year-ago actual on revenue, to two decimals. " + basis + copy,
+         "caveat": "Blank when the copy holds no revenue for either quarter. " + behind + " " + _BLANK},
+        {"column": "sales_yoy_low_3", "label": "Sales Growth, Weakest of Last 3 Reports",
+         "one_line": "The lowest revenue growth among the last three reports, in percent.",
+         "scale": "percent",
+         "how": "As the EPS column, on revenue. " + basis + copy,
+         "caveat": "Blank unless all three have a growth figure and are consecutive fiscal quarters. " + behind + " " + _BLANK},
+        {"column": "sales_accel_reports", "label": "Sales Growth Rising (reports in a row)",
+         "one_line": "How many reports in a row revenue growth was higher than the report before.",
+         "scale": "a count of reports",
+         "how": "As the EPS column, on revenue. " + basis + copy,
+         "caveat": "Blank when the newest two cannot be compared. " + behind + " " + _BLANK},
+        {"column": "turned_profit_last", "label": "Turned Profitable, Last Report",
+         "one_line": "Whether the newest report is a profit where the same quarter a year before was a loss.",
+         "scale": "1 yes, 0 no",
+         "how": "The newest reported quarter's EPS is above zero and the year-ago quarter's was below it. " + basis + copy,
+         "caveat": "Blank when there is no year-ago quarter to compare, or the two are on different bases. " + behind + " " + _BLANK},
         {"column": "insider_buys_30d", "label": f"Insider Buy Filings, Last {bif.INSIDER_DAYS} Days",
          "one_line": f"How many Form 4 filings reported an open-market purchase in the last {bif.INSIDER_DAYS} days.",
          "scale": "a count of filings",

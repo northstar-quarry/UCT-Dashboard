@@ -42,6 +42,7 @@ import { PAGE_HOME, POOL_KEYS, normalSpec, readNamed, rememberNamed } from './sc
 import useFocusSelection from './useFocusSelection'
 import useWatchlistTarget from './useWatchlistTarget'
 import { whyItsHere, whyColumns } from './whyItsHere'
+import { rowFact, factColumns } from './rowFact'
 import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
 import usePinnedScreens from './usePinnedScreens'
@@ -141,7 +142,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...factColumns(rowFact(s.filters)), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
   const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
   const partKey = part ? JSON.stringify(part) : ''
   // Rows already loaded do not hold a column asked for now, so the list is read again from its first page. So it is
@@ -732,7 +733,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const sortKey = s.sort?.key
   // Structures the rows on screen were screened for: read from the ANSWERED filters, so a
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
-  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), near: !!shown.filters?.base_pivot_dist_pct }),
+  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), fact: rowFact(shown.filters) }),
     [shown.filters, meta])
   const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || COLUMN_DEFS[k]?.label || k
   const sortArrow = s.sort?.dir === 'asc' ? '↑' : '↓'

@@ -76,7 +76,7 @@ def test_the_agent_lists_the_two_rs_exit_fields_and_not_the_three_member_only_ag
     # (`beats_insiders_funds.COLUMNS`) are member controls kept out of the Agent's list the same
     # way: the budget sat 77 bytes under the line on 2026-11-13 and has no room for eleven more
     # fields; the recorded requests did not move.
-    vv, bif = set(volume_volatility.COLUMNS), set(beats_insiders_funds.COLUMNS)
+    vv, bif = set(volume_volatility.COLUMNS), set(beats_insiders_funds.COLUMNS) - set(beats_insiders_funds.GROWTH_COLUMNS)
     # Pin moved 2026-11-23 (held-store columns): the ten `store_columns.COLUMNS` and the short interest change
     # (`short_columns.CHANGE_COLUMN`) are member controls kept out of the Agent's list the same way; the
     # recorded requests did not move.
@@ -87,6 +87,8 @@ def test_the_agent_lists_the_two_rs_exit_fields_and_not_the_three_member_only_ag
     held.update(row_columns.CATEGORY)
     # 2026-12-27: the distance from the base's buy point, UCT's own base detector, kept out the same way.
     held["base_pivot_dist_pct"] = "pattern"
+    # 2026-12-27: the eight reported growth columns, in their own family, kept out the same way.
+    held.update(dict.fromkeys(beats_insiders_funds.GROWTH_COLUMNS, "earnings_growth"))
     assert omitted == ({"rs_quick_break_bars_ago", "rs_quicksand_bars_ago", "rs_dead_break_bars_ago"}
                        | set(filters.RS_SCREENS_KEYS) | trends | vv | bif | set(held))
     full = [s["fields"] for s in sections if isinstance(s.get("fields"), str) and ":" in s["fields"]]

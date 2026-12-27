@@ -21,6 +21,19 @@ build), and an absent key leaves the row's column NULL: never a guessed 0.
                            holds. None when the newest quarter has no comparable consensus.
       Both are None while the copy is behind: its own next report date has passed (on or before the session) with no
       result for it in the copy. The copy is refreshed by the panel prewarm and by a member's view.
+  THE GROWTH EIGHT (2026-12-27, `growth_fields`, the same one pass): each reported quarter against the same quarter a
+      year before, on the basis analysts follow (the copy's own `eps_yoy_pct` / `rev_yoy_pct`), so a company that files
+      no quarterly EPS with the SEC, files it by share class, or has a gap in its filings still has a figure. They are
+      NOT `fund_trends`' columns, which are GAAP EPS from SEC filings, point in time.
+        eps_yoy_last, eps_yoy_prior   the newest report's EPS growth and the one before it, percent. A year-ago loss
+                           gives none: a growth rate off a loss is not a number, and the copy's figure for two losses
+                           says how much the loss shrank, which is never read as growth.
+        eps_yoy_low_3      the lowest of the last three reports' growth: "at least X% in each of the last three". None
+                           unless all three carry one and are consecutive fiscal quarters.
+        eps_accel_reports  how many reports in a row growth rose against the report before; 0 when the newest did not.
+        sales_yoy_last, sales_yoy_low_3, sales_accel_reports   the same on revenue.
+        turned_profit_last 1 when the newest report's EPS is a profit against a year-ago loss, else 0; None with no
+                           year-ago quarter to compare.
   insider_buys_30d, insider_buy_value_30d   `read_insider_fields`: INS CLUSTER's store of SEC Form 4 open-market
       purchases (`insider_clusters_sec.held_purchases`: transaction code P, acquired; purchases only, no sales).
         insider_buys_30d       Form 4 filings with at least one open-market purchase, FILED in the 30 calendar days
@@ -54,13 +67,16 @@ from datetime import date, timedelta
 from typing import Optional
 
 #: snapshot columns, in the order the view shows them
+GROWTH_COLUMNS = ("eps_yoy_last", "eps_yoy_prior", "eps_yoy_low_3", "eps_accel_reports",
+                  "sales_yoy_last", "sales_yoy_low_3", "sales_accel_reports", "turned_profit_last")
 EARNINGS_COLUMNS = ("eps_surprise_last", "eps_beat_streak", "sales_surprise_last", "sales_beat_streak",
-                    "eps_growth_next_q", "sales_growth_next_q", "guide_eps_vs_est")
+                    "eps_growth_next_q", "sales_growth_next_q", "guide_eps_vs_est") + GROWTH_COLUMNS
 INSIDER_COLUMNS = ("insider_buys_30d", "insider_buy_value_30d")
 FUND_COLUMNS = ("fund_net_adds",)
 COLUMNS = EARNINGS_COLUMNS + INSIDER_COLUMNS + FUND_COLUMNS
 #: the whole-number columns (the other two are REAL)
-INT_COLUMNS = ("eps_beat_streak", "insider_buys_30d", "fund_net_adds", "sales_beat_streak")
+INT_COLUMNS = ("eps_beat_streak", "insider_buys_30d", "fund_net_adds", "sales_beat_streak",
+               "eps_accel_reports", "sales_accel_reports", "turned_profit_last")
 #: the insider window, calendar days ending on the session (the column's name)
 INSIDER_DAYS = 30
 #: the store day states that mean "its index was read"
@@ -151,7 +167,44 @@ def stock_earnings(payload: dict, session: str, last: Optional[dict] = None) -> 
     if rows[0][EC.REV_STATE] != "none":
         out["sales_beat_streak"] = _streak(dated, rows, EC.REV_STATE, EI)
     out.update(next_quarter(payload, dated[0][0], EI))
+    out.update(growth_fields(dated, EI))
     return out, "ok"
+
+
+def _growth(q: dict, kind: str) -> Optional[float]:
+    """One quarter's growth on the year before, in percent. The copy also gives a percent for two losses (how much the
+    loss shrank or grew, said in its note); that is not growth, so it is none here."""
+    v = _finite(q.get(f"{kind}_yoy_pct"))
+    return None if v is None or str(q.get(f"{kind}_yoy_note") or "").startswith("loss_") else round(v, 2)
+
+
+def growth_fields(dated: list, EI) -> dict:
+    """The growth eight off the reported quarters, newest first. A quarter missing from the run ends it."""
+    run = [dated[0]]
+    for cur in dated[1:]:
+        if cur[0] != EI._prev_fiscal(*run[-1][0]):
+            break
+        run.append(cur)
+    out: dict = {}
+    for kind, name in (("eps", "eps"), ("rev", "sales")):
+        g = [_growth(q, kind) for _k, _d, q in run]
+        if g[0] is not None:
+            out[f"{name}_yoy_last"] = g[0]
+        if len(g) > 1 and g[1] is not None and name == "eps":
+            out["eps_yoy_prior"] = g[1]
+        if len(g) > 2 and None not in g[:3]:
+            out[f"{name}_yoy_low_3"] = min(g[:3])
+        if len(g) > 1 and None not in g[:2]:
+            n = 0
+            while n + 1 < len(g) and None not in g[n:n + 2] and g[n] > g[n + 1]:
+                n += 1
+            out[f"{name}_accel_reports"] = n
+    newest = dated[0][2]
+    if newest.get("eps_yoy_note") == "turned_profitable":
+        out["turned_profit_last"] = 1
+    elif newest.get("eps_yoy_pct") is not None or newest.get("eps_yoy_note") == "turned_negative":
+        out["turned_profit_last"] = 0
+    return out
 
 
 def _streak(dated, rows, state, EI) -> int:

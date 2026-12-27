@@ -1132,13 +1132,13 @@ FILTERS = dict([
     # request under a fixed context budget) is unchanged.
     _agent_omit(_open_range("rev_accel_q", "Revenue Growth Acceleration (quarters)",
                             "fundamental_trends", "rev_accel_q")),
-    _agent_omit(_open_range("eps_streak_25", "EPS Growth 25%+ Streak (quarters)",
+    _agent_omit(_open_range("eps_streak_25", "GAAP EPS Growth 25%+ Streak (quarters)",
                             "fundamental_trends", "eps_streak_25")),
-    _agent_omit(_open_range("eps_growth_min_2q", "EPS Growth, Weakest of Last 2 Quarters",
+    _agent_omit(_open_range("eps_growth_min_2q", "GAAP EPS Growth, Weakest of Last 2 Quarters",
                             "fundamental_trends", "eps_growth_min_2q", unit="%")),
-    _agent_omit(_open_range("eps_growth_min_3q", "EPS Growth, Weakest of Last 3 Quarters",
+    _agent_omit(_open_range("eps_growth_min_3q", "GAAP EPS Growth, Weakest of Last 3 Quarters",
                             "fundamental_trends", "eps_growth_min_3q", unit="%")),
-    _agent_omit(_open_range("eps_growth_min_4q", "EPS Growth, Weakest of Last 4 Quarters",
+    _agent_omit(_open_range("eps_growth_min_4q", "GAAP EPS Growth, Weakest of Last 4 Quarters",
                             "fundamental_trends", "eps_growth_min_4q", unit="%")),
     _agent_omit(_open_range("net_margin_chg_1y", "Net Margin Change vs Year Ago",
                             "fundamental_trends", "net_margin_chg_1y", unit="pts")),
@@ -1189,6 +1189,23 @@ FILTERS = dict([
                             "beats_insiders_funds", "sales_growth_next_q", unit="%")),
     _agent_omit(_open_range("guide_eps_vs_est", "Company EPS Guidance vs Consensus",
                             "beats_insiders_funds", "guide_eps_vs_est", unit="%")),
+    # ── reported growth (2026-12-27): every reported quarter against the year before, as analysts count it, from the
+    # same held earnings results. NOT `fund_trends`' columns above, which are GAAP EPS from SEC filings and say so. ──
+    _agent_omit(_open_range("eps_yoy_last", "EPS Growth, Last Report", "earnings_growth", "eps_yoy_last", unit="%")),
+    _agent_omit(_open_range("eps_yoy_prior", "EPS Growth, Report Before Last",
+                            "earnings_growth", "eps_yoy_prior", unit="%")),
+    _agent_omit(_open_range("eps_yoy_low_3", "EPS Growth, Weakest of Last 3 Reports",
+                            "earnings_growth", "eps_yoy_low_3", unit="%")),
+    _agent_omit(_open_range("eps_accel_reports", "EPS Growth Rising (reports in a row)",
+                            "earnings_growth", "eps_accel_reports")),
+    _agent_omit(_open_range("sales_yoy_last", "Sales Growth, Last Report",
+                            "earnings_growth", "sales_yoy_last", unit="%")),
+    _agent_omit(_open_range("sales_yoy_low_3", "Sales Growth, Weakest of Last 3 Reports",
+                            "earnings_growth", "sales_yoy_low_3", unit="%")),
+    _agent_omit(_open_range("sales_accel_reports", "Sales Growth Rising (reports in a row)",
+                            "earnings_growth", "sales_accel_reports")),
+    _agent_omit(_bool("turned_profit_last", "Turned Profitable, Last Report",
+                      "earnings_growth", "turned_profit_last")),
     _agent_omit(_open_range("insider_buys_30d", "Insider Buy Filings, Last 30 Days",
                             "beats_insiders_funds", "insider_buys_30d")),
     _agent_omit(_open_range("insider_buy_value_30d", "Insider Buy Value, Last 30 Days",
@@ -1550,6 +1567,11 @@ VIEWS = {
         # OSCR's IV rank and percentile (2026-11-23), beside the realized volatility
         "iv_rank", "iv_percentile",
         "vol_ratio", "ad_net_25", "pocket_pivots_20", "days_since_pocket_pivot", "corr_rel_last"]},
+    # EARNINGS GROWTH (2026-12-27): the reported quarters' growth, beside the RS rank and what is expected next.
+    "earnings_growth": {"label": "Earnings Growth", "columns": [
+        "ticker", "company", "price", "chg_pct_1d", "rs_rank", "eps_yoy_last", "eps_yoy_prior", "eps_yoy_low_3",
+        "eps_accel_reports", "sales_yoy_last", "sales_yoy_low_3", "sales_accel_reports", "turned_profit_last",
+        "eps_surprise_last", "eps_growth_next_q", "next_earnings_date"]},
     # BEATS, INSIDERS & FUNDS (2026-11-23): every column of the family, beside the next report
     # date and the last report's move the Screener already carries.
     "beats_insiders_funds": {"label": "Beats, Insiders & Funds", "columns": [
@@ -1608,6 +1630,7 @@ CATEGORIES = [
     # store-derived columns of that unit (`volume_volatility`, `beats_insiders_funds`).
     # Appended for the same reason `flow` was; neither label is a word another category uses.
     {"key": "volume_volatility", "label": "Volume & Volatility"},
+    {"key": "earnings_growth", "label": "Earnings Growth"},
     {"key": "beats_insiders_funds", "label": "Beats, Insiders & Funds"},
     # Factors & capture (2026-11-24): FCTX's loadings and STAT's capture (`row_columns`), how a stock
     # moves with the market and the style funds; no existing family is about that, and the label is

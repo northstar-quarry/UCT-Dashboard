@@ -72,14 +72,14 @@
 .cTickerGrow { flex: 1 1 auto; min-width: 0; font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetup { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetupText { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cols .cSetup { color: var(--scr-faint); }
-/* A screen about the buy point (setupLine.js buyPointWords): how far the price is from it stands at the cell's end, whole,
-   and the base says its name in the fewest words. In a narrow list the distance is what stays. */
+.cols .cSetup, .cols .cNear { color: var(--scr-faint); font-size: inherit; }
+/* What the screen is about (rowFact.js: the distance from the buy point, the growth) stands at the cell's end, whole,
+   and the base says its name in the fewest words. In a narrow list the fact is what stays. */
 .cNear { flex: none; margin-left: auto; padding-right: 8px; color: var(--scr-text); font-size: calc(12px * var(--scr-size, 1)); font-variant-numeric: tabular-nums; }
 .rLine[data-near] .cSetupText:is([data-short], [data-tight]) > span { display: none; }
 .rLine[data-near] .cSetupText[data-short]::after { content: attr(data-short); }
 .rLine[data-near] .cSetupText[data-tight]::after { content: attr(data-tight); }
-@container screener-results (max-width: 520px) { .rLine[data-near] .cSetupText { display: none; } .cNear { margin-left: 0; padding-right: 0; } }
+@container screener-results (max-width: 520px) { .rLine[data-near] .cSetupText { display: none; } .cNear { margin-left: 0; padding-right: 0; } .cols .cNear { order: -1; } }
 .cSpark { flex: none; width: 50px; display: inline-flex; align-items: center; justify-content: flex-end; }
 .cRs { flex: none; width: calc(28px * var(--scr-size, 1)); text-align: right; font-weight: 600; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
 .rsTop { color: var(--scr-bright); font-weight: 700; }
@@ -120,7 +120,7 @@
 @container screener-results (max-width: 400px) {
   .rLine .cSetup { display: none; }
   .rLine .cTicker { flex: 1 1 auto; }
-  /* on a screen about the buy point the distance stays, in the mini chart's place */
+  /* the fact stays, in the mini chart's place */
   .rLine[data-near] .cSetup { display: inline-flex; }
   .rLine[data-near] .cTicker { flex: none; }
   .rLine[data-near] .cSpark { display: none; }

@@ -1919,7 +1919,7 @@
   },
   {
    "key": "eps_streak_25",
-   "label": "EPS Growth 25%+ Streak (quarters)",
+   "label": "GAAP EPS Growth 25%+ Streak (quarters)",
    "type": "range",
    "unit": null,
    "category": "fundamental_trends",
@@ -1927,7 +1927,7 @@
   },
   {
    "key": "eps_growth_min_2q",
-   "label": "EPS Growth, Weakest of Last 2 Quarters",
+   "label": "GAAP EPS Growth, Weakest of Last 2 Quarters",
    "type": "range",
    "unit": "%",
    "category": "fundamental_trends",
@@ -1935,7 +1935,7 @@
   },
   {
    "key": "eps_growth_min_3q",
-   "label": "EPS Growth, Weakest of Last 3 Quarters",
+   "label": "GAAP EPS Growth, Weakest of Last 3 Quarters",
    "type": "range",
    "unit": "%",
    "category": "fundamental_trends",
@@ -1943,7 +1943,7 @@
   },
   {
    "key": "eps_growth_min_4q",
-   "label": "EPS Growth, Weakest of Last 4 Quarters",
+   "label": "GAAP EPS Growth, Weakest of Last 4 Quarters",
    "type": "range",
    "unit": "%",
    "category": "fundamental_trends",
@@ -2075,6 +2075,70 @@
    "type": "range",
    "unit": "%",
    "category": "beats_insiders_funds",
+   "agent_omit": true
+  },
+  {
+   "key": "eps_yoy_last",
+   "label": "EPS Growth, Last Report",
+   "type": "range",
+   "unit": "%",
+   "category": "earnings_growth",
+   "agent_omit": true
+  },
+  {
+   "key": "eps_yoy_prior",
+   "label": "EPS Growth, Report Before Last",
+   "type": "range",
+   "unit": "%",
+   "category": "earnings_growth",
+   "agent_omit": true
+  },
+  {
+   "key": "eps_yoy_low_3",
+   "label": "EPS Growth, Weakest of Last 3 Reports",
+   "type": "range",
+   "unit": "%",
+   "category": "earnings_growth",
+   "agent_omit": true
+  },
+  {
+   "key": "eps_accel_reports",
+   "label": "EPS Growth Rising (reports in a row)",
+   "type": "range",
+   "unit": null,
+   "category": "earnings_growth",
+   "agent_omit": true
+  },
+  {
+   "key": "sales_yoy_last",
+   "label": "Sales Growth, Last Report",
+   "type": "range",
+   "unit": "%",
+   "category": "earnings_growth",
+   "agent_omit": true
+  },
+  {
+   "key": "sales_yoy_low_3",
+   "label": "Sales Growth, Weakest of Last 3 Reports",
+   "type": "range",
+   "unit": "%",
+   "category": "earnings_growth",
+   "agent_omit": true
+  },
+  {
+   "key": "sales_accel_reports",
+   "label": "Sales Growth Rising (reports in a row)",
+   "type": "range",
+   "unit": null,
+   "category": "earnings_growth",
+   "agent_omit": true
+  },
+  {
+   "key": "turned_profit_last",
+   "label": "Turned Profitable, Last Report",
+   "type": "bool",
+   "unit": null,
+   "category": "earnings_growth",
    "agent_omit": true
   },
   {

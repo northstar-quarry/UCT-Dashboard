@@ -513,6 +513,32 @@ def setup_starters():
         for key, name, group, what in BASE_SETUPS]
 
 
+def _growth_screen(sid, name, group, description, rules, rs_min):
+    s = _setup(sid, name, group, f"{description}, {_SETUP_COPY}", rules, rs_min)
+    s["spec"]["view"] = "earnings_growth"
+    return s
+
+
+def earnings_starters():
+    # Reported growth (2026-12-27), as analysts count it: the four ways a trader asks for it.
+    return [
+        _growth_screen("starter_growth_near_buy_point", "Growth leaders near a buy point", "Breakouts & entries",
+                       "Stocks with EPS up 25%+, sales up 20%+, within 5% below a buy point, RS 80+",
+                       [{"key": "eps_yoy_last", "op": "gte", "min": 25}, {"key": "sales_yoy_last", "op": "gte", "min": 20},
+                        {"key": "base_pivot_dist_pct", "op": "between", "min": -5, "max": 0}], 80),
+        _growth_screen("starter_earnings_leaders", "Earnings leaders", "Earnings",
+                       "Stocks with EPS up 25%+ in each of the last 3 reports, sales up 20%+, RS 80+",
+                       [{"key": "eps_yoy_low_3", "op": "gte", "min": 25}, {"key": "sales_yoy_last", "op": "gte", "min": 20}], 80),
+        _growth_screen("starter_earnings_accelerating", "Accelerating earnings", "Earnings",
+                       "Stocks with EPS growth rising 2+ reports in a row to 25%+, sales up 10%+, RS 70+",
+                       [{"key": "eps_accel_reports", "op": "gte", "min": 2}, {"key": "eps_yoy_last", "op": "gte", "min": 25},
+                        {"key": "sales_yoy_last", "op": "gte", "min": 10}], 70),
+        _growth_screen("starter_turned_profitable", "Turned profitable", "Earnings",
+                       "Stocks in profit last report after a loss the year before, sales up 20%+, RS 70+",
+                       [{"key": "turned_profit_last", "op": "eq", "value": 1}, {"key": "sales_yoy_last", "op": "gte", "min": 20}], 70),
+    ]
+
+
 #: Every starter screen is STOCKS ONLY (owner decision 3, 2026-10-14): the
 #: momentum starters were topped by QQQ, SPY and closed-end funds. Expressed
 #: exactly as the Type filter's own EXCLUDE control emits it
@@ -1090,4 +1116,5 @@ def _starter_defs(rs_screens_on=None):
         core = [rs_screens.retire(s) for s in core]
     # The two buy point screens lead their group: they are the ones to open first.
     first, setups = setup_starters()[:2], setup_starters()[2:]
-    return first + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()
+    growth, *earnings = earnings_starters()
+    return first + [growth] + earnings + core + setups + rs + (pattern_starters() if pattern_presets_enabled() else []) + archive_starters()

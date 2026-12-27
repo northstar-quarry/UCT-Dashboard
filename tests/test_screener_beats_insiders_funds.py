@@ -374,10 +374,11 @@ def test_each_column_is_a_bare_member_control_in_its_own_family_with_a_seat_in_i
     from api.services.screener import filters, snapshot_db
     assert {"key": "beats_insiders_funds", "label": "Beats, Insiders & Funds"} in filters.CATEGORIES
     family = {k for k, f in filters.FILTERS.items() if f["category"] == "beats_insiders_funds"}
-    assert family == set(BIF.COLUMNS)
+    ours = [c for c in BIF.COLUMNS if c not in BIF.GROWTH_COLUMNS]     # those have their own family (test_screener_earnings_growth)
+    assert family == set(ours)
     view = filters.VIEWS["beats_insiders_funds"]["columns"]
     catalog = {f["key"]: f for f in filters.field_catalog()}
-    for c in BIF.COLUMNS:
+    for c in ours:
         f = filters.FILTERS[c]
         assert f["column"] == c and f["type"] == "range" and f["allow_custom"] is True
         assert [p["label"] for p in f["presets"]] == ["Any"] and f["presets_deferred"] is True
