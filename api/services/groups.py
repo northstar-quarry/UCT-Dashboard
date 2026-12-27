@@ -843,6 +843,10 @@ def resolve_peers(sym: str, n: int, prefer_licensed: bool = False) -> dict:
     prefer_licensed (the Terminal's PEER asks for it; /charts and the profile
     cards do not): the held Massive related-companies list is read FIRST, and
     everything below is the unchanged fallback for a stock with none held."""
+    from api.services import crypto_facts
+    coin = crypto_facts.peers(sym, n)
+    if coin is not None:
+        return coin
     seed_hy = normalize_sym(sym)
     if prefer_licensed:
         licensed = _licensed_peers_payload(seed_hy, n)

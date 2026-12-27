@@ -13,7 +13,9 @@
 // under `<colorKey>:pos` / `<colorKey>:neg` in header.colors, defaulting to green / red.
 
 import { formatCompact } from '../../lib/presentation/presentationPrimitives'
-import { RVOL_TOOLTIP, formatRvol, rvolForSymbol } from '../../lib/volumeCurve'
+import { RVOL_TOOLTIP, coinRvol, formatRvol, rvolForSymbol } from '../../lib/volumeCurve'
+import { priceDecimalsFor } from '../../lib/priceDecimals'
+import { isPairShaped, quoteDollarVolume } from '../../lib/pairShape'
 
 // `short` is the abbreviated label shown when the pane narrows enough that the
 // info row would collide with the timeframe bar (see headerFit.js). Values are
@@ -123,6 +125,7 @@ export function resolveHeaderField(key, ctx) {
   const q = quote || {}
   const m = meta || {}
   const p = q.price
+  const digits = isPairShaped(sym) ? priceDecimalsFor(p) : 2        // a coin worth a fraction of a cent is not "0.00"
   switch (key) {
     case 'name': return { value: name || m.name || fund?.name || null }
     // Funds/indexes/breadth have no meaningful market cap → dash (like Next Earnings).
@@ -131,13 +134,13 @@ export function resolveHeaderField(key, ctx) {
     case 'sector': return { value: fund?.sector || null }
     case 'industry': return { value: fund?.industry || null }
     case 'theme': return { value: theme || null }
-    case 'price': return { value: num(p) ? p.toFixed(2) : null }
+    case 'price': return { value: num(p) ? p.toFixed(digits) : null }
     case 'chg': return { value: pct(q.change_pct), color: signColor(q.change_pct), sign: signOf(q.change_pct) }
     case 'vol': return { value: fmtVol(q.volume) }
-    case 'dolvol': return { value: (num(p) && num(q.volume)) ? fmtDolVol(p * q.volume) : null }
+    case 'dolvol': return { value: fmtDolVol(quoteDollarVolume(q, sym)) }
     case 'dchg': {
       const d = num(q.change) ? q.change : ((num(p) && num(q.prev_close)) ? p - q.prev_close : null)
-      return { value: num(d) ? `${d >= 0 ? '+' : ''}${d.toFixed(2)}` : null, color: signColor(d), sign: signOf(d) }
+      return { value: num(d) ? `${d >= 0 ? '+' : ''}${d.toFixed(digits)}` : null, color: signColor(d), sign: signOf(d) }
     }
     case 'fromopen': {
       const o = q.day_open
@@ -166,7 +169,9 @@ export function resolveHeaderField(key, ctx) {
     // over a FULL-day average reads ~0.8x at 10:00 for a 3x name, so the raw ratio is not
     // shown in its place.
     case 'rvol': {
-      const r = rvolForSymbol(volCurve, sym, q.volume, m.avg_vol_30d, now || new Date())
+      const at = now || new Date()
+      const r = isPairShaped(sym) ? coinRvol(q.volume, m.usual_volume_by_hour, at)
+        : rvolForSymbol(volCurve, sym, q.volume, m.avg_vol_30d, at)
       return { value: formatRvol(r) }
     }
     case 'ipoDate': return { value: fmtIpo(m.ipo_date) }

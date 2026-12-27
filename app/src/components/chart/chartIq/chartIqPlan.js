@@ -221,10 +221,14 @@ export function viewOf(areas) {
   return areas && areas.view === 'focus' ? 'focus' : 'full'
 }
 
-/** Price text, the engine's px(): 2 decimals at $1 and over, 4 under $1. */
+/** Price text, the engine's px(): 2 decimals at $1 and over, 4 under $1. A coin's (2026-12-26): four figures under a dime
+ *  (0.000003612), and four decimals under $10, where the engine sends a price with that many (a stock's comes with two). */
 export function px(p) {
   const n = Number(p)
   if (!Number.isFinite(n)) return ''
+  const a = Math.abs(n)
+  if (a > 0 && a < 0.1) return n.toFixed(Math.min(12, 3 - Math.floor(Math.log10(a)))).replace(/(\.\d{4}\d*?)0+$/, '$1')
+  if (a >= 1 && a < 10 && n !== Number(n.toFixed(2)) && n === Number(n.toFixed(4))) return n.toFixed(4)
   return Math.abs(n) < 1 ? n.toFixed(4) : n.toFixed(2)
 }
 

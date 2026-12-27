@@ -217,9 +217,10 @@ def template(S, rs_rating: Optional[int] = None) -> dict:
     s50, s200 = S.s50[k], S.s200[k]
     s150 = C.sma(S.c, 150)[k] if S.n >= 150 else None
     s200p = S.s200[k - RISING_BARS] if k >= RISING_BARS else None
-    year = S.n >= YEAR
-    lo52 = min(S.l[k - YEAR + 1:k + 1]) if year else None
-    hi52 = max(S.h[k - YEAR + 1:k + 1]) if year else None
+    n52 = C.year_len()
+    year = S.n >= n52
+    lo52 = min(S.l[k - n52 + 1:k + 1]) if year else None
+    hi52 = max(S.h[k - n52 + 1:k + 1]) if year else None
 
     def both(x, a, b):
         return None if a is None or b is None or x is None else bool(x > a and x > b)
@@ -352,7 +353,7 @@ def tightness(S, bars: int = TIGHT_BARS) -> Optional[dict]:
     cur = _range_pct(S, k - n + 1, k)
     if cur is None:
         return None
-    look = min(YEAR, k - n + 1)
+    look = min(C.year_len(), k - n + 1)
     ref = []
     for j in range(k - look, k):                    # windows ending before today, none holding a gap day
         a = j - n + 1
@@ -368,9 +369,9 @@ def tightness(S, bars: int = TIGHT_BARS) -> Optional[dict]:
 
 
 def _span_words(sessions: int) -> str:
-    if sessions >= YEAR - 5:
+    if sessions >= C.year_len() - 5:
         return "1y"
-    return "%d mo" % max(1, int(round(sessions / 21.0)))
+    return "%d mo" % max(1, int(round(sessions * 12.0 / C.year_len())))
 
 
 def tight_text(t: Optional[dict]) -> str:
@@ -401,7 +402,7 @@ def ants(S) -> Optional[dict]:
 
 def history(S, broken: bool = False) -> Optional[dict]:
     """{sessions, first} when the chart has under a year of bars and no data break cut it (an IPO / a short history)."""
-    if broken or S.n >= SHORT_HISTORY:
+    if broken or S.n >= C.year_len():
         return None
     return {"sessions": S.n, "first": S.t(0)}
 

@@ -433,6 +433,14 @@ describe('spec §8 — an alert names its INSTANCE', () => {
     expect(H.valueCalls.at(-1)).toMatchObject({ sym: 'AAPL', indicator: 'vwap' })
   })
 
+  it('a coin worth less than a cent keeps its digits, in the box and in the list', async () => {
+    H.currentValue = 0.0000036123
+    H.catalog = { catalog: VWAP_NO_DEFAULT, isLoading: false, error: null }
+    render(<IndicatorAlertPopover sym="PEPEUSD" onClose={() => {}} />)
+    const box = await screen.findByLabelText('Threshold')
+    await waitFor(() => expect(box.value).toBe('0.000003612'))          // it read 0 before
+  })
+
   it('⛔ does NOT overwrite a declared default — RSI stays 70, not "RSI right now"', async () => {
     H.currentValue = 43.2
     H.catalog = { catalog: RSI_WITH_INPUTS, isLoading: false, error: null }
