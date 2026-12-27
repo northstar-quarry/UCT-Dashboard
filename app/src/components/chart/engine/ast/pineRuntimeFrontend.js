@@ -11060,11 +11060,16 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return at > 0 && h[at + 1] && /^(label|line|box|table|polyline|linefill)\.new$/.test(String(h[at + 1].value)) && h[at - 1].kind === 'ident'
       && !String(h[at - 1].value).includes('.') && !(st.sub || []).length ? String(h[at - 1].value) : null
   }
+  /** (2026-12-27) `[o, c] = request.security(ticker.heikinashi(syminfo.tickerid), …)`: the ticker written in a request is whose bars it asks for */
+  const asksOf = (h, x) => {
+    const i = h.indexOf(x)
+    return String(x.value).startsWith('ticker.') && isPunct(h[i - 1], '(') && !!h[i - 2] && ['request.security', 'security'].includes(String(h[i - 2].value))
+  }
   /** One statement as the region runs it, `null` where it cannot be run there. */
   const sliceStatement = (st, nested) => {
     const h = st.header || []
     if (h.some((x) => x.kind === 'ident' && (x.value === 'varip' || (x.value !== 'security' && LEGACY_REQUEST_CALLS.has(String(x.value)))
-      || PRESENTATION_CALLS.has(String(x.value)) || OUTPUT_CALLS.has(String(x.value)) || SLICE_DRAWS.test(String(x.value))))) {
+      || PRESENTATION_CALLS.has(String(x.value)) || OUTPUT_CALLS.has(String(x.value)) || (SLICE_DRAWS.test(String(x.value)) && !asksOf(h, x))))) {
       return noSlice(`a line that builds it draws, asks for other bars or keeps a \`varip\`${lineOf(st)}`)
     }
     if (nested === 'loop' && looksBack(h)) return noSlice(`a line that builds it looks back inside a loop${lineOf(st)}`)
@@ -12168,6 +12173,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const own = list ? true : hostTarget ? hostTarget.own !== null && hostTarget.other === null && !hostTarget.chartType
         : (() => { try { return !tfReachesSlot(argOf(positional[0]), scope) && targetReader.ownSymbolNameOf(argOf(positional[0])) !== null } catch { return false } })()
       if (own && !list && askedPeriod === nestedIn) return requestValueIr(argOf(positional[2]), scope)
+      // ⭐⭐ (2026-12-27) the Heikin-Ashi of the bars this one stands on: `ta.ema(hc, 9)` asked of the week, `hc` a request of `ticker.heikinashi` at
+      // `timeframe.period`, is the average of the week's own (`hist-check-938` q12-q17)
+      if (!list && askedPeriod === nestedIn && regionOwn && hostTarget && hostTarget.own !== null && hostTarget.other === null && hostTarget.chartType === 'heikinashi'
+        && hostTarget.gapsOn !== true && ofPricesAlone(argOf(positional[2]), scope)) {
+        const ha = heikinAshiOfRegion(node.tok)
+        const inHa = new Scope(scope)
+        for (const k of ['open', 'high', 'low', 'close']) inHa.declare(`ha ${k}`, ha[k])
+        const said = (n) => (n.type === 'name' ? { ...n, name: `ha ${n.name}` } : n.type === 'binary' ? { ...n, left: said(n.left), right: said(n.right) }
+          : n.type === 'collection' ? { ...n, elements: n.elements.map(said) } : n)
+        return requestValueIr(said(argOf(positional[2])), inHa)
+      }
       if (!own || !regionOwn || (hostTarget && hostTarget.gapsOn === true)) {
         const err = new RuntimeRefusal('runtime:request', `a request inside the value of another is read where both ask for this chart's own symbol, without gaps, and ${
           !regionOwn ? 'the one around it does not' : !own ? 'this one does not' : 'this one asks for gaps'}`, at)
@@ -15209,9 +15225,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  And of a week or a month (`hist-check-574` A11-A17): the regular hours hold every one, from its Monday or the first of the month on, holiday or not. ⚰️ The
    *  requested week was asked for the hour it opened, and no week was ever in the session. ⛔ Any other window there is refused by name. */
   const insideAst = (node, scope) => {
-    // ⭐ (2026-12-27) every day, week or month a request answers with is the last bar of its session (`hist-check-917` w and d, 3,328 bars)
+    // ⭐ (2026-12-27) every day, week or month a request answers with is the last bar of its session (`hist-check-917` w and d, 3,328 bars), and the
+    // first (`hist-check-938` s1-s4)
     if (inRequestValue && regionInside === null && (regionTf === 'D' || regionTf === 'W' || regionTf === 'M') && node && node.type === 'name'
-      && (node.name === 'session.islastbar' || node.name === 'session.islastbar_regular') && scope.lookup(node.name) === null && !env.has(node.name)) return { type: 'number', value: 1, tok: { ...node.tok, kind: 'ident', value: 'true' } }
+      && /^session\.is(first|last)bar(_regular)?$/.test(node.name) && scope.lookup(node.name) === null && !env.has(node.name)) return { type: 'number', value: 1, tok: { ...node.tok, kind: 'ident', value: 'true' } }
     const long = regionInside === null && inRequestValue && (regionTf === 'W' || regionTf === 'M')
     if ((regionInside === null && !long) || !node || (node.type !== 'binary' && typeof node.name !== 'string') || scope.lookup(node.name) !== null || env.has(node.name)) return null
     const tok = node.tok
@@ -15352,7 +15369,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  counted on the exchange's calendar as the chart's own days are (`hist-check-937`: twenty changes and five openings, SPY's days and weeks beside
    *  RDDT's weeks and months). ⛔ A symbol of another zone keeps its refusal: its Monday opens on New York's Sunday. */
   const requestedPeriod = (node, scope) => {
-    if (atObjectDoor || !inRequestValue || regionInside !== null || !['D', 'W', 'M'].includes(regionTf) || !node || node.type !== 'call'
+    if (atObjectDoor || !inRequestValue || (regionInside === null && !['D', 'W', 'M'].includes(regionTf)) || !node || node.type !== 'call'
       || (node.name !== 'time' && node.name !== 'timeframe.change') || isUserFn(node.name) || (node.args || []).length !== 1) return null
     const a = node.args[0]
     if (a.name && a.name !== 'timeframe') return null
@@ -15363,6 +15380,38 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const opened = (n) => textCall('time/periods', [lowerExpr(n, scope), str(code), num(0), num(0)])
     const time = { type: 'name', name: 'time', tok: node.tok }
     return node.name === 'time' ? opened(time) : binary('!=', opened(time), opened({ type: 'offset', arg: time, n: 1, tok: node.tok }))
+  }
+  /** A value of the four prices and numbers alone: what a chart of another kind changes is all in it, and nothing reads a bar unseen. */
+  const ofPricesAlone = (n, scope) => {
+    if (!n || typeof n !== 'object') return false
+    if (n.type === 'collection') return Array.isArray(n.elements) && n.elements.every((x) => ofPricesAlone(x, scope))
+    if (n.type === 'number') return true
+    if (n.type === 'binary') return ofPricesAlone(n.left, scope) && ofPricesAlone(n.right, scope)
+    return n.type === 'name' && ['open', 'high', 'low', 'close'].includes(n.name) && scope.lookup(n.name) === null && !env.has(n.name)
+  }
+  /** The four Heikin-Ashi prices of each bar of the region being built, worked out once a bar at its top. */
+  let regionHa = null
+  const heikinAshiOfRegion = (tok) => {
+    const place = regionAt
+    if (regionHa && regionHa.place === place) return regionHa
+    const nm = (name) => ({ type: 'name', name, tok })
+    const two = (op, left, right) => ({ type: 'binary', op, tok, left, right })
+    const half = (a, b) => two('/', two('+', a, b), { type: 'number', value: 2, tok })
+    const call = (name, ...args) => ({ type: 'call', name, tok, args: args.map((value) => ({ name: null, value })) })
+    return atBody(() => {
+      const made = { place }
+      const s = new Scope(null)
+      const n = regionHoistSeq++
+      const keep = (name, persistent) => { made[name] = newSlot(`heikin-ashi ${name} r${n}`, persistent); s.declare(`ha ${name}`, made[name]); return made[name] }
+      const [o, c] = [keep('open', true), keep('close', true)]
+      const first = lowerExpr({ type: 'ternary', tok, test: call('na', nm('ha open')), yes: half(nm('open'), nm('close')), no: half(nm('ha open'), nm('ha close')) }, s)
+      hoistSink.push(declare(o, num(NaN)), declare(c, num(NaN)), assign(o, first),
+        assign(c, lowerExpr(two('/', two('+', two('+', nm('open'), nm('high')), two('+', nm('low'), nm('close'))), { type: 'number', value: 4, tok }), s)))
+      const top = (a, op) => { const m = { type: 'ternary', tok, test: two(op, nm('ha open'), nm('ha close')), yes: nm('ha open'), no: nm('ha close') }; return { type: 'ternary', tok, test: two(op, nm(a), m), yes: nm(a), no: m } }
+      for (const [name, op] of [['high', '>'], ['low', '<']]) hoistSink.push(declare(keep(name, false), lowerExpr(top(name, op), s)))
+      regionHa = made
+      return made
+    }, place)
   }
   let regionCounts = false
   let regionNests = false
@@ -15814,7 +15863,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const zero = { type: 'number', value: 0, tok }
           return lowerExpr(call('timestamp', { type: 'string', value: 'UTC', tok }, call('year', at), call('month', at), call('dayofmonth', at), zero, zero), scope)
         }
-        if (inRequestValue && PRICE.has(node.name)) return series(node.name)
+        // (⚰️ LIVE FAULT, 2026-12-27: `f(float close) => ta.sma(close, 3)` asked of the week with `volume` averaged the prices: the script's own name was
+        //  never looked for)
+        if (inRequestValue && PRICE.has(node.name) && (atObjectDoor || (scope.lookup(node.name) === null && !env.has(node.name)))) return series(node.name)
         // ⭐⭐ ENGINE 135 — `bar_index` in a request is the number of the REQUESTED bar (`hist-check-38` `i1`: RDDT's first week
         // is 0). It counts from the symbol's first bar, so the supply asks that this chart reaches the listing (`fromListing`)
         // and only the chart's own symbol is held whole.
@@ -16591,7 +16642,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // has no column of another symbol's bars — and building one would be
         // computing the wrong series and calling it the right one.
         if (inRequestValue && node.arg && node.arg.type === 'name'
-            && PRICE.has(node.arg.name)) {
+            && PRICE.has(node.arg.name) && (atObjectDoor || (scope.lookup(node.arg.name) === null && !env.has(node.arg.name)))) {
           // ⛔ THE OFFSET IS READ WITH THE FILE'S OWN HELPER, `foldOffset(node.n)`.
           // A first version guessed at `node.index`/`node.back` — fields the
           // parser does not have — and the refusal that came back was a

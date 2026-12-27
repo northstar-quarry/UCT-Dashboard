@@ -6,8 +6,8 @@
       "id": "RP1",
       "mutant": "only weeks and months count a longer period, days do not",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "!['D', 'W', 'M'].includes(regionTf) || !node || node.type !== 'call'\n",
-      "to": "!['W', 'M'].includes(regionTf) || !node || node.type !== 'call'\n",
+      "from": "(regionInside === null && !['D', 'W', 'M'].includes(regionTf)) || !node",
+      "to": "(regionInside === null && !['W', 'M'].includes(regionTf)) || !node",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedPeriods.test.js",
       "expectRed": "opens on the bar"
     },
