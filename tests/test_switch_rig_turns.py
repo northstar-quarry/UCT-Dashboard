@@ -1057,10 +1057,36 @@ def _typed_pair(n, design, gaps):
     ([1.0] + [10.0] * 19, False),            # 1 of 20 = 5%: not past TYPED_CLOSE_MAX
     ([1.0, 3.9] + [10.0] * 18, True),        # 2 of 20 = 10%
     ([4.0] * 20, False),                     # at TYPED_CLOSE_S: not close
+    ([-10.0] * 20, False),                   # (review F4) the candidate 10 s BEFORE base: |gap|, not cand - base
+    ([1.0] + [10.0] * 14, False),            # (review F5) 1 close of 15 (7%): under TYPED_CLOSE_MIN, a race
+    ([1.0, 1.0] + [10.0] * 13, True),        # 2 of 15
 ])
 def test_the_typed_gap_reading_counts_the_close_matched_steps(gaps, fires):
     rd, why = V.typed_gap_reading([_typed_pair(1, 6, gaps)])
-    assert rd["matched"] == 20 and (why is not None) == fires, (rd, why)
+    assert rd["matched"] == len(gaps) and rd["matchedShare"] == 1.0 and (why is not None) == fires, (rd, why)
+
+
+def test_the_typed_gap_prints_the_matched_share_so_a_re_split_shows():
+    p = _typed_pair(1, 6, [10.0] * 10)
+    p["cand"] = p["cand"][:5] + [{**r, "sym": "X" + r["sym"]} for r in p["cand"][5:]]   # half the candidate's tickers are others
+    rd, _why = V.typed_gap_reading([p])
+    assert rd["matched"] == 5 and rd["typedRows"] == 20 and rd["matchedShare"] == 0.5
+    assert "matched typed / typed rows 50% (10 of 20)" in V.typed_gap_line(rd, 6)
+
+
+def test_an_aa_whose_typed_gap_failed_refuses_its_noise_and_reads_the_waits():
+    """(review F1, F2) run_aa reads THE TYPED GAP at design 6: failed = NOISE-REFUSED (exit 2) and main writes nothing"""
+    src = (RIG / "verdict.py").read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert 'and out.get("noise") and not out.get("noiseRefused"):' in src, "--write-noise never writes a refused entry"
+    i = src.index("def run_aa(")
+    aa = src[i:src.index("\ndef tolerance_table(", i)]
+    assert "typed_gap_reading(good)" in aa and "return (2 if refused else 0), lines, out" in aa
+    p = _typed_pair(1, 6, [10.0] * 4)
+    for j, r in enumerate(p["base"]):
+        r["typedGap"] = {"waitedMs": 7000 if j < 2 else 0}
+        r["ms"] = 400 if j < 2 else 300
+    w = V.typed_wait_cells([p])
+    assert w["base"] == (2, 400, 2, 300) and w["cand"] == (0, None, 4, 300)
 
 
 def test_the_typed_gap_is_a_gate_from_design_six_and_printed_at_five():

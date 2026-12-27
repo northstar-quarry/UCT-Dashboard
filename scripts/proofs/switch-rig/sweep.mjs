@@ -1083,9 +1083,11 @@ async function main() {
 // ── (--timebox) the boards by the clock: rounds of BOX_SEC s from one epoch (both sides of a pair hold it, --sync), each surface
 // its window of each round. A stage takes about as many tickers as its window can use (BOX_TICKER_SEC: the fastest seen, a
 // range-board ticker every ~10 s, a /charts switch every ~2.4 s) and gives back the rest; its walk stops at its window's end.
-// (design 6) Counted on the WINDOW's length (to the run's end at most), never the time left when the stage began: both sides take
-// the same tickers every round (design 5 took ceil(left / 2), and a stage begun a second later on one side took one fewer, so every
-// later round of the pair drove different tickers on its two sides).
+// (design 6) Counted on the WINDOW's length (to the run's end at most), never the time left when the stage began: two sides that
+// both run the stage take the same tickers (design 5 took ceil(left / 2), and a stage begun a second later on one side took one
+// fewer, so every later round of the pair drove different tickers on its two sides). Not a guarantee of one sequence: a side that
+// skips a stage (under BOX_MIN_WINDOW_MS left, or 3 failures) reads another part of the queue from then on, the follower's
+// unused tickers go back to the queue's tail, and its clicks draw rnd() out of step. verdict.py prints the matched typed share.
 const BOX_TICKER_SEC = { charts: 2, range: 6 }, BOX_MIN_WINDOW_MS = 45000
 async function boxedRounds() {
   holding = true   // (the wait for the other side is a wait for its packs: the hard stop gives it --main-wait)

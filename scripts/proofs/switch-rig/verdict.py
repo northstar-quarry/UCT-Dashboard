@@ -126,9 +126,12 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          whose two switches were under TYPED_CLOSE_S apart was timed with the other build's request warming the server for the
          side that typed it second (design 5: the second typist painted faster within 4 s of the first, median ln -0.41 / -0.69 /
          -0.21 under 1 / 1-2 / 2-4 s on normal, -0.21 / -0.16 / -0.05 on slow; nothing past 4 s), and which side was second was
-         whichever ran behind, not the slot. Design 6 spaces them in the rig (lib.mjs typedGap: 8 s from the peer's stamp) and both
-         sides take one /charts ticker sequence every round; past TYPED_CLOSE_MAX of the matched typed steps still under
+         whichever ran behind, not the slot. Design 6 spaces them in the rig (lib.mjs typedGap: 8 s from the peer's stamp) and the
+         /charts stage takes its tickers by its window's length (the same tickers on both sides while both run every stage; the
+         matched typed / typed rows share is printed beside the gap); past TYPED_CLOSE_MAX (and at least TYPED_CLOSE_MIN) of the matched typed steps still under
          TYPED_CLOSE_S apart, typed is UNRESOLVED (MORE, never an ARM). Design 6 reads only its own A/A (`<device>/all@6`).
+         An --aa of design 6 prints the gap too, with each side's typed p50 of the rows that waited against the rest, and when
+         the gap did not hold its WHOLE noise entry is REFUSED (exit 2, --write-noise writes nothing): the pair's sync failed.
   ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
@@ -175,6 +178,10 @@ DESIGN = {"core": 2, "all": 6}
 #: TYPED_CLOSE_MAX of a run's matched typed steps so close, typed is UNRESOLVED (never an ARM). Design 5 printed: c-d5w 44%, c-d5n 66%
 TYPED_CLOSE_S = 4.0
 TYPED_CLOSE_MAX = 0.05
+#: (review F5) and at least this many close steps: one close step of a few matched ones is a race, not the gap failing
+TYPED_CLOSE_MIN = 2
+#: (design >= 6, review F2) an --aa readout: a typed row whose gap waited more than this (ms) sat idle before its switch
+TYPED_WAITED_MS = 500
 #: (design >= 2) the share of a side's date jumps that may be ALONE (no turn with the other side) before its dates are not graded
 TURN_ALONE_MAX = 0.25
 #: THE TRIPWIRES' ONE BUDGET (design >= 2, round 4): the chance a same-build A/B comes out MORE from any of them, at most ALPHA_TOTAL,
@@ -1746,10 +1753,24 @@ def run_aa(pairs, device, minutes):
         lines += [f"DATE POSITION (design 5; d_p per pair: {' '.join('%+.4f' % v for v in ds)}): mean {x['mean']:+.4f} log (the same build's second-jump penalty), "
                   f"sd {x['sd']:.4f}, over {x['n']} pairs: an A/B is MORE when its mean moves off it (two-sided {ALPHA['order']})"]
     lines += turn_lines(good)
-    out = {"verdict": "NOISE", "valid": len(good), "pairsNeeded": kmax,
+    # (design >= 6, review F1) THE TYPED GAP in the A/A too: a run whose gap did not hold measured a cross-warmed typed spread, and that
+    # would be every later A/B's typed tolerance. The WHOLE entry is refused (not typed alone): a gap that failed means the pair's sync
+    # did not work as designed, so nothing else of the run is the design's noise either
+    tg, tg_why = typed_gap_reading(good) if design_of(good) and design_of(good) >= 5 else (None, None)
+    if tg and tg["matched"]:
+        lines += ["", typed_gap_line(tg, design_of(good))]
+    refused = tg_why if design_of(good) and design_of(good) >= 6 else None
+    if design_of(good) and design_of(good) >= 6:   # (review F2) does the follower's idle before its switch move its typed time
+        wc = typed_wait_cells(good)
+        lines += ["THE TYPED GAP's waits (per side, typed p50 of the rows that waited more than "
+                  f"{TYPED_WAITED_MS} ms before their switch, against the rest): " + "; ".join(
+                      f"{s} waited n {w[0]} p50 {f0(w[1])} ms, not n {w[2]} p50 {f0(w[3])} ms" for s, w in wc.items())]
+    if refused:
+        lines += ["", f"NOISE REFUSED (not written by --write-noise): {refused}"]
+    out = {"verdict": "NOISE-REFUSED" if refused else "NOISE", "valid": len(good), "pairsNeeded": kmax, "noiseRefused": refused, "typedGap": tg,
            "noise": {"pairs": len(good), "minutes": minutes, "mix": mix, "design": design_of(pairs) or 1, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, **({"paired": paired} if paired else {}), "slot2MinusSlot1": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
            "load": load_facts(pairs)}
-    return 0, lines, out
+    return (2 if refused else 0), lines, out
 
 
 def tolerance_table(good, ext, other, noise, k, mix, design):
@@ -1816,24 +1837,45 @@ def typed_close(p):
         return out
     B, C = first("base"), first("cand")
     keys = [k for k in C if k in B]
-    return sum(1 for k in keys if abs(C[k]["switchAt"] - B[k]["switchAt"]) < TYPED_CLOSE_S), len(keys)
+    return sum(1 for k in keys if abs(C[k]["switchAt"] - B[k]["switchAt"]) < TYPED_CLOSE_S), len(keys), len(B) + len(C)
 
 
 def typed_gap_reading(pairs):
     """(design >= 5) THE TYPED GAP over the pairs: ({close, matched, share, cells}, why or None). The why (a gate at design >= 6):
     more than TYPED_CLOSE_MAX of the matched typed steps typed under TYPED_CLOSE_S apart on the two sides"""
-    close = matched = 0
+    close = matched = rows = 0
     cells = []
     for p in pairs:
-        c, n = typed_close(p)
-        close, matched = close + c, matched + n
+        c, n, t = typed_close(p)
+        close, matched, rows = close + c, matched + n, rows + t
         cells.append(f"{p['n']} {c}/{n}")
     share = close / matched if matched else 0.0
-    rd = {"close": close, "matched": matched, "share": round(share, 4), "cells": cells}
-    why = (f"typed: {close} of {matched} matched typed steps ({100 * share:.0f}%, more than {100 * TYPED_CLOSE_MAX:.0f}%) were typed under "
+    # (review F3) the share of the typed rows that are matched (2 rows a matched step): a re-split of the two sides' sequences shows here
+    rd = {"close": close, "matched": matched, "share": round(share, 4), "cells": cells, "typedRows": rows, "matchedShare": round(2 * matched / rows, 4) if rows else None}
+    why = (f"typed: {close} of {matched} matched typed steps ({100 * share:.0f}%, more than {100 * TYPED_CLOSE_MAX:.0f}% and at least {TYPED_CLOSE_MIN}) were typed under "
            f"{TYPED_CLOSE_S:.0f} s apart on the two sides (pair close/matched: {'; '.join(cells)}): the side typing second met the server warmed "
-           "by the other build's request (THE TYPED GAP did not hold)") if matched and share > TYPED_CLOSE_MAX else None
+           "by the other build's request (THE TYPED GAP did not hold)") if matched and close >= TYPED_CLOSE_MIN and share > TYPED_CLOSE_MAX else None
     return rd, why
+
+
+def typed_gap_line(tg, design):
+    """the printed line of THE TYPED GAP (A/B and A/A)"""
+    ms = "-" if tg.get("matchedShare") is None else f"{100 * tg['matchedShare']:.0f}%"
+    return (f"THE TYPED GAP (design {design}: {'a gate' if design >= 6 else 'printed, not a gate (design 6 spaces them)'}): {tg['close']} of {tg['matched']} matched typed "
+            f"steps typed under {TYPED_CLOSE_S:.0f} s apart on the two sides ({100 * tg['share']:.0f}%; from design 6 at most {100 * TYPED_CLOSE_MAX:.0f}% or fewer than "
+            f"{TYPED_CLOSE_MIN}); matched typed / typed rows {ms} ({2 * tg['matched']} of {tg['typedRows']}); pair close/matched: {'; '.join(tg['cells'])}")
+
+
+def typed_wait_cells(pairs):
+    """(design >= 6, review F2) per side, typed p50 of the rows whose gap waited more than TYPED_WAITED_MS against the rest:
+    {side: (n waited, p50 waited, n not, p50 not)}. Only the follower ever idles before its switch: this says whether it pays"""
+    out = {}
+    for s in SIDES:
+        rows = [r for p in pairs for r in p[s] if r.get("trigger") == "typed" and scored(r)]
+        w = [r["ms"] for r in rows if ((r.get("typedGap") or {}).get("waitedMs") or 0) > TYPED_WAITED_MS]
+        n = [r["ms"] for r in rows if ((r.get("typedGap") or {}).get("waitedMs") or 0) <= TYPED_WAITED_MS]
+        out[s] = (len(w), pct(w, 50) if w else None, len(n), pct(n, 50) if n else None)
+    return out
 
 
 def run_ab(pairs, device, noise, min_pairs):
@@ -1942,9 +1984,7 @@ def run_ab(pairs, device, noise, min_pairs):
     # (design >= 5) THE TYPED GAP: printed at design 5, a gate from design 6 (outside the tripwires' budget, like the plan's gates)
     tg, tg_why = typed_gap_reading(good) if design >= 5 else (None, None)
     if tg and tg["matched"]:
-        lines += ["", f"THE TYPED GAP (design {design}: {'a gate' if design >= 6 else 'printed, not a gate (design 6 spaces them)'}): {tg['close']} of {tg['matched']} matched typed "
-                  f"steps typed under {TYPED_CLOSE_S:.0f} s apart on the two sides ({100 * tg['share']:.0f}%; at most {100 * TYPED_CLOSE_MAX:.0f}% from design 6; "
-                  f"pair close/matched: {'; '.join(tg['cells'])})"]
+        lines += ["", typed_gap_line(tg, design)]
     if design >= 6 and tg_why:
         unresolved.append(tg_why)
     tw = tripwires(good, noise, design, ext, asked)   # (the date turns' tripwires, one budget)
@@ -2882,8 +2922,12 @@ def extra_self_check() -> int:
     aa6 = mk(0.0, k=10, u=U1, edit=turns6(aa_settle=True))
     _c, _l, aa6o = run_aa(aa6, "slow", 12)
     n_all6 = noise_of(aa6)
-    if aa6o["noise"].get("design") != 6 or "date|phl" not in aa6o["noise"]["sd"]:
-        fails.append(f"an A/A of design 6 kept no date|phl of design 6: {aa6o['noise'].get('design')} {sorted(aa6o['noise']['sd'])[:4]}")
+    if aa6o["noise"].get("design") != 6 or "date|phl" not in aa6o["noise"]["sd"] or aa6o.get("noiseRefused") or _c != 0:
+        fails.append(f"an A/A of design 6 kept no date|phl of design 6 (or was refused): {aa6o['noise'].get('design')} {sorted(aa6o['noise']['sd'])[:4]} {aa6o.get('noiseRefused')}")
+    # (review F1) an A/A whose typed gap did not hold: its noise is REFUSED (exit 2, never written)
+    _c, _l, aa6c = run_aa(mk(0.0, k=10, u=U1, edit=turns6(off=1.0, aa_settle=True)), "slow", 12)
+    if _c != 2 or aa6c.get("verdict") != "NOISE-REFUSED" or not aa6c.get("noiseRefused") or not any(x.startswith("NOISE REFUSED") for x in _l):
+        fails.append(f"an A/A of design 6 whose typed gap did not hold was not refused: exit {_c}, {aa6c.get('verdict')}, {aa6c.get('noiseRefused')}")
     for name, pairs, noise, want, check in (
         ("design 6, its own A/A, every typed ticker 10 s apart on the two sides: ARM", mk(edit=turns6()), n_all6, ("ARM",),
          lambda o, L: o["design"] == 6 and o["typedGap"]["close"] == 0 and o["typedGap"]["matched"] > 0 and not any("TYPED GAP" in u for u in o["unresolved"])),
@@ -2894,6 +2938,8 @@ def extra_self_check() -> int:
         ("design 6, 1 s apart in one pair of 8 (13%, past 5%): MORE", mk(edit=turns6(off=1.0, close_pairs={"1"})), n_all6, ("MORE",),
          lambda o, L: any("THE TYPED GAP did not hold" in u for u in o["unresolved"]) and 0.1 < o["typedGap"]["share"] < 0.15),
         ("design 6, 4.5 s apart (past TYPED_CLOSE_S): ARM", mk(edit=turns6(off=4.5)), n_all6, ("ARM",), lambda o, L: o["typedGap"]["close"] == 0),
+        ("design 6, the candidate 10 s BEFORE base (|gap|, not cand - base): ARM", mk(edit=turns6(off=-10.0)), n_all6, ("ARM",),
+         lambda o, L: o["typedGap"]["close"] == 0 and o["typedGap"]["matchedShare"] == 1.0),
         ("design 5, every typed ticker 1 s apart: printed, not a gate (ARM)", mk(edit=turns6(off=1.0, design=5)), n_all5, ("ARM",),
          lambda o, L: o["typedGap"]["share"] == 1.0 and not any("TYPED GAP" in u for u in o["unresolved"]) and any(x.startswith("THE TYPED GAP (design 5") for x in L))):
         _c, L, o = run_ab(pairs, "slow", noise, 4)
@@ -2973,7 +3019,9 @@ def main() -> int:
         code, lines, out = run_ab(pairs, device, noise, int(opt("--min-pairs", "4")))
     out["device"] = device
     out["minutes"] = minutes
-    if "--aa" in a and opt("--write-noise") and out.get("noise"):
+    if "--aa" in a and opt("--write-noise") and out.get("noise") and out.get("noiseRefused"):
+        lines.append(f"(asked for --write-noise {opt('--write-noise')}: REFUSED, the A/A's typed gap did not hold; nothing written)")
+    if "--aa" in a and opt("--write-noise") and out.get("noise") and not out.get("noiseRefused"):
         path = opt("--write-noise")
         try:
             with open(path, encoding="utf-8") as f:

@@ -911,7 +911,8 @@ export function goneFromSync(dir, slot) { try { writeFileSync(join(dir, `gone-${
 // whole pair long, so one build's typed times were set by the other build's requests: a candidate that runs ahead pays the cold
 // fetch, one that falls behind is warmed. Design 6: before a typed switch each side stamps the ticker in the --sync folder and
 // waits, untimed, until TYPED_GAP_MS after the peer's stamp of the same ticker when the peer stamped it first. And the /charts
-// stage of a box round takes its tickers by the WINDOW's length, not the time left when it began: design 5 took ceil(left / 2),
+// stage of a box round takes its tickers by the WINDOW's length, not the time left when it began (the same tickers on both sides
+// while both run every stage; a skipped stage still splits them, sweep.mjs boxedRounds): design 5 took ceil(left / 2),
 // so a stage that began a second later on one side took one ticker fewer and every later round of that pair typed and clicked
 // DIFFERENT tickers on the two sides (c-d5w pairs 2 and 3: 13 and 15 typed tickers of each side unmatched).
 export const TURN_DESIGN = 6
