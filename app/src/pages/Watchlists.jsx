@@ -44,6 +44,7 @@ import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 // every batch AND renders outright, or takes the windowed path for both — rather
 // than straddling the two and behaving differently column by column.
 const VIRTUALIZE_MIN_ROWS = 120
+const ADD_MENU_W = 288        // the board's floating add-symbol menu (UCT Signature)
 // (2026-11-29, zero shifts) the longest a live-column sort holds its rows hidden waiting for its first quotes: the SAFETY
 // bound (the lead, rig 46316744763: cold quotes landed at ~1.8-1.9 s); the boot start of the quotes is what keeps it short
 export const LIVE_SORT_HOLD_MAX_MS = 2000
@@ -1679,23 +1680,47 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       </div>
     </div>
   )
+  // The board's add menu (UCT Signature, owner 12-27): a fixed-width floating menu hung
+  // under the header's "+" — NOT stretched to the title cluster's width. Sized to that
+  // cluster it came out as a sliver in a narrow widget (the search field squeezed to a
+  // box, names cut off, "✓ in Flagged" clipped to a stray tick) and as a 1000px bar in a
+  // wide one. Clamped inside the window; the list's height follows the room below.
+  const addBtnRef = useRef(null)
   const [addAnchor, setAddAnchor] = useState(null)
   useLayoutEffect(() => {
-    const el = pickHeaderRef.current
+    const el = addBtnRef.current || pickHeaderRef.current
     if (!uctCtrlSlot || !addingToList || !el) { setAddAnchor(null); return undefined }
     const win = el.ownerDocument.defaultView || window
     const place = () => {
       const r = el.getBoundingClientRect()
-      setAddAnchor({ top: Math.round(r.bottom + 4), left: Math.round(r.left), width: Math.round(r.width) })
+      const vw = win.innerWidth || 1200
+      const vh = win.innerHeight || 800
+      const width = Math.min(ADD_MENU_W, vw - 16)
+      const left = Math.round(Math.max(8, Math.min(r.left - 6, vw - width - 8)))
+      const top = Math.round(r.bottom + 6)
+      // well 34 + label ~24 + panel padding 12 + a little air → what the rows may use
+      const listMax = Math.max(128, Math.min(296, vh - top - 84))
+      setAddAnchor(prev => (prev && prev.top === top && prev.left === left && prev.width === width && prev.listMax === listMax
+        ? prev
+        : { top, left, width, listMax }))
     }
     place()
     win.addEventListener('resize', place)
     win.addEventListener('scroll', place, true)
     return () => { win.removeEventListener('resize', place); win.removeEventListener('scroll', place, true) }
   }, [uctCtrlSlot, addingToList])
-  const inUctAdd = (el) => (uctCtrlSlot && addAnchor
+  const addMenu = !!(uctCtrlSlot && addAnchor)
+  const inUctAdd = (el) => (addMenu
     ? createPortal(
-      <div className={`uct-frame ${styles.addFloat}`} style={addAnchor}>{el}</div>,
+      <div
+        className={`uct-frame ${styles.addFloat}`}
+        style={{ top: addAnchor.top, left: addAnchor.left, width: addAnchor.width, '--wl-add-list-max': `${addAnchor.listMax}px` }}
+        role="dialog"
+        aria-label="Add symbols"
+        // A press on the panel's own padding / label must not blur the field (its blur
+        // is the menu's click-away close). Rows already keep focus themselves.
+        onMouseDown={e => { if (e.target.tagName !== 'INPUT' && !e.target.closest('button')) e.preventDefault() }}
+      >{el}</div>,
       pickHeaderRef.current?.ownerDocument?.body || document.body,
     )
     : el)
@@ -4348,6 +4373,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               inUctAdd(<div className={styles.inlineAddRow} onClick={e => e.stopPropagation()}>
                 <TickerCombobox
                   compact
+                  menu={addMenu}
                   autoFocus
                   onPick={sym => addSymbolTo(wl.id, sym)}
                   onEscape={() => setAddingToList(null)}
@@ -4462,6 +4488,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               inUctAdd(<div className={styles.inlineAddRow} onClick={e => e.stopPropagation()}>
                 <TickerCombobox
                   compact
+                  menu={addMenu}
                   autoFocus
                   onPick={sym => addSymbolTo('flagged', sym)}
                   onEscape={() => setAddingToList(null)}
@@ -4607,6 +4634,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               {pickOwnedId && (
                 <button
                   data-guide="watchlist.addSymbol"
+                  ref={addBtnRef}
                   className={`${styles.wlActionBtn}${addingToList === pickOwnedId ? ' ' + styles.wlActionBtnActive : ''}`}
                   onClick={() => {
                     setExpandedLists(prev => new Set(prev).add(pickOwnedId))
