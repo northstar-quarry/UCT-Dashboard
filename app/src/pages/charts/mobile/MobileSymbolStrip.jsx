@@ -103,8 +103,10 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
     return sym
   }, [sym, isThemeIdx])
 
+  const credited = !!pair && q?.source === 'CoinGecko'
   const name = isThemeIdx ? 'Theme Index' : breadthRec ? breadthRec.name
-    : pair ? (q?.source === 'CoinGecko' ? `${pair.name} · ${COINGECKO_CREDIT}` : pair.name)
+    // (a long name is cut so the credit after it always fits its two lines)
+    : pair ? (credited ? `${pair.name.length > 16 ? `${pair.name.slice(0, 15).trim()}…` : pair.name} · ${COINGECKO_CREDIT}` : pair.name)
     : (meta?.name || '')
 
   const price = Number.isFinite(q?.price) ? q.price : null
@@ -169,7 +171,7 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
             </span>
           </span>
           {scrub ? <span className={`${styles.symName} ${styles.scrubTime}`} data-testid="scrub-time">{scrub.label}</span>
-            : name ? <span className={styles.symName}>{name}</span> : null}
+            : name ? <span className={credited ? `${styles.symName} ${styles.symNameCredit}` : styles.symName}>{name}</span> : null}
         </span>
       </button>
       {scrub ? (

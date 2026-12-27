@@ -146,6 +146,8 @@
   text-overflow: ellipsis;
   max-width: 46vw;
 }
+/* CoinGecko's credit must be readable in full (its plan's own words): two lines, never cut. */
+.symNameCredit { white-space: normal; line-height: 1.15; }
 
 .quote {
   flex: 0 0 auto;
