@@ -11,7 +11,11 @@
 //      frame: set in candle rows, then `scrollToPosition`) with a compare series whose extra times push the candle rows
 //      off the axis's logical index: nothing is told, so the tags (judged here by StockChart's rule against the library's
 //      own newest logical index) never flip; every other view move takes the asked range back the same way;
-//   O5 the same on a HALF-SWITCHED axis (the new symbol's candles in, the old symbol's volume still on the axis): no flip.
+//   O5 the same on a HALF-SWITCHED axis (the new symbol's candles in, the old symbol's volume still on the axis): no flip;
+//   O6 both timings: with a build that applies a range IN THE CALL (#6581's `setVisibleLogicalRangeNow`, emulated here
+//      with the library's own `_internal_setLogicalRange`, the call the patch adds), the facade passes it through in full
+//      indices and tells the library's OWN resulting range (clamped as it will be drawn), not the asked one; corrected in
+//      the same task, it tells nothing.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 import { createWindowedChart, rawOf, renderWindowRows, RENDER_WINDOW_OFF_KEY } from './windowedChart'
@@ -176,5 +180,35 @@ describe('the render window tells of a view the app asks for', () => {
     expect(w.settled()).toBe(false)
     expect(w.seen.filter((x) => x !== w.settled())).toEqual([])
     w.un()
+  })
+
+  it('O6 a range applied in the call (#6581): passed through in full indices, the library\'s own range told', async () => {
+    const b = board()
+    const rawTs = rawOf(b.chart).timeScale()
+    const asked = []
+    // the build's patch, emulated: queue it exactly as setVisibleLogicalRange does AND apply it to the time scale now
+    rawTs.setVisibleLogicalRangeNow = function (t) { asked.push({ ...t }); this.setVisibleLogicalRange(t); this._private__timeScale._internal_setLogicalRange(t) }
+    b.ts.setVisibleLogicalRange({ from: N - 150, to: N })
+    await frame()
+    const ws = b.chart.window.windowStart()
+    expect(ws).toBeGreaterThan(0)
+    const told = []
+    b.chart.window.onTarget((r) => told.push({ ...r }))
+    // far right of the data: the library clamps it (it keeps some bars in view), so its range is not the asked one
+    b.ts.setVisibleLogicalRangeNow({ from: N + 2000, to: N + 2150 })
+    expect(asked[0]).toEqual({ from: N + 2000 - ws, to: N + 2150 - ws })   // (the library's index)
+    const landed = b.ts.getVisibleLogicalRange()                         // applied in the call: moved already
+    expect(Math.round(landed.to)).not.toBe(N)
+    expect(told).toEqual([])
+    await micro()
+    expect(told.length).toBe(1)
+    expect(told[0].to).toBeCloseTo(landed.to, 6)                         // the library's own range...
+    expect(told[0].from).toBeCloseTo(landed.from, 6)
+    expect(Math.abs(told[0].to - (N + 2150))).toBeGreaterThan(1)       // ...which is not the asked one (non-vacuity)
+    // corrected in the same task: nothing told
+    b.ts.setVisibleLogicalRangeNow({ from: N - 1200, to: N - 1050 })
+    b.ts.scrollToPosition(3, false)
+    await micro()
+    expect(told.length).toBe(1)
   })
 })

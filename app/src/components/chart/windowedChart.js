@@ -375,15 +375,18 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   // the asked range back: nothing is told, and the library's own range report decides, as before.
   const targetSubs = new Set()
   let targetPending = null, targetQueued = false
-  function askTarget(r) {
+  // `landed` (the in-call apply only): reads the library's own range at the microtask, which then is the view it draws
+  function askTarget(r, landed) {
     if (!targetSubs.size || !r) return
-    targetPending = { from: r.from, to: r.to }
+    targetPending = { from: r.from, to: r.to, landed }
     if (targetQueued) return
     targetQueued = true
     queueMicrotask(() => {
       targetQueued = false
-      const t = targetPending; targetPending = null
-      if (!t) return
+      const p = targetPending; targetPending = null
+      if (!p) return
+      let t = { from: p.from, to: p.to }
+      if (p.landed) { try { const v = p.landed(); if (v && Number.isFinite(v.to)) t = { from: v.from, to: v.to } } catch { /* the asked one */ } }
       for (const cb of [...targetSubs]) { try { cb(t) } catch { /* a listener */ } }
     })
   }
@@ -528,11 +531,15 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       switch (prop) {
         case RAW: return raw
         case 'getVisibleLogicalRange': return () => plus(raw.getVisibleLogicalRange())
-        case 'setVisibleLogicalRange': return (r) => {
+        // (`setVisibleLogicalRangeNow`: a build that patches the library to apply the range in the call as well as queue it
+        // (#6581, scripts/chartLibraryPatch.mjs); a library without it answers undefined above. Applied in the call, the
+        // library's own resulting range (clamped as it will be drawn) is what `onTarget` is told; queued only, the asked one.)
+        case 'setVisibleLogicalRange':
+        case 'setVisibleLogicalRangeNow': return (r) => {
           if (r && Number.isFinite(r.from)) ensureFrom(r.from, Number.isFinite(r.to) ? r.to - r.from : st.span)
           if (r && Number.isFinite(r.to)) ensureTo(r.to, Number.isFinite(r.from) ? r.to - r.from : st.span)
-          const out = raw.setVisibleLogicalRange(r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
-          askTarget(r)
+          const out = raw[prop](r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
+          askTarget(r, prop === 'setVisibleLogicalRangeNow' ? () => { const v = raw.getVisibleLogicalRange(); return v ? plus(v) : null } : null)
           return out
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
