@@ -153,6 +153,7 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     expect(v).toMatch(/holds each session's close only/)
     const s = breadthSourceNote('S5FI', 'INDEX')
     expect(s).toMatch(/`INDEX:S5FI`.*UCT breadth data.*the S&P 500's members that day whose price is above their own 50-day/)
+    expect(breadthSourceNote('SKTW', 'INDEX')).toMatch(/the S&P 500's technology members that day .*their own 20-day/)
     expect(breadthSourceNote('MMTH', 'INDEX')).not.toMatch(/close only/) // a stored series holds its own open, high and low
     expect(breadthNamed('', 'DVOL'), 'a listed fund').toBe(null)
     expect(breadthNamed('INDEX', 'NVLD')).toBe('DVOL')

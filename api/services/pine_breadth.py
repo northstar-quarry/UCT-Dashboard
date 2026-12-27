@@ -70,6 +70,17 @@ SPELLINGS = {
     # (owner 2026-12-26) volume breadth and the shares above a moving average: `series_of` names the UCT series each reads
     "USI:ADVN.US": ("us", "advancing"),
     "USI:DECL.US": ("us", "declining"),
+    "USI:SBTW": ("sp500", "above_20_matr"),
+    "USI:SETW": ("sp500", "above_20_enrg"),
+    "USI:SFTW": ("sp500", "above_20_finl"),
+    "USI:SITW": ("sp500", "above_20_indu"),
+    "USI:SKTW": ("sp500", "above_20_tech"),
+    "USI:SLTW": ("sp500", "above_20_comm"),
+    "USI:SPTW": ("sp500", "above_20_stpl"),
+    "USI:SSTW": ("sp500", "above_20_real"),
+    "USI:SUTW": ("sp500", "above_20_util"),
+    "USI:SVTW": ("sp500", "above_20_hlth"),
+    "USI:SYTW": ("sp500", "above_20_disc"),
     "USI:NYHL": ("nyse", "net_new_highs"),
     "USI:UVOL": ("nyse", "up_volume"),
     "USI:DVOL": ("nyse", "down_volume"),
@@ -132,9 +143,13 @@ def definition(universe: str, metric: str) -> str:
                 "(common stock and ADRs, point in time). Not the exchange's official figure, which also holds preferreds, "
                 "funds and other issues.")
     if metric.startswith("above_"):
+        n, _, sector = metric[6:].partition("_")
+        if sector:
+            from api.services.breadth_house import SECTORS
+            exch += f" {SECTORS[sector.upper()]} sector"
         who = (f"the {exch}'s members that day" if universe in ("sp500", "ndx", "dow") else
                f"{exch}-listed operating equity (common stock and ADRs, point in time)")
-        return f"UCT breadth: the percent of {who} whose price is above their own {metric[6:]}-day simple average."
+        return f"UCT breadth: the percent of {who} whose price is above their own {n}-day simple average."
     return DEFINITION.format(exchange=exch, what=WHAT[metric])
 
 
@@ -197,8 +212,10 @@ _CODES = {"up_volume": "UVOL", "down_volume": "DVOL", "total_volume": "TVOL", "a
 
 def series_of(universe: str, metric: str) -> str:
     """The UCT series a volume or above-average spelling reads (`NYSE:UVOL`, `SP500:A50`, `US:ADV`)."""
-    code = f"A{metric[6:]}" if metric.startswith("above_") else _CODES[metric]
-    return f"{_X[universe]}:{code}"
+    if metric.startswith("above_"):
+        n, _, sector = metric[6:].partition("_")
+        return ":".join(x for x in (_X[universe], sector.upper(), f"A{n}") if x)
+    return f"{_X[universe]}:{_CODES[metric]}"
 
 
 def _held(rows: list, universe: str, metric: str) -> list:

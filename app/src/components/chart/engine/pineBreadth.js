@@ -97,6 +97,17 @@ export const BREADTH_SPELLINGS = Object.freeze({
   // (`api/services/breadth_house.py`) or already stored (`breadth_symbols.py`: `US:A50`, `NASDAQ:A200`, `US:ADV`)
   'ADVN.US': Object.freeze({ exchange: 'US', universe: 'us', metric: 'advancing', what: 'advancing issues' }),
   'DECL.US': Object.freeze({ exchange: 'US', universe: 'us', metric: 'declining', what: 'declining issues' }),
+  SBTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_matr', sector: 'materials', what: '% of materials members above their 20-day average', closeOnly: true }),
+  SETW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_enrg', sector: 'energy', what: '% of energy members above their 20-day average', closeOnly: true }),
+  SFTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_finl', sector: 'financial', what: '% of financial members above their 20-day average', closeOnly: true }),
+  SITW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_indu', sector: 'industrial', what: '% of industrial members above their 20-day average', closeOnly: true }),
+  SKTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_tech', sector: 'technology', what: '% of technology members above their 20-day average', closeOnly: true }),
+  SLTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_comm', sector: 'communication services', what: '% of communication services members above their 20-day average', closeOnly: true }),
+  SPTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_stpl', sector: 'consumer staples', what: '% of consumer staples members above their 20-day average', closeOnly: true }),
+  SSTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_real', sector: 'real estate', what: '% of real estate members above their 20-day average', closeOnly: true }),
+  SUTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_util', sector: 'utilities', what: '% of utilities members above their 20-day average', closeOnly: true }),
+  SVTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_hlth', sector: 'health care', what: '% of health care members above their 20-day average', closeOnly: true }),
+  SYTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_disc', sector: 'consumer discretionary', what: '% of consumer discretionary members above their 20-day average', closeOnly: true }),
   NYHL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'net_new_highs', what: 'new 52-week highs less new lows', closeOnly: true }),
   UVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'up_volume', what: 'up volume', closeOnly: true }),
   DVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'down_volume', what: 'down volume', closeOnly: true }),
@@ -153,6 +164,7 @@ export const BREADTH_NAMES = Object.freeze({
   'INDEX:HIGN': 'HIGN', 'INDEX:MAHN': 'HIGN', 'INDEX:LOWN': 'LOWN', 'INDEX:MALN': 'LOWN',
   'INDEX:HIGQ': 'HIGQ', 'INDEX:MAHQ': 'HIGQ', 'INDEX:LOWQ': 'LOWQ', 'INDEX:MALQ': 'LOWQ',
   // ⛔ a bare `DVOL` is a US listed fund, and is that fund
+  'INDEX:SBTW': 'SBTW', 'INDEX:SETW': 'SETW', 'INDEX:SFTW': 'SFTW', 'INDEX:SITW': 'SITW', 'INDEX:SKTW': 'SKTW', 'INDEX:SLTW': 'SLTW', 'INDEX:SPTW': 'SPTW', 'INDEX:SSTW': 'SSTW', 'INDEX:SUTW': 'SUTW', 'INDEX:SVTW': 'SVTW', 'INDEX:SYTW': 'SYTW',
   'INDEX:NYHL': 'NYHL', 'UVOL': 'UVOL', 'INDEX:NVLU': 'UVOL', 'INDEX:NVLD': 'DVOL', 'TVOL': 'TVOL', 'VOLD': 'VOLD', 'UVOLQ': 'UVOLQ', 'DVOLQ': 'DVOLQ', 'TVOLQ': 'TVOLQ', 'VOLDQ': 'VOLDQ', 'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ', 'UPVOL.US': 'UPVOL.US', 'DNVOL.US': 'DNVOL.US', 'ADVN.US': 'ADVN.US', 'DECL.US': 'DECL.US',
   'S5FD': 'S5FD', 'INDEX:S5FD': 'S5FD', 'S5TW': 'S5TW', 'INDEX:S5TW': 'S5TW', 'S5FI': 'S5FI', 'INDEX:S5FI': 'S5FI', 'S5OH': 'S5OH', 'INDEX:S5OH': 'S5OH', 'S5OF': 'S5OF', 'INDEX:S5OF': 'S5OF', 'S5TH': 'S5TH', 'INDEX:S5TH': 'S5TH',
   'NDFD': 'NDFD', 'INDEX:NDFD': 'NDFD', 'NDTW': 'NDTW', 'INDEX:NDTW': 'NDTW', 'NDFI': 'NDFI', 'INDEX:NDFI': 'NDFI', 'NDOH': 'NDOH', 'INDEX:NDOH': 'NDOH', 'NDOF': 'NDOF', 'INDEX:NDOF': 'NDOF', 'NDTH': 'NDTH', 'INDEX:NDTH': 'NDTH',
@@ -296,10 +308,10 @@ export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
   const base = named || breadthBaseOf(t)
   const said = venue ? `${venue}:${t}` : t
   const spec = base ? BREADTH_SPELLINGS[base] : null
-  const above = spec ? /^above_(\d+)$/.exec(spec.metric) : null
+  const above = spec ? /^above_(\d+)(?:_[a-z]+)?$/.exec(spec.metric) : null
   if (above) {
     return `This script reads \`${said}\`. It uses UCT breadth data (our own calculation), not TradingView's figures: the share of `
-      + `${ABOVE_WHOSE[spec.exchange]} whose price is above their own ${above[1]}-day simple average, so the values differ a little.`
+      + `${spec.sector ? `the S&P 500's ${spec.sector} members that day (by the sector each has today)` : ABOVE_WHOSE[spec.exchange]} whose price is above their own ${above[1]}-day simple average, so the values differ a little.`
       + CLOSE_ONLY(spec, said)
   }
   if (spec && VOLUME_SAID[spec.metric]) {
