@@ -107,6 +107,7 @@ import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
 import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { coinNamed } from '../pineCrypto.js'
+import { breadthNamed } from '../pineBreadth.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
 import { eventCallParts, eventOtherSymbolTicker, eventReadOf, EVENT_VENUE } from '../pineEvents.js'
@@ -6049,6 +6050,8 @@ function smaOfBareObv(node) {
  *  keeps its `!` and fails `TICKER_SHAPE` at the caller, which is the right answer:
  *  a continuous futures contract is not a ticker this store holds.
  */
+/** Is this a name longer than any listing's that a coin or a series of ours answers? The page lane's `sym` holds none: `securityAsNode`. */
+const longName = (venue, ticker) => ticker.length > 10 && (coinNamed(venue, ticker) !== null || breadthNamed(venue, ticker) !== null)
 const VENUE_QUALIFIED = /^([A-Z][A-Z0-9_.]{0,15}):([A-Z][A-Z0-9.-]{0,13})$/
 
 function tickerWithoutVenue(raw) {
@@ -6110,10 +6113,15 @@ export function pineSymbolSpelling(value) {
   // longer than any exchange spelling): its symbol is the ticker, its source the venue
   const seed = SEED_SPELLING.exec(raw)
   if (seed && witnessRowOf(seed[1], seed[2]) && TICKER_SHAPE.test(seed[2])) return { ticker: seed[2], venue: seed[1] }
+  // ⭐ (2026-12-27) a name no ticker is shaped like (`QUANDL:URC/NYSE_52W_HI`) is the series of ours that stands in for it
+  const cut = raw.indexOf(':')
+  const stand = cut > 0 && !VENUE_QUALIFIED.test(raw) ? breadthNamed(raw.slice(0, cut), raw.slice(cut + 1)) : null
+  if (stand && TICKER_SHAPE.test(stand)) return { ticker: stand, venue: 'USI' }
   const ticker = tickerWithoutVenue(raw)
   // ⭐ READ, NEVER RE-TYPED — `parse.js` owns what a ticker may look like.
-  if (ticker === null || !TICKER_SHAPE.test(ticker)) return null
+  // ⭐ (2026-12-27) a coin's pair or an economic series may be longer than a listing (`BTCUSDTPERP`, `FRED:BAMLH0A0HYM2`): the run reads it
   const found = VENUE_QUALIFIED.exec(raw)
+  if (ticker === null || !(TICKER_SHAPE.test(ticker) || longName(found ? found[1] : '', ticker))) return null
   return { ticker, venue: found ? found[1] : '' }
 }
 
@@ -17844,7 +17852,7 @@ export class Resolver {
     if (target.chartType) return null
     const { other, code, live } = target
     // ⭐⭐ (2026-12-27) a coin is the run's to read: its bars are placed by when they open and close, not by this chart's dates (`coinRequest.js`)
-    if (target.coin) return null
+    if (target.coin || (target.other && !TICKER_SHAPE.test(target.other))) return null
     const positional = target.positional
     // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
     // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.

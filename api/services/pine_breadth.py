@@ -129,6 +129,14 @@ SPELLINGS = {
     "USI:MMOF": ("us", "above_150"),
     "USI:MMTH": ("us", "above_200"),
 }
+#: ⭐⭐ (2026-12-27) the economic series scripts read by TradingView's names (`pineEconomy.js`), each from ALFRED's vintages as published
+#: (`fred_series.py`). TradingView quotes them in whole dollars or persons (hist-check-916), so ours are scaled by the unit FRED states.
+ECONOMY = ("WALCL", "RRPONTSYD", "WTREGEN", "WRESBAL", "M2SL", "M2", "M1SL", "CPIAUCSL",
+           "UNRATE", "PAYEMS", "GDP", "GDPC1", "RSAFS", "JTSJOL", "FEDFUNDS", "DFF",
+           "DFEDTARU", "SOFR", "DGS2", "DGS3MO", "DGS10", "T10Y2Y", "T10Y3M", "DFII10",
+           "T10YIE", "DTWEXBGS", "BAMLH0A0HYM2", "NFCI", "STLFSI4", "MORTGAGE30US", "DCOILWTICO")
+SPELLINGS.update({f"USI:FRED.{k}": ("fred", k) for k in ECONOMY})
+_UNIT = (("million", 1e6), ("billion", 1e9), ("thousand", 1e3))
 #: spellings TradingView may answer as one of the above: served only once Q-T4-B1 witnesses it
 ALIASES = {"USI:ADV": "USI:ADVN.NY", "USI:DECL": "USI:DECL.NY", "USI:ADVQ": "USI:ADVN.NQ",
            "USI:DECLQ": "USI:DECL.NQ", "USI:ADVDEC.NY": "USI:ADD", "USI:ADVDEC.NQ": "USI:ADDQ", "ADVN": "USI:ADVN.NY", "DECN": "USI:DECL.NY",
@@ -137,7 +145,7 @@ ALIASES = {"USI:ADV": "USI:ADVN.NY", "USI:DECL": "USI:DECL.NY", "USI:ADVQ": "USI
 NOT_HELD = {f"USI:{k}VOL.{x}" for k in ("UP", "DN") for x in ("AM", "AX", "DJ")}
 
 
-EXCHANGES = {"nyse": "NYSE", "nasdaq": "Nasdaq", "us": "US", "sp500": "S&P 500", "ndx": "Nasdaq-100", "dow": "Dow", "cboe": "Cboe"}
+EXCHANGES = {"nyse": "NYSE", "nasdaq": "Nasdaq", "us": "US", "sp500": "S&P 500", "ndx": "Nasdaq-100", "dow": "Dow", "cboe": "Cboe", "fred": "FRED"}
 _PUT_CALL = {"total_put_call": ("CBOE:PCC", "all options (index, fund and stock)"),
              "stock_fund_put_call": ("CBOE:PCCE", "stock and fund options"),
              "index_put_call": ("CBOE:PCCI", "index options")}
@@ -150,6 +158,8 @@ _MILLIONS = {"up_volume_m": "up_volume", "down_volume_m": "down_volume"}
 
 
 def definition(universe: str, metric: str) -> str:
+    if universe == "fred":
+        return f"FRED:{metric}, each value from the session after it was published. One value for each session."
     if metric in _MILLIONS:
         return definition(universe, _MILLIONS[metric]) + " In millions of shares."
     if metric in _PUT_CALL:
@@ -261,9 +271,28 @@ def _series_rows(sid: str) -> list:
             for b in bars if b.get("c") is not None and (b["t"] < today or (b["t"] == today and now.hour >= 17))]
 
 
+def _economy_rows(sid: str) -> list:
+    """A FRED series' finished sessions, in whole dollars or persons as TradingView quotes it."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from api.services import fred_series
+    ans = fred_series.build_bars(f"FRED:{sid}", "D", 60000)
+    bars = ans.get("bars") or []
+    if not bars:                                  # refused by its licence, or not fetched yet: the door's own sentence is logged
+        raise RuntimeError(ans.get("note") or f"no value of FRED:{sid} is held")
+    units = str(((fred_series.read_doc(sid) or {}).get("meta") or {}).get("units") or "").lower()
+    by = next((k for w, k in _UNIT if w in units), 1)
+    now = datetime.now(ZoneInfo("America/New_York"))
+    today = now.date().isoformat()
+    return [{"d": b["t"], "o": None, "h": None, "l": None, "c": round(b["c"] * by, 6)}
+            for b in bars if b["t"] < today or (b["t"] == today and now.hour >= 17)]
+
+
 def fetch_rows(universe: str, metric: str) -> list:
     """[{d, o, h, l, c}] by session date, oldest first. `add` = advancing - declining, OHLC from the closes only (a
     difference of two intraday ranges is not a range), so o = h = l = c."""
+    if universe == "fred":
+        return _economy_rows(metric)
     if metric in _MILLIONS:
         return [{**r, "c": round(r["c"] / 1e6, 2)} for r in fetch_rows(universe, _MILLIONS[metric])]
     if metric == "net_volume":

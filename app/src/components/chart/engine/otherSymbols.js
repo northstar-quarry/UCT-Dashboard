@@ -59,6 +59,7 @@ import REQUEST_WITNESSES from './requestWitnesses.json'
 // ⭐⭐ e98 (the 4h grid follows the chart's spec) — the ONE authority for where a custom intraday chart's bars start
 import { resampleSpec } from '../timeframes'
 // ⭐⭐ T4 B2 — TradingView's `USI:` breadth spellings, served from UCT's own breadth (`pineBreadth.js`)
+import { isEconomyBase } from './pineEconomy.js'
 import { coinRowOf, isCoinChart, coinHeldOf } from './pineCrypto.js'
 import { BREADTH_VENUE, BREADTH_SPELLINGS, BREADTH_COVERAGE_FROM, BREADTH_DATA_WORDS, breadthBaseOf, breadthNamed, breadthStaticRefusal, isBreadthSpread,
   breadthSpreadRefusal, breadthIntradayReason, breadthNotAvailableReason } from './pineBreadth.js'
@@ -1979,7 +1980,7 @@ export function markBreadthSeries(series, ticker, entry, row = null) {
   // ⭐⭐ H10 — and the door's freshness (`pine_breadth.read`'s block): a bar past the day the next session's counts were
   // due is withheld and named `data:late`. The series is this bind's own (`witnessedBarsOf`), so it is marked in place.
   const fresh = dataFreshnessRecordOf(String(ticker).trim().toUpperCase(), entry,
-    FORMULA_DATA_READS[base] || { family: 'breadth', words: `UCT breadth \`USI:${base}\`` })
+    FORMULA_DATA_READS[base] || { family: 'breadth', words: isEconomyBase(base) ? `\`${base.replace('.', ':')}\`` : `UCT breadth \`USI:${base}\`` })
   if (fresh) markDataFreshness(series, fresh, { inPlace: true })
   return series
 }
@@ -2319,7 +2320,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
       }
       // ⭐⭐ T4 B2 — a breadth spelling on an intraday chart: UCT holds one count per session, never intraday breadth
       if (row.kind === 'breadth' && /^\d+$/.test(tf)) {
-        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_INTRADAY, breadthIntradayReason(ticker, tf))
+        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_INTRADAY, breadthIntradayReason(ticker, tf, String(row.store).slice(BREADTH_VENUE.length + 1)))
         continue
       }
       // ⭐⭐ RS RATING L11 — WHICH READ OF THE ROW THIS CHART IS (`witnessReadOf`): the row's own
@@ -2334,7 +2335,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
       const entry = secondary ? secondary.get(read.key) : null
       // ⭐⭐ T4 B2 — the breadth door dark for this member (B1's stage) or refusing it (the licence): named, never a wait
       if (row.kind === 'breadth' && entry && (entry.status === 'dark' || entry.status === 'refused')) {
-        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_NOT_AVAILABLE, breadthNotAvailableReason(ticker, entry.said || ''))
+        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_NOT_AVAILABLE, breadthNotAvailableReason(ticker, entry.said || '', String(row.store).slice(BREADTH_VENUE.length + 1)))
         continue
       }
       const held = scaledBarsOf(row, entry && Array.isArray(entry.bars) ? entry.bars : null)

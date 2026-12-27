@@ -109,6 +109,15 @@ SERIES: dict[str, tuple[str, str]] = {
     "WALCL": ("W", "the Federal Reserve's total assets, millions of dollars"),
     "MORTGAGE30US": ("W", "the 30-year fixed mortgage rate average, percent"),
     "M2SL": ("M", "the M2 money stock, billions of dollars"),
+    # ⭐ (2026-12-27) named by members' scripts (`app/src/components/chart/engine/pineEconomy.js`)
+    "M2": ("W", "the M2 money stock, weekly, billions of dollars"),
+    "M1SL": ("M", "the M1 money stock, billions of dollars"),
+    "WTREGEN": ("W", "the Treasury's cash account at the Fed (weekly average)"),
+    "WRESBAL": ("W", "bank reserves held at the Fed (weekly average)"),
+    "CPIAUCSL": ("M", "the consumer price index (CPI), seasonally adjusted"),
+    "UNRATE": ("M", "the unemployment rate, percent"),
+    "FEDFUNDS": ("M", "the month's average effective federal funds rate, percent"),
+    "DCOILWTICO": ("D", "the WTI crude oil spot price, dollars a barrel"),
     # ⭐⭐ LANE D2 (2026-12-01) the economic series members see under Economic whose UCT history is an L-class backfill
     # (latest revised values, never a formula read): the same series from ALFRED's vintages, as each was published
     "GDP": ("Q", "nominal GDP (gross domestic product), billions of dollars, annual rate"),

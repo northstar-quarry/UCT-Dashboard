@@ -154,6 +154,9 @@ describe('what the member is told', () => {
       expect(got.plots[0].map((v) => Math.round(v * 1e9) / 1e9)).toEqual(SESSIONS.map(() => 2))
       const built = memberPaneDefinition({ source: source.replace('COINBASE:BTCUSD', 'BINANCE:BTCUSDT'), id: 'u_coins', name: 'c' })
       expect(fetchableOtherSymbols(built.definition)).toEqual(['BTCUSD', 'ETHUSD'])
+      const long = memberPaneDefinition({ source: '//@version=6\nindicator("a")\nplot(request.security("BINANCE:BTCUSDTPERP", "D", close))', id: 'u_long', name: 'c' })
+      expect(long.ok, long.reason).toBe(true)
+      expect(fetchableOtherSymbols(long.definition)).toEqual(['BTCUSD'])
       expect(JSON.stringify(built.definition)).toMatch(/UCT's own BTC price[^]*UCT's own ETH price/)
     } finally { closeDoor() }
   })
