@@ -29,7 +29,7 @@
 // next true dependency is exposed rather than hidden behind `pine:state`.
 
 import { makeRequestChoices, REQUEST_CHOICES_MAX } from './requestChoices.js'
-import {
+import { countStandsThird,
   lexPine, blockStatements, refuseOffBlockIndent, parseWholeExpression as parsePineExpression, Resolver,
   findTop, isPunct, boundName, locate, PineRefusal, functionParams,
   PINE_MATH_CONSTANTS, VALUE_NAMESPACES, PINE_CALL_SHAPES, PINE_NAMESPACED_TREE, colourHexByName, objectEnumValue,
@@ -14578,7 +14578,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const barsBackPlanOf = (node, scope) => {
     if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
     if (atObjectDoor || inRequestValue || pineVersion === null || !isBarTimeNode({ type: 'name', name: 'time' }, scope)) return null
-    const args = node.args || []
+    // (`time("D", "", -1)`: no session, and the count stands third, `hist-check-949` b18)
+    const args = countStandsThird(node) && node.args.length === 3 && !node.args[1].name && constantArgOf(node.args[1].value !== undefined ? node.args[1].value : node.args[1], scope).text === ''
+      ? [node.args[0], node.args[2]] : node.args || []
     // (the chart's own closing time by its timeframe's name, `time_close(timeframe.period)`, is none of the columns')
     const closing = node.name === 'time_close'
     if (args.length !== 2 && !(closing && args.length === 1)) return null
@@ -14594,7 +14596,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (n.type === 'number' && n.value >= 0 && !(closing && period === '')) return null
     const c = constantArgOf(n, scope)
     if (typeof c.text === 'string') return null
-    return typeof c.frameName === 'string' || Number.isInteger(c.value) ? { first, period, back: c.value, param: c.frameName } : null
+    // (a parameter this call hands one that changes is a count like any other)
+    const changes = typeof c.frameName === 'string' && frameSeries !== null && frameSeries.has(scope.lookup(c.frameName))
+    if (!changes && (typeof c.frameName === 'string' || Number.isInteger(c.value))) return { first, period, back: c.value, param: c.frameName }
+    // ⭐ ENGINE 162 — a count worked out bar by bar (`time("", -(n % 5))`, `hist-check-949`: 694 days). ⛔ A bare name whose kind is not known may be a session
+    const kind = exprType(n, scope)
+    const slot = n.type === 'name' ? scope.lookup(n.name) : null
+    const written = n.type !== 'name' ? n : slot !== null ? (frameLocalDefs.get(slot) || steppedDefs.get(slot) || {}).expr : (env.get(n.name) || {}).node
+    const counts = kind ? kind.kind === 'num' : changes || (!!written && written.type !== 'name')
+    return counts && !Number.isFinite(c.value) ? { first, period, moving: n } : null
   }
   const runBarsBackClock = (node, scope) => {
     const plan = barsBackPlanOf(node, scope)
@@ -14609,16 +14619,20 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const bar = { type: 'name', name: 'time_close', tok }
       return lowerExpr(plan.back === 0 ? bar : { type: 'offset', arg: bar, n: plan.back, tok }, scope)
     }
-    if (plan.back >= 0) {
+    if (!plan.moving && plan.back >= 0) {
       return lowerExpr({ type: 'call', name: node.name, args: [plan.first, { name: 'bars_back', value: { type: 'number', value: plan.back, tok } }], tok }, scope)
     }
     requireNewYorkExchange(at, node.name) // (the days to come are the US exchanges')
-    return textCall('time/ahead', [
+    const ahead = (count) => textCall('time/ahead', [
       lowerExpr({ type: 'name', name: 'time', tok }, scope),
       column(columnOf({ type: 'call', name: 'timeframe.in_seconds', args: [], tok }, at)),
-      num(-plan.back),
+      count,
       column(columnOf({ type: 'call', name: 'time', args: [{ name: null, value: { type: 'string', value: 'D', tok } }], tok }, at)),
       num(node.name === 'time_close' ? 1 : 0), str(plan.period)])
+    if (!plan.moving) return ahead(num(-plan.back))
+    const past = plan.period === '' ? { type: 'name', name: node.name, tok } : { type: 'call', name: node.name, args: [plan.first], tok }
+    return { ...ternary(binary('<', lowerExpr(plan.moving, scope), num(0)), ahead(binary('-', num(0), lowerExpr(plan.moving, scope))),
+      lowerExpr({ type: 'offset', arg: past, n: { expr: plan.moving, tok }, tok }, scope)), lazy: true }
   }
   /** Is this a text where it is read: one this lane sees made, a record's `string` field, a parameter declared `string`? */
   const isTextHere = (node, scope) => holdsText(node, scope) || isTextTy(exprType(node, scope))
@@ -14628,7 +14642,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   const sessionBackOf = (node, scope) => {
     if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close') || atObjectDoor || inRequestValue || !(pineVersion >= 5)) return null
     const args = node.args || []
-    const at = args.findIndex((a, i) => a && (a.name === 'bars_back' || (!a.name && i === 3)))
+    const at = args.findIndex((a, i) => a && (a.name === 'bars_back' || (!a.name && (i === 3 || (i === 2 && countStandsThird(node))))))
     if (at < 0 || args.length > 4) return null
     const rest = { ...node, args: args.filter((_, i) => i !== at) }
     if (!sessionClockArgsOf(rest)) return null

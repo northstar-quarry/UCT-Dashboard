@@ -1,0 +1,27 @@
+//@version=6
+indicator("Hist Check 949", overlay=false, max_bars_back=500)
+h = 3600000
+var int n = 0
+if close > open
+    n += 1
+k = n % 7
+f(int b) => time(timeframe.period, bars_back = -math.min(b, 500))
+g(b) => time_close("", -b)
+plot((time(timeframe.period, -k) - time) / h, "b1")
+plot((time("", k) - time) / h, "b2")
+plot((time(timeframe.period, k - 3) - time) / h, "b3")
+plot((time_close(timeframe.period, -k) - time) / h, "b4")
+plot((time_close("", k) - time) / h, "b5")
+plot((f(k) - time) / h, "b6")
+plot((g(k) - time) / h, "b7")
+plot((time("D", -k) - time) / h, "b8")
+plot((time("W", -k) - time) / h, "b9")
+plot((time("M", -k) - time) / h, "b10")
+plot((time_close("W", -k) - time) / h, "b11")
+plot((time_close("M", -k) - time) / h, "b12")
+plot((time(timeframe.period, -k * 20) - time) / h, "b13")
+plot((time("", -math.round(close / 100)) - time) / h, "b14")
+plot((time("", na(k[3]) ? -1 : -k[3]) - time) / h, "b15")
+plot(k, "b16")
+plot((time("", "0930-1600", -k) - time) / h, "b17")
+plot((time("D", "", -k) - time) / h, "b18")

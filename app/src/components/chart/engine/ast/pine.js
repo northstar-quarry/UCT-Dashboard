@@ -813,6 +813,14 @@ const isNoSession = (text, given) => text === '' || (given === 2 && (text === SE
 export const SESSION_CONSTANTS = Object.freeze({ __proto__: null, 'session.regular': '0930-1600', 'session.extended': '0400-2000' })
 /** ⭐⭐ ENGINE 139 — `time(<tf>, bars_back = n)` is `time(<tf>)[n]` (`hist-check-72` t14, t15: `""` and `"60"`, one bar back, on three
  *  charts) → the call without it and `n`, or null. Only a whole number written out, 0 or more: a negative one asks for a bar to come. */
+/** ⭐ ENGINE 162 — `time("D", "", -1)`: a NUMBER standing third is the bars back (`hist-check-949` b18, 694 days), a zone is a text.
+ *  ⚰️ It was read as a zone and left out, so the call answered for the bar it stood on. → is a count written there? */
+export const countStandsThird = (node) => {
+  if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return false
+  const third = (node.args || [])[2]
+  const v = third && !third.name ? (third.value !== undefined ? third.value : third) : null
+  return !!v && ['number', 'unary', 'binary'].includes(v.type)
+}
 export const barsBackOf = (node) => {
   if (!node || node.type !== 'call' || (node.name !== 'time' && node.name !== 'time_close')) return null
   const named = (node.args || []).findIndex((a) => a && a.name === 'bars_back')
@@ -15004,6 +15012,9 @@ export class Resolver {
       }
     }
     const name = node.name
+    if (this.strict && !this.shadowedByDefinition(name) && countStandsThird(node)) {
+      throw new PineRefusal('pine:function', `${REFUSALS['pine:function']} — \`${name}(<timeframe>, <session>, <bars back>)\`: a number of bars there is read as the script runs`, locate(node.tok))
+    }
     const barsBack = this.strict && !this.shadowedByDefinition(name) ? barsBackOf(node) : null
     if (barsBack) {
       const of = this.resolve(barsBack.call)
