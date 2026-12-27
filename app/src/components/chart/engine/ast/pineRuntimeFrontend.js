@@ -15715,8 +15715,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           if (node.name === 'ta.vwap' && ['D', 'W', 'M'].includes(regionTf)) return lowerExpr(nm('hlc3'), scope)
         }
         // ⭐⭐ ENGINE 138 — and `barstate.isfirst` there is the requested series' first bar, the one `bar_index` numbers 0
-        if (inRequestValue && hoistSink && node.name === 'barstate.isfirst' && regionOwn) {
-          regionCounts = true
+        // (engine 159: of another symbol too, where a `var` of its lines starts: the first bar the request reads)
+        if (inRequestValue && hoistSink && node.name === 'barstate.isfirst') {
+          if (regionOwn) regionCounts = true
           return binary('==', regionBarIndex(), num(0))
         }
         // ⭐⭐ AN ET CLOCK FIELD INSIDE A REQUEST. Outside one the columnar lane

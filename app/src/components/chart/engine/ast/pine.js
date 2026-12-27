@@ -3802,7 +3802,7 @@ export function legacyCarryStatements(stmts, version) {
  *  that gives such a name a value of its own keeps it, everywhere it stands. (`tickerid(prefix, ticker)` is a call, and stays one.) */
 const LEGACY_NAMES = Object.freeze([['n', 'bar_index'], ['ticker', 'syminfo.ticker'], ['tickerid', 'syminfo.tickerid']])
 export function legacyNameTokens(tokens, version, v1Declared = false) {
-  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), wordNamedValue(symbolAliasTokens(tokens), version))
+  return LEGACY_NAMES.reduce((toks, [was, is]) => legacyBarIndexTokens(toks, version, v1Declared, was, is), whileNamed(wordNamedValue(symbolAliasTokens(tokens), version), version, v1Declared))
 }
 /** ⭐ ENGINE 153 — `switch = input(true, title = …)`: before Pine 5 `switch` is an ordinary name (v5 brought the statement). A script that
  *  gives it a value has it as a name everywhere. (`enum`, `method`, `type` ask for the shape of a declaration, and need nothing here.) */
@@ -3812,6 +3812,9 @@ function wordNamedValue(tokens, version) {
   if (!tokens.some((t, k) => is(t) && tokens[k + 1] && tokens[k + 1].kind === 'punct' && ['=', ':='].includes(tokens[k + 1].value))) return tokens
   return tokens.map((t) => (is(t) ? { ...t, value: 'switch_' } : t))
 }
+/** ⭐ ENGINE 159 — `while` is an ordinary name before Pine 4 brought the statement (`casc(xs, start, while) => …`), wherever it stands. */
+const whileNamed = (tokens, version, v1Declared) => ((version === null || version === undefined ? v1Declared : version < 4)
+  && tokens.some((t) => t.kind === 'ident' && t.value === 'while') ? tokens.map((t) => (t.kind === 'ident' && t.value === 'while' ? { ...t, value: 'while_' } : t)) : tokens)
 /** ⭐ ENGINE 152 (hist-check-459, 462): `syminfo.main_tickerid` is the chart's own `tickerid`, and `syminfo.current_contract` is `na` on
  *  everything but a continuous future, which this site has no chart of. */
 const SYMBOL_ALIASES = Object.freeze({ 'syminfo.main_tickerid': 'syminfo.tickerid', 'syminfo.current_contract': 'na' })
@@ -18723,6 +18726,14 @@ export class Resolver {
     }
   }
 
+  /** (engine 159) The window of an expansion (`vwma`, `mom`, `roc`, `change`): `tree`, or, in the run's lane (built for one chart), the number
+   *  its parts settle to there, as a table function's window is read (`settledLength`). */
+  windowOfOneChart(tree, arg) {
+    if (tree.type === 'num' || !this.settledLength || !arg) return tree
+    const n = this.settledLength(arg.value !== undefined ? arg.value : arg)
+    return n === null ? tree : cNum(n)
+  }
+
   /** A `BUILTIN_SERIES_TREE` expansion, and the ONE place its lane is decided —
    *  or `null`, and the caller goes on to the refusal the name always had.
    *  ⛔ PHASE 1 (2026-10-30): `accdist`, `nvi` and `pvi` are running totals from
@@ -18997,7 +19008,9 @@ export class Resolver {
       // ⭐ ENGINE 153 — `mom` and `roc` read theirs once too (`ta.mom(close, n - 1)`): ⚰️ `mom` answered no tree at all ("not a canonical node")
       if ((bare === 'vwma' || bare === 'mom' || bare === 'roc') && built[1] && built[1].type !== 'num') {
         for (const n of declaredInputNames(built[1])) this.windowBoundInputs.add(n)
-        built[1] = foldWindow(built[1])
+        built[1] = this.windowOfOneChart(foldWindow(built[1]), args[1])
+        // (engine 159) ⚰️ v1-v3 `vwma(close, isintraday ? 5 : 3)` answered no tree at all ("not a canonical node")
+        if (built[1].type !== 'num' && bare !== 'roc') throw new PineRefusal('pine:window', `\`${pineName}\` needs a written whole-number length`, locate(tok))
       }
       // ⭐ `iff`'s first argument is its CONDITION — the same bool context as
       // the `?:` it expands to (`implicitBoolCast`), so it takes the same cast.
@@ -19728,7 +19741,7 @@ export class Resolver {
           }
           if (built[1] && built[1].type !== 'num') { // (engine 153) `ta.change(close, n - 1)`, folded as `ta.mom`'s is
             for (const n of declaredInputNames(built[1])) this.windowBoundInputs.add(n)
-            built[1] = foldWindow(built[1])
+            built[1] = this.windowOfOneChart(foldWindow(built[1]), args[1])
           }
           const tree = CALL_EXPANSIONS.mom.build(built)
           if (tree) return tree

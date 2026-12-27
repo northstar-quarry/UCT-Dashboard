@@ -229,6 +229,19 @@ describe('helpers and names a request goes through', () => {
     const at = (g) => `f(a, b) =>\n${g}    d = b - a\n    [d, d * 2]\n[p, q] = f(close[1], close)\nif close > open\n    [close, open]\nplot(p + q)`
     expect(plotsOf(`array<int> n = array.new<int>()\nn.push(1)\n${at('    if na(a)\n        [na, na]\n')}\nplot(n.size())`, 5)[0]).toEqual(plotsOf('d = close - close[1]\nplot(d + d * 2)', 5)[0])
   })
+  it('the first bar of another symbol is the first one its request reads, where a `var` of its lines starts', () => {
+    const r = run('plot(request.security("AAPL", "W", barstate.isfirst ? 1 : 0))\nplot(request.security("AAPL", "W", na(close[1]) ? 1 : 0))')
+    expect(r.ok, r.reason).toBe(true)
+    if (r.plots) expect(Array.from(r.plots[0])).toEqual(Array.from(r.plots[1]))
+  })
+  it.each([['vwma', 'vwma(close, 3)'], ['mom', 'mom(close, 3)'], ['roc', 'roc(close, 3)'], ['change', 'change(close, 3)']])(
+    'a v3 window chosen by the chart\'s kind is read once: %s', (_, call) => {
+      expect(plotsOf(`n = isintraday ? 5 : 3\nplot(${call.replace('3', 'n')})`, 3)[0]).toEqual(plotsOf(`plot(${call})`, 3)[0])
+    })
+  it('`while` is a name before Pine 4, and the statement from Pine 4 on', () => {
+    expect(plotsOf('f(x, while) => while ? x : na\nplot(f(close, close > open))', 3)[0]).toEqual(plotsOf('plot(close > open ? close : na)', 3)[0])
+    expect(plotsOf('s = 0\nwhile s < 3\n    s := s + 1\nplot(s)', 5)[0].slice(-1)).toEqual([3])
+  })
   it('the `else` of `[a, b] = if …` is read as the line it belongs to is: at the top, in a function, in a chain', () => {
     const want = 'plot(close > open ? close : open)\nplot(close > open ? 1 : low > low[1] ? 2 : 3)'
     const arms = (i) => `if close > open\n${i}    [close, 1]\n${i}else if low > low[1]\n${i}    [open, 2]\n${i}else\n${i}    [open, 3]`
