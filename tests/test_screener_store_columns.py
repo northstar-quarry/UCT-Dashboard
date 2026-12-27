@@ -292,6 +292,22 @@ def test_the_revision_trio_is_withheld_when_the_store_is_behind_ahead_or_absent(
     assert receipt["state"] == "not_held" and not missing.exists(), "a read never creates the store"
 
 
+def test_a_snapshot_taken_on_a_market_holiday_is_not_ahead_of_the_last_session(tmp_path, monkeypatch):
+    # The estimate job runs every weekday. Its Christmas Day 2026 snapshot blanked all three columns of every tracked
+    # stock in the build on the December 24 session.
+    path = tmp_path / "estimate_history.db"
+    monkeypatch.setenv("ESTIMATE_HISTORY_DB_PATH", str(path))
+    q = "2027-01-31"
+    _seed_estimates(str(path), ["ZZQA"], [("ZZQA", "2026-11-25", q, 1.00), ("ZZQA", "2026-12-25", q, 1.10)])
+    receipt, failures = {}, {}
+    got = SC.read_eps_revision_fields(["ZZQA"], failures, session=dt.date(2026, 12, 24), receipt=receipt)
+    assert got == {"ZZQA": {"eps_rev_up_30d": 1, "eps_rev_down_30d": 0, "eps_rev_net_30d": 1}}
+    assert receipt["state"] == "served" and receipt["lag_sessions"] == 0 and not failures
+    # one trading session in between IS look-ahead, whatever the weekend before it
+    assert SC._session_lag("2026-12-28", dt.date(2026, 12, 24), {}, failures, "eps_revisions") == "ahead"
+    assert failures == {"eps_revisions": {"ahead": 1}}
+
+
 # ── the build: each store read once, the columns land; the filters screen them ────────────────
 
 def test_the_build_reads_each_store_once_and_writes_the_eleven_columns(tmp_path, monkeypatch, iv_disk, grps, dvd,

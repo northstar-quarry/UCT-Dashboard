@@ -1823,19 +1823,21 @@ const listingKey = (v) => {
 
 /** The listing pass. Returns the column, or `null` when it is not taken (over
  *  the step ceiling), in which case the caller runs the bounded window. */
-function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false }) {
+function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, windowAt, sink, prefixProbe, stepT, windowFrom = warmup, reading = null, zeroBeforeListing = false, runsUpdate = false }) {
   const s0 = seed[0]
   // A guarded read has two candidates only when the seed is a number; with an
   // `na` seed both readings are `na`.
   const twoWay = !ambiguousSeed && !Number.isNaN(s0)
-  const beforeBar0 = () => new Array(maxSelfLag + 1).fill(LISTING_UNKNOWN)
+  // ⭐ (engine 156) …and so has a lag that reaches before bar 0: `na`, or that seed (`if x > x[3]`: blank for half its bars before)
+  const beyond = runsUpdate && !ambiguousSeed && Number.isNaN(s0) ? NaN : LISTING_UNKNOWN
+  const beforeBar0 = () => new Array(maxSelfLag + 1).fill(beyond)
 
   // Bar 0, first reading: every read is the seed (or unknown, for the marked
   // seed and for a lag that reaches before bar 0); a guarded one is counted so
   // it can be enumerated below.
   let guardedReads = 0
   const firstRead = (lag, guarded) => {
-    if (lag > 0 || ambiguousSeed) return LISTING_UNKNOWN
+    if (lag > 0 || ambiguousSeed) return beyond
     if (guarded && twoWay) guardedReads += 1
     return s0
   }
@@ -1847,7 +1849,8 @@ function listingPass({ seed, ambiguousSeed, warmup, length, maxSelfLag, out, win
       // needs no start of its own: its arms are literals or the held value, so
       // the two candidates differ only on a bar where an arm FIRES — and there
       // the switched window answers the literal whatever the state was.
-      : [s0, stepT(0, beforeBar0(), firstRead)]
+      // ⭐⭐ (engine 156) a document whose every running value runs its lines on the first bar has the second alone (`listingRunsUpdateFor`)
+      : runsUpdate ? [stepT(0, beforeBar0(), firstRead)] : [s0, stepT(0, beforeBar0(), firstRead)]
   if (!reading && twoWay && guardedReads > 0) {
     if (guardedReads > LISTING_MAX_GUARDED_READS) {
       starts.push(stepT(0, beforeBar0(), (lag, guarded) => (lag > 0 || guarded ? LISTING_UNKNOWN : s0)))
@@ -6744,13 +6747,11 @@ export function treeReadsLowerTf(tree) {
  *  CANNOT MAKE, as a 0/1 column (1 = withheld), or null when the tree holds no
  *  `ltf` node.
  *
- *  A chart bar's `ltf` read is unknown when the supply does not cover it WHOLE
- *  (`lowerTf.js::intrabarGroups`: a session of its period incomplete, an
- *  intrabar missing within the child's reach, the reach running off the front of
- *  our intraday history) or when no supply was given at all. TradingView holds a
- *  value there — or `na`, where ITS intraday history ends, which is not ours to
- *  know — so a `NaN` would read downstream as Pine's `na` (`nz` → 0, `na(x)` →
- *  true): a confident wrong value. Those bars are UNKNOWN, and so is every root
+ *  A chart bar's `ltf` read is unknown when it comes after the newest intraday bar
+ *  in hand (`lowerTf.js::intrabarGroups`: null) or when no supply was given at all;
+ *  before the first one held it is Pine's own `na`, as TradingView's is (engine 155,
+ *  `hist-check-647`). TradingView holds a value on an unknown bar, so a `NaN` would
+ *  read downstream as Pine's `na` (`nz` → 0, `na(x)` → true): a confident wrong value. Those bars are UNKNOWN, and so is every root
  *  bar within the tree's reach of one (`maxLookback` is a tree sum — the C12s
  *  argument, `symAlignmentMask`'s rule).
  *
@@ -6779,11 +6780,11 @@ export function lowerTfMask(tree, bars, opts) {
     if (!sup) { mask.fill(1); return mask }
     let reach = Math.max(0, rootReach - maxLookback(a))
     if (!Number.isFinite(reach)) reach = n
-    const groups = sup.groups(bars, maxLookback(a.args[0]))
+    const groups = sup.groups(bars)
     let last = -Infinity
     for (let i = 0; i < n; i++) {
       const g = groups[i]
-      if (!g || !g.length) last = i
+      if (!g) last = i
       if (i - last <= reach) mask[i] = 1
     }
   }
@@ -11788,9 +11789,9 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // ⛔ THE INTERPRETER DOES NOT FETCH AND DOES NOT BUCKET — THE CALLER
         // SUPPLIES (`opts.lowerTf[code] = {bars, groups}`, built per binding by
         // `lowerTf.js::resolveLowerTf`). An unsupplied code is NOT COMPUTABLE on
-        // every bar, and a chart bar the supply does not cover WHOLE (`groups`
+        // every bar, and a chart bar whose intraday bars have not arrived (`groups`
         // answers null for it) is not computable either: both are WITHHELD by
-        // `lowerTfMask` — never read as Pine's `na`.
+        // `lowerTfMask` — never read as Pine's `na`. An empty group IS Pine's `na`.
         const code = String(n.value)
         assertLowerCode(code, refuse)
         const sup = lowerSupplyOf(opts, n)
@@ -11800,7 +11801,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
             { ...(opts || {}), tf: code, crossMemo: scopedCrossMemo(`ltf\u0001${code}`), probeBase: undefined,
               historyFromListing: undefined, newestBarIsForming: null, newestBarUnconfirmed: undefined, momentMs: undefined, symbols: undefined, lowerTf: undefined, withheldBarsSink: undefined }),
           sup.bars.length)
-        const groups = sup.groups(bars, maxLookback(n.args[0]))
+        const groups = sup.groups(bars)
         const out = nan(length)
         for (let i = 0; i < length; i++) {
           const g = groups[i]
@@ -13243,6 +13244,7 @@ function interpretOnce(ast, bars, inputs, budget, scalars, opts) {
         // ⭐⭐ W34-I4b — the caller states the script's version leaves bar 0's
         // history unpinned (`listingSeedIsUnpinned`); never inferred here.
         ...(opts.listingSeedUnpinned === true ? { zeroBeforeListing: true } : {}),
+        ...(opts.listingRunsUpdate === true ? { runsUpdate: true } : {}),
       })
       if (listed) return listed
     }

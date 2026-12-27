@@ -42,6 +42,7 @@ import { PAGE_HOME, POOL_KEYS, normalSpec, readNamed, rememberNamed } from './sc
 import useFocusSelection from './useFocusSelection'
 import useWatchlistTarget from './useWatchlistTarget'
 import { whyItsHere, whyColumns } from './whyItsHere'
+import { rowFact, factColumns } from './rowFact'
 import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
 import usePinnedScreens from './usePinnedScreens'
@@ -57,6 +58,7 @@ import {
   useRadar, useSaveDoors, poolOptions, createScreen, updateScreen,
   saveFrozenList, saveStandingAlert, saveToNotebook,
 } from './focusActions'
+import { countFilters, joinScans, ownOf } from './ownRules'
 import styles from './FocusScreener.module.css'
 
 // Every column the list, the chart header and the setup line read. Each must be a
@@ -140,7 +142,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...factColumns(rowFact(s.filters)), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
   const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
   const partKey = part ? JSON.stringify(part) : ''
   // Rows already loaded do not hold a column asked for now, so the list is read again from its first page. So it is
@@ -612,10 +614,9 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     .filter(x => x?.def_hash).map(x => ({ hash: x.def_hash, name: x.name || 'Untitled scan' })), [meta])
   const applyScanFilter = (hash, name) => {
     // Adds to any scan filter already on, as ScannerShell's escape hatch does.
-    const cur = s.filters?.scan
-    const have = cur ? (Array.isArray(cur.value) ? cur.value : [cur.value]) : []
-    const value = have.includes(hash) ? have : [...have, hash]
-    ed.setFilter('scan', { op: 'in', value: value.length === 1 ? value[0] : value, label: name })
+    const cur = s.filters?.scan, add = { value: hash, label: name }
+    const { key: _key, ...both } = cur ? { ...joinScans(cur, add), label: ownOf(cur).length ? cur.label : name } : { op: 'in', ...add }
+    ed.setFilter('scan', both)
   }
 
   // ── empty-state undo ─────────────────────────────────────────────────
@@ -711,7 +712,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const hasResult = !!result && total != null
 
   // ── derived view state ───────────────────────────────────────────────────
-  const filterCount = Object.keys(s.filters).filter(k => s.filters[k] && !POOL_KEYS.includes(k)).length + (s.logic ? 1 : 0)
+  const filterCount = countFilters(s.filters) + (s.logic ? 1 : 0)
   const selected = sel.selected
   // B5: the strip reads the same live price the row and the pane header show.
   // S5: read as primitives, so a fresh price object for an unchanged price changes nothing.
@@ -732,7 +733,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const sortKey = s.sort?.key
   // Structures the rows on screen were screened for: read from the ANSWERED filters, so a
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
-  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters) }),
+  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), fact: rowFact(shown.filters) }),
     [shown.filters, meta])
   const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || COLUMN_DEFS[k]?.label || k
   const sortArrow = s.sort?.dir === 'asc' ? '↑' : '↓'

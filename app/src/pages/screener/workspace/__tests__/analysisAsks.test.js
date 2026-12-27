@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'vitest'
 import { COMPARE, DAYS, GROUPS, HEAT, NUMBERS, PLOT, SPREAD } from '../widgetTypes'
 import { dayNames, stretchesOf } from '../analysis/days'
-import { askDays, askGroups, askPoints, barPart, barsLit, boxPart, fieldsWanted, groupPart, listAsked, namesPart, optionsFrom, rulesOf, sayWidget, shownBy, yesPart } from '../analysis/asks'
+import { askDays, askGroups, askPoints, barPart, barsLit, boxPart, fieldsWanted, groupPart, listAsked, namesPart, optionsFrom, rulesOf, sayMeasure, sayWidget, shownBy, yesPart } from '../analysis/asks'
 import { isSigned, midLabel, readFields, sayTick, sayValue, wordOf } from '../analysis/fields'
 import { axisOf, placeEnd, placeNames, squarify, ticksOf, wideOf, wordsWide } from '../analysis/geometry'
 
@@ -32,7 +32,7 @@ describe('what is asked', () => {
   test('saved options that cannot be read are the widget as it first is', () => {
     expect(shownBy(GROUPS, { by: 7, stat: 'mode' })).toEqual({ by: 'sector', stat: 'count', field: null })
     expect(shownBy(GROUPS, { stat: 'avg' })).toMatchObject({ stat: 'count' }) // an average of nothing
-    expect(shownBy(NUMBERS, { figures: [] }).figures).toHaveLength(3)
+    expect(shownBy(NUMBERS, { figures: [] }).figures).toHaveLength(6)
     expect(shownBy(NUMBERS, { figures: Array(9).fill({ stat: 'count' }) }).figures).toHaveLength(6)
     expect(shownBy(HEAT, { by: 'none', size: 'none' })).toMatchObject({ by: null, size: null, tint: 'chg_pct_1d' })
     expect(shownBy(COMPARE, { with: 'x' })).toEqual({ with: null })
@@ -183,6 +183,11 @@ describe('the fields and their words', () => {
     // the lists' own minus, on small numbers and on large ones, and no sign on what rounds to zero
     expect([-3.04, -0.04, 0.04].map(v => sayValue(fields.of('chg_pct_1d'), v))).toEqual(['−3.0%', '0.0%', '0.0%'])
     expect(sayTick({ key: 'fcf', unit: '$' }, -2e9, 1e9)).toBe('−$2B')
+  })
+  test('a number whose column says "%" in its header says it itself here, once (2026-12-26)', () => {
+    const adr = { key: 'adr_pct', type: 'range', label: 'ADR %', unit: '%' }
+    expect([sayValue(adr, 5.42, 'avg'), sayValue(adr, null), sayValue(fields.of('chg_pct_1d'), 2, 'avg')]).toEqual(['5.4%', '—', '+2.0%'])
+    expect(sayMeasure(readFields({ filters: [adr] }), { stat: 'avg', field: 'adr_pct' })).toBe('Average daily range') // never "Average avg"
   })
 })
 

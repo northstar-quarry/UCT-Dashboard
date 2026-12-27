@@ -157,9 +157,14 @@ describe('what is NOT cast', () => {
   })
 
   it('⛔ the formula box (no `//@version`) speaks OUR vocabulary and is never cast', () => {
-    const t = translatePine('study("t")\nplot(close and high > 0 ? 1 : 2)\n', { strict: true })
+    const t = translatePine('plot(close and high > 0 ? 1 : 2)\n', { strict: true })
     expect(t.version == null).toBe(true)
     expect(formulaOf(t)).not.toMatch(/!= 0/)
+  })
+
+  it('and a script with no version line that calls `study(` is version 1, which casts (engine 157)', () => {
+    expect(formulaOf(translatePine('study("t")\nplot(close and high > 0 ? 1 : 2)\n', { strict: true })))
+      .toBe(formulaOf(translatePine('//@version=2\nstudy("t")\nplot(close and high > 0 ? 1 : 2)\n', { strict: true })))
   })
 
   it('⛔ unary minus is not a bool context', () => {

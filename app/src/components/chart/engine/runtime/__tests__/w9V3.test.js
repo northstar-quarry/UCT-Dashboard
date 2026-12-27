@@ -118,9 +118,8 @@ describe('[B-V3] what the captures do not witness still refuses by name', () => 
     expect(built(r)).toBeUndefined()
     expect([r.cols[0][4], r.cols[0][9]]).toEqual([2000, 0])
   })
-  it('one that has lost more than the equity is not witnessed', () => {
-    const { err } = run(V2(', default_qty_value=50000', `strategy.entry("S", strategy.short, when = ${AT3})`, ''))
-    expect(err && err.probe).toBe('W9-G1')
-    expect(err.message).toMatch(/no margin setting/)
+  it('and one that has lost more than the equity (engine 158, `hist-check-801`: 4,000 held through an equity of -130,280)', () => {
+    const r = run(V2(', default_qty_value=50000', `strategy.entry("S", strategy.short, when = ${AT3})`, ''))
+    expect(built(r)).toBeUndefined()
   })
 })

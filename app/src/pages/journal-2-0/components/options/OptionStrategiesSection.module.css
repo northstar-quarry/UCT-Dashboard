@@ -52,14 +52,6 @@
   filter: brightness(1.1);
 }
 
-.errorBanner {
-  padding: 8px 12px;
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
-  border-radius: var(--radius-lg);
-  color: var(--error);
-  font-size: 13px;
-}
 
 .summaryBar {
   display: flex;

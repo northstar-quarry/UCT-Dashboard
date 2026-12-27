@@ -373,6 +373,14 @@ const ICONS = {
       <path d="M12 7.6v.5" />
     </>
   ),
+  /** A question mark in `info`'s own ring: the Help doors (the rail's Help row, the More sheet, the command bar). */
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9.7a2.6 2.6 0 1 1 3.9 2.2c-.9.5-1.4 1.1-1.4 2.1" />
+      <path d="M12 16.7v.5" />
+    </>
+  ),
   sparkle: (
     <path d="M12 3l1.9 5.6L19 10l-5.1 1.5L12 17l-1.9-5.5L5 10l5.1-1.4z" />
   ),

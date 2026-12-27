@@ -3,7 +3,7 @@
 // ChartPane.openSettings, the gear's) → read back as open. Ambiguous or excluded charts ASK and open nothing.
 // The widget half (the adapter really reaching the pane) is pages/charts/widgets/ChartWidget.openSettings.test.jsx.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { setupPanel, ONE, TWO, FOUR, MODEL_SENTINEL } from './testing/panelHarness'
 import { getCapability } from './capabilities'
@@ -13,6 +13,7 @@ vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: ()
 registerBuiltins()
 
 let p
+const choicesShown = () => [...(screen.queryByTestId('agent-transcript')?.querySelectorAll('button') || [])].map(b => b.textContent.trim())
 beforeEach(() => { p = setupPanel() })
 afterEach(() => { vi.restoreAllMocks(); cleanup() })
 
@@ -97,8 +98,22 @@ describe('chartSetup.openSettings: the chart\'s own Chart Settings door', () => 
     const s = withSettings(h)
     p.st.envelopes.push(OPEN('cl'))
     const out = await say('open the settings on the chart that is not NVDA')
+    // (#3995 W2, both AUDITs 12-05) (a) nothing opens; (b) the reply asks; (c) no choice names NVDA; (d) the only choice is AMD
     expect(s.calls).toEqual([])
-    expect(out).toMatch(/Which chart/i)
+    expect(out).toMatch(/\?/)
+    expect(choicesShown().filter(c => /NVDA/.test(c))).toEqual([])
+    expect(choicesShown()).toEqual(['Chart (AMD)'])
+  }, 40000)
+  // (#3995, both AUDITs 12-05) the model aiming at AMD — the chart the words leave — is ALSO asked: a chart identified only by
+  // exclusion is never acted on until the owner's C1 decision (then this becomes a direct open). Nothing opens; NVDA never offered.
+  it('⛔ excluded: "the chart that is not NVDA" — the model aiming at AMD is asked too (AMD only), nothing opens until a choice', async () => {
+    const { say, h } = p.mount(...TWO('NVDA', 'AMD'))
+    const s = withSettings(h)
+    p.st.envelopes.push(OPEN('cr'))
+    const out = await say('open the settings on the chart that is not NVDA')
+    expect(s.calls).toEqual([])
+    expect(out).toMatch(/\?/)
+    expect(choicesShown()).toEqual(['Chart (AMD)'])
   }, 40000)
   // PRE-EXISTING on master 381f91acbd, every chart action alike (probed with volume.setState too): in "<request>, not the
   // NVDA chart" the lifted qualifier NAMES NVDA and the negation is not read, so a model op on NVDA lands there and one on

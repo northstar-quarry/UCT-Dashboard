@@ -23,6 +23,8 @@
 // from a screenshot; `__tests__/chromeGeometry.test.js` walks Price top, middle
 // and bottom and pins both kinds at once.
 
+import { badgeRowPx } from './badgeScale'
+
 /** The separator lightweight-charts draws between panes. */
 export const PANE_SEPARATOR_PX = 1
 
@@ -222,6 +224,7 @@ export function volumePaneTopPx(paneHeights, volumeIndex, separatorPx = PANE_SEP
  * @param {number|null} [m.volumeIndex] the pane the VOLUME series is in, or null
  * @param {number}   m.timeAxisHeight `chart.timeScale().height()`
  * @param {number}   [m.separatorPx]
+ * @param {number}   [m.paneWidth]   the panes' width (`chart.timeScale().width()`): what the badges are sized by
  */
 export function chromePlan(m) {
   const heights = heightsOf(m?.paneHeights)
@@ -231,6 +234,7 @@ export function chromePlan(m) {
   // PRICE-OWNED. The legend, the drawing toolbar and the responsive-collapse
   // threshold are all questions about the pane the candles are in.
   const volumeIndex = Number.isInteger(m?.volumeIndex) ? m.volumeIndex : null
+  const lift = badgeLiftPx(m, price.height)
   return {
     priceTop: price.top,
     priceHeight: price.height,
@@ -240,19 +244,38 @@ export function chromePlan(m) {
     pricePaneTopPx: price.top,
     // The band the vertical legend must stay clear of — Price's own bottom,
     // less the range-selector strip. Was `height(pane 0) - 34`.
-    collapseThresholdPx: price.bottom - 34,
+    collapseThresholdPx: price.bottom - 34 - lift,
     // ⭐ VOLUME-ANCHORED (owner rule, 2026-09-15): immediately above the separate
     // Volume pane's top edge, or the workspace bottom when there is no such pane.
     // See `lookbackBottomFor` for why this may read panes when the older comment
     // above forbids it — the forbidden dependency was PRICE, and it still is.
     lookbackBottom: lookbackBottomFor({
       paneHeights: heights, volumeIndex, timeAxisHeight: m?.timeAxisHeight, separatorPx: sep,
-    }),
+    }) + lift,
     // The volume pane's own readout, +5 for the inset the CSS expects.
     volumeLegendTop: volumeIndex === null
       ? Math.round(price.bottom + sep + 5)
       : Math.round(volumePaneTopPx(heights, volumeIndex, sep) + 5),
   }
+}
+
+/**
+ * (2026-12-26) The events' badges stand along the bottom of PRICE's pane, and the bar was drawn over them ("E" under
+ * "Origin", unreadable and unclickable). Where the bar is in that pane it sits above their row; the row's height is
+ * the pane's size alone, never what this symbol has, so a switch moves nothing. 0 where the bar is over another pane.
+ */
+function badgeLiftPx(m, priceHeight) {
+  const vi = Number.isInteger(m?.volumeIndex) ? m.volumeIndex : null
+  const inPrice = vi === null || vi === 0 ? heightsOf(m?.paneHeights).length === 1 : m?.priceIndex === vi - 1
+  return inPrice && m?.paneWidth > 0 ? badgeRowPx(m.paneWidth, priceHeight) : 0
+}
+
+/** In a price pane shorter than this the bar crosses the candles, so it waits for the pointer (StockChart.module.css). */
+export const TIGHT_PANE_PX = 300
+/** Does the bar wait for the pointer? Takes what `chromePlan` takes. */
+export function lookbackTight(m) {
+  const { height } = pricePaneBox(m?.paneHeights, m?.priceIndex)
+  return badgeLiftPx(m, height) > 0 && height < TIGHT_PANE_PX
 }
 
 /**

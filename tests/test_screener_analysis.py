@@ -121,6 +121,18 @@ def test_groups_can_carry_a_statistic_and_be_ordered_by_it():
     assert [g["n"] for g in by_size["groups"]] == sorted((g["n"] for g in by_size["groups"]), reverse=True)
 
 
+def test_a_group_can_carry_what_it_is_colored_by_beside_its_own_number():
+    a = {"kind": "groups", "by": "sector", "tint": "rsi14"}
+    plain, with_number, share, without = ask(a, {**a, "field": "price", "stat": "max"}, {**a, "field": "optionable", "stat": "share"},
+                                             {"kind": "groups", "by": "sector"})
+    assert "value" not in plain["groups"][0] and "tint" not in without["groups"][0]
+    for g, n, s in zip(plain["groups"], with_number["groups"], share["groups"]):
+        rows = scan([{"key": "sector", "op": "in", "values": [g["key"]]}], columns=["rsi14", "price"])["rows"]
+        have = [r["rsi14"] for r in rows if r["rsi14"] is not None]
+        assert g["tint"] == n["tint"] == s["tint"] == pytest.approx(sum(have) / len(have))
+        assert n["value"] == max(r["price"] for r in rows)
+
+
 def test_the_groups_left_off_are_counted_not_forgotten():
     whole, cut = ask({"kind": "groups", "by": "sector"}, {"kind": "groups", "by": "sector", "limit": 1})
     assert whole["rest"] is None and len(cut["groups"]) == 1
@@ -364,6 +376,7 @@ def test_the_receipt_is_the_lists_own_and_made_once_per_list(monkeypatch):
     ({"kind": "pie"}, "pie"),
     ({"kind": "groups", "by": "price"}, "price"),
     ({"kind": "groups"}, "None"),
+    ({"kind": "groups", "by": "sector", "tint": "sector"}, "sector"),
     ({"kind": "spread", "field": "sector"}, "sector"),
     ({"kind": "spread", "field": "price; DROP TABLE x"}, "DROP"),
     ({"kind": "number", "field": "price", "stat": "mode"}, "mode"),

@@ -783,7 +783,6 @@ describe('⭐ HAND-ROLLED SWITCHES MAY NOT GROW', () => {
 // that takes its last unnamed control away.
 export const NAMED_SURFACES = [
   'app/src/components/AppThemePicker.jsx',
-  'app/src/components/FeedbackWidget.jsx',
   'app/src/components/IntradayDayPopover.jsx',
   'app/src/components/StockChart.jsx',
   'app/src/components/TickerActions.jsx',

@@ -171,6 +171,17 @@ def model_reply(message: str, code: Any, lane: str, *, last_call_s: Any, user_id
                        trace=trace, cap_chars=cap_chars)
 
 
+#: ⭐⭐ (2026-12-25, owner's yes on the spend) THE REPLY CALLS RUN IN FAST MODE like every other door call
+#: (`door_speed.send`: the same off switch DOOR_FAST, the member's allowance, a declined fast call sent again at normal
+#: speed). They predated the fast-mode list. DOOR_REPLY_FAST=off sends them directly, at normal speed, as before.
+REPLY_FAST_ENV = "DOOR_REPLY_FAST"
+
+
+def reply_fast_on() -> bool:
+    import os
+    return (os.environ.get(REPLY_FAST_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
 def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str, *, last_call_s: Any, user_id: Any,
                 market_date: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Optional[Dict[str, Any]] = None,
                 cap_chars: int = 600, tagged: bool = False) -> Dict[str, Any]:
@@ -205,7 +216,9 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
         started = time.monotonic()
         try:
             from api.services import door_call_shape   # a rejected request falls back to the model production ran before
-            msg = capped_call.call(lambda **r: door_call_shape.create(send, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=system,
+            from api.services import door_speed        # (2026-12-25) fast mode like every door call; DOOR_REPLY_FAST=off
+            sender = (lambda **r: door_speed.send(send, r)) if reply_fast_on() else send
+            msg = capped_call.call(lambda **r: door_call_shape.create(sender, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=system,
                                               messages=messages, **effort),
                                    dconv.turn_seconds_left, cap=REPLY_CALL_MORE_TOKENS)
         finally:
@@ -249,7 +262,7 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
 #: show, and a sentence is changed only when the code contradicts it. `dropped_legend_reading` is the one such loss the
 #: door can prove without a model.
 REPLY_CHECK_ENV = "DOOR_REPLY_CHECK"
-CHECK_SYSTEM = (
+MASTER_CHECK_SYSTEM = (
     "You check one reply before a trading-platform member reads it. A writer built a chart indicator (the code is "
     "given) and drafted the reply. You return the reply the member will see. You cannot change the code.\n\n"
     "The reply must be TRUE to the code, short, and in plain trader language. Your first job is to take out or "
@@ -291,6 +304,10 @@ CHECK_SYSTEM = (
     "question at most), as the last sentence. Keep the draft's wording wherever it is already true and plain: do not "
     "rewrite for taste. " + reply_voice.PLAIN_WORDS_RULE + "\n\n"
     "Output the reply between <reply> and </reply> and nothing else: no working, no notes, no list of what you changed.")
+#: ⭐⭐ (2026-12-25) the on-the-chart-first, short, one-offer-on-a-first-build reply (`reply_brief.CHECK_EDITS`;
+#: DOOR_REPLY_BRIEF=off: `MASTER_CHECK_SYSTEM` exactly)
+from api.services import reply_brief  # noqa: E402
+CHECK_SYSTEM = reply_brief.check_system(MASTER_CHECK_SYSTEM)
 #: a checked reply shorter than this, or one carrying code styling, is not used: the draft is said as written
 CHECK_MIN_CHARS = 40
 
@@ -319,7 +336,8 @@ def reply_check_on() -> bool:
     return (os.environ.get(REPLY_CHECK_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
-def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: str) -> List[Dict[str, Any]]:
+def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: str,
+                   notes: str = "") -> List[Dict[str, Any]]:
     what = "Pine Script" if lane == "pine" else "UCT JavaScript indicator program"
     before = str(prior_code or "").strip()
     parts = [f"The member asked:\n<request>\n{str(message or '')[:4000]}\n</request>"]
@@ -327,20 +345,23 @@ def _check_request(message: Any, code: str, draft: str, prior_code: Any, lane: s
         parts.append(f"The code BEFORE this turn:\n<previous_code>\n{before[:CODE_MAX_CHARS]}\n</previous_code>")
     parts.append(f"The {what} now on the chart:\n<code>\n{code[:CODE_MAX_CHARS]}\n</code>")
     parts.append(f"The draft reply:\n<draft>\n{draft}\n</draft>")
+    if notes:
+        parts.append(notes)
     return [{"role": "user", "content": "\n\n".join(parts)}]
 
 
 def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code: Any = None, last_call_s: Any,
                   user_id: Any, market_date: Any, cap_usd: float, calls: List[Dict[str, Any]],
-                  trace: Optional[Dict[str, Any]] = None, cap_chars: int = 600) -> Dict[str, Any]:
-    """ONE reply-only call that checks the writer's ``draft`` against the ``code`` it ships with. Returns
+                  trace: Optional[Dict[str, Any]] = None, cap_chars: int = 600, notes: str = "") -> Dict[str, Any]:
+    """ONE reply-only call that checks the writer's ``draft`` against the ``code`` it ships with (``notes``: the
+    sentences the door flagged, `door_reply_wording.notes_block`, said after the draft; "" says nothing). Returns
     ``{"reply", "usd", "input", "output"}``; ``reply`` is "" when the check is off, was not made (no room, a spend
     cap), failed, or said nothing usable: the caller then says the draft as written. Never raises."""
     out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
     code, draft = str(code or ""), str(draft or "").strip()
     if not reply_check_on() or not code.strip() or not draft:
         return out
-    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane), "reply_check",
+    got = _reply_call(CHECK_SYSTEM, _check_request(message, code, draft, prior_code, lane, notes), "reply_check",
                       last_call_s=last_call_s, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls,
                       trace=trace, cap_chars=cap_chars, tagged=True)
     if len(got["reply"]) < CHECK_MIN_CHARS or "`" in got["reply"]:

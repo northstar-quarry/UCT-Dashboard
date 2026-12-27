@@ -105,6 +105,7 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, requestBaseOf, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
+import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
 import { eventCallParts, eventOtherSymbolTicker, eventReadOf, EVENT_VENUE } from '../pineEvents.js'
@@ -2922,7 +2923,20 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // produce up to four refusals pointing at functions the member never wrote —
   // the same reasoning `vwma` above states for its own length. `stdev` of a
   // single sample is a divide-by-zero waiting to happen, so 2 is the floor.
-  correlation: (a) => CALL_EXPANSIONS.correlation.build(a),
+  // ⭐⭐ (engine 157) …AND A SERIES THAT DOES NOT VARY IN ITS WINDOW GIVES 0 (`hist-check-680` p27 to p29, and row C5 of the run's own reading), where
+  // `cov / d` is 0/0. With `v` 1 where both vary and 0 where one does not: `(cov / (d + (1 - v))) * v` is `cov / d` to the last bit where the two vary, 0 where one does not, missing where
+  // either is. ⛔ Never `d == 0`: `==` holds two numbers within Pine's epsilon equal, and a product of two small deviations is far below it.
+  correlation: (a) => {
+    const plain = CALL_EXPANSIONS.correlation.build(a)
+    if (!plain || plain.refusal || plain.type !== 'op' || plain.name !== '/') return plain
+    const [cov, d] = plain.args
+    // ⚰️ `sign(d)` alone: the deviation of a flat window is a rounding trace, not 0, on 5 of the 39 flat bars of `hist-check-680` p22 (125.32 five times
+    // over), and TradingView's correlation is 0 on all 39. So a side varies where the highest of its window is not the lowest. ⛔ Never by its mean: a
+    // regression line is `ta.correlation(bar_index, y, n)`, and a mean of `bar_index` turns on where the chart's bars start (`barIndexShift.js`)
+    const range = (s) => cOp('-', [cCall('highest', s.args), cCall('lowest', s.args)])
+    const varies = cCall('sign', [cOp('*', [range(d.args[0]), range(d.args[1])])])
+    return cOp('*', [cOp('/', [cov, cOp('+', [d, cOp('-', [cNum(1), varies])])]), varies])
+  },
   // the two legs of `ta.supertrend` (`PINE_TUPLE_BUILTINS.supertrend`) — the native
   // language's `supertrend` / `supertrendDirection`, one builder for both doors
   supertrendvalue: (a) => CALL_EXPANSIONS.supertrend.build(a),
@@ -2974,7 +2988,10 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   // ast/taRangeBuiltin.test.js (each bar against the window's own max - min).
   range: (a) => {
     if (a.length !== 2) return null
-    return cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+    const range = cOp('-', [cCall('highest', [a[0], a[1]]), cCall('lowest', [a[0], a[1]])])
+    // ⭐ (engine 157) it starts once it has its `length` values (`hist-check-680` p6, p17, p23), where the two extremes answer from the first: over a
+    // source with days missing, the average of the same window is missing exactly until then
+    return isBarPriceTree(a[0]) ? range : cOp('+', [range, cOp('*', [cNum(0), cCall('sma', [a[0], a[1]])])])
   },
   swma: (a) => {
     if (a.length !== 1) return null
@@ -3476,8 +3493,7 @@ export const legacyBarsSignUnstated = (pineName, pineVersion) => (
  *  `strategy(`, `pineV1Declared`) is Pine v1, as TradingView runs it: its bare `highestbars` / `lowestbars` take
  *  the v1 sign (Q-HS2, `vw-hs2-v1-highestbars-spy-1d-2026-12-11`, a source with no version line: 0, -1, -2, …).
  *  UCT's own formula box (no `//@version`, no Pine declaration) is NOT Pine and keeps the house column: never
- *  inferred v1. Scoped to these two names: other bare v1-v4 names keep their own rules (`pineNamespacedName` is
- *  re-routed only by a stated version). The version both lanes ask the bars rules with. */
+ *  inferred v1. (Engine 157: so do all the other names, `Resolver.pineVersion`.) The version both lanes ask the bars rules with. */
 export const barsSignVersion = (pineName, pineVersion, pineV1) => (
   (pineVersion === null || pineVersion === undefined) && pineV1 === true
     && (pineName === 'highestbars' || pineName === 'lowestbars') ? 1 : pineVersion)
@@ -5238,14 +5254,14 @@ function selfOutsideTheStepLoop(node, table) {
  *  outside that binding, are walked like anything else. Used by
  *  `Resolver.partialStateRead`; returns new nodes and never mutates `tree`.
  */
-function previousBarOf(tree, column, table) {
+function previousBarOf(tree, column, table, entering = null) {
   const spec = table && table.functions && table.functions.accum
   if (!spec || !spec.recurrence) return tree
   const bind = spec.recurrence.binds
   const isSelf = (n) => !!n && typeof n === 'object' && n.type === 'series' && n.name === bind
   const walk = (n) => {
     if (!n || typeof n !== 'object') return n
-    if (isSelf(n)) return { type: 'offset', value: 1, args: [column] }
+    if (isSelf(n)) return entering || { type: 'offset', value: 1, args: [column] }
     if (n.type === 'offset' && isSelf(n.args && n.args[0])) {
       return { type: 'offset', value: n.value + 1, args: [column] }
     }
@@ -5916,9 +5932,9 @@ export const locate = (tok) => (tok
 // DEFAULT window would be the silent cap the ruling rightly refuses.
 //
 //   barssince(c) <  K   ==  barssince(c, K)   <  K      (K bars: offsets 0..K-1)
-//   barssince(c) >= K   ==  barssince(c, K)   >= K      (the sentinel IS >= K)
+//   barssince(c) >= K   ==  barssince(c, K)   >= K      (the sentinel IS >= K; ⛔ once `c` has been true: `neverIsRead`)
 //   barssince(c) <= K   ==  barssince(c, K+1) <= K
-//   barssince(c) >  K   ==  barssince(c, K+1) >  K
+//   barssince(c) >  K   ==  barssince(c, K+1) >  K      (⛔ the same)
 //   obv > obv[k]        ==  obvN(k) > 0                 (seed cancels)
 //   obv - obv[k]        ==  obvN(k)
 //
@@ -6601,6 +6617,12 @@ function nzSentinelSound(op, sentinel, k) {
   return actual === impliedTrue
 }
 
+/** ⛔⛔ "NEVER YET TRUE" IS `na` IN PINE, AND A COMPARISON WITH `na` IS FALSE (engine 156). The capped count answers `n` there, so `> K` and `>= K` read
+ *  TRUE on every bar before the first hit (`ta.barssince(buy) > 10` before the first buy) where TradingView's are false; `<` and `<=` are false either
+ *  way. On a chart those two are therefore asked of the exact count (`barindex - valuewhenOccurrence(…)`, blank until the first hit). A screen has no
+ *  whole history to say "never" from and keeps the capped form. `nz(…, S)` goes with them: the capped count is blank for its first bars, where Pine reads `S`. */
+const neverIsRead = (op) => op === '>' || op === '>='
+
 const FLIP = Object.freeze({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' })
 
 /**
@@ -6614,7 +6636,7 @@ const FLIP = Object.freeze({ '<': '>', '>': '<', '<=': '>=', '>=': '<=' })
  * line number at all. The caller emits ENGINE-GRAMMAR nodes (`cOp`/`cCall`/`cNum`)
  * instead, which have no tokens and no source positions to get wrong.
  */
-function contextBoundedPlan(node) {
+function contextBoundedPlan(node, exactNever = false) {
   if (!node || node.type !== 'binary') return null
   let { op, left, right } = node
 
@@ -6629,7 +6651,7 @@ function contextBoundedPlan(node) {
   const k = litInt(right)
   if (k !== null && own(FLIP, op)) {
     const cond = oneArgBarssince(left)
-    if (cond) {
+    if (cond && !(exactNever && neverIsRead(op))) {
       // `< K` and `>= K` split at K, so K bars of window put the sentinel
       // exactly on the boundary; `<= K` and `> K` split at K+1 and need one
       // bar more.
@@ -6640,7 +6662,7 @@ function contextBoundedPlan(node) {
     // member wrote both halves in one expression). Sound ONLY when `S` agrees
     // with the capped window's own answer — see `nzSentinelSound`.
     const wrapped = nzWrappedBarssince(left)
-    if (wrapped) {
+    if (wrapped && !(exactNever && neverIsRead(op))) {
       const s = litInt(wrapped.sentinel)
       if (s !== null && nzSentinelSound(op, s, k)) {
         const window = (op === '<' || op === '>=') ? k : k + 1
@@ -8210,6 +8232,8 @@ export function isBoolishTree(t, selfIsBool = false) {
     return isBoolishTree(t.args && t.args[1], selfIsBool)
   }
   if (t.type === 'call' && t.name === 'accum' && Array.isArray(t.args)) {
+    // (engine 156) one that starts missing and only ever keeps itself says nothing of its kind (`f := f[1]`: `hist-check-669`, `a1 past`)
+    if (isStaticNa(t.args[0]) && t.args[1] && t.args[1].type === 'series' && t.args[1].name === 'self') return false
     return isBoolishTree(t.args[0], true) && isBoolishTree(t.args[1], true)
   }
   return treeYieldsBool(t)
@@ -9567,15 +9591,16 @@ export class Resolver {
      *  `pivothigh` emits ON the pivot bar and Pine emits at the CONFIRMATION
      *  bar. That is not an offset — it is LOOK-AHEAD, and `PINE_NAMESPACED_TREE`
      *  says so itself: the `[R]` shift is what cancels it. */
-    this.pineVersion = Number.isFinite(opts.pineVersion) ? opts.pineVersion : null
+    // ⭐⭐⭐ ENGINE 157 — …AND A PINE SCRIPT WITH NO VERSION LINE IS VERSION 1, for every rule (`hist-check-684`: `time("D")` was seconds here, a thousandth
+    // of TradingView's number, and `pivothigh` was drawn before the bars that confirm it). Only the formula box and thinkScript have no version.
+    this.pineVersion = Number.isFinite(opts.pineVersion) ? opts.pineVersion : opts.pineV1 === true ? 1 : null
     /** ⭐ ENGINE 56 — this Resolver reads a PINE script (`translatePine`, the runtime lane's
      *  pure subtrees), where a missing `//@version` is v1; `null` without it is the house
      *  language (thinkScript), whose `na` conditions keep their answer. */
     this.pineScript = opts.pineScript === true
     /** ⭐⭐ LEGACY SEMANTICS (B2) — a pragma-less source that declares itself Pine (`study(`), i.e. v1
-     *  (`pineV1Declared`, carried on the lex). `pineVersion` stays `null` for it, so every rule that
-     *  reads `null` as the formula box is unchanged; a rule that is Pine v1's asks this too. */
-    this.pineV1 = this.pineVersion === null && opts.pineV1 === true
+     *  (`pineV1Declared`, carried on the lex). */
+    this.pineV1 = !Number.isFinite(opts.pineVersion) && opts.pineV1 === true
     /** ⭐ F1 — `declarationWordsOf` this script's tokens, for a Resolver built
      *  outside `translatePine` (the runtime lane's pure subtrees); inside it the
      *  translation's own `DECL_WORDS_SINK` answers. */
@@ -10169,7 +10194,20 @@ export class Resolver {
         this.selfReads = prevReads
         this.partialSelf = prevPartial
       }
+      // ⭐⭐ (engine 156) ON THE FIRST BAR THERE IS NO BAR BEFORE, AND THE `var` HOLDS WHAT IT WAS DECLARED WITH (`old := new` above
+      // `new := high`: `old` is `new`'s start on bar 0, `hist-check-672` to `-674`, `before write`). ⚰️ It was missing there, and `old` kept
+      // that until the next time it was written. The first bar is told as a v6 `bool`'s history tells it (`v6BoolHistory`), so off the
+      // listing it stays withheld by name. ⛔ Never on a screen, which has no first bar.
+      let entering = null
+      if (!this.screen) {
+        this.env = bound.seedEnv || prevEnv
+        let start
+        try { start = this.resolve(bound.seed) } finally { this.env = prevEnv }
+        if (!isNaNLiteral(start)) entering = cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), start, { type: 'offset', value: 1, args: [column] }])
+      }
       tree = previousBarOf(update, column, this.table)
+      // ⛔ …and never where it would make a large formula larger (`pastReadsStated`)
+      if (entering && termsOf(tree) <= PAST_READS_STATED_MAX_TERMS) tree = previousBarOf(update, column, this.table, entering)
     } catch (error) {
       if (cacheable && error instanceof PineRefusal && error.guard !== 'pine:timeout') {
         this.partialReadCache.set(bound, { error })
@@ -10470,7 +10508,9 @@ export class Resolver {
    *  (`staleLastWord`); a parameter or a local that shares the name is not in
    *  the historic set and is untouched. */
   staleSnapshotRead(bound, name) {
-    if (!name || bound.kind !== 'expr') return
+    // ⛔ EVERY KIND BUT A `var` (engine 156): asked of plain values only, `[a, b] = f()`, `b := …`, `if up` / `x := b` drew the FUNCTION's `b`, with no
+    // word, because a value of a tuple (or of a request's) is not a plain one. The set below is by identity, so nothing else is reached.
+    if (!name || bound.kind === 'state') return
     const fin = this.finalBindings.get(name)
     if (!fin || fin.kind !== 'opaque' || !fin.stale || !fin.stale.bindings.has(bound)) return
     if (this.frames.length === 0 && Number.isFinite(this.readAt) && this.readAt < fin.stale.cut) return
@@ -10514,6 +10554,17 @@ export class Resolver {
       // `partialStateRead` for the rule and the capture it was derived from.
       const finalState = this.finalStateOf(bound, name)
       if (finalState) return this.partialStateRead(bound, finalState, tok, name)
+      // ⭐⭐ (engine 156) A RUNNING VALUE THAT IS BEING BUILT IS NOT BUILT AGAIN INSIDE ITSELF: two that read each other (`v := f()`, where a
+      // `var` of `f` starts at `v[1]` and `f` reads `v[1]` beside it) each asked for the other until the depth limit, at every read: a
+      // script of 13 lines never ended. One running value holds one past, so the bar-by-bar run draws it (`partialStateRead`'s `coupled`).
+      // ⛔ At the SECOND time: the first re-entry is `partialStateRead`'s own case (`a := b + close`, `b := a - open`), which it answers or names.
+      if (this.finalBindings.get(name) === bound && this.stateBuilds.filter((b) => b === bound.seed).length > 1) {
+        const coupled = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
+          bound.at || locate(tok))
+        // ⛔ not `route`: a routed document is not held to the listing (`memberPaneDefinition`), and this one's first bars depend on where it starts
+        throw coupled
+      }
       // ⛔⛔ C11c — A `var` WHOSE LATER REASSIGNMENT THIS ENGINE COULD NOT FOLD IS
       // NOT THE VALUE IT HELD HERE. `bound` is the binding where this read stands
       // (a statement's START, the positional read); when the program's last
@@ -10679,13 +10730,16 @@ export class Resolver {
         // count until its first reset — trend-duration's `TrendCount` on the bar
         // of its first flip, pushed into the window every later text reads.
         const bareOnly = reads.history === 0 && reads.guarded === 0 && reads.bare > 0
-        args[spec.recurrence.seed] = boolLatch ? boolLatch.seed : switchedState
+        const stated = boolLatch || barCounter ? null : pastReadsStated(update, seed, reads, this)
+        args[spec.recurrence.seed] = boolLatch ? boolLatch.seed : stated
+          ? (switchedState ? switchedVarSeed(readingSeed(stated.seed, 'update')) : stated.seed)
+          : switchedState
           ? switchedVarSeed(bareOnly ? readingSeed(varSeedOf(seed, reads), 'update') : varSeedOf(seed, reads))
           : barCounter && containsSelfSeries(update, this.table)
             && !forgetsItsSeed(update, this.table, PINE_STATE_WARMUP)
             ? switchedVarSeed(readingSeed(varSeedOf(seed, reads), 'update'))
             : varSeedOf(seed, reads)
-        args[spec.recurrence.body] = update
+        args[spec.recurrence.body] = stated ? stated.update : update
         args[spec.recurrence.warmup] = cNum(PINE_STATE_WARMUP)
         return cCall('accum', args)
       } finally { this.env = prevEnv }
@@ -10873,7 +10927,14 @@ export class Resolver {
     // ⭐ A PLAIN RECURRENCE IS AN ACCUMULATOR WITH ITS OWN `self` TOO, so it
     // goes on the build stack as its own marker: a `var` read inside it cannot
     // inline its partial update there (`partialStateRead`).
-    const buildMarker = (isFinalOfMutable || isSelfRef) ? { plain: name } : null
+    const buildMarker = (isFinalOfMutable || isSelfRef) ? { plain: name, of: bound, local: isLocalFinal } : null
+    // (engine 156) …and one that is being built is not built again inside itself, as a `var` is not (`coupled`, above)
+    if (isFinalOfMutable && !isLocalFinal && this.stateBuilds.filter((b) => b && b.plain === name && b.of === bound).length > 1) {
+      const coupled = new PineRefusal('pine:state',
+        `${REFUSALS['pine:state']} — \`${name}\` and another running value of this script are each made from the other's past, and one accumulator holds only one`,
+        bound.at || locate(tok))
+      throw coupled
+    }
     if (isFinalOfMutable || isSelfRef) {
       this.buildingRecurrence = name
       this.stack = new Set()
@@ -10886,6 +10947,14 @@ export class Resolver {
     if (bound.at && Number.isFinite(bound.at.index)) this.readAt = bound.at.index
     try {
       const body = this.resolve(bound.node)
+      // ⭐ (engine 156) …and the step loop's own limit, as a `var` is asked it: `x := ta.change(x[1])` built a document the chart then threw on
+      const outsideStep = isFinalOfMutable || isSelfRef ? selfOutsideTheStepLoop(body, this.table) : null
+      if (outsideStep) {
+        const unsteppable = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` reads its own running value inside ${outsideStep} within its own update, and the bar-by-bar `
+          + 'accumulator keeps that value, not a window over its past', bound.at || locate(tok))
+        throw unsteppable
+      }
       if (isFinalOfMutable && this.recurrenceSeeds.has(name)
           && containsSelfSeries(body, this.table)) {
         // 🔴🔴 THE CONVERGENCE GATE — see `forgetsItsSeed`; a switched body is
@@ -11185,6 +11254,7 @@ export class Resolver {
     if (!tableOp || !own(this.table.operators, tableOp)) return null
 
     return this.throughBinding(binding, (b) => {
+      if (this.strict && neverIsRead(op)) return null
       const cond = oneArgBarssince(b.node)
       if (cond) {
         return cOp(tableOp, [
@@ -11482,7 +11552,9 @@ export class Resolver {
     if (node.type === 'binary') return ['+', '-', '*', '/', '%'].includes(node.op)
     if (node.type === 'ternary') return next(node.yes) || next(node.no)
     if (node.type === 'offset') return next(node.arg)
-    const through = (b) => (b && b.kind === 'expr' && b.node ? this.numberWritten(b.node, depth + 1) : false)
+    // (engine 156) …and a `var` is what it is declared with (`var x = 0.0`, then `(c ? x[1] : x)[1]`: 0 on the first bar, which is missing)
+    const through = (b) => (b && b.kind === 'expr' && b.node ? this.numberWritten(b.node, depth + 1)
+      : b && b.kind === 'state' && b.seed ? this.numberWritten(b.seed, depth + 1) : false)
     if (node.type === 'bound') return this.throughBinding(node.binding, through) === true
     if (node.type === 'name') return this.env.has(node.name) && this.throughBinding(this.env.get(node.name), through) === true
     if (node.type !== 'call') return false
@@ -13404,7 +13476,7 @@ export class Resolver {
         // because resolving `ta.obv` or a one-argument `ta.barssince` IS the
         // refusal this is deciding not to need. See `contextBoundedPlan` for why
         // each rewrite is an identity rather than a convenience.
-        const bounded = contextBoundedPlan(node)
+        const bounded = contextBoundedPlan(node, this.strict)
         if (bounded) {
           const boundedOp = PINE_OP_TO_TABLE[bounded.op]
           if (boundedOp && own(this.table.operators, boundedOp)) {
@@ -13834,7 +13906,12 @@ export class Resolver {
             else this.selfReads.history += 1
           }
           const base = cSeries(spec.recurrence.binds)
-          return lag === 0 ? base : { type: 'offset', value: lag, args: [base] }
+          // (engine 156) `x[1]` where the chain's start-of-bar value is about to be put (`previousBarOf`): the same bar's value, and missing on the
+          // first one, where the bare name is what it was declared with
+          const written = lag === 0 && this.partialSelf && this.stateBuilds.length === this.partialSelf.depth
+          const read = lag === 0 && !written ? { ...base } : { type: 'offset', value: lag, args: [base] }
+          if (!written) SELF_PAST_READS.set(read, node.n)
+          return read
         }
         const blockRead = this.blockLocalHistory(node)
         if (blockRead !== null) return blockRead
@@ -14001,6 +14078,13 @@ export class Resolver {
     return bound.node && bound.node.type === 'selfref' ? node.n - 1 : null
   }
 
+  /** (engine 156) Is `name`, where this read stands, a variable a function or a block declared for itself, and not the script's? */
+  isAnother(name) {
+    const here = this.env.get(name)
+    const top = this.finalBindings.get(name)
+    return !!here && (here.kind === 'param' || OWN_NAMES.has(here) || (here.kind === 'state' && !(top && top.kind === 'state' && top.seed === here.seed)))
+  }
+
   /** `name[k]` where `name` is a PLAIN name the script reassigns later. It means
    *  TWO different trees depending on WHERE it is read — `self` inside that
    *  name's own update, the whole accumulator offset k bars anywhere else. Four
@@ -14017,6 +14101,18 @@ export class Resolver {
     if (!this.mutated.has(name) && this.buildingRecurrence !== name) return null
     const spec = this.table.functions.accum
     if (!spec) return null
+    // ⭐⭐ (engine 156) IN A FUNCTION, WHAT THE CALLS BEFORE THIS ONE SAW: the variable as it stood at the call, some bars back, and not as each
+    // bar ended (`prev() => q[1]` called above the last `q := …`: `hist-check-672` to `-674`, `read above`; blank on every bar before).
+    if (FN_PAST_READS.has(node.arg.tok)) {
+      const here = this.env.get(name)
+      if (here && here.kind === 'expr' && this.finalBindings.get(name) !== here) return barOffsetNode(this.resolve(node.arg), node.n, this.table, node.tok, `${name}[${node.n}]`)
+    }
+    // (engine 156) a function's own variable is not the script's of that name, being built or not (`v := f()`, where `f` keeps a `var v` of its own)
+    // ⛔ …unless it is the one the variable being built was written over (`f(x) =>`, `x = nz(x[1]) + 1`): that past is its own. A line
+    // of the script (`at`), and not an argument: `p` handed `nz(p[1], close)` of the caller's own `p` is no running value
+    const read = this.env.get(name)
+    const overThis = (b) => b && b.plain === name && (b.local || (read && read.kind === 'param' && b.of && b.of.at && b.of.env instanceof Map && b.of.env.get(name) === read))
+    if (this.buildingRecurrence === name && !this.stateBuilds.some(overThis) && this.isAnother(name)) return null
     if (this.buildingRecurrence === name) {
       // ⛔ SEED-BY-PRIOR-BINDING IS THE MUTABLE FORM'S ANSWER ONLY. A plain
       // self-reference states its seed in the `na` arm, and a same-named outer
@@ -14026,6 +14122,15 @@ export class Resolver {
       if (bound && !this.recurrenceSeeds.has(name)) {
         this.recurrenceSeeds.set(name, bound)
         this.recurrenceSeedAt.set(name, locate(tok))
+      }
+      // ⭐⭐ (engine 156) …AND ONLY ITS OWN BUILD MAY WRITE ITS `self`. A held value made from this one's past (`v1 := v2[1]`, then `v1[1]` inside `v2`'s
+      // update) is an accumulator nested in this one, and a `self` written there is the nested one's own: `v1` read its own past for `v2`'s and
+      // never moved. Two carried values, so the bar-by-bar run draws it.
+      const building = this.stateBuilds[this.stateBuilds.length - 1]
+      if (building && building.plain !== name) {
+        const nested = new PineRefusal('pine:state',
+          `${REFUSALS['pine:state']} — \`${name}\` is read a bar back by another running value inside its own update, and one accumulator holds only one`, locate(tok))
+        throw nested
       }
       const base = cSeries(spec.recurrence.binds)
       return node.n === 1 ? base : { type: 'offset', value: node.n - 1, args: [base] }
@@ -14050,6 +14155,9 @@ export class Resolver {
         return { type: 'offset', value: node.n, args: [column] }
       }
     }
+    // ⭐ (engine 156) …and one it never writes again is itself: the script's variable of that name is another one. ⚰️ `d = p` in a function
+    // beside `d := d[1]` of the script read the script's past, which is blank on every bar (`hist-check-669` to `-671`, `keep`)
+    if (this.isAnother(name)) return null
     if (this.recurrenceColumns.has(name)) {
       return { type: 'offset', value: node.n, args: [this.recurrenceColumns.get(name)] }
     }
@@ -16950,7 +17058,10 @@ export class Resolver {
       // ⛔ REQ — a symbol written through `ticker.modify(…)` now reads as the chart's own where
       // nothing is modified (`unmodifiedTickerArg`); BELOW the chart it keeps the refusal it had
       // (a ticker-building call names a session), so no lower read is newly served by that rule.
-      asked.session = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      // ⭐⭐ ENGINE 155 — `symbolNode` is there only where the call hands back the chart's own symbol with nothing changed (`ownSymbolNameOf`),
+      // the regular session named among them: `hist-check-659` a5 and a7 are what it is unnamed, on every bar
+      const name = call ? call.name : (asked.symbolNode ? this.tickerModifierIn(asked.symbolNode) : null)
+      asked.session = ['ticker.modify', 'ticker.new', 'tickerid'].includes(name) ? null : name
     }
     const shape = lowerTfRefusal({
       code,
@@ -17030,7 +17141,7 @@ export class Resolver {
     // series, so once the gate is on it stays WITHHELD BY NAME with that sentence, whatever the price criteria say.
     // (Asked after every reason above, and only reached when the read is otherwise served: the gate's own refusal,
     // `lower-tf:store-unmeasured`, answers first while it is off.)
-    if (!what && volumeRead) {
+    if (!what && volumeRead && lowerTfVolumeUnproven()) {
       return { code: LOWER_TF_REFUSAL.VOLUME_DEFINITION,
         why: `${LOWER_TF_REFUSAL.VOLUME_DEFINITION}: the expression read at \`${code}\`, below this chart's timeframe, `
           + `reads ${volumeRead} — ${LOWER_TF_VOLUME_DEFINITION}, so it is not TradingView's value` }
@@ -17362,6 +17473,31 @@ export class Resolver {
     return { style, box }
   }
 
+  /** ⭐⭐ ENGINE 155 — the trading session a ticker-building call asks for this chart's own symbol in: `'extended'`, `'regular'`, or null for
+   *  anything else. `ticker.modify(syminfo.tickerid, session.extended)`, `ticker.new(syminfo.prefix, syminfo.ticker, …)` and v4's
+   *  `tickerid(…)`, through a name, a helper and a setting that picks the session. ⛔ Nothing else modified (an adjustment is another series). */
+  ownSessionOf(node, depth = 0) {
+    if (!node || depth > 4) return null
+    const through = this.throughSettledSymbol(node, (n) => this.ownSessionOf(n, depth + 1))
+    if (through) return through
+    if (node.type === 'ternary') return this.ownSessionOf(this.constantBranchOf(node), depth + 1)
+    if (node.type === 'name') {
+      const bound = this.env && this.env.get(node.name)
+      return bound && bound.kind === 'expr' ? this.ownSessionOf(bound.node, depth + 1) : null
+    }
+    const parts = node.type !== 'call' ? null : node.name === 'ticker.modify' ? ['tickerid', 'session']
+      : node.name === 'ticker.new' || node.name === 'tickerid' ? ['prefix', 'ticker', 'session'] : null
+    const args = parts ? (node.args || []).filter(Boolean) : []
+    if (!parts || args.length !== parts.length || args.some((a) => a.name && !parts.includes(a.name))) return null
+    const at = (i) => { const a = args.find((x) => x.name === parts[i]) || (args[i] && !args[i].name ? args[i] : null); return a && a.value }
+    const word = (n) => (n ? this.settledWordOf(n) || this.builtinNameThrough(n) : null)
+    const own = parts.length === 2 ? this.ownSymbolNameOf(at(0)) !== null
+      : word(at(0)) === 'syminfo.prefix' && word(at(1)) === 'syminfo.ticker'
+    const said = word(at(parts.length - 1))
+    // (`syminfo.session`: a daily chart here is the regular session's)
+    return own && (said === 'session.extended' || said === 'session.regular') ? said.slice(8) : own && said === 'syminfo.session' && this.basePeriod === 'D' ? 'regular' : null
+  }
+
   extendedOwnTickerOf(node) {
     const call = this.tickerCallIn(node)
     if (!call || call.name !== 'ticker.new') return false
@@ -17617,6 +17753,14 @@ export class Resolver {
     if (target.chartType) return null
     const { other, code, live } = target
     const positional = target.positional
+    // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
+    // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.
+    if (this.requestPeriod) {
+      const asOwn = this.ownTimeframeOf(positional[1]) !== null || this.timeframeLiteralOf(positional[1]) === ''
+      if (!asOwn && (code || this.basePeriod || 'D') !== this.requestPeriod) return null
+      if (other || this.requestOther) return null
+      return resolveInner ? resolveInner() : this.resolve(positional[2])
+    }
 
     // 4. compose, innermost first.
     // ⭐ THE ONE SUBSTITUTION POINT. A TUPLE request resolves element k of its
@@ -18051,7 +18195,10 @@ export class Resolver {
     if (this.objectPass) return false
     if (!this.chartAgnostic || !this.intradayHtfReads || !isIntradayHtfCode(code)) return false
     if (other !== null || own === null) return false
-    return this.lowerTfDeclineOf(node) !== null
+    const why = this.lowerTfDeclineOf(node)
+    // ⭐⭐ ENGINE 155 — and a look-ahead read below a daily chart is the bar-by-bar run's, which answers it on every chart: the first bar inside
+    // the day here, the hour a five-minute bar is in there. ⚰️ This lane's document answered the second and left the daily chart empty.
+    return why !== null && !(why.code === LOWER_TF_REFUSAL.LOOKAHEAD && lowerTfServingEnabled() && !isIntradayTf(this.basePeriod))
   }
 
   /** ⭐⭐ RS RATING L11 (Q-RS7, `rs-weekly-2026-11-17`) — A DAILY READ ON A WEEKLY CHART, look-ahead
@@ -18422,8 +18569,9 @@ export class Resolver {
     const stale = staleOuterStateRead(bound, callerEnv, everyBarOnly)
     if (!stale) return
     const fn = name ? `\`${name}\`` : 'a function'
+    const kept = (bound.outerStateReads || []).some((r) => r.name === stale)
     throw new PineRefusal('pine:reassign',
-      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a \`var\` written after ${fn} is declared: `
+      `${REFUSALS['pine:reassign']} — ${fn} reads \`${stale}\`, a ${kept ? '\`var\`' : 'variable'} written after ${fn} is declared: `
       + 'Pine reads it where the function is called, and this engine where the function is declared',
       tok ? locate(tok) : null)
   }
@@ -19342,10 +19490,15 @@ export class Resolver {
         if (bare === 'cci' && (!want || JSON.stringify(got) !== JSON.stringify(want))) {
           const n = foldWindow(this.resolve(args[1].value))
           if (n && n.type === 'num' && Number.isInteger(Number(n.value)) && Number(n.value) >= 1) {
-            return cOp('/', [
-              cOp('-', [got, cCall('sma', [got, n])]),
-              cOp('*', [cNum(0.015), cCall('dev', [got, n])]),
-            ])
+            const dev = cCall('dev', [got, n])
+            const cci = cOp('/', [cOp('-', [got, cCall('sma', [got, n])]), cOp('*', [cNum(0.015), dev])])
+            // ⭐ (engine 157) A WINDOW WHOSE VALUES ARE ALL THE SAME IS 0/0, and TradingView keeps the last answer (`hist-check-680` p2, p13: a
+            // count that stands still, a held price). ⚰️ It was blank, and where the mean rounds a made-up 66.67. ⛔ Not of a bar's own price,
+            // which does not stand still for a window; not on a screen, which has no history to keep an answer from; not of a large source.
+            if (this.screen || isBarPriceTree(got) || termsOf(got) > PAST_READS_STATED_MAX_TERMS) return cci
+            const flat = cOp('==', [cCall('highest', [got, n]), cCall('lowest', [got, n])])
+            const known = cOp('&&', [cOp('!', [flat]), cOp('!', [cCall('na', [cci])])])
+            return cOp('?:', [cOp('&&', [flat, cOp('!', [cCall('na', [dev])])]), cCall('valuewhenOccurrence', [known, cci, cNum(0)]), cci])
           }
         }
         if (!want || JSON.stringify(got) !== JSON.stringify(want)) {
@@ -20745,8 +20898,12 @@ function parseReadsName(node, name) {
  *  A name the body declares for itself is not the global (a parameter is in
  *  `beforeFn` as a `param`, never a `state`); a function the body calls
  *  contributes the reads it recorded. */
+/** (engine 156) where a function's own lines read the past of a variable of the script (`q[1]`). */
+const FN_PAST_READS = new WeakSet()
+
 function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
   const names = new Set()
+  const past = new Set() // (engine 155) names read only some bars back: `plainOuterReads` counts them, the `var` reads do not
   // ⛔⛔ AN OFFSET READ IS NOT THIS READ (review F1). `s[k]` with `k` a literal
   // integer >= 1 reads the var's HISTORY: past bars' values, the same series
   // wherever the function is declared, so this sentence ("reads `s`, a `var`
@@ -20777,7 +20934,10 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
     const list = toks || []
     for (let i = 0; i < list.length; i += 1) {
       const t = list[i]
-      if (t && t.kind === 'ident' && !historyOnly(list, i) && !namedArg(list, i)) names.add(t.value)
+      if (!t || t.kind !== 'ident' || namedArg(list, i)) continue
+      const back = historyOnly(list, i)
+      if (back && beforeFn.has(t.value) && fnEnv.get(t.value) === beforeFn.get(t.value)) FN_PAST_READS.add(t)
+      ;(back ? past : names).add(t.value)
     }
   }
   walk(headToks)
@@ -20796,8 +20956,22 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
     if (b.kind === 'state' && fnEnv.get(name) === b) add(name, b)
     else if (b.kind === 'fn' && Array.isArray(b.outerStateReads)) for (const r of b.outerStateReads) add(r.name, r.binding)
   }
+  // ⭐⭐⭐ ENGINE 155 — and every other variable of the script it reads (`len = 10`, no `var`), its past included: read again once the
+  // name is written (`readAgain` in the statement walk), refused where only a block has written it (`staleOuterStateRead`).
+  out.plain = []
+  const plain = (name, binding) => { if (!out.plain.some((r) => r.name === name)) out.plain.push({ name, binding }) }
+  for (const name of new Set([...names, ...past])) {
+    const b = beforeFn.get(name)
+    if (!b) continue
+    if (b.kind === 'fn') { for (const r of b.outerPlainReads || []) plain(r.name, r.binding) } else if (b.kind !== 'param' && b.kind !== 'state' && fnEnv.get(name) === b) plain(name, b)
+  }
   return out
 }
+
+/** ⭐ ENGINE 155 — the bindings a function or a block declared for itself: one that shares its spelling with a variable of the script
+ *  is not that variable (`staleOuterStateRead`). */
+const OWN_NAMES = new WeakSet()
+const keepsOwn = (prior, now) => { if (prior && now && OWN_NAMES.has(prior)) OWN_NAMES.add(now) }
 
 /** ⭐ C48 — the first `var` a function reads (`outerStateReads`) whose value at
  *  this call is not the one the body was folded with, or null. The same value
@@ -20813,8 +20987,15 @@ function outerStateReadsOf(headToks, sub, beforeFn, fnEnv) {
  *  (`obLabelText()` reads `last_actual_label_hh_price`, written in an `if` block
  *  after the call) — 35 TradingView-exact objects (C17 / F6). */
 function staleOuterStateRead(bound, callerEnv, everyBarOnly = false) {
+  if (!(callerEnv instanceof Map)) return null
+  if (!everyBarOnly && bound && Array.isArray(bound.outerPlainReads)) {
+    for (const { name, binding } of bound.outerPlainReads) {
+      const now = callerEnv.get(name)
+      if (now && now !== binding && now.kind !== 'param' && !OWN_NAMES.has(now)) return name
+    }
+  }
   const reads = bound && Array.isArray(bound.outerStateReads) ? bound.outerStateReads : null
-  if (!reads || !(callerEnv instanceof Map)) return null
+  if (!reads) return null
   for (const { name, binding } of reads) {
     const now = callerEnv.get(name)
     if (everyBarOnly && !(now && now[EVERY_BAR_WRITE])) continue
@@ -21152,6 +21333,36 @@ const v6BoolNaLatch = (seedNode, update, resolver) => {
   return { seed: switchedVarSeed(heldFalseSeed()) }
 }
 
+/** (engine 156) The reads `x[k]` of a `var`'s own past inside its own update, as written: a bare `x` there is the same `self`. */
+const SELF_PAST_READS = new WeakMap()
+/** ⭐⭐ (engine 156) A `var` READ BOTH WAYS IN ITS OWN UPDATE (`if high > x[1]` / `x := high`: the test reads yesterday's, the untaken
+ *  `if` keeps today's) holds two values on the first bar: `x[1]` is missing there, `x` is what it was declared with. One start could not
+ *  say both (`ambiguousVarSeed`), so the whole line was withheld until the two agreed, and where the missing one stays missing, for good.
+ *  The update says it instead: `x[k]` is `na(close[k]) ? na : …` (`v6BoolHistory`'s test for "no such bar"), and the start is the
+ *  declared value ON THE FIRST BAR (`na(close[1]) ? S : na`). ⛔ Only there: a window that starts later starts missing, as it always did,
+ *  or `x` would hold `S` hundreds of bars after TradingView's `x` had left it. Null where there is nothing to say (one kind of read, a start that is missing anyway, a screen, which has no first bar). */
+const PAST_READS_STATED_MAX_TERMS = 40
+const termsOf = (n) => (!n || typeof n !== 'object' ? 0 : 1 + (Array.isArray(n.args) ? n.args.reduce((s, a) => s + termsOf(a), 0) : 0))
+function pastReadsStated(update, seed, reads, resolver) {
+  if (resolver.screen || !reads || !(reads.history + reads.guarded > 0) || !(reads.bare > 0) || isStaticNa(seed)) return null
+  let stated = 0
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return n
+    const back = SELF_PAST_READS.get(n)
+    if (back !== undefined) {
+      stated += 1
+      return cOp('?:', [cCall('na', [{ type: 'offset', value: back, args: [cSeries('close')] }]), historySeed(), n])
+    }
+    if (!Array.isArray(n.args)) return n
+    const args = n.args.map(walk)
+    return args.every((a, i) => a === n.args[i]) ? n : carryArmRuns(n, { ...n, args })
+  }
+  const tree = walk(update)
+  // ⛔ a large formula is left as it was: each statement is seven terms, and one past the node budget is withheld whole (`trend-duration-forecast`)
+  if (stated === 0 || termsOf(tree) > PAST_READS_STATED_MAX_TERMS) return null
+  // read through `nz(…)` alone, the start was the declared value already (`varSeedOf`)
+  return { update: tree, seed: reads.history > 0 ? cOp('?:', [cCall('na', [{ type: 'offset', value: 1, args: [cSeries('close')] }]), seed, ambiguousVarSeed()]) : seed }
+}
 const historySeed = () => cOp('/', [cNum(0), cNum(0)])
 const varSeedOf = (seed, reads) => {
   if (!reads) return seed
@@ -21815,6 +22026,7 @@ function foldIfChain(stmts, i, ctx, env) {
         .flatMap((b) => (b && Array.isArray(b.stateRuns) ? b.stateRuns : []))
         .filter((r, k, all) => all.indexOf(r) === k)
       if (stateRuns.length) env.get(name).stateRuns = stateRuns
+      keepsOwn(wasState, env.get(name))
       if (wasState.blockLocal) { env.get(name).blockLocal = wasState.blockLocal; env.get(name).execGuard = wasState.execGuard }
       recordReassign(ctx, stmts[i], name, env)
       continue
@@ -21828,6 +22040,7 @@ function foldIfChain(stmts, i, ctx, env) {
       node = { type: 'ternary', test: arms[k].cond, yes: armBinding(arms[k]), no: node, tok: arms[k].tok }
     }
     env.set(name, exprBinding(node, before, locate(chain.branches[0].tok)))
+    keepsOwn(before.get(name), env.get(name))
     // ⭐ C48 — a block local a nested chain rewrites is still that block's local.
     if (before.get(name) && before.get(name).blockLocal) {
       env.get(name).blockLocal = before.get(name).blockLocal
@@ -23760,6 +23973,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
    *  `ctx.bindingByStatement` is the object pass's ONLY source for a block
    *  local's value. See `scopeFor`'s header for the defect this replaces. */
   const record = (st2, name) => {
+    own155(st2, name)
     if (!ctx || !ctx.bindingByStatement || !env.has(name)) return
     // ⭐ A STATEMENT CAN BIND MORE THAN ONE NAME — `[u, d] = f()` binds two —
     // so the record is a per-statement MAP, not a single binding. R2 step 2.
@@ -23767,6 +23981,10 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
     if (!byName) { byName = new Map(); ctx.bindingByStatement.set(st2, byName) }
     markAfterLoop(ctx, env.get(name))
     byName.set(name, env.get(name))
+  }
+  const own155 = (st2, name) => { // a line that DECLARES the name; never an `if` whose arms wrote it
+    const h = st2.header
+    if (env.has(name) && findTop(h, (t) => isPunct(t, '=')) > 0 && !(h[0].kind === 'ident' && /^(if|for|while|switch)$/.test(h[0].value))) OWN_NAMES.add(env.get(name))
   }
   while (i < stmts.length) {
     const st = stmts[i]
@@ -24039,6 +24257,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       }
       if (prior.kind === 'state') {
         env.set(nameTok.value, reassignState(prior, env, toks, mut, nameTok))
+        keepsOwn(prior, env.get(nameTok.value))
         // ⭐ C42 — a `var` written from a `ta.*` call in a block that runs exactly
         // ONCE holds that call's one-run answer from then on; no one-execution
         // binding is built for a running variable, so the object lane refuses it
@@ -24112,6 +24331,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
         }
         if (built) {
           env.set(nameTok.value, built)
+          keepsOwn(prior, built)
           if (prior.blockLocal) {
             env.get(nameTok.value).blockLocal = prior.blockLocal
             if (!env.get(nameTok.value).execGuard) env.get(nameTok.value).execGuard = prior.execGuard
@@ -24140,6 +24360,7 @@ function foldStatements(stmts, ctx, env, trace = null, { declarationIsValue = fa
       const mark = condCallMark(ctx, toks.slice(mut + 1), nameTok.value)
       const priorEnv = new Map(env)
       env.set(nameTok.value, exprBinding(node, priorEnv, locate(nameTok)))
+      keepsOwn(prior, env.get(nameTok.value))
       // ⭐ F1 — a reassignment keeps what the name was DECLARED as (`float x = 5`).
       env.get(nameTok.value).declAt = prior.declAt || prior.at
       if (mark && mark.node) env.get(nameTok.value).oneExecution = exprBinding(asWrite(mark.node), priorEnv, locate(nameTok))
@@ -25579,6 +25800,25 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
     return null
   }
 
+  /** ⭐ ENGINE 157 — WHAT IS MISSING IN A NAME DECLARED `na`: a `string`'s text prints as nothing, a number as "NaN" (`hist-check-48`: `str.tostring(e)` is ""
+   *  and `str.format("<{0}>", e)` is "<>"; `hist-check-39`, a `float`: "NaN|true|it"). ⚰️ This lane printed each the other way round. → 'text', 'number' or null */
+  const missingAs = (node, scope) => {
+    let at = node
+    let from = scope
+    let word = null
+    for (let hop = 0; hop < 8 && at && at.type === 'name'; hop += 1) {
+      const bound = from && typeof from.get === 'function' ? from.get(at.name) : null
+      if (!bound) return at.name === 'na' ? word : null
+      const words = (bound.kind === 'expr' && bound.at && DECL_WORDS_SINK && DECL_WORDS_SINK.get(bound.at.index)) || []
+      if (word === null) word = words.includes('string') ? 'text' : words.includes('float') || words.includes('int') ? 'number' : null
+      const opened = openName(at, from, 0)
+      if (!opened) return null
+      at = opened.node
+      from = opened.env
+    }
+    return null
+  }
+
   /**
    * ⭐⭐ A TEXT EXPRESSION — the half of the reachable corpus a numeric model
    * could not reach. See `objectProgram.js`'s own note: 19 of the 27 reachable
@@ -26180,6 +26420,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       textRefuse('pine:text-value', `this text nests deeper than the reader follows (${entry})`)
       return null
     }
+    if (messageNumber && missingAs(node, scope) === 'number') return numNode(canonicalOf({ type: 'name', name: 'na', tok: node.tok }), undefined, true)
     if (node.type === 'string') return { t: 'lit', s: String(node.value) }
     if (node.type === 'number' && node.tok && node.tok.kind === 'ident') return { t: 'lit', s: Number(node.value) ? 'true' : 'false' }
     if (node.type === 'number') return numNode({ type: 'num', value: Number(node.value) }, undefined, true)
@@ -26189,6 +26430,7 @@ function buildObjectProgram(stmts, source, env, makeResolverRaw, bindingByStatem
       const arg0 = node.args && node.args[0] && node.args[0].value
       if (arg0 && arg0.type === 'name' && own(BUILTIN_SYMBOL_SCOPED, arg0.name)
         && !(node.args[1])) return { t: 'sym', name: arg0.name }
+      if (!enumLeaves && node.args.length === 1 && missingAs(arg0, scope) === 'text') return { t: 'lit', s: '' }
       // ⭐ CENSUS-CAUSES (pine:text-value) — AND OF A STRING LITERAL, THAT LITERAL.
       // `tostring("RSI over EMA")` (v4) / `str.tostring("…")` with no format is the
       // text itself; it went to `canonicalOf`, the numeric reader, which refuses
@@ -32994,18 +33236,40 @@ function translatePineResult(source, opts = {}) {
   // ⭐⭐ e98 E3 — the int inputs a plot's `offset` alone reads (`offsetSettingInputs`): each is the member's setting,
   // drawn at draw time as TradingView shifts the drawing (the series a scan or an alert reads is unshifted).
   const offsetSettings = offsetSettingInputs(stmts, tokens)
+  // ⭐⭐⭐ ENGINE 155 — A FUNCTION READS A VARIABLE OF THE SCRIPT AS IT STANDS WHERE THE FUNCTION IS CALLED (hist-check-666 to -668, v4, v5
+  // and v6, all 694 days). ⚰️ `len = 10` / `f(s) => ta.sma(s, len)` / `len := 5` / `plot(f(close))` averaged 10 bars here, silently: the
+  // body is folded once, where it is declared. So its definition is read again before the next statement that calls it once a variable it
+  // reads has been written (`readers`, in the order declared, so a function that calls another finds it read again); a statement above
+  // keeps the function as it was. A write only a block has made is refused by name at the call (`staleOuterStateRead`), and the run,
+  // which reads a variable where it stands, takes the script.
+  const readers = new Map()
+  const readAgain = []
+  const staleReaders = () => [...readers].filter(([name]) => {
+    const fn = env.get(name)
+    return fn && fn.kind === 'fn' && (fn.outerPlainReads || []).some((r) => env.get(r.name) !== r.binding)
+  })
+  const mentions = (st, names) => (st.header || []).some((t) => t.kind === 'ident' && names.has(t.value))
+    || (st.sub || []).some((x) => mentions(x, names))
+  const askAgain = (st) => {
+    if (!readers.size) return
+    const stale = staleReaders()
+    if (!stale.length || (st && !mentions(st, new Set(stale.map(([name]) => name))))) return
+    for (const [name, def] of stale) { definedFunctions.delete(name); readAgain.push(def) }
+  }
   let si = 0
-  while (si < stmts.length) {
-    const stmt = stmts[si]
-    si += 1
+  while (si < stmts.length || (askAgain(null), readAgain.length)) {
+    if (!readAgain.length && si < stmts.length) askAgain(stmts[si])
+    const again = readAgain.length > 0
+    const stmt = again ? readAgain.shift() : stmts[si]
+    if (!again) si += 1
     // ⭐ C11b — a window's reads resolve in the scope its add stood in.
-    if (windowEnvAt.has(stmt)) for (const m of windowEnvAt.get(stmt)) m.env = new Map(env)
+    if (!again && windowEnvAt.has(stmt)) for (const m of windowEnvAt.get(stmt)) m.env = new Map(env)
     // ⭐ C43 — a `runtime.error` site's conditions read the names as they stand here.
-    if (runtimeErrorHeads.has(stmt)) runtimeErrorEnvAt.set(stmt, new Map(env))
+    if (!again && runtimeErrorHeads.has(stmt)) runtimeErrorEnvAt.set(stmt, new Map(env))
     const toks = stmt.header
     const first = toks[0]
     logPos = first && Number.isFinite(first.index) ? first.index : null
-    if (logPos !== null) walkStarts.push(logPos)
+    if (logPos !== null && !again) walkStarts.push(logPos)
 
     // `[a, b] = f()` — a tuple destructure, read by the SHARED reader so this
     // walk and `foldStatements` can never disagree about one construct.
@@ -33528,6 +33792,10 @@ function translatePineResult(source, opts = {}) {
         // here (`outerStateReadsOf`), for `staleOuterStateRead` at each call.
         const outerReads = outerStateReadsOf(toks.slice(arrow + 1), stmt.sub, beforeFn, fnEnv)
         if (outerReads.length) Object.defineProperty(self, 'outerStateReads', { value: outerReads, enumerable: false })
+        if (outerReads.plain.length) {
+          Object.defineProperty(self, 'outerPlainReads', { value: outerReads.plain, enumerable: false })
+          readers.set(nameTok.value, stmt)
+        }
         // ⭐⭐ C47 — a body read through `name = switch …` is readable by the
         // DRAWING lane only (see the door in `foldStatements`). Everywhere else
         // the function is the refusal the legacy parse gave it — the same guard,

@@ -132,7 +132,7 @@ describe('one widget at a time', () => {
     const list = widget('w-r')
     expect(list).not.toHaveAttribute('inert')
     fireEvent.click(tab('Breakdown'))
-    await within(widget('w-g')).findByRole('button', { name: 'Technology: 2, 67% of the list' })
+    await within(widget('w-g')).findByRole('button', { name: 'Technology: 2, 67% of the list, +1.0% today on average' })
     expect(widget('w-r')).toBe(list)
     expect(list).toHaveAttribute('inert')
     expect(list).not.toHaveAttribute('data-shown')
@@ -149,7 +149,7 @@ describe('one widget at a time', () => {
     await screen.findByTestId('focus-row-MU')
     expect(widget('w-r')).toBeNull()
     fireEvent.click(tab('Breakdown'))
-    await within(widget('w-g')).findByRole('button', { name: 'Technology: 1, 50% of the list' })
+    await within(widget('w-g')).findByRole('button', { name: 'Technology: 1, 50% of the list, +1.0% today on average' })
   })
   test('a list that is not drawn keeps its name, also when it is on the screen it began with', async () => {
     net.prefs = mine(W('w-r', RESULTS, 0), W('w-2', RESULTS, 1, keep(TWO)))
@@ -217,7 +217,7 @@ describe('what a widget does to the list behind it', () => {
   test('a group pressed is said under the widget, with the way to the list', async () => {
     await open()
     fireEvent.click(tab('Breakdown'))
-    const group = await within(widget('w-g')).findByRole('button', { name: 'Technology: 2, 67% of the list' })
+    const group = await within(widget('w-g')).findByRole('button', { name: 'Technology: 2, 67% of the list, +1.0% today on average' })
     expect(screen.queryByText('See the list')).toBeNull()
     fireEvent.click(group)
     const line = (await screen.findByText('See the list')).closest('p')

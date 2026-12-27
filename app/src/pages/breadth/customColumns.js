@@ -142,7 +142,7 @@ export function customCh(measure, rule) {
   const show = rule?.show
   if (show?.check) return 3
   if (show?.bands) return Math.max(5, ...[...show.bands.map(b => b[1]), show.else ?? ''].map(w => String(w).length))
-  return measure === 'net' || measure === 'median' || measure === 'mean' ? 6 : 5
+  return measure === 'net' || measure === 'median' || measure === 'mean' || measure === 'sum' ? 6 : 5
 }
 /** A derived value keeps its own format: a streak or count of days is whole, a % change / z-score signed. */
 function overFmt(over) {
@@ -153,7 +153,16 @@ function overFmt(over) {
   if (kind === 'change' || kind === 'pct_change' || kind === 'zscore') return v => (v == null || !Number.isFinite(v) ? '' : signed(v, 2))
   return null
 }
+/** A total of volume, short: 3512345678 → "3.51B". */
+export function shortTotal(v) {
+  if (v == null || !Number.isFinite(v)) return ''
+  for (const [unit, of] of [['B', 1e9], ['M', 1e6], ['K', 1e3]]) {
+    if (Math.abs(v) >= of * 0.9995) return `${(v / of).toPrecision(3)}${unit}`          // 999,999 reads 1.00M
+  }
+  return String(Math.round(v))
+}
 export function fmtFor(measure) {
+  if (measure === 'sum') return shortTotal
   if (measure === 'pct') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(1))
   if (measure === 'ratio') return v => (v == null || !Number.isFinite(v) ? '' : v.toFixed(2))
   if (measure === 'median' || measure === 'mean') return v => (v == null || !Number.isFinite(v) ? '' : signed(v, 2))
@@ -225,7 +234,7 @@ export function rankBase(pts, sortedAll, window, date, cache) {
 }
 
 /** A metric that counts stocks meeting a condition has a list per day; a median / mean of a field does not. */
-export const listable = m => !!m?.rule?.when && !['median', 'mean', 'top', 'bottom', 'groups'].includes(m?.measure) && /^[0-9a-f]{12}$/.test(m?.id ?? '')
+export const listable = m => !!m?.rule?.when && !['median', 'mean', 'sum', 'top', 'bottom', 'groups'].includes(m?.measure) && /^[0-9a-f]{12}$/.test(m?.id ?? '')
 
 /** True while any column's history is queued or being built. */
 export const historyFilling = d =>

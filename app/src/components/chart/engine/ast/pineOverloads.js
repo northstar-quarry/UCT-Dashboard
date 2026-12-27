@@ -299,11 +299,59 @@ export function overloadsByKind(stmts, builtin = () => null) {
     // (a nearer kind AND more defaults to fill was not asked of TradingView)
     return last.length === 1 && fits.every((f) => f.left >= least) ? last[0].k : -1
   }
-  const bind = (h, names) => {
+  /** ⭐ ENGINE 155 — the kinds several names take at once, in order: a list written out, what a request asks for (each a list of its bars
+   *  where bars below this chart's are asked for), what the script's own function hands back, or what every arm of a `switch` gives. */
+  let within = 0
+  const partsOf = (toks, sub, names) => {
+    if (!toks.length || within > 5) return []
+    within += 1
+    try {
+      if (isP(toks[0], '[')) {
+        const c = argsOf(toks, 0)
+        return c && c.close === toks.length - 1 ? c.args.map((a) => kindOf(a, names)) : []
+      }
+      if (toks[0].kind !== 'ident') return []
+      if (toks[0].value === 'switch') {
+        const arms = (sub || []).map((st) => {
+          const h = st.header || []
+          const own = known(names)
+          for (const l of st.sub || []) if (!(l.sub && l.sub.length)) bind(l.header || [], own)
+          const last = (st.sub || [])[(st.sub || []).length - 1]
+          return last ? (last.sub && last.sub.length ? [] : partsOf(last.header || [], null, own)) : partsOf(h.slice(h.findIndex((t) => isP(t, '=>')) + 1), null, own)
+        })
+        return arms.length ? arms[0].map((_, i) => {
+          const kinds = arms.map((a) => a[i] || null)
+          return kinds.every((k) => k === kinds[0]) ? kinds[0] : kinds.every((k) => k === 'int' || k === 'float') ? 'float' : null
+        }) : []
+      }
+      const c = isP(toks[1], '(') ? argsOf(toks, 1) : null
+      if (!c || c.close !== toks.length - 1) return []
+      const below = toks[0].value === 'request.security_lower_tf'
+      if (below || toks[0].value === 'request.security' || toks[0].value === 'security') {
+        const given = c.args.find((a) => a[0] && a[0].value === 'expression' && isP(a[1], '='))
+        const asked = partsOf(given ? given.slice(2) : (c.args[2] || []), null, names)
+        return below ? asked.map((k) => `list ${k}`) : asked
+      }
+      const own = defs.get(toks[0].value)
+      if (!own || own.length !== 1) return []
+      const [d] = own
+      const lines = d.st.sub || []
+      const args = known(top)
+      d.params.forEach((p, i) => {
+        const a = c.args[i]
+        if (p.name) args.set(p.name, p.kind || (a && !isP(a[1], '=') ? kindOf(a, names) : null))
+      })
+      if (!lines.length) return partsOf(d.st.header.slice(d.arrow + 1), null, args)
+      for (const l of lines) if (!(l.sub && l.sub.length)) bind(l.header || [], args)
+      const last = lines[lines.length - 1]
+      return last.sub && last.sub.length ? [] : partsOf(last.header || [], null, args)
+    } finally { within -= 1 }
+  }
+  const bind = (h, names, sub = null) => {
     if (isP(h[0], '[')) {
-      // (what several names take from one call is not read)
       const end = h.findIndex((t) => isP(t, ']'))
-      for (const t of h.slice(1, end)) if (t.kind === 'ident') names.set(t.value, null)
+      const kinds = isP(h[end + 1], '=') ? partsOf(h.slice(end + 2), sub, names) : []
+      h.slice(1, end).filter((t) => t.kind === 'ident').forEach((t, i) => names.set(t.value, kinds[i] || null))
       return
     }
     const loop = h[0] && h[0].kind === 'ident' && h[0].value === 'for'
@@ -314,7 +362,15 @@ export function overloadsByKind(stmts, builtin = () => null) {
         const word = isP(h[of - 1], ']') ? h[of - 2] : h[of - 1]
         if (isP(h[of - 1], ']') && h[2]) names.set(h[2].value, 'int')
         names.set(word.value, isList(list) && list !== 'list null' ? list.slice(5) : null)
-      } else if (h[1]) names.set(h[1].value, null)
+      } else {
+        // a counter is a whole number where it says so, or where it counts from one to one by one
+        const eq = h.findIndex((t) => isP(t, '='))
+        const says = h.slice(1, eq).filter((t) => t.kind === 'ident')
+        const to = h.findIndex((t) => t.kind === 'ident' && t.value === 'to')
+        const by = h.findIndex((t) => t.kind === 'ident' && t.value === 'by')
+        const ends = eq > 0 && to > eq ? [h.slice(eq + 1, to), h.slice(to + 1, by > to ? by : undefined), ...(by > to ? [h.slice(by + 1)] : [])] : []
+        if (says.length) names.set(says[says.length - 1].value, says.length > 1 ? kindOfWord(says[0].value) : ends.length && ends.every((e) => kindOf(e, names) === 'int') ? 'int' : null)
+      }
       return
     }
     const eq = h.findIndex((t) => isP(t, '='))
@@ -346,7 +402,7 @@ export function overloadsByKind(stmts, builtin = () => null) {
     } finally { deep -= 1 }
   }
   for (const [name, list] of defs) if (list.length === 1) answers.set(name, (kinds) => answerOf(list[0], kinds))
-  for (const h of heads) if (!definitionOf(h, kindOfWord)) bind(h, top)
+  heads.forEach((h, k) => { if (!definitionOf(h, kindOfWord)) bind(h, top, stmts[k].sub) })
 
   // the helpers that have to be read once for each set of kinds: a parameter of no written type, and an overloaded name called inside
   const callsIn = (st, out = new Set()) => {
@@ -468,7 +524,7 @@ export function overloadsByKind(stmts, builtin = () => null) {
         continue
       }
       readCalls(h, names)
-      bind(h, names)
+      bind(h, names, st.sub)
       walk(st.sub, names)
     }
   }

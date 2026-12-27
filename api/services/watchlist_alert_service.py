@@ -485,6 +485,9 @@ def price_text(sym: str, v: float) -> str:
     from api.services import ratio_symbol
     if ratio_symbol.is_ratio(sym):
         return f"{v:.4f}" if abs(v) < 100 else f"{v:.2f}"
+    from api.services import crypto_rows
+    if crypto_rows.pair_shaped(sym):
+        return f"${crypto_rows.price_text(v)}"         # (a coin worth 0.0000036 read "$0.00")
     return f"${v:.2f}"
 
 
@@ -513,9 +516,15 @@ def _crossed_earlier(alert: dict, prev_close, now_sec: float) -> bool:
     An alert set today past its own level fires as it always has. Anything unreadable: not earlier."""
     if prev_close is None or alert.get("alert_type") == PCT_MOVE:
         return False                                # (a day's move is measured from that close: never "earlier")
+    from api.services import crypto_rows
+    coin = crypto_rows.round_the_clock(alert.get("sym"))
+    if coin and alert.get("repeat"):
+        return False                                # (it went off, waited and was set again: this crossing is a new one)
     try:
         from zoneinfo import ZoneInfo
-        et = ZoneInfo("America/New_York")
+        # a coin's day ends at 00:00 UTC, and `prev_close` is its price then: judged on New York's day, an alert set at
+        # 9 PM ET that goes off after midnight ET would be called "earlier" for a close from before it existed
+        et = timezone.utc if coin else ZoneInfo("America/New_York")
         made = datetime.fromisoformat(str(alert.get("created_at")))
         if made.tzinfo is None:
             made = made.replace(tzinfo=timezone.utc)
@@ -634,8 +643,10 @@ def check_alerts_against_prices(price_data: dict,
 
 
 def _earlier_line(alert: dict, price: float, level: float) -> str:
+    from api.services import crypto_rows
+    when = "when the day began at 00:00 UTC" if crypto_rows.round_the_clock(alert["sym"]) else "at the last close"
     return (f"{alert['sym']} was already {'above' if alert['direction'] == 'above' else 'below'} your {price_text(alert['sym'], level)} level "
-            f"at the last close (now {price_text(alert['sym'], price)})")
+            f"{when} (now {price_text(alert['sym'], price)})")
 
 
 def _deliver_earlier(user_id: str, items: list, now_sec: float, via_s7: bool) -> dict | None:

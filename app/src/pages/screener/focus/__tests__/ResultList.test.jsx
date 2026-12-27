@@ -312,3 +312,16 @@ describe('on a phone, on a page that scrolls as one', () => {
     expect(list.scrollTop).toBeGreaterThan(0)
   })
 })
+
+// ── a screen about the buy point (2026-12-27) ──
+test('the distance from the buy point follows the live price, and only on a screen that asks for it', () => {
+  const r = [{ ticker: 'NSIT', price: 97, chg_pct_1d: 1, base_render: 'Double Bottom', vol_ratio: 1, base_pivot_px: 100 }]
+  const list = (structures, livePrices = {}) => <ResultList {...base} rows={r} board={{ rows: 'line' }} structures={structures} livePrices={livePrices} />
+  const { rerender } = render(list({ fact: 'buy' }))
+  const row = () => screen.getByTestId('focus-row-NSIT')
+  expect(row()).toHaveTextContent('3.0% below')
+  rerender(list({ fact: 'buy' }, { NSIT: { price: 101, change_pct: 5 } }))
+  expect(row()).toHaveTextContent('1.0% above')
+  rerender(list({}))
+  expect(row()).not.toHaveTextContent(/below|above/)
+})

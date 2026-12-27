@@ -5,7 +5,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 
 // ── controllable paid state ──────────────────────────────────────────────────
 let mockIsPaid = true
-let mockUser = null   // S14: a signed-in member renders the Help menu (FeedbackWidget)
+let mockUser = null   // S14: a signed-in member renders the Help menu (the Help host's, components/help/HelpHost.jsx)
 vi.mock('../../context/AuthContext', () => ({
   useIsPaid: () => mockIsPaid,
   useAuth: () => ({ isPaid: mockIsPaid, user: mockUser }),
@@ -89,7 +89,10 @@ vi.mock('./surfaces/TodaySurface', () => ({
   default: () => <div data-testid="today-surface" />,
 }))
 
-import FeedbackWidget from '../../components/FeedbackWidget'
+// Release 2 of Help (2026-12-23): the corner "?" (FeedbackWidget) is deleted. The Help host answers the same door and
+// draws the same one Help menu; the menu's chunk is imported here so the host's lazy load resolves at once.
+import HelpHost from '../../components/help/HelpHost'
+import '../../components/help/HelpMenu'
 import JournalLayout, { HOTKEY_ROUTES } from './JournalLayout'
 import TodaySurface from './surfaces/TodaySurface'
 import TradesSurface from './surfaces/TradesSurface'
@@ -123,7 +126,7 @@ function renderAt(route, { paid = true, withHelpMenu = false } = {}) {
   return render(
     <MemoryRouter initialEntries={[route]}>
       <LocationProbe />
-      {withHelpMenu && <FeedbackWidget />}
+      {withHelpMenu && <HelpHost />}
       <Routes>
         <Route path="/journal" element={<JournalLayout />}>
           <Route index element={<TodaySurface />} />
@@ -537,7 +540,7 @@ describe('JournalLayout — mobile quick-log FAB (B5)', () => {
 // comment beside the `useHotkeys` call in JournalLayout.jsx for the traced
 // mechanism). Both are fixed here; this block proves it with real key events.
 describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
-  // S14 (audit 2026-11-05): the header's "?" is now THE Help button (the one Help menu, FeedbackWidget's). The
+  // S14 (audit 2026-11-05): the header's "?" is now THE Help button (the one Help menu, the Help host's). The
   // A2R-04 contracts move with it: the button answers Enter, Space and a click; its menu's "Keyboard shortcuts" row
   // opens the sheet; Escape hands focus back to the button. Shift+? still opens the sheet directly (below).
   it.each([['Enter', '{Enter}'], ['Space', ' '], ['a click', null]])('%s on the Help button opens the Help menu', async (_, key) => {
@@ -546,7 +549,7 @@ describe('JournalLayout — keyboard shortcuts door (A2R-04)', () => {
     const btn = screen.getByRole('button', { name: 'Help' })
     if (key) { btn.focus(); await user.keyboard(key) } else await user.click(btn)
     expect(await screen.findByRole('menu', { name: 'Help' })).toBeInTheDocument()
-    // exactly one "?": the corner one steps aside while the header's is on screen
+    // exactly one "?": the corner one is gone (Release 2 of Help), the header's is the only one
     expect(screen.queryByRole('button', { name: 'Help & Feedback' })).toBeNull()
   })
 

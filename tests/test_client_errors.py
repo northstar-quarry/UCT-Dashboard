@@ -744,3 +744,47 @@ def test_the_build_source_maps_are_admin_only_one_chunk_name_and_never_a_path(ap
     assert c.get("/api/admin/client-errors/sourcemap/missing-X.js").status_code == 404
     for bad in ["..%2Fsecret.txt", "secret.txt", "a.css", "..js", "%2E%2E.js"]:
         assert c.get(f"/api/admin/client-errors/sourcemap/{bad}").status_code in (400, 404), bad
+
+
+# ── The member's own count (Release 2: a support report carries "errors in 24 hours") ──
+
+def test_count_for_user_counts_that_members_rows_in_the_window_and_no_one_elses(store):
+    now = time.time()
+    address = dict(ip="203.0.113.5", user_agent="UA")
+    ce.record_reports([_report(), _report(message="second is not a function")], user_id="member-a", now=now - 100, **address)
+    ce.record_reports([_report()], user_id="member-a", now=now - 90_000, **address)          # 25 hours ago
+    ce.record_reports([_report()], user_id="member-b", now=now - 100, **address)             # the same address
+    ce.record_reports([_report()], user_id=None, now=now - 100, **address)                   # nobody signed in
+
+    assert ce.count_for_user("member-a", now - 86400, now) == 2
+    assert ce.count_for_user("member-a", now - 100_000, now) == 3
+    assert ce.count_for_user("member-b", now - 86400, now) == 1
+    assert ce.count_for_user("member-a", now - 100, now) == 2                # `since` is counted
+    assert ce.count_for_user("member-a", now - 86400, now - 100) == 0        # `until` is not
+    assert ce.count_for_user("member-a", now - 86400) == 2                   # ...and defaults to now
+    assert ce.count_for_user("nobody", now - 86400, now) == 0
+    for no_id in (None, "", 5, ["member-a"]):
+        assert ce.count_for_user(no_id, 0, now) == 0                         # never "everybody's"
+    # An id is stored cut to CAP_USER_ID and looked up the same way.
+    long_id = "x" * 100
+    ce.record_reports([_report()], user_id=long_id, now=now - 100, ip="203.0.113.7", user_agent="UA")
+    assert ce.count_for_user(long_id, now - 86400, now) == 1
+
+
+def test_count_for_user_never_raises_into_a_report(store, monkeypatch, caplog):
+    now = time.time()
+    ce.record_reports([_report()], user_id="member-a", ip="203.0.113.5", user_agent="UA", now=now - 100)
+    monkeypatch.setenv(ce.KILL_SWITCH, "0")                                  # the beacon is switched off
+    assert ce.count_for_user("member-a", now - 86400, now) == 0
+    monkeypatch.delenv(ce.KILL_SWITCH)
+    assert ce.count_for_user("member-a", now - 86400, now) == 1
+    for since, until in (("yesterday", now), (None, now), (now - 86400, "later")):
+        assert ce.count_for_user("member-a", since, until) == 0              # a window that is not one
+
+    def unreadable():
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(ce, "_connect", unreadable)
+    with caplog.at_level(logging.WARNING):
+        assert ce.count_for_user("member-a", now - 86400, now) == 0
+    assert "count_for_user" in caplog.text and "member-a" not in caplog.text  # said in the log, without the member

@@ -348,7 +348,7 @@ def _plumbing_day(d: str) -> bool:
         x = _dt.date(int(d[:4]), int(d[5:7]), int(d[8:10]))
     except ValueError:
         return False
-    if x.weekday() != 4:
+    if x.weekday() != 4 or C.coin():
         return False
     if x.month in (3, 6, 9, 12) and 15 <= x.day <= 21:
         return True
@@ -386,7 +386,7 @@ def _level(B: Chart, k: int, price: float, side: str) -> Optional[tuple]:
             return "the %s (%s)" % (nm, C.px(ma)), r
     if side == "high" and k >= 250 and abs(price - B.hmax[k]) <= tol:
         # "all-time" only when the bars start at the listing (fewer than the loader's cap); else it is the N-year high
-        span = "all-time" if B.n < C.N_BARS - 5 else "%d-year" % round(B.n / 252.0)
+        span = "all-time" if B.n < C.N_BARS - 5 else "%d-year" % round(B.n / C.year_len())
         return "the %s high (%s)" % (span, C.px(B.hmax[k])), abs(price - B.hmax[k]) <= at_tol or price > B.hmax[k]
     for pivots, look in ((B.piv, PIVOT_LOOK), (B.big, k)):
         best = None
@@ -813,7 +813,7 @@ def context(B: Chart, k: int, key: str, nb: int):
             notes.append("gap %+.1f%%" % g)
             score += min(2.5, abs(g) / 3)
         if name in ("hve_up", "hve_dn"):
-            yrs = (k + 1) / 252.0
+            yrs = (k + 1) / C.year_len()
             notes.append("most shares since %s" % C.md(S.t(0), ref="0000") if yrs < 4.5 else
                          "most shares in %d years of data" % int(round(yrs)))
         notes += _vol_note(B, k)
@@ -1139,7 +1139,7 @@ def apply_events(B: Chart, k: int, readings: list) -> list:
 
 def _since(B: Chart) -> str:
     if B.n >= C.N_BARS:
-        return "in %d years of data" % round(B.n / 252.0)
+        return "in %d years of data" % round(B.n / C.year_len())
     return "since %s" % C.md(B.S.t(0), ref="0000")
 
 

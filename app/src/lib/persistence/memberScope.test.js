@@ -171,7 +171,10 @@ const AUDIT = {
     'uct.nb.kindOfferApplied.*', 'uct.nb.kindOfferApplied.anon', 'uct.memberVault:*:*', 'uct.memberVault:~unclaimed:*',
     'uct.appOnboarding.done.*', // lane R2: the key is the member's id; it only ever says "this account finished them"
   ],
-  'own-owner': ['uct.boardSnapshot.v1', 'uct.meSnapshot.v1', 'uct.userDefinitions.v1', 'uct.communityGate.v1', 'uct.layoutDockWidth.v1'],
+  'own-owner': ['uct.boardSnapshot.v1', 'uct.meSnapshot.v1', 'uct.userDefinitions.v1', 'uct.communityGate.v1', 'uct.layoutDockWidth.v1',
+    // Support page drafts (pages/support/supportDrafts.js): stored with the member's id, read back only for that id,
+    // deleted when anyone else arrives and at sign-out (the page's own listener, and hooks/useSupportUnread.js)
+    'uct.support.drafts.v1'],
   device: [
     'uct_bars_v1/bars', 'uct_server_columns_v1/entries', 'barspack.hotVersion', 'barspack.lightSeed', 'barspack.lightVersion',
     'barspack.seed', 'barspack.version', 'breadthpack.seed', 'breadthpack.version', 'intradaypack.seed', 'intradaypack.version',

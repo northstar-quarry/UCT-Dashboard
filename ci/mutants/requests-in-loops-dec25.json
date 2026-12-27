@@ -15,8 +15,8 @@
       "id": "LO-2",
       "mutant": "only the last of the texts is ever read",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "        if (no === null) return then\n",
-      "to": "        if (no === null || no) return no || then\n",
+      "from": "        const then = admitRequest(yes, scope, callerOpts)\n        if (no === null) return then\n",
+      "to": "        const then = admitRequest(yes, scope, callerOpts)\n        if (no === null || no) return no || then\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
       "expectRed": "hist-check-596"
     },
@@ -24,8 +24,8 @@
       "id": "LO-3",
       "mutant": "a request that hands over several values cannot be picked",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "lazy: true, ...(arityOfLowered(then) > 1 ? { results: arityOfLowered(then) } : {}) }",
-      "to": "lazy: true }",
+      "from": "        // (`lazy`: the one picked is read and no other, which is what lets it hand over several values)\n        return { ...ternary(lowerExpr(test, scope), then, no), lazy: true, ...(arityOfLowered(then) > 1 ? { results: arityOfLowered(then) } : {}) }\n",
+      "to": "        // (`lazy`: the one picked is read and no other, which is what lets it hand over several values)\n        return { ...ternary(lowerExpr(test, scope), then, no), lazy: true }\n",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
       "expectRed": "hist-check-596"
     },
@@ -150,8 +150,8 @@
       "id": "LO-17",
       "mutant": "the arms of a helper's `if` after the first are not read",
       "file": "app/src/components/chart/engine/ast/requestChoices.js",
-      "from": "arms.push(last(list[j].sub))",
-      "to": "arms.push([])",
+      "from": "? list[j].header.slice(2) : null, () => last(list[j].sub)])",
+      "to": "? list[j].header.slice(2) : null, () => []])",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestsInLoops.test.js",
       "expectRed": "ends in an `if`"
     },

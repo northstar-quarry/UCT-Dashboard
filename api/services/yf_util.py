@@ -44,10 +44,13 @@ from __future__ import annotations
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
 import concurrent.futures as _cf
+import importlib.util
 import logging
 import os
+import sys
 import threading
 import time
+import types
 
 _log = logging.getLogger(__name__)
 
@@ -308,15 +311,40 @@ def _marked(fn):
 # guard: each is ONE `bounded_call`, with the caller's own default, timeout,
 # reraise and lane passed through unchanged.
 
+def _own_download(yf):
+    """`yf.download` for THIS thread alone. ⛔ `yf.download` itself is not safe to run twice at once.
+
+    ⚰️ 2026-12-25: it collects its answer in dicts of the module `yfinance.shared`, which every call empties as
+    it starts. This pool runs up to `_MAX_WORKERS` of them at once, so overlapping calls wrote into ONE dict: 84
+    of 96 index reads made 8 at a time came back holding another symbol's columns, against 0 of 8 made one at a
+    time. `index_bars` can read no row of such a frame, so an index took its ETF's scaled bars for a vendor that had
+    answered; and two reads of one symbol at two intervals share a KEY, so the later one answered for both.
+
+    So each thread runs its own copy of yfinance's `multi` module, whose `shared` is its own: the library's code,
+    unchanged, with nothing of it shared between threads (threads a `threads=True` call starts write into the copy
+    that started them). A lock would do it too, and would make seven callers wait out the one that hangs."""
+    multi = sys.modules.get("yfinance.multi")
+    if multi is None or yf.download is not getattr(multi, "download", None):
+        return yf.download                 # not the library's own (a test's stand-in): nothing of it to copy
+    mine = getattr(_local, "yf_multi", None)
+    if mine is None:
+        mine = importlib.util.module_from_spec(multi.__spec__)
+        multi.__spec__.loader.exec_module(mine)
+        mine.shared = types.SimpleNamespace(_DFS={}, _PROGRESS_BAR=None, _ERRORS={}, _TRACEBACKS={}, _ISINS={})
+        _local.yf_multi = mine
+    return mine.download
+
+
 def download(tickers, *, then=None, default=None, timeout: float = 12.0,
              reraise: bool = False, lane: str = "default", **yf_kwargs):
     """`yfinance.download(tickers, **yf_kwargs)` under the guard. `then(frame)`,
     when given, runs INSIDE the guarded call -- so anything it raises is handled
     exactly like a failed download -- and its value is returned instead of the
-    frame. `timeout` is the guard's deadline, never yfinance's own."""
+    frame. `timeout` is the guard's deadline, never yfinance's own. THE door for a download: one made with
+    `yf.download` can come back with another caller's data (`_own_download`; rail: tests/test_yf_downloads_apart.py)."""
     def _download():
         import yfinance as yf
-        frame = yf.download(tickers, **yf_kwargs)
+        frame = _own_download(yf)(tickers, **yf_kwargs)
         return then(frame) if then is not None else frame
     return bounded_call(_download, default, timeout=timeout, reraise=reraise, lane=lane)
 

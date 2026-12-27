@@ -1,7 +1,7 @@
 """IVH's local index of the options log's daily summary rows (speed pass 2, 2026-11-24).
 
 WHY. Live (2026-11-23 23:05 ET) one IVH answer took 10 seconds. Besides the remote listing (now a background
-refresh, `iv_history.R2Store.listing`), every answer opened EVERY day's summary file (`<date>.underlyings.csv.gz`,
+refresh, `iv_history.R2Store.listing`), every answer opened EVERY day's file (`iv_history.summary_files`,
 about 6,000 rows), unzipped it and scanned it until it passed the symbol (`iv_history._day_row`), and the 4,096-entry
 row cache held only about 20 symbols' histories. This index holds, for each day, the cells `iv_history._point` reads
 (`atm_iv`, `atm_dte`, `atm_expiration`, `underlying_price`) for every underlying, in ONE SQLite file on this server's
@@ -33,7 +33,6 @@ import csv
 import gzip
 import logging
 import os
-import re
 import sqlite3
 import threading
 import time
@@ -54,7 +53,6 @@ PASSES = 3
 BUILD_THREAD = "iv-history-index"
 #: The cells kept per row, in the order they are stored: the ones `iv_history._point` reads.
 CELLS = ("atm_iv", "atm_dte", "atm_expiration", "underlying_price")
-_SUMMARY = re.compile(r"^(\d{4}-\d{2}-\d{2})\.underlyings\.csv\.gz$")
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS days (session INTEGER PRIMARY KEY, size INTEGER NOT NULL, "
     "mtime_ns INTEGER NOT NULL, rule TEXT NOT NULL) WITHOUT ROWID",
@@ -90,20 +88,10 @@ def rows_of(path: str) -> tuple[str, dict]:
 
 
 def summary_files(root: str) -> dict:
-    """{session: path} of every summary file under `<root>/options_log/`, read from the directory alone."""
-    out = {}
-    base = os.path.join(root, "options_log")
-    if not os.path.isdir(base):
-        return out
-    for year in os.listdir(base):
-        ydir = os.path.join(base, year)
-        if not os.path.isdir(ydir):
-            continue
-        for name in os.listdir(ydir):
-            m = _SUMMARY.match(name)
-            if m:
-                out[m.group(1)] = os.path.join(ydir, name)
-    return out
+    """{session: path} of the file each day is read from (`iv_history.summary_files`: one choice for every reader). A
+    day whose readings arrive later has another path, size and time, so it is indexed again."""
+    from api.services.research import iv_history
+    return iv_history.summary_files(root)
 
 
 class Index:

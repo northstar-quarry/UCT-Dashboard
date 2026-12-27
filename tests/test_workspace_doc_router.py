@@ -33,6 +33,7 @@ BOARD_ROUTES = [
     ("delete", "/api/workspace/doc?base_version=1"),
     ("get", "/api/workspace/doc/health"),
     ("post", "/api/workspace/doc/apply"),
+    ("post", "/api/workspace/doc/supersede"),
 ]
 
 

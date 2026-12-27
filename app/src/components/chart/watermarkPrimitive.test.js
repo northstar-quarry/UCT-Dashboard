@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { composeWatermarkLines, watermarkFontPx, computeWatermarkRect, createWatermarkPrimitive, deriveWatermarkAnchor, reservedBlock, wrapToRows } from './watermarkPrimitive'
+import { composeWatermarkLines, watermarkFontPx, computeWatermarkRect, createWatermarkPrimitive, deriveWatermarkAnchor, FIT_MIN, reservedBlock, watermarkFit, wrapToRows } from './watermarkPrimitive'
 
 describe('composeWatermarkLines', () => {
   const meta = { name: 'Tesla Inc', sector: 'Consumer Cyclical', industry: 'Auto Manufacturers' }
@@ -173,6 +173,30 @@ describe('watermark box stability (draw → getRect)', () => {
     y: 0.3,
     align: 'left',
     custom: true,
+  })
+
+  describe('in a small pane (2026-12-26)', () => {
+    const plain = over => createWatermarkPrimitive({ lines: composeWatermarkLines('NVDA', { name: 'NVIDIA' }, ALL, '1D'), fields: ALL, boxW: 380, opacity: 0.5, x: 0.5, y: 0.5, fit: true, ...over })
+    it('is smaller with the pane, whole box and all, and full size from a main chart up', () => {
+      expect(drawWith(plain())).toEqual(drawWith(plain({ fit: false })))
+      const small = drawWith(plain(), { width: 500, height: 560 })
+      expect(small.w).toBeCloseTo(190)
+      expect(small.h).toBeCloseTo(reservedBlock(ALL, 0.5))
+      expect(watermarkFit(1000, 280)).toBe(0.5) // a wide low pane is a small one
+      expect(watermarkFit(90, 60)).toBe(FIT_MIN)
+      expect(watermarkFit(0, 0)).toBe(1)
+    })
+    it('one placed by hand keeps its size on any main chart, and its corner in a small one', () => {
+      const placed = plain({ custom: true, x: 0.3, y: 0.3 })
+      const first = drawWith(placed, { width: 1000, height: 600 })
+      expect(drawWith(placed, { width: 780, height: 430 })).toMatchObject({ w: first.w, h: first.h })
+      const small = drawWith(placed, { width: 400, height: 240 })
+      expect(small.w).toBeLessThan(first.w)
+      expect([small.x, small.y]).toEqual([first.x, first.y])
+    })
+    it('a surface that sizes its own mark is left alone', () => {
+      expect(drawWith(plain({ fit: false }), { width: 450, height: 420 }).w).toBe(380)
+    })
   })
 
   it('a long-named ETF and a short-named stock land in the IDENTICAL rect', () => {

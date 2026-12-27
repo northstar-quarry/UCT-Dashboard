@@ -346,6 +346,12 @@ REGISTER: dict[tuple, tuple] = {
         OUTSIDE, "a one-off cleanup that reads the vendor's adjusted 5m and "
                  "writes only aligned adjusted vendor bars, the same basis as "
                  "_fetch_intraday_range."),
+    ("api/services/bar_report_check.py", VENDOR_ADJUSTED): (
+        OUTSIDE, "the owner's check of one bar a member reported (Support inbox): it reads that single "
+                 "bar from the vendor, asked for adjusted as the chart's own bars are, and compares it "
+                 "with the numbers the member saw and with our stored bar. It writes no bar, adjusts "
+                 "nothing and shows its numbers to the owner only; a split between the report and the "
+                 "check reads as a difference, which the owner is told is not corrected by it."),
     ("api/gex_service.py", VENDOR_ADJUSTED): (
         OUTSIDE, "options GEX surface; an equity split basis is not a claim it "
                  "makes, and it renders no adjusted equity price to a member."),

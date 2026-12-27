@@ -3,6 +3,7 @@ import Provenance from '../../../components/provenance/Provenance'
 import styles from '../ResearchPage.module.css'
 import Textarea from '../../../components/ui/Textarea'
 import { withDeadline } from '../../../utils/withDeadline'
+import ReportThis from '../../../components/ReportThis'
 
 export const ASK_TIMEOUT_MS = 90000
 
@@ -299,6 +300,9 @@ export default function AskAiTab({ sym }) {
                     ? 'The answer took too long, so this request was stopped.'
                     : 'The UCT Agent could not answer right now.'}{' '}
                   <button type="button" className={styles.basisBtn} disabled={busy} onClick={() => ask(t.question)}>Ask again</button>
+                  <ReportThis said={t.timedOut
+                    ? 'The answer took too long, so this request was stopped.'
+                    : 'The UCT Agent could not answer right now.'} />
                 </div>
               )}
               {t.status === 'done' && <AskAiTurnResult data={t.data} />}

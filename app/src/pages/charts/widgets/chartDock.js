@@ -7,6 +7,8 @@
  * Valuation · News). The BOTTOM dock is the thin quarterly-earnings glance strip.
  */
 
+import { isPairShaped } from '../../../lib/pairShape'
+
 // Company-panel tabs (the right dock's tab bar).
 // Ownership REPLACED Valuation (2026-09-07). Valuation's metrics were the
 // weakest tab in the set and every one of them already appears in Overview's
@@ -19,6 +21,11 @@ export const COMPANY_TABS = [
   { key: 'news', label: 'News' },
 ]
 const TAB_KEYS = COMPANY_TABS.map(t => t.key)
+// A coin files nothing, reports nothing and has no holders on record: its panel is its overview and its news.
+const COIN_TABS = COMPANY_TABS.filter(t => t.key === 'overview' || t.key === 'news')
+/** The tabs `sym` has, and the one to show when the chosen tab is not among them (the choice itself is kept for the next stock). */
+export const companyTabsFor = (sym) => (isPairShaped(sym) ? COIN_TABS : COMPANY_TABS)
+export const companyTabFor = (sym, tab) => (companyTabsFor(sym).some(t => t.key === tab) ? tab : 'overview')
 
 // What the TF-bar "Panels" popover toggles.
 export const DOCK_PANELS = [

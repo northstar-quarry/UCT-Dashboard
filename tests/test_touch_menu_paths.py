@@ -183,7 +183,8 @@ def test_each_door_opens_the_same_menu_as_its_hold():
     lp = (ROOT / "pages/charts/LayoutDock.jsx").read_text(encoding="utf-8")
     assert "pinPressFor((e) => { if (!isProvisional) openPinMenu(e, slot) })" in lp
     sc = (ROOT / "components/StockChart.jsx").read_text(encoding="utf-8")
-    assert "openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)" in sc
+    # ({ door: true }: the door says it is the door, so "Report this bar" can name the bar a finger last held)
+    assert "openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null, { door: true })" in sc
     # the chart door sits LEFT of the price scale (over the plot's top margin), never over the price labels: it reads
     # the chart's own axis width like the scale toggle, and stays hidden until it has it (live 2026-12-21: at the
     # wrapper's right edge it covered the top price label)

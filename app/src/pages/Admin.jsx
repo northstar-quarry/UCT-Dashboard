@@ -13,6 +13,7 @@ import DataPipelineHealthPanel from '../components/admin/DataPipelineHealthPanel
 import ThemeEngineHealthPanel from '../components/admin/ThemeEngineHealthPanel'
 import NotebookReturnMetricsPanel from '../components/admin/NotebookReturnMetricsPanel'
 import SupportInbox from '../components/admin/SupportInbox'
+import useVisibleRefresh from '../components/admin/useVisibleRefresh'
 import { formatETDate } from '../utils/timeAgo'
 import ChoiceMenu from '../components/chart/ChoiceMenu'
 import { isAppVisible } from '../lib/deskVisibility'
@@ -49,7 +50,10 @@ const ACTION_COLORS = {
   tag_removed: 'muted',
   ticket_replied: 'green',
   ticket_status_changed: 'muted',
+  ticket_reply_email_again: 'muted',
   support_digest_sent: 'muted',
+  support_notice_posted: 'gold',
+  support_notice_cleared: 'muted',
   totp_enabled: 'blue',
   totp_disabled: 'amber',
 }
@@ -62,10 +66,13 @@ export const ACTION_LABELS = {
   password_reset_sent: 'Reset email sent',
   announcement_sent: 'Announcement sent',
   maintenance_toggled: 'Maintenance mode',
-  ticket_status_changed: 'Ticket status',
-  ticket_note_added: 'Ticket note',
+  ticket_status_changed: 'Conversation status',
+  ticket_note_added: 'Private note',
+  ticket_reply_email_again: 'Reply email sent again',
   feedback_replied: 'Feedback replied',
   support_digest_sent: 'Support digest sent',
+  support_notice_posted: 'Notice to members posted',
+  support_notice_cleared: 'Notice to members taken down',
   totp_enabled: 'Two-step on',
   totp_disabled: 'Two-step off',
 }
@@ -668,7 +675,8 @@ function RevenueChart({ data }) {
 export const ADMIN_ACTIONS = new Set([
   'comp_granted', 'comp_revoked', 'force_verified', 'user_deleted', 'password_set_by_admin', 'password_reset_sent',
   'announcement_sent', 'maintenance_toggled', 'tag_added', 'tag_removed', 'ticket_replied', 'ticket_status_changed',
-  'ticket_note_added', 'feedback_replied', 'support_digest_sent',
+  'ticket_note_added', 'ticket_closed', 'feedback_replied', 'support_digest_sent', 'support_notice_posted',
+  'support_notice_cleared', 'ticket_reply_email_again',
 ])
 
 function AuditLogSection({ activity }) {
@@ -819,7 +827,7 @@ function UserDetailDrawer({ userId, onClose, onAction, confirm }) {
     revoke: () => ({ title: 'Revoke comped access?', body: <><strong>{user.email}</strong> loses paid access now, unless they also have a paid subscription.</>, confirmLabel: 'Revoke', danger: true }),
     force_verify: () => ({ title: 'Mark this email as verified?', body: <><strong>{user.email}</strong> skips the confirmation email. Use it only for an address you know is real.</>, confirmLabel: 'Verify' }),
     reset_password: () => ({ title: 'Send a password reset email?', body: <><strong>{user.email}</strong> gets a link to choose a new password. Their current password keeps working until they do.</>, confirmLabel: 'Send email' }),
-    delete: () => ({ title: 'Delete this account?', body: <><strong>{user.email}</strong> and everything in it (journal, notes, broker links, tickets) is deleted for good. This cannot be undone.</>, confirmLabel: 'Delete account', danger: true, typeToConfirm: user.email }),
+    delete: () => ({ title: 'Delete this account?', body: <><strong>{user.email}</strong> and everything in it (journal, notes, broker links, support conversations) is deleted for good. This cannot be undone.</>, confirmLabel: 'Delete account', danger: true, typeToConfirm: user.email }),
   }
 
   async function handleAction(action, payload = {}) {
@@ -1204,7 +1212,7 @@ function UserDetailDrawer({ userId, onClose, onAction, confirm }) {
 export const ADMIN_SECTIONS = [
   { id: 'overview', label: 'Overview', icon: 'dashboard', lede: 'Members, revenue and signups at a glance, and the team\u2019s to-do list.' },
   { id: 'members', label: 'Members', icon: 'user', lede: 'Find a member, open their account, comp or revoke access. Every change is logged.' },
-  { id: 'support', label: 'Support inbox', icon: 'chat', lede: 'Member tickets and feedback. A reply emails the member a link to the conversation.' },
+  { id: 'support', label: 'Support inbox', icon: 'chat', lede: 'Member reports and feedback. A reply emails the member a link to the conversation.' },
   { id: 'community', label: 'Community', icon: 'community', lede: 'Announcements to members, reports from The Floor and chat moderation.' },
   { id: 'growth', label: 'Growth', icon: 'graph', lede: 'Where members go, referrals, what they ask AI Search and how often they come back.' },
   { id: 'health', label: 'Health', icon: 'wave', lede: 'Maintenance mode, billing sync, and every data pipeline\u2019s last run.' },
@@ -1448,6 +1456,10 @@ export default function Admin() {
   }, [])
 
   useEffect(() => { fetchTicketStats() }, [fetchTicketStats])
+  // The count on the Support tab is read again every minute while the page is being looked at, and at once when it is
+  // looked at again. It used to be read once, so a member who wrote an hour later showed nowhere until a reload. Not
+  // while the Support section is open: its inbox reads its list and asks for this count on the same clock.
+  useVisibleRefresh(fetchTicketStats, { enabled: section !== 'support' })
 
   // ── Bulk Actions ──
   function toggleSelectUser(userId) {
@@ -1587,7 +1599,7 @@ export default function Admin() {
   async function handleDelete(userId, email) {
     if (!(await confirm({
       title: 'Delete this account?',
-      body: <><strong>{email}</strong> and everything in it (journal, notes, broker links, tickets) is deleted for good. This cannot be undone.</>,
+      body: <><strong>{email}</strong> and everything in it (journal, notes, broker links, support conversations) is deleted for good. This cannot be undone.</>,
       confirmLabel: 'Delete account', danger: true, typeToConfirm: email,
     }))) return
     try {
@@ -1796,7 +1808,7 @@ export default function Admin() {
                     <button type="button" className={`${styles.attentionRow} ${oldestWaitH >= 24 ? styles.attentionLate : ''}`} onClick={() => goSection('support')}>
                       <UIcon name="chat" size={14} gold={false} />
                       <span>
-                        {waitingTickets} ticket{waitingTickets === 1 ? '' : 's'} waiting for a reply
+                        {waitingTickets} conversation{waitingTickets === 1 ? '' : 's'} waiting for a reply
                         {oldestWaitText && <span className={styles.attentionMeta}> · oldest has waited {oldestWaitText}</span>}
                       </span>
                       <UIcon name="chevronRight" size={13} gold={false} />

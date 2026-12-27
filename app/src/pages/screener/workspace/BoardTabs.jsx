@@ -9,7 +9,7 @@ import dock from '../../charts/LayoutDock.module.css'
 import { MAX_BOARDS, MAX_NAME } from './boardModel'
 import css from './Workspace.module.css'
 
-function TabMenu({ at, boards, api, onRename, onClose }) {
+function TabMenu({ at, boards, full, api, onRename, onClose }) {
   const ref = useRef(null)
   const [sure, setSure] = useState(false)
   useEffect(() => {
@@ -19,7 +19,6 @@ function TabMenu({ at, boards, api, onRename, onClose }) {
     return () => window.removeEventListener('pointerdown', away)
   }, [onClose])
   const i = boards.findIndex(b => b.id === at.id)
-  const full = boards.length >= MAX_BOARDS
   const onKeyDown = e => {
     if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -44,8 +43,9 @@ function TabMenu({ at, boards, api, onRename, onClose }) {
   )
 }
 
-// `naming` ({ id, text } or null) is the page's: the Layouts menu renames in the tab too.
-export default function BoardTabs({ boards, openId, api, onPick, naming, setNaming, onNew }) {
+// `naming` ({ id, text } or null) is the page's: the Layouts menu renames in the tab too. `full`: no more boards can be
+// made, which the ones on the other side (sides.js) count for too.
+export default function BoardTabs({ boards, openId, api, onPick, naming, setNaming, onNew, full = boards.length >= MAX_BOARDS }) {
   const [menu, setMenu] = useState(null) // { id, x, y }
   const strip = useRef(null)
   const press = useLongPressBinder()
@@ -93,9 +93,9 @@ export default function BoardTabs({ boards, openId, api, onPick, naming, setNami
           </button>
         )))}
       </div>
-      <button type="button" className={`${dock.ctl} ${css.plus}`} aria-label="New board" title="New board" disabled={boards.length >= MAX_BOARDS}
+      <button type="button" className={`${dock.ctl} ${css.plus}`} aria-label="New board" title="New board" disabled={full}
         onClick={onNew}><UIcon name="plus" size={14} gold={false} /></button>
-      {menu && <TabMenu at={menu} boards={boards} api={api} onRename={rename} onClose={() => setMenu(null)} />}
+      {menu && <TabMenu at={menu} boards={boards} full={full} api={api} onRename={rename} onClose={() => setMenu(null)} />}
     </div>
   )
 }

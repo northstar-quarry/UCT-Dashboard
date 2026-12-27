@@ -221,8 +221,9 @@ def test_the_server_admits_exactly_the_census_list(monkeypatch):
 def test_CONTROL_admission_is_a_door_not_a_pin(monkeypatch):
     """CONTROL. Admission is a door, not a pin: the server admits a strategy whose backtest rests on a broker rule no
     MATCHing capture pins (a rule absent from `brokerPins.resolved.json`), and the census holds that the member is
-    refused by name at its report (`runtime:strategy-unpinned`). Here: such a strategy IS admitted (so the census
-    control is reached), and the control rule is indeed unpinned.
+    refused by name at its report (`runtime:strategy-unpinned`). Here: a strategy IS admitted whatever the pins say.
+    ⭐ (2026-12-26, engine 158) every rule the broker has is pinned, so no rule of its own is left to be the control: the refusal of an
+    unpinned rule is held with one nobody has (`brokerPinsLock.test.js`: "an unknown rule is unpinned"; `strategyRefusalKeepsPlots.test.js`).
     ⚰️ (2026-12-12, engine 110) the control rule WAS B-POC-COST, which w9-p1-on-close now pins (MATCH); it is B-CLOSE-QTY
     (a `strategy.close` of part of a position, capture row W9-X2), which no MATCHing capture pins.
     ⚰️ (2026-12-11) the control rule WAS B-EXIT-QTY, which master's ledger now pins; it is B-POC-COST
@@ -232,8 +233,8 @@ def test_CONTROL_admission_is_a_door_not_a_pin(monkeypatch):
     verdicts = _server_verdicts(monkeypatch)
     pins = json.loads((ROOT / "app" / "src" / "components" / "chart" / "engine" / "runtime" / "brokerPins.resolved.json")
                       .read_text(encoding="utf-8"))["rules"]
-    assert "B-CLOSE-QTY" not in pins
-    assert "B-EXIT-NA" in pins
+    assert "B-CLOSE-QTY" in pins and "B-EXIT-NA" in pins
+    assert all(pins.values()), "a rule stands in the ledger with no capture behind it"
     for key in ("tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy",):
         assert verdicts[key][0] is True, f"{key}: {verdicts[key][1]}"
         assert key in _census_server_admits()

@@ -15,6 +15,7 @@ import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } f
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
+import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
@@ -33,6 +34,7 @@ import useBoundDrawingAlerts from './chart/useBoundDrawingAlerts'
 // to freeze an error card or a loading skeleton as the snapshot. Inert on every
 // other surface — it is a data attribute nothing styles.
 import { RENDER_UNAVAILABLE } from '../lib/captureSafety'
+import ReportThis from './ReportThis'
 import { touchTodayPack } from '../lib/todayPackClient'
 import useSWR from 'swr'
 import { createWindowedChart, createWindowedMarkers, renderWindowRows } from './chart/windowedChart'
@@ -2072,7 +2074,7 @@ import {
 } from './chart/engine/displayTarget'
 import { parsePaneOfTarget, parseSource, sourceInputsOf, symbolsNeeded } from './chart/engine/sourceRef'
 import { readsVendorPrefix, setIndexHistoryNote } from './chart/engine/indexHistoryNotice'
-import { chromePlan, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
+import { chromePlan, lookbackTight, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
@@ -13878,6 +13880,7 @@ function StockChartBody({
         color: cs.watermark.color,
         opacity: watermarkOpacity ?? cs.watermark.opacity,
         sizeScale: cs.watermark.sizeScale,
+        fit: !watermarkFixed, // smaller in a small pane (watermarkFit); a lesson's mark is sized by its own surface
         weight: cs.watermark.weight ?? 700,
         // In adjust mode the PENDING dragged spot wins, so a data-poll re-render
         // can't snap the mark back to its saved position mid-drag.
@@ -13907,6 +13910,7 @@ function StockChartBody({
           boxW: COMPACT_WATERMARK.boxW,
           opacity: compactWatermarkOpacity(watermarkOpacity ?? cs.watermark.opacity),
           sizeScale: COMPACT_WATERMARK.sizeScale,
+          fit: false,
           weight: COMPACT_WATERMARK.weight,
           x: 0, y: 0, align: 'left', custom: false, hardCenterXPx: null,
           logoEnabled: false,
@@ -18786,6 +18790,14 @@ function StockChartBody({
   // across TFs — works uniformly on 1min through Monthly. Falls back to
   // coordinateToLogical if the cursor hasn't moved over a bar yet.
   const hoveredBarRef = useRef(null)
+  // The bar last pointed at and when (ms). A hold on a phone chart moves the crosshair, so this sees every scrubbed bar;
+  // on finger lift hoveredBarRef goes null and this stays: the "..." door reports it for 30 s (chart/barReport.js).
+  const lastPointedBarRef = useRef(null)
+  const lastPointedAtRef = useRef(0)
+  useEffect(() => {
+    lastPointedBarRef.current = null
+    lastPointedAtRef.current = 0
+  }, [sym, resolvedTf])
   useEffect(() => {
     const chart = chartRef.current
     if (!chart) return
@@ -18823,6 +18835,8 @@ function StockChartBody({
         l: priceData.low,
         c: priceData.close,
       }
+      lastPointedBarRef.current = hoveredBarRef.current
+      lastPointedAtRef.current = Date.now()
     }
     chart.subscribeCrosshairMove(sub)
     return () => { try { chart.unsubscribeCrosshairMove(sub) } catch {} }
@@ -20419,15 +20433,19 @@ function StockChartBody({
         const paneHeights = (panes || []).map((p) => (p?.getHeight?.() || 0))
         let axisH = 0
         try { axisH = chart.timeScale().height() || 0 } catch { axisH = 0 }
+        let paneWidth = 0
+        try { paneWidth = chart.timeScale().width() || 0 } catch { /* not laid out yet */ }
         // ⭐ ONE PLAN, APPLIED. Every number below is decided in `chromePlan` and
         // asserted per layout in its rails; this block only measures and writes.
-        const plan = chromePlan({
+        const measured = {
           paneHeights,
           priceIndex: indexOfSeries(candleSeriesRef) ?? 0,
           volumeIndex: indexOfSeries(volumeSeriesRef),
           timeAxisHeight: axisH,
           separatorPx: SEPARATOR_PX,
-        })
+          paneWidth,
+        }
+        const plan = chromePlan(measured)
         const priceH = plan.priceHeight
         // Everything this pass reads that can move a surface: sizes, the plan's edges, and which
         // DOM nodes are mounted (a remount must be re-pinned). Price-chrome widths are covered by
@@ -20449,6 +20467,8 @@ function StockChartBody({
             // makes "the lookback bar does not move with Price" structural rather
             // than a number that happens to come out right today.
             const bottom = plan.lookbackBottom
+            const tight = lookbackTight(measured)
+            if (rb.hasAttribute('data-tight') !== tight) rb.toggleAttribute('data-tight', tight)
             if (bottom !== lastBottom || rb !== lastRb) { lastBottom = bottom; lastRb = rb; rb.style.bottom = `${bottom}px` }
             // Shown only once the anchor is final: the axis reserve has landed, and no separate
             // Volume pane is expected or that pane exists with a height. Before that the bar painted
@@ -20641,7 +20661,7 @@ function StockChartBody({
     // Shared open-menu routine: invoked by desktop right-click (`contextmenu`)
     // and by touch long-press. Reads the anchor from `clientX`/`clientY` so it
     // works regardless of which input triggered it.
-    const openMenuAt = (clientX, clientY, e) => {
+    const openMenuAt = (clientX, clientY, e, opts) => {
       const rect = el.getBoundingClientRect()
       const px = clientX - rect.left
       const py = clientY - rect.top
@@ -20661,6 +20681,18 @@ function StockChartBody({
 
       // Only block the browser default menu once we know we have a bar.
       e?.preventDefault?.()
+
+      // The bar report row (chart/barReport.js), built ONCE here and handed ready-made to whichever menu this chart
+      // uses. A failure leaves no row: the menu must still open. Not on a Study chart (its symbol is hidden).
+      let reportItem = null
+      if (!studyMode) { try {
+        let logical = null
+        try { logical = chart.timeScale().coordinateToLogical(px) } catch { /* no scale yet */ }
+        const picked = pickReportBar({ hovered: hoveredBarRef.current, held: lastPointedBarRef.current, heldAt: lastPointedAtRef.current,
+          door: !!opts?.door, series: candleSeriesRef.current, logical, fallback: closest, now: Date.now() })
+        reportItem = chartReportItem({ sym, tf: resolvedTf, picked, volBars: __heavy.committed.bars, ha: !!cs.heikinAshi, ext: !!showExtendedRef.current,
+          style: cs.chartType, nowSec: serverNow() / 1000, returnTo: el })
+      } catch { reportItem = null } }
 
       // ── Resolve which region of the chart was clicked ──────────────────
       // Axis widths + pane heights come straight from the chart; the band map is
@@ -20772,6 +20804,7 @@ function StockChartBody({
       if (onBarContextMenu) {
         onBarContextMenu({
           bar: closest,
+          reportItem,
           clientX,
           clientY,
           event: e,
@@ -20843,7 +20876,8 @@ function StockChartBody({
             clientY,
             getScreenshotBlob,
             region,
-            sections,
+            // the bar report row rides as the last row of the view group, which the app-root menu draws last
+            sections: withReportRow(sections, reportItem),
             // The app-root menu draws `sections` (its region block already leads
             // with the pane's rows); carried so both hosts read one payload shape.
             paneIndicator,
@@ -20906,7 +20940,7 @@ function StockChartBody({
       const b = btn?.getBoundingClientRect?.()
       const x = Math.min(b ? b.left - 8 : rect.right, rect.right - (aw || 0) - 8)
       const y = Math.min(b ? b.bottom + 4 : rect.top + 48, rect.bottom - 8)
-      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null)
+      openMenuAt(Math.max(rect.left + 1, x), Math.max(rect.top + 1, y), null, { door: true })
     }
 
     // touch-menu: the long-press above (onPointerDown) opens the same menu on touch
@@ -20924,7 +20958,7 @@ function StockChartBody({
       clearLp()
       chartMenuDoorRef.current = null
     }
-  }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections])
+  }, [onBarContextMenu, bars, sym, resolvedTf, cs, showVolume, showVolumeProp, overlaysProp, resolvedOverlays, showDrawingTools, handleUpdateChartSettings, buildRegionSections, studyMode])
 
   // ── News marker click handler ──
   // Lightweight Charts doesn't expose a direct marker-click event, so we
@@ -22635,6 +22669,7 @@ function StockChartBody({
     <div ref={wrapperRef} className={`${styles.wrapper} ${className}`} style={{ height, ...panelVars, ...legendValueBounds, ...legendInks }}
       data-bar-currentness={barCurrentness ?? undefined}
       data-bar-tail={typeof _renderedTailT === 'number' ? _renderedTailT : undefined}
+      data-report-amounts={j2.markers.length > 0 || markersCarryAmounts(markers) ? '' : undefined}
       data-live-badge={liveBadge}>
       {_anchorGap && (
         <div className={styles.replayBadge} role="status" data-view-date-note="">
@@ -23411,6 +23446,8 @@ function StockChartBody({
         <div className={styles.error} {...RENDER_UNAVAILABLE}>
           <span>{error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => retryBars()}>Retry</button>
+          {/* a chart that keeps failing is worth a report: the sentence above goes in the box (ReportThis.jsx) */}
+          <ReportThis said={error?.historyShort ? `Couldn't load the full price history for ${sym}.` : _study ? 'Failed to load the chart' : `Failed to load chart for ${sym}`} />
         </div>
       )}
       {showNoData && (

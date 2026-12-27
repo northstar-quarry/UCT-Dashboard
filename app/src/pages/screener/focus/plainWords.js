@@ -7,6 +7,7 @@ import { chipLabel } from '../chipLabel'
 
 // "ADR" collides with the "ADRs" type filter, so the range is spelled out.
 export const PLAIN_COLUMN_LABELS = {
+  ticker: 'Symbol', // as the lists' own heading has it
   vol_ratio: 'Volume vs avg',
   // Live only: today's volume against what the stock usually trades by this minute.
   rvol_live: 'Volume vs usual by now',
@@ -42,6 +43,7 @@ export const PLAIN_COLUMN_LABELS = {
   pattern_entry_dist_pct: 'To pattern entry',
   pattern_stop_dist_pct: 'To pattern stop',
   pt_upside_pct: 'To price target',
+  base_pivot_dist_pct: 'From the buy point',
   body_pct: 'Candle body',
   upper_wick_pct: 'Upper wick',
   lower_wick_pct: 'Lower wick',
@@ -111,10 +113,10 @@ export const PLAIN_COLUMN_LABELS = {
   rs_leaders_days: 'Sessions on the UCT RS Leaders list',
   // Fundamental trends (2026-11-21): from SEC filings, quarter by quarter.
   rev_accel_q: 'Quarters of rising revenue growth',
-  eps_streak_25: 'Quarters of 25%+ EPS growth',
-  eps_growth_min_2q: 'Weakest EPS growth, last 2 quarters',
-  eps_growth_min_3q: 'Weakest EPS growth, last 3 quarters',
-  eps_growth_min_4q: 'Weakest EPS growth, last 4 quarters',
+  eps_streak_25: 'Quarters of 25%+ GAAP EPS growth',
+  eps_growth_min_2q: 'Weakest GAAP EPS growth, last 2 quarters',
+  eps_growth_min_3q: 'Weakest GAAP EPS growth, last 3 quarters',
+  eps_growth_min_4q: 'Weakest GAAP EPS growth, last 4 quarters',
   net_margin_chg_1y: 'Net margin change vs a year ago',
   gross_margin_chg_1y: 'Gross margin change vs a year ago',
   shares_chg_1y: 'Share count change vs a year ago',
@@ -133,6 +135,22 @@ export const PLAIN_COLUMN_LABELS = {
   eps_growth_next_q: 'EPS growth expected, next quarter',
   sales_growth_next_q: 'Sales growth expected, next quarter',
   guide_eps_vs_est: 'Company EPS guidance vs estimates',
+  eps_yoy_last: 'EPS growth, last report',
+  eps_yoy_prior: 'EPS growth, report before last',
+  eps_yoy_low_3: 'EPS growth, weakest of last 3 reports',
+  eps_accel_reports: 'Reports in a row with EPS growth rising',
+  sales_yoy_last: 'Sales growth, last report',
+  sales_yoy_low_3: 'Sales growth, weakest of last 3 reports',
+  sales_accel_reports: 'Reports in a row with sales growth rising',
+  turned_profit_last: 'Turned profitable, last report',
+  pct_vs_10wk: 'vs 10-week line',
+  pct_vs_30wk: 'vs 30-week line',
+  pct_vs_40wk: 'vs 40-week line',
+  rsi14_weekly: 'Weekly RSI',
+  weeks_up: 'Up weeks in a row',
+  weekly_tight_pct: 'Last 3 weekly closes, spread',
+  weekly_vol_ratio: 'Weekly volume vs the 10 weeks before',
+  weekly_close_pos: 'Weekly close in its range',
   insider_buys_30d: 'Insider buy filings, last 30 days',
   insider_buy_value_30d: 'Insider buying in dollars, last 30 days',
   fund_net_adds: 'Funds adding minus funds cutting',
@@ -171,11 +189,53 @@ export const plainColumnLabel = key => PLAIN_COLUMN_LABELS[key] || null
 const OPERATOR_WORDS = /^(Over|Under|Above|Below|At least|At most|More than|Less than|Between|Within|Up|Down|Near|Rising|Falling|Positive|Negative)\b/
 export const lowerOperator = s => String(s ?? '').replace(/^(.*?:\s*)(.*)$/, (m, head, rest) => head + rest.replace(OPERATOR_WORDS, w => w.toLowerCase()))
 
+// A rule that compares two columns ("this week's range below the 30-day one"), said whole. The shared chip has only the
+// first column's name for it, so it read "Matches Change today".
+const SIDE = { gt_col: 'above', gte_col: 'at or above', lt_col: 'below', lte_col: 'at or below' }
+// A comparison that means something a trader has a sentence for: today's change is at least the distance past the buy
+// point exactly when the close before today was at or under it.
+const SAID = { 'chg_pct_1d gte_col base_pivot_dist_pct': 'Closed at or under the buy point the day before' }
+const midSentence = s => String(s).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
+/** The sentence for a column-against-column rule, or null for any other. `labelOf`: a column's name when it has no plain one. */
+export function relationWords(key, label, spec, labelOf = k => k) {
+  const side = SIDE[spec?.op]
+  if (!side || !spec.other) return null
+  return SAID[`${key} ${spec.op} ${spec.other}`] || `${label} ${side} ${midSentence(plainColumnLabel(spec.other) || labelOf(spec.other))}`
+}
+
+// A distance from a line, and the weekly reads, said the way a trader says them: "Above the 40-week line", "Up to 2% above
+// the 10-week line", never "vs 40-week line > 0%". null for a rule these sentences do not fit (the chip label says it).
+const LINES = {
+  pct_vs_sma20: '20-day avg', pct_vs_sma50: '50-day avg', pct_vs_sma200: '200-day avg', pct_vs_ema20: '20-day exp. avg',
+  pct_vs_10wk: '10-week line', pct_vs_30wk: '30-week line', pct_vs_40wk: '40-week line',
+}
+export function wholeWords(key, spec) {
+  const { op, min, max } = spec || {}
+  const least = op === 'gt' || op === 'gte'
+  const line = LINES[key]
+  if (line) {
+    if (least && min === 0) return `Above the ${line}`
+    if ((op === 'lt' || op === 'lte') && max === 0) return `Below the ${line}`
+    if (op === 'between' && min === 0 && max > 0) return `Up to ${max}% above the ${line}`
+    if (op === 'between' && max === 0 && min < 0) return `Up to ${-min}% below the ${line}`
+    return null
+  }
+  if (op !== 'gte' || !Number.isFinite(min)) return null
+  if (key === 'weeks_up') return min === 1 ? 'Closed up last week' : min > 1 ? `Closed up ${min}+ weeks in a row` : null
+  if (key === 'weekly_vol_ratio') return `Weekly volume ${min}×+ its 10-week average`
+  if (key === 'weekly_close_pos' && min > 0 && min < 100) return `Closed in the top ${100 - min}% of the week's range`
+  return null
+}
+
 // The Focus layout's label for an active filter: the shared chip label (the old page's, unchanged)
 // with the plain column name and the operator word lowercased. "Avg daily range: over 4%".
 export function focusChipLabel(def, spec) {
   if (!def) return ''
   const plain = plainColumnLabel(def.key) || plainColumnLabel(def.column) || def.label
+  const relation = relationWords(def.key, plain, spec)
+  if (relation) return relation
+  const whole = wholeWords(def.key, spec)
+  if (whole) return whole
   return lowerOperator(chipLabel({ ...def, label: plain }, spec))
 }
 

@@ -53,9 +53,9 @@ MAX_REASON_CHARS = 240
 RANK_KEYS = ("current", "iv_rank", "iv_percentile", "low", "high")
 
 NOTE_WHAT = ("{symbol}'s at-the-money implied volatility by session, from UCT's own options log as held on this "
-             "server: the mean of the call and the put implied volatility at the strike closest to the stock, on "
+             "server: worked out from the prices of one call and one put at the same strike near the stock's price, on "
              "the expiry closest to 30 days out, as a fraction (0.30 is 30%), with the days to expiry it was read "
-             "at. Recorded once a day after the close: not a live figure, not a forecast and not advice")
+             "at. A session whose options had no usable quotes has none. Recorded once a day after the close: not a live figure, not a forecast and not advice")
 NOTE_AS_OF = ("`as_of` is the newest session with an ATM IV for {symbol} ({day}); it is never the time of the read. "
               "The log began on {began} and {sessions} of its sessions are on this server")
 NOTE_CUT = ("{total} sessions are held for {symbol} and the newest {shown} are returned, newest first: the history "
@@ -72,8 +72,8 @@ NOTE_NOT_HELD = ("no session of UCT's options log is on this server's disk, and 
                  "That is not the same as no implied volatility. Open the IV history panel (IVH) in UCT, then ask "
                  "again")
 NOTE_NOT_IN_LOG = ("the {sessions} sessions of UCT's options log on this server hold no ATM IV for {symbol}. That "
-                   "is not the same as no implied volatility: the stock may have no listed options, or its "
-                   "sessions may not be mirrored here")
+                   "is not the same as no implied volatility: the stock may have no listed options, its "
+                   "options may have had no usable quotes at the close, or its sessions may not be mirrored here")
 NOTE_FAILED = "the IV history read failed; nothing is stated. That is not the same as no implied volatility"
 
 

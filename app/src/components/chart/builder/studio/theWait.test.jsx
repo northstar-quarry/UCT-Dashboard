@@ -4,8 +4,9 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { mergeChartSettings } from '../../chartDefaults'
 import {
-  WAIT_WORKING, WAIT_LONG, WAIT_LONG_NOTE, LONG_AFTER_MS, MIN_SAMPLES, MAX_SAMPLES, TURN_TIMES_KEY,
-  readTurnTimes, recordTurnTime, typicalMs, turnKindOf, wasAnswered, typicalWords, elapsedWords, longAfterMs, waitWords,
+  WAIT_WORKING, WAIT_LONG, WAIT_LONG_NOTE, LONG_AFTER_MS, FIRST_LONG_AFTER_MS, MIN_SAMPLES, MAX_SAMPLES, TURN_TIMES_KEY,
+  TURN_TIMES_STAGED_KEY, readTurnTimes, readStagedTurnTimes, recordTurnTime, typicalMs, turnKindOf, turnStageOf, wasAnswered,
+  typicalWords, elapsedWords, longAfterMs, waitWords,
 } from './waitWords'
 import WaitLine from './WaitLine'
 import IndicatorStudio from './IndicatorStudio'
@@ -20,7 +21,10 @@ function box(initial = {}) {
   return { getItem: (k) => (held.has(k) ? held.get(k) : null), setItem: (k, v) => { held.set(k, String(v)) }, held }
 }
 
-afterEach(() => { cleanup(); vi.useRealTimers(); try { window.localStorage.removeItem(TURN_TIMES_KEY) } catch { /* none */ } })
+afterEach(() => {
+  cleanup(); vi.useRealTimers()
+  try { window.localStorage.removeItem(TURN_TIMES_KEY); window.localStorage.removeItem(TURN_TIMES_STAGED_KEY) } catch { /* none */ }
+})
 
 describe('the words of the wait', () => {
   it('starts by saying the request left, and nothing about a stage nobody can see', () => {
@@ -68,6 +72,20 @@ describe('the words of the wait', () => {
     expect(waitWords(LONG_AFTER_MS - 1).long).toBe(false)
     expect(waitWords(LONG_AFTER_MS).long).toBe(true)
   })
+
+  it('a first build with nothing measured is not called long at the follow-up mark, only past most first builds', () => {
+    expect(FIRST_LONG_AFTER_MS).toBe(60_000)
+    expect(longAfterMs(null, 'first')).toBe(FIRST_LONG_AFTER_MS)
+    expect(longAfterMs(null, 'followup')).toBe(LONG_AFTER_MS)
+    // a normal first build (the measured middle was about 36 s, three in four inside 48 s) is still "working"
+    for (const ms of [LONG_AFTER_MS, 36_000, 48_000, FIRST_LONG_AFTER_MS - 1]) expect(waitWords(ms, { stage: 'first' }).long).toBe(false)
+    expect(waitWords(FIRST_LONG_AFTER_MS, { stage: 'first' })).toEqual({ long: true, stage: WAIT_LONG, lines: ['Over a minute so far.', WAIT_LONG_NOTE] })
+    // control: a follow-up at the same 36 s is past its unmeasured mark
+    expect(waitWords(36_000, { stage: 'followup' }).long).toBe(true)
+    // a measured time rules either stage the same way
+    expect(longAfterMs(40_000, 'first')).toBe(60_000)
+    expect(longAfterMs(8_000, 'first')).toBe(12_000)
+  })
 })
 
 describe('what is usual is measured in this browser', () => {
@@ -76,7 +94,7 @@ describe('what is usual is measured in this browser', () => {
     expect(typicalMs('words', s)).toBeNull()
     recordTurnTime('words', 6_000, s)
     recordTurnTime('words', 30_000, s)
-    expect(readTurnTimes(s).words).toHaveLength(MIN_SAMPLES - 1)
+    expect(readStagedTurnTimes(s).followup.words).toHaveLength(MIN_SAMPLES - 1)
     expect(typicalMs('words', s)).toBeNull()
     recordTurnTime('words', 9_000, s)
     expect(typicalMs('words', s)).toBe(9_000)          // the middle, not the mean (15,000)
@@ -94,9 +112,35 @@ describe('what is usual is measured in this browser', () => {
   it('keeps the newest turns only, and durations only', () => {
     const s = box()
     for (let i = 1; i <= MAX_SAMPLES + 5; i += 1) recordTurnTime('words', i * 1000, s)
-    expect(readTurnTimes(s).words).toHaveLength(MAX_SAMPLES)
-    expect(readTurnTimes(s).words[0]).toBe(6_000)
-    expect(JSON.parse(s.held.get(TURN_TIMES_KEY))).toEqual({ words: readTurnTimes(s).words, picture: [] })
+    const kept = readStagedTurnTimes(s).followup.words
+    expect(kept).toHaveLength(MAX_SAMPLES)
+    expect(kept[0]).toBe(6_000)
+    expect(JSON.parse(s.held.get(TURN_TIMES_STAGED_KEY))).toEqual({ first: { words: [], picture: [] }, followup: { words: kept, picture: [] } })
+    expect(s.held.has(TURN_TIMES_KEY)).toBe(false)                 // the first record is read, never written
+  })
+
+  it('keeps a first build apart from a follow-up', () => {
+    const s = box()
+    for (const ms of [40_000, 44_000, 50_000]) recordTurnTime('words', ms, s, 'first')
+    for (const ms of [15_000, 18_000, 21_000]) recordTurnTime('words', ms, s, 'followup')
+    expect(typicalMs('words', s, 'first')).toBe(44_000)
+    expect(typicalMs('words', s, 'followup')).toBe(18_000)
+    expect(typicalMs('words', s)).toBe(18_000)                     // no stage named: a follow-up, as before
+    expect(recordTurnTime('words', 5_000, s, 'later')).toBe(false)
+  })
+
+  it('a browser\'s earlier record (both stages together) keeps working until a stage has turns of its own', () => {
+    const s = box({ [TURN_TIMES_KEY]: JSON.stringify({ words: [20_000, 30_000, 40_000], picture: [] }) })
+    expect(typicalMs('words', s, 'first')).toBe(30_000)
+    expect(typicalMs('words', s, 'followup')).toBe(30_000)
+    recordTurnTime('words', 50_000, s, 'first')
+    recordTurnTime('words', 52_000, s, 'first')
+    expect(typicalMs('words', s, 'first')).toBe(30_000)            // two of its own: not yet believed
+    recordTurnTime('words', 54_000, s, 'first')
+    expect(typicalMs('words', s, 'first')).toBe(52_000)            // three of its own: its own middle
+    expect(typicalMs('words', s, 'followup')).toBe(30_000)
+    expect(typicalMs('picture', s, 'first')).toBeNull()
+    expect(readTurnTimes(s).words).toEqual([20_000, 30_000, 40_000]) // untouched
   })
 
   it('takes no time that is not one, and reads a broken record as none', () => {
@@ -116,6 +160,19 @@ describe('what is usual is measured in this browser', () => {
     for (const kind of ['stopped', 'refusal', 'undo', 'flip']) expect(wasAnswered([member, { role: 'uct', kind }])).toBe(false)
     expect(wasAnswered([member])).toBe(false)
     expect(wasAnswered([])).toBe(false)
+  })
+
+  it('a turn is a follow-up once something is built in the conversation, or when a saved indicator is opened', () => {
+    const ask = { role: 'member', text: 'a' }
+    expect(turnStageOf([ask])).toBe('first')
+    expect(turnStageOf([])).toBe('first')
+    expect(turnStageOf([ask, { role: 'uct', kind: 'answer' }, { role: 'member', text: 'b' }])).toBe('first')
+    expect(turnStageOf([ask, { role: 'uct', kind: 'question' }, ask, { role: 'uct', kind: 'stopped' }, ask])).toBe('first')
+    for (const kind of ['created', 'patched', 'script', 'script-js']) {
+      expect(turnStageOf([ask, { role: 'uct', kind }, { role: 'member', text: 'b' }])).toBe('followup')
+    }
+    expect(turnStageOf([{ role: 'member', kind: 'script-js' }])).toBe('first')   // only the door's answer builds
+    expect(turnStageOf([ask], { editing: true })).toBe('followup')
   })
 
   it('reads the kind of the turn from the member\'s newest message', () => {
@@ -148,6 +205,14 @@ describe('the wait line in the dock', () => {
     expect(screen.getByTestId('create-indicator-working').querySelectorAll('[aria-live]')).toHaveLength(1)
   })
 
+  it('a first build with nothing measured is still working at the follow-up mark', () => {
+    render(<WaitLine onStop={() => {}} stage="first" />)
+    act(() => { vi.advanceTimersByTime(LONG_AFTER_MS + 1_000) })
+    expect(stage()).toBe(WAIT_WORKING)
+    act(() => { vi.advanceTimersByTime(FIRST_LONG_AFTER_MS - LONG_AFTER_MS) })
+    expect(stage()).toBe(WAIT_LONG)
+  })
+
   it('with nothing measured it promises no time, and says still working at the unmeasured mark', () => {
     render(<WaitLine onStop={() => {}} />)
     expect(lines()).toEqual([])
@@ -178,7 +243,7 @@ describe('in the studio', () => {
   }
 
   it('an answered turn is timed and the next wait says what is usual; the made-up steps are gone', async () => {
-    window.localStorage.setItem(TURN_TIMES_KEY, JSON.stringify({ words: [7_000, 9_000], picture: [] }))
+    window.localStorage.setItem(TURN_TIMES_STAGED_KEY, JSON.stringify({ first: { words: [7_000, 9_000], picture: [] } }))
     let release
     mount(vi.fn(() => new Promise((r) => { release = r })))
     await send('what is a moving average')
@@ -188,7 +253,8 @@ describe('in the studio', () => {
     expect(screen.getByTestId('create-indicator-working').textContent).not.toMatch(/Drawing it|Reading your idea/)
     await act(async () => { release(answer) })
     expect(screen.queryByTestId('create-indicator-working')).toBeNull()
-    expect(readTurnTimes().words).toHaveLength(3)
+    expect(readStagedTurnTimes().first.words).toHaveLength(3)      // no indicator built yet: still a first build
+    expect(readStagedTurnTimes().followup.words).toHaveLength(0)
     await send('and an exponential one')
     expect(screen.getAllByTestId('create-indicator-wait-line').map((n) => n.textContent).join(' ')).toMatch(/^Here it has usually answered in about \d+ seconds?\.$/)
     await act(async () => { release(answer) })
@@ -201,6 +267,7 @@ describe('in the studio', () => {
     await send('add a 20 ema')
     await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-stop')) })
     expect(screen.queryByTestId('create-indicator-working')).toBeNull()
-    expect(readTurnTimes().words).toHaveLength(0)
+    const kept = readStagedTurnTimes()
+    expect(kept.first.words.length + kept.followup.words.length).toBe(0)
   })
 })

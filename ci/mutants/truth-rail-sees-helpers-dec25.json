@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25, rig P6475n capability-N086) The reply-truth rail sees every JS drawing helper (bar.rows a table, bar.linefill a fill, bar.trade trades) and trusts the run's own drawn kinds (DOOR_TRUTH_TRUSTS_RUN=off: the static list alone); a build with no table still loses its table claim. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "TH-1",
+   "mutant": "bar.rows is not a table to the static list",
+   "file": "api/services/door_check.py",
+   "from": "                     (\"rows\", \"table\"), (\"linefill\", \"fill\"), (\"alert\", \"alert\"), (\"polyline\", \"polyline\")):",
+   "to": "                     (\"linefill\", \"fill\"), (\"alert\", \"alert\"), (\"polyline\", \"polyline\")):",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"static_list_knows_bar_rows or EACH_HELPER\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-2",
+   "mutant": "bar.linefill is not a fill to the static list",
+   "file": "api/services/door_check.py",
+   "from": "                     (\"rows\", \"table\"), (\"linefill\", \"fill\"), (\"alert\", \"alert\"), (\"polyline\", \"polyline\")):",
+   "to": "                     (\"rows\", \"table\"), (\"alert\", \"alert\"), (\"polyline\", \"polyline\")):",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"EACH_HELPER\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-3",
+   "mutant": "bar.trade does not place trades to the static list",
+   "file": "api/services/reply_claims.py",
+   "from": "                     r\"|\\bbar\\s*\\.\\s*trade\\s*\\.\\s*(?:enter|add|exit|move)\\s*\\(\", text):   # (2026-12-25) `bar.trade`",
+   "to": "                     r\"|\\bNEVER_A_TRADE\\(\", text):",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"EACH_HELPER\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-4",
+   "mutant": "the run's drawings back no claim",
+   "file": "api/services/reply_claims.py",
+   "from": "                if ran and trusts_run() and RUN_BACKS.get(kind, frozenset()) & ran:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"THE_RUN_backs\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-5",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/reply_claims.py",
+   "from": "        return (os.environ.get(TRUST_RUN_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return True",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"THE_RUN_backs\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-6",
+   "mutant": "a run that drew nothing counts its kinds",
+   "file": "api/services/reply_claims.py",
+   "from": "        if isinstance(kinds, list) and int(draw.get(\"count\") or 0) > 0:",
+   "to": "        if isinstance(kinds, list):",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"pine_live_counts\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-7",
+   "mutant": "the truth pass hands the rail no run",
+   "file": "api/services/reply_voice_truth.py",
+   "from": "            claims = reply_claims.drawn_claims(said, visuals, drawn, ran)",
+   "to": "            claims = reply_claims.drawn_claims(said, visuals, drawn)",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"truth_pass_where_the_static_list_is_blind\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-8",
+   "mutant": "a label word inside a run-drawn table is a label claim",
+   "file": "api/services/reply_claims.py",
+   "from": "            in_table = in_table or bool(ran and trusts_run() and \"table\" in ran",
+   "to": "            in_table = in_table or bool(False and ran and trusts_run() and \"table\" in ran",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"label_word_inside\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TH-9",
+   "mutant": "Pine live counts are not read",
+   "file": "api/services/reply_claims.py",
+   "from": "            return frozenset(str(k) for k, n in live.items() if isinstance(n, (int, float)) and n > 0)",
+   "to": "            return frozenset()",
+   "rail": "python -m pytest tests/test_truth_rail_sees_helpers.py -q -p no:cacheprovider -k \"pine_live_counts\"",
+   "expectRed": "failed"
+  }
+ ]
+}

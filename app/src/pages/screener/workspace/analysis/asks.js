@@ -18,10 +18,10 @@ export const typeFor = stat => (stat === 'count' || stat === 'of_all' ? null : s
 // What a widget shows until it is set. A field the server does not have (an older build's) is answered by the server
 // with a sentence, never by drawing something else.
 export const DEFAULTS = Object.freeze({
-  [NUMBERS]: { figures: [{ stat: 'count' }, { stat: 'avg', field: 'rs_rank' }, { stat: 'share', field: 'above_50sma' }] },
+  [NUMBERS]: { figures: [{ stat: 'count' }, { stat: 'avg', field: 'chg_pct_1d' }, { stat: 'avg', field: 'rs_rank' }, { stat: 'share', field: 'above_50sma' }, { stat: 'avg', field: 'adr_pct' }, { stat: 'avg', field: 'dist_52w_high_pct' }] },
   [GROUPS]: { by: 'sector', stat: 'count', field: null },
   [SPREAD]: { field: 'rs_rank' },
-  [PLOT]: { x: 'dist_52w_high_pct', y: 'rs_rank', size: null },
+  [PLOT]: { x: 'dist_52w_high_pct', y: 'chg_pct_1m', size: null }, // not the RS rank: a list of leaders has four of them
   [COMPARE]: { with: null },
   [HEAT]: { by: 'sector', size: 'market_cap', tint: 'chg_pct_1d' },
   [DAYS]: { look: 63 },
@@ -37,7 +37,7 @@ const DO = Object.fromEntries(STATS)
 export const wordIn = (pairs, key) => pairs.find(([k]) => k === key)?.[1]
 export const nameIn = (fields, key) => labelOf(fields.of(key) || { key })
 /** "Average change today", "Above 50-day avg" (a share says its own yes), "Stocks". */
-export const sayMeasure = (fields, { stat, field }) => (stat === 'count' ? 'Stocks' : stat === 'of_all' ? 'Share of the group' : stat === 'share' ? nameIn(fields, field) : `${DO[stat]} ${midLabel(nameIn(fields, field))}`)
+export const sayMeasure = (fields, { stat, field }) => (stat === 'count' ? 'Stocks' : stat === 'of_all' ? 'Share of the group' : stat === 'share' ? nameIn(fields, field) : `${DO[stat]} ${midLabel(nameIn(fields, field))}`.replace(/^Average avg /, 'Average '))
 /** What a widget will draw, in one line, for the Create box. */
 export function sayWidget(type, opts, fields) {
   const o = shownBy(type, opts), mid = key => midLabel(nameIn(fields, key))
@@ -77,7 +77,9 @@ export function listAsked(spec, parts, self) {
 
 export const askNumber = (spec, { stat, field }) => ({ kind: 'number', spec, ...(typeFor(stat) ? { stat, field } : {}) })
 export const MOST_GROUPS = 40
-export const askGroups = (spec, { by, stat, field }) => ({ kind: 'groups', spec, by, limit: MOST_GROUPS, ...(typeFor(stat) ? { stat, field, order: 'value' } : stat === 'of_all' ? { of_all: true } : {}) })
+/** What a group's bar is colored by when its own number has no up and down: how its stocks moved on the day, on average. */
+export const TINT = 'chg_pct_1d'
+export const askGroups = (spec, { by, stat, field }, tint = null) => ({ kind: 'groups', spec, by, limit: MOST_GROUPS, ...(tint ? { tint } : {}), ...(typeFor(stat) ? { stat, field, order: 'value' } : stat === 'of_all' ? { of_all: true } : {}) })
 export const askSpread = (spec, { field }, bins) => ({ kind: 'spread', spec, field, bins })
 export const MOST_DOTS = 600, MOST_TILES = 300
 /** `size`: the field that sets how big each one is drawn. When not all fit, the largest are the ones drawn. */

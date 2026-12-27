@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 155: forms published scripts write, each beside the same script written the long way (engine155Forms.test.js).",
+  "mutants": [
+    {
+      "id": "PF-1",
+      "mutant": "an arm that calls a function is counted as one value",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (fn && fn.tupleResult) { n = Math.max(n, fn.returns); said.tupled = true; return }",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "one value in brackets"
+    },
+    {
+      "id": "PF-2",
+      "mutant": "the count of what an arm hands on is not read inside a request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": ": its && its.tupleResult ? its.returns : 0",
+      "to": ": 0",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "asked for on weeks"
+    },
+    {
+      "id": "PF-3",
+      "mutant": "a call of any function on the line counts as moving the record",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& (n === null || handsOver(h, i, n)))",
+      "to": "&& true)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "a helper gives the timeframe"
+    },
+    {
+      "id": "PF-4",
+      "mutant": "a function that writes a field of the record is taken to leave it alone",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "|| (SLICE_WRITES.has(to.value) && to.value !== '=')",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "a function that writes a field of the record"
+    },
+    {
+      "id": "PF-5",
+      "mutant": "a function reading plain fields of the record counts as changing it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const rec = ty.kind === 'udt' && udtTypes.has(ty.name) ? udtTypes.get(ty.name) : null",
+      "to": "const rec = null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "a function reads its fields"
+    },
+    {
+      "id": "PF-6",
+      "mutant": "a parameter of the list's name counts as the list",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (h.slice(1, arrow).some((x) => x.kind === 'ident' && x.value === n) || gives(",
+      "to": "if (gives(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "a function has a parameter of the list"
+    },
+    {
+      "id": "PF-7",
+      "mutant": "the copy for a timeframe forgets the records it is handed",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const paramTys = new Map([...handedTypesAt(node, scope, src, src.params)]",
+      "to": "const paramTys = new Map([]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "the list's records are read by their fields"
+    },
+    {
+      "id": "PF-8",
+      "mutant": "a number asked of the walked list counts as the list handed on",
+      "file": "app/src/components/chart/engine/ast/forInRule.js",
+      "from": "      if (onlyAsked(a.toks, name, opts)) continue\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "handed to a function"
+    },
+    {
+      "id": "PF-10",
+      "mutant": "a function's own name counts as the list of that name",
+      "file": "app/src/components/chart/engine/ast/forInRule.js",
+      "from": "if (!namesItsOwn(fnDefs.get(fn), name, isPunct) && scan(",
+      "to": "if (scan(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "and calls one that has a name like"
+    },
+    {
+      "id": "PF-11",
+      "mutant": "what a function hands back together is not told apart",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "const kinds = isP(h[end + 1], '=') ? partsOf(h.slice(end + 2), sub, names) : []",
+      "to": "const kinds = []",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "a function's two"
+    },
+    {
+      "id": "PF-13",
+      "mutant": "a counter has no kind",
+      "file": "app/src/components/chart/engine/ast/pineOverloads.js",
+      "from": "ends.length && ends.every((e) => kindOf(e, names) === 'int') ? 'int' : null",
+      "to": "null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "a counter that counts"
+    },
+    {
+      "id": "PF-14",
+      "mutant": "a change by a block is not worked out first",
+      "file": "app/src/components/chart/engine/ast/pineBlockWrites.js",
+      "from": "any = true\n",
+      "to": "any = false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "`*= switch`"
+    },
+    {
+      "id": "PF-15",
+      "mutant": "the change is made before the last `else`",
+      "file": "app/src/components/chart/engine/ast/pineBlockWrites.js",
+      "from": "if (after.length && word(st0) !== 'else')",
+      "to": "if (after.length)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "else if"
+    },
+    {
+      "id": "PF-16",
+      "mutant": "a last line that changes an untyped list is read as a value",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return having.length && having.every((k) => isVoid(k)) ? having[0] : null",
+      "to": "return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "ends an arm"
+    },
+    {
+      "id": "PF-17",
+      "mutant": "an arm above a default arm is taken for a definition",
+      "file": "app/src/components/chart/engine/ast/pineSpelling.js",
+      "from": "    if (before && before.line === t.line && !isI(before, 'export') && !isI(before, 'method')) return\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "above a default arm"
+    },
+    {
+      "id": "PF-18",
+      "mutant": "a copy with no fixed text reads its `switch` as an expression",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(!sw || swAsked)",
+      "to": "(!sw)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine155Forms.test.js",
+      "expectRed": "left at the chart"
+    }
+  ]
+}

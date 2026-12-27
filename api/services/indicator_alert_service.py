@@ -1191,7 +1191,7 @@ def diagnose(alert: dict, bars: Optional[list]) -> tuple[bool, Optional[str]]:
         if mode == "closed":
             value = _closed_value_for(alert, address, judged, params)
         else:
-            value = ev.address_value(address, judged, params)
+            value = ev.address_value(address, judged, params, sym=alert.get("sym"))
     except Exception as exc:  # noqa: BLE001 - the message IS the diagnosis
         return True, f"{type(exc).__name__}: {exc}"
 

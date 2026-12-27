@@ -16,7 +16,7 @@ export function analyze(ask, rowsFor) {
   const say = body => ({ kind: ask.kind, n: rows.length, ...body, snapshot_date: '2026-12-22', snapshot: { snapshot_date: '2026-12-22' } })
   if (ask.kind === 'number') return say({ value: ask.field ? work[ask.stat](of(ask.field)) : rows.length, blank: 0 })
   if (ask.kind === 'groups') {
-    const groups = [...new Set(of(ask.by))].map(key => { const own = rows.filter(r => r[ask.by] === key); return { key, n: own.length, ...(ask.field ? { value: work[ask.stat](own.map(r => r[ask.field])) } : {}) } })
+    const groups = [...new Set(of(ask.by))].map(key => { const own = rows.filter(r => r[ask.by] === key); return { key, n: own.length, ...(ask.field ? { value: work[ask.stat](own.map(r => r[ask.field])) } : {}), ...(ask.tint ? { tint: work.avg(own.map(r => r[ask.tint])) } : {}) } })
     return say({ groups: groups.sort((a, b) => b.n - a.n), blank: 0, many: false, rest: null })
   }
   if (ask.kind === 'spread') {

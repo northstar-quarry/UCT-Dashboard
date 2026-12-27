@@ -3,13 +3,13 @@
 // (scan joins, logic trees, ranks, field-to-field, structure contains) is a
 // plain sentence. Never a ✓ we cannot back with the row's own value.
 import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
-import { plainColumnLabel, structureSentence, patternEngineSentence, lowerOperator } from './plainWords'
+import { plainColumnLabel, structureSentence, patternEngineSentence, relationWords, wholeWords, lowerOperator } from './plainWords'
 import { sessionCloseLabel } from './dates'
+import { countFilters, ownOf, savedOf } from './ownRules'
 
 export const NOT_CHECKABLE_KEYS = new Set([
   'universe', 'list', 'scan', 'tickers', 'arith', 'base_structure', 'pattern_engine_id',
 ])
-const POOLS = new Set(['universe', 'list'])
 const CHECK_OPS = new Set(['gte', 'lte', 'gt', 'lt', 'between', 'eq', 'in', 'not_in'])
 const MAX = 5
 // RS screens (unit U5): the strip's places kept for fact notes when the screen's own filter
@@ -62,6 +62,8 @@ export function fmtValue(def, v) {
   const n = big ?? (Math.abs(v) >= 100 ? v.toFixed(2).replace(/\.00$/, '') : String(Math.round(v * 100) / 100))
   if (def?.unit === '$') return `$${n}`
   if (def?.unit === '%') return `${n}%`
+  if (def?.unit === 'x') return `${n}×`
+  if (def?.key === 'weeks_up') return `${n} week${v === 1 ? '' : 's'}`
   return n
 }
 
@@ -69,6 +71,8 @@ export function fmtValue(def, v) {
 const stripColon = s => s.replace(/:\s*/, ' ').replace(/\s+/g, ' ').trim()
 
 export function checkLabel(def, spec) {
+  const whole = wholeWords(def.key, spec)
+  if (whole) return whole
   // Mid-sentence after "Not" a word drops its capital ("Not above 50-day avg"); an acronym keeps it ("Not HVC").
   if (def.type === 'bool') return requiresFalse(spec.value) ? `Not ${/^[A-Z][a-z]/.test(def.label) ? def.label[0].toLowerCase() + def.label.slice(1) : def.label}` : def.label
   if ((spec.op === 'in' || spec.op === 'not_in') && Array.isArray(spec.values) && spec.values.length) {
@@ -97,7 +101,9 @@ const LIVE_FIELDS = { price: 'price', chg_pct_1d: 'chg' }
 // P10: a structure filter reads as what the stock has or is doing ("Has a short boxy base",
 // "In a downtrend: lower highs and lows"), from the preset names in plain words (plainWords
 // structureSentence); any other filter that cannot be checked per row reads its chip.
-export function noteLabel(key, def, spec) {
+export function noteLabel(key, def, spec, labelOf) {
+  const relation = relationWords(key, def.label, spec, labelOf)
+  if (relation) return relation
   const chip = stripColon(lowerOperator(chipLabel(def, spec) || ''))
   const preset = (def.presets || []).find(o => o.op === spec.op && o.value === spec.value && o.label && o.label !== 'Any')
   if (key === 'base_structure' && preset) {
@@ -138,19 +144,24 @@ export function archiveNote(row) {
 export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilters = [], row = {}, live = null, snapshotDate = null, facts = null } = {}) {
   const defs = Object.fromEntries((metaFilters || []).map(f => [f.key, f]))
   const all = []
-  const counted = Object.entries(filters || {}).filter(([k, v]) => v && !POOLS.has(k)).length + (logic ? 1 : 0)
+  const counted = countFilters(filters) + (logic ? 1 : 0)
   // The close the row's numbers describe: its own bars_asof, else the session before the build.
   const asOfClose = sessionCloseLabel(snapshotDate, row?.bars_asof)
   for (const [key, spec] of Object.entries(filters || {})) {
     if (!spec) continue
     if (key === 'universe') { all.push({ kind: 'pool', label: `In ${spec.label || 'UCT Universe'}` }); continue }
     if (key === 'list') { all.push({ kind: 'pool', label: `In ${spec.label || 'your list'}` }); continue }
-    if (key === 'scan') { all.push({ kind: 'note', label: `In My Scan ${spec.label || ''}`.trim() }); continue }
+    if (key === 'scan') {
+      const own = ownOf(spec) // rules in the member's own words, each by its name
+      for (const r of own) all.push({ kind: 'check', label: r.name, own: r.handle })
+      if (savedOf(spec).length) all.push({ kind: 'note', label: `In My Scan ${own.length ? '' : spec.label || ''}`.trim() })
+      continue
+    }
     const raw = defs[key] || { key, label: key, presets: [] }
     // Plain words (owner decision 5): the strip names a column as the list and sort menu do.
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
     if (!isCheckable(key, spec)) {
-      all.push({ kind: 'note', label: noteLabel(key, def, spec) }); continue
+      all.push({ kind: 'note', label: noteLabel(key, def, spec, k => defs[k]?.label || k) }); continue
     }
     const label = checkLabel(def, spec)
     const field = LIVE_FIELDS[key]

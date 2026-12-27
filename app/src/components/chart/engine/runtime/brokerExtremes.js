@@ -71,7 +71,10 @@ export function createExtremes(capital) {
     endTick(pointvalue) {
       const { held, fills } = tick
       tick = null
-      for (const f of fills.sort((a, b) => b.side - a.side)) {
+      // a trade this tick both opened and closed (a market entry and the order that turns it, at one open) leaves after it entered: the fills as made
+      const made = new Set(fills.filter((f) => f.entry).map((f) => f.t))
+      const inside = fills.some((f) => !f.entry && made.has(f.t))
+      for (const f of inside ? fills : fills.sort((a, b) => b.side - a.side)) {
         if (f.entry) {
           held.set(f.t, f.entry)
           opened([...held.values()], f.entry, pointvalue)

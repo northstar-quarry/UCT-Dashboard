@@ -27,7 +27,7 @@
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
 import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, isPlainNumberPattern, messageDateText } from '../pineTextFormat.js'
-import { timestampMs, canonicalZone, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, sessionInstantFrom, periodInstantFrom, barAhead, PICKED_TFS, pickedTfAt } from './clockFns.js'
+import { timestampMs, canonicalZone, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, sessionInstantFrom, periodInstantFrom, barAhead, PICKED_TFS, pickedTfAt, sessionMinutesAt, periodCodeOf } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
 // pipeline (`runtimeColumns.js`) tells a reached runtime error from an engine failure by
@@ -352,24 +352,13 @@ export const RUN_TEXT_FNS = Object.freeze({
     fn: (v, tick) => (typeof v === 'string' ? v : typeof v === 'number' ? runTickText(v, tick) : ''),
   },
   // ⭐⭐ CENSUS-RT-TEXT — `str.tostring(x, format.volume)`: the host lane's ONE volume formatter
-  // (`pineTextFormat.js::volumeNumberText`, H5 step 84: the M / B renderings captures pin). Where it
-  // withholds (below one million, a trimmed third decimal, a tie, …) the run stops BY NAME
-  // (`format:volume-uncaptured`), never prints a guess.
+  // (`pineTextFormat.js::volumeNumberText`).
   'str.tostring/volume': {
     args: ['any'],
     returns: 'string',
-    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? runVolumeText(v) : ''),
+    fn: (v) => (typeof v === 'string' ? enumTitleOf(v) : typeof v === 'number' ? volumeNumberText(v) : ''),
   },
 })
-
-/** ⭐ CENSUS-RT-TEXT — a number in volume units, or a NAMED stop (`runNumberText`'s rule). */
-function runVolumeText(v) {
-  const s = volumeNumberText(v)
-  if (s !== null) return s
-  const err = new Error(`\`str.tostring\` of ${v} through \`format.volume\` has no text a capture settles (format:volume-uncaptured), so it is not printed rather than printed differently`)
-  err.guard = 'format:volume-uncaptured'
-  throw err
-}
 
 /** ⭐⭐ CBC-FMT — a number this lane prints, or a NAMED stop. ⛔ The one formatter answers
  *  `null` where no capture settles the text (`formatNumberWhy`: a tie the two readings
@@ -448,6 +437,13 @@ export const CLOCK_TEXT_FNS = Object.freeze({
       if (Number.isNaN(now) || Number.isNaN(then)) throw new PineRuntimeError(`\`timeframe.change("${tf}")\` where the bar before asked "${before}": this chart does not hold the opening time of one of them`)
       return now !== then ? 1 : 0
     } },
+  // (engine 157) the minutes a timeframe's text stands for beside a session (`hist-check-685` p10, p13)
+  'timeframe/session': { args: ['any', 'string'], returns: 'number',
+    fn: (tf, name) => {
+      const n = typeof tf === 'string' ? sessionMinutesAt(tf) : null
+      if (n === null) throw new PineRuntimeError(`\`${name}\` with a session on the timeframe ${typeof tf === 'string' ? `"${tf}"` : '`na`'}: that is not one of the timeframes read here`)
+      return n
+    } },
   // a timeframe an `if` or a `switch` chose, handed on as it is
   'timeframe/chosen': { args: ['any', 'string'], returns: 'string',
     fn: (v, name) => {
@@ -456,9 +452,16 @@ export const CLOCK_TEXT_FNS = Object.freeze({
       if (name === 'timeframe.change') return ''
       throw new PineRuntimeError('a timeframe no line chose (`na`): TradingView was not asked what a missing one is')
     } },
-  'time/picked': { args: ['string', 'string', 'string', ...PICKED_TFS.map(() => 'number')], returns: 'number',
-    fn: (text, name, missing, ...values) => {
+  // (engine 157) `opened` and `before`, when this bar of a daily chart and the one before opened (-1 on other charts): a number of days, weeks or months no
+  // column holds is counted from them, as the timeframe written out is (`hist-check-686`)
+  'time/picked': { args: ['string', 'string', 'string', 'number', 'number', ...PICKED_TFS.map(() => 'number')], returns: 'number',
+    fn: (text, name, missing, opened, before, ...values) => {
       const i = pickedTfAt(text)
+      const counted = !(opened > 0) || (i >= 0 && !(missing !== '' && JSON.parse(missing)[PICKED_TFS[i]] !== undefined)) ? null : periodCodeOf(text)
+      if (counted !== null) {
+        const at = (t) => (Number.isNaN(t) ? NaN : periodInstantFrom(t, counted, 0, name === 'time_close'))
+        return name !== 'timeframe.change' ? at(opened) : !Number.isNaN(before) && at(opened) !== at(before) ? 1 : 0
+      }
       if (name === '') return i < 0 || (missing !== '' && JSON.parse(missing)[PICKED_TFS[i]] !== undefined) ? NaN : values[i] // (read by `timeframe/changed`)
       const why = i < 0 ? 'it is not one of the timeframes read here' : missing === '' ? undefined : JSON.parse(missing)[PICKED_TFS[i]]
       if (why !== undefined) throw new PineRuntimeError(`\`${name}("${text}")\`: ${why}`)

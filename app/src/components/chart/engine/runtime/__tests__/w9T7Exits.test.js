@@ -19,7 +19,7 @@ import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import { BROKER_RULE_IDS, BROKER_RULES } from '../brokerRules.js'
 import RESOLVED from '../brokerPins.resolved.json'
-import { strategyScorecardWording } from '../../ast/strategyScorecard.js'
+import { pinnedBrokerRules, strategyScorecardWording } from '../../ast/strategyScorecard.js'
 import { computeRuntimeColumns } from '../runtimeColumns.js'
 import { registerStrategyBrokerGate } from '../../strategyBrokerGateRegistry.js'
 
@@ -114,12 +114,21 @@ describe('W9-T7 [B-TRAIL] trailing stops (W9-X1; hypothesis: the best follows th
     expect(trades[0].exit.price).toBe(103.8)
     expect(trades[0].exit.time).toBe(at(3))
   })
+  // ⚰️ engine 158: four that stopped by name until TradingView was read
+  for (const [what, args, price, bar] of [
+    ['no offset: it sells where it starts (`hist-check-786`, `-787`)', 'trail_points = 200', 102, 3],
+    ['an offset of 0, the same', 'trail_points = 200, trail_offset = 0', 102, 3],
+    ['a stop-loss beside it: the first reached (`hist-check-756`)', 'stop = 95, trail_points = 200, trail_offset = 100', 103, 4],
+    ['an activation the entry is already past: it follows from the entry (`hist-check-807`)', 'trail_price = 99, trail_offset = 100', 100.5, 3], // (best 101.5 on bar 2)
+  ]) {
+    it(`a trailing stop with ${what}`, () => {
+      const { trades } = served(`${V5}${ENTER}    strategy.exit("x", "L", ${args})\nplot(strategy.position_size)\n`)
+      expect([trades[0].exit.price, trades[0].exit.time]).toEqual([price, at(bar)])
+    })
+  }
   const refusedTrail = [
-    ['half a trailing stop (no offset)', 'trail_points = 200'],
     ['both trail_price and trail_points', 'trail_price = 102, trail_points = 200, trail_offset = 100'],
-    ['a stop-loss beside the trail', 'stop = 95, trail_points = 200, trail_offset = 100'],
-    ['an offset that is not a positive whole number of ticks', 'trail_points = 200, trail_offset = 0'],
-    ['an activation not beyond the entry price', 'trail_price = 99, trail_offset = 100'],
+    ['an offset below 0', 'trail_points = 200, trail_offset = -5'],
     ['a negative trail_points (activated at once)', 'trail_points = -50, trail_offset = 100'],
   ]
   for (const [what, args] of refusedTrail) {
@@ -198,10 +207,11 @@ describe('W9-T7 [B-EXIT-QTY] partial and multi-level exits (W9-X2; hypothesis: c
     unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 3)\n`
       + '    strategy.exit("x", "L", qty_percent = 50, limit = 103)\nplot(strategy.position_size)\n', 'W9-X2')
   })
-  it('refuses by name (W9-X2): a partial size over more than one trade', () => {
-    unsettled('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1 or bar_index == 2\n'
+  it('a partial size over two trades is taken of EACH of them (engine 158, `hist-check-875`)', () => {
+    const { cols } = served('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1 or bar_index == 2\n'
       + '    strategy.entry("L", strategy.long, qty = 2)\nif bar_index == 3\n'
-      + '    strategy.exit("x", "L", qty = 1, limit = 110)\nplot(strategy.position_size)\n', 'W9-X2')
+      + '    strategy.exit("x", "L", qty = 1, limit = 103)\nplot(strategy.position_size)\n')
+    expect(cols[0].slice(1, 6)).toEqual([0, 2, 4, 2, 2])
   })
 })
 
@@ -224,10 +234,11 @@ describe('W9-T7 [B-CLOSE-QTY] partial strategy.close (W9-X2)', () => {
     expect(cols[0].slice(2, 6)).toEqual([2, 4, 3, 3])
     expect(trades.filter((t) => t.exit).map((t) => [t.id, t.qty, t.exit.price])).toEqual([['A', 1, 103.5]])
   })
-  it('refuses by name (Q-S1h): a partial close of a newer trade while an older one is open (the FIFO split)', () => {
-    unsettled('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1\n    strategy.entry("A", strategy.long, qty = 2)\n'
+  it('a partial close of a newer trade while an older one is open takes its units from the oldest (engine 158, hist-check-827)', () => {
+    const got = served('//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1\n    strategy.entry("A", strategy.long, qty = 2)\n'
       + 'if bar_index == 2\n    strategy.entry("B", strategy.long, qty = 2)\n'
-      + 'if bar_index == 3\n    strategy.close("B", qty = 1)\nplot(strategy.position_size)\n', 'Q-S1h')
+      + 'if bar_index == 3\n    strategy.close("B", qty = 1)\nplot(strategy.position_size)\n')
+    expect(got.trades.map((t) => [t.id, t.qty, t.exit ? t.exit.price : null])).toEqual([['A', 1, 103.5], ['A', 1, null], ['B', 2, null]])
   })
   it('refuses by name (W9-X2): a percent that is not a whole number of units', () => {
     unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 3)\n`
@@ -247,18 +258,19 @@ describe('W9-T7 [B-OCA] One-Cancels-All on entries and orders (W9-X3)', () => {
     expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, 1, 1, 1])
     expect(used).toContain('B-OCA')
   })
-  it('the same pair as oca.reduce: the short is reduced 2 -> 1 and still reverses on bar 5 (cancel and reduce differ)', () => {
+  it('the same pair as oca.reduce: the short is reduced 2 -> 1 and only closes the long on bar 5 (cancel and reduce differ)', () => {
+    // (engine 158: a stop entry called flat sells the size it was called with, whatever is held when it fills, `hist-check-725`)
     const { cols } = served(pair(', oca_name = "g", oca_type = strategy.oca.reduce'), { bars: OB })
-    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, -1, -1, -1])
+    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, 0, 0, 0])
   })
   it('control: without the group the short stop reverses the position on bar 5 (the fixture discriminates)', () => {
     const { cols } = served(pair(''), { bars: OB })
-    // the short of 2 reverses the long of 1: -2
-    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, -2, -2, -2])
+    // the short of 2 sells the long of 1 and one more: -1
+    expect(cols[0].slice(2, 8)).toEqual([0, 1, 1, -1, -1, -1])
   })
   it('oca.none with a name is no group', () => {
     const { cols } = served(pair(', oca_name = "g", oca_type = strategy.oca.none'), { bars: OB })
-    expect(cols[0][5]).toBe(-2)
+    expect(cols[0][5]).toBe(-1)
   })
   it('oca.reduce: the limit fills 3 at 99.6 on bar 2, the stop is reduced from 5 to 2 and fills at 102 on bar 3', () => {
     const src = (oca) => '//@version=5\nstrategy("t", pyramiding = 2)\nif bar_index == 1\n'
@@ -328,8 +340,9 @@ describe('W9-T7 [B-IMMEDIATELY] close(immediately = true) (W9-X4)', () => {
     const { trades } = served(`${V5}plot(strategy.position_size)\n${ENTER}if bar_index == 3\n    strategy.close_all(immediately = true)\n`)
     expect(trades[0].exit).toEqual({ time: at(3), price: 103.5, rule: 'B-IMMEDIATELY' })
   })
-  it('refuses by name (W9-X4): a value read after the immediate fill on the same bar', () => {
-    unsettled(`${V5}${ENTER}if bar_index == 3\n    strategy.close("L", immediately = true)\nplot(strategy.position_size)\n`, 'W9-X4')
+  it('a value read after the close is called is still from before it (`hist-check-832`: 262 closes)', () => {
+    const r = served(`${V5}${ENTER}if bar_index == 3\n    strategy.close("L", immediately = true)\nplot(strategy.position_size)\n`)
+    expect(r.trades[0].exit.time).toBe(at(3))
   })
 })
 
@@ -350,11 +363,14 @@ describe('W9-T7 [B-STOP-LIMIT] stop-limit entries and orders (Q-S1j)', () => {
     const { trades } = served(`${V5}if bar_index == 1\n    strategy.order("L", strategy.long, qty = 1, stop = 102, limit = 101.5)\nplot(strategy.position_size)\n`, { bars: SB })
     expect(trades[0].entry.price).toBe(101.5)
   })
-  it('refuses by name (Q-S1j): a limit at or beyond the stop', () => {
-    unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 102, limit = 102.5)\nplot(strategy.position_size)\n`, 'Q-S1j', { bars: SB })
+  it('a limit at or beyond the stop fills as the stop is reached, at the stop (`w9-q-s1j-stop-limit`)', () => {
+    const { trades } = served(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 102, limit = 102.5)\nplot(strategy.position_size)\n`, { bars: SB })
+    expect(trades[0].entry.price).toBe(102)
   })
-  it('refuses by name (Q-S1j): the stop already reached at the signal close', () => {
-    unsettled(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 99, limit = 98)\nplot(strategy.position_size)\n`, 'Q-S1j', { bars: SB })
+  it('a stop the signal close is past is reached at the next open, and the limit waits from there (`hist-check-835`)', () => {
+    // SB never comes back to 98
+    const { trades } = served(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long, qty = 1, stop = 99, limit = 98)\nplot(strategy.position_size)\n`, { bars: SB })
+    expect(trades).toEqual([])
   })
 })
 
@@ -382,7 +398,7 @@ describe('W9-T7 [B-EXIT-LEVELS] profit and limit together, by version (Q-S1k)', 
 describe('W9-T7 x W9-T6: the T7 kinds are served on the default timing only', () => {
   const kinds = [
     ['a trailing stop', `    strategy.exit("x", "L", trail_points = 200, trail_offset = 100)\n`],
-    ['a partial exit', `    strategy.exit("x", "L", qty = 1, limit = 103)\n`],
+    // (a partial exit is served under both since engine 158: hist-check-785 and -794)
     ['strategy.order', `    strategy.order("O", strategy.long, qty = 1)\n`],
     ['a stop-limit', `    strategy.entry("S", strategy.long, qty = 1, stop = 102, limit = 101.5)\n`],
     ['an OCA group', `    strategy.entry("S", strategy.long, qty = 1, stop = 102, oca_name = "g", oca_type = strategy.oca.cancel)\n`],
@@ -409,15 +425,14 @@ const SAMPLES = {
   'B-EXIT-LEVELS': [`//@version=6\nstrategy("t")\n${ENTER}    strategy.exit("x", "L", profit = 150, limit = 104)\nplot(strategy.position_size)\n`],
 }
 
-const LEDGER_T7 = ['B-OCA', 'B-ORDER', 'B-TRAIL', 'B-EXIT-QTY', 'B-EXIT-LEVELS']
+const LEDGER_T7 = T7_RULES // (all eight since engine 158: hist-check-826, -832 and -834)
 describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pin', () => {
   afterEach(() => registerStrategyBrokerGate(() => false))
   // coverage C (2026-12-06, engine 99): W9-X1 and W9-X2 MATCH, so B-TRAIL and B-EXIT-QTY join B-OCA and B-ORDER
-  it('each T7 rule is named; the ledger pins B-OCA, B-ORDER, B-TRAIL, B-EXIT-QTY and B-EXIT-LEVELS and leaves the three others unpinned', () => {
+  it('each T7 rule is named; the ledger pins all eight', () => {
     expect(T7_RULES.map((r) => BROKER_RULES[r].capture))
       .toEqual(['W9-X1', 'W9-X2', 'W9-X2', 'W9-X3', 'W9-X4', 'W9-X4', 'Q-S1j', 'Q-S1k'])
     for (const r of LEDGER_T7) expect(Object.keys(RESOLVED.rules), r).toContain(r)
-    for (const r of T7_RULES) if (!LEDGER_T7.includes(r)) expect(Object.keys(RESOLVED.rules), r).not.toContain(r)
   })
   for (const rule of T7_RULES) {
     const [src] = SAMPLES[rule]
@@ -430,21 +445,18 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err.rule).toBe(rule)
       expect(err.message).toContain(BROKER_RULES[rule].capture)
     })
-    it(`${rule}: with the committed ledger - the pinned T7 rules run; the three unpinned rules still stop by name`, () => {
+    it(`${rule}: with the committed ledger the rule runs`, () => {
       const r = attempt(src, { pins: 'ledger' })
-      if (LEDGER_T7.includes(rule)) { expect(r.err, r.err && r.err.message).toBeUndefined(); expect(r.res.broker.record.rulesUsed).toContain(rule); return }
-      expect(r.err && r.err.guard).toBe('runtime:strategy-unpinned')
-      expect(BROKER_RULE_IDS).toContain(r.err.rule)
+      expect(r.err, r.err && r.err.message).toBeUndefined()
+      expect(r.res.broker.record.rulesUsed).toContain(rule)
     })
-    it(`${rule}: the member door (gate on, committed ledger) - pinned rules run; the unpinned ones stop by name`, () => {
+    it(`${rule}: the member door (gate on, committed ledger) runs it`, () => {
       registerStrategyBrokerGate(() => true)
       const doc = { id: `w9t7-${rule}`, meta: { runtimeHistory: 'strategy-window' },
         compute: { kind: 'runtime', fn: `runtime:w9t7-${rule}`, outputs: { p: 0 }, source: src } }
       let err
       try { computeRuntimeColumns(doc, A, { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, historyWindowBars: 30 }) } catch (e) { err = e }
-      if (LEDGER_T7.includes(rule)) { expect(err, err && err.message).toBeUndefined(); return }
-      expect(err && err.guard).toBe('runtime:strategy-unpinned')
-      expect(err.message).toMatch(/is not pinned by a matching TradingView capture/)
+      expect(err, err && err.message).toBeUndefined()
     })
   }
   it('B-TRAIL and B-ORDER stop the run at the CALL, even when nothing ever activates or fills', () => {
@@ -460,8 +472,8 @@ describe('W9-T7 pin before serve (D1): nothing T7 adds serves without its own pi
       expect(err && err.rule, rule).toBe(rule)
     }
   })
-  it('the D7 scorecard stays derived: 98 of every named rule', () => {
+  it('the D7 scorecard stays derived: of every named rule, derived', () => {
     for (const r of T7_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^98 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^${pinnedBrokerRules().length} of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

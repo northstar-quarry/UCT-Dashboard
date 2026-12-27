@@ -127,7 +127,7 @@ export default function useFocusSelection({
     const { rows: rs, index: idx } = live.current
     const selRow = rs[idx] ?? null
     const k = e.key
-    if (k === 'ArrowDown' || k === 'j') {
+    if (k === 'ArrowDown' || k === 'j' || (k === ' ' && !e.shiftKey)) { // Space goes on to the next, as in Charts' lists
       e.preventDefault()
       if (idx >= rs.length - 1) {
         // Ask for the next page at most once per result set and length of the list we are on.

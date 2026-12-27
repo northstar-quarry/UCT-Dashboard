@@ -150,8 +150,8 @@
       "id": "RS-7",
       "mutant": "an edit's reply gets the settings line too",
       "file": "api/services/reply_voice_shape.py",
-      "from": "        if first and lane is not None:",
-      "to": "        if lane is not None:",
+      "from": "        if first and lane is not None and not (lane in (\"js\", \"pine\") and reply_brief.on()):",
+      "to": "        if lane is not None and not (lane in (\"js\", \"pine\") and reply_brief.on()):",
       "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider -k \"test_CONTROL_a_reply_that_already_names_its_settings\"",
       "expectRed": "test_CONTROL_a_reply_that_already_names_its_settings"
     },

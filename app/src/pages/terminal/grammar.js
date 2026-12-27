@@ -108,9 +108,9 @@ export const RANKING_ORDER = Object.freeze([
 // ── V16: natural language ─────────────────────────────────────────────────────
 const QUESTION_WORDS = new Set(['what', 'why', 'how', 'which', 'who', 'when', 'where', 'is',
   'are', 'does', 'do', 'should', 'can', 'show', 'find', 'list', 'compare', 'explain', 'tell'])
-export const ASK_RULE = 'ASK <question> sends free text to AI Search. A line that is not a '
+export const ASK_RULE = 'ASK <question> answers it in a panel beside your work. A line that is not a '
   + 'command but reads like a question (it ends in ?, starts with a question word, or is four '
-  + 'or more words) is offered to AI Search instead of being refused.'
+  + 'or more words) is asked instead of being refused.'
 
 /** Does text that failed to parse read as a natural-language question? */
 export function looksLikeQuestion(raw) {

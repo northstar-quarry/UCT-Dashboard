@@ -205,3 +205,34 @@ describe('the style: gold only on what is current or chosen, sentence case', () 
     expect(shell).toMatch(/import focusMenus from '\.\/screener\/focus\/FocusMenus\.module\.css'/)
   })
 })
+
+// Release 2 of Help (2026-12-23): the app-wide corner "?" (fixed, top 10, right 14, 24px wide) is deleted. The top bar
+// kept 52px of right padding to stay clear of it, on the page and on the scan board; with nothing in that corner it
+// was an empty gap after the bar's last button. A bar's right inset is now its left inset.
+describe('the top bar reserves no room for the removed corner Help button', () => {
+  /** [top, right, bottom, left] of a `padding` shorthand, in px. */
+  const sides = (value) => {
+    const v = value.trim().split(/\s+/).map(x => parseFloat(x))
+    return [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]]
+  }
+  /** Every rule whose selector ENDS in `.topBar` (the bar itself, not something inside it): [selector, declarations]. */
+  const topBarRules = text => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(m => m[1].split(',').some(sel => /\.topBar$/.test(sel.trim())))
+    .map(m => [m[1].trim(), m[2]])
+
+  test('every top bar rule has the same inset left and right, and none sets a right padding of its own', () => {
+    const rules = topBarRules(noComments(css('FocusScreener.module.css')))
+    // the page's bar and the scan board's are both read (this cannot pass by reading nothing)
+    expect(rules.map(([sel]) => sel)).toEqual(expect.arrayContaining(['.topBar', '.page[data-board] .topBar']))
+    let read = 0
+    for (const [sel, body] of rules) {
+      expect(body, sel).not.toMatch(/padding-(?:right|inline-end)\s*:/)
+      const pad = /(?:^|[;\s])padding\s*:\s*([^;]+)/.exec(body)
+      if (!pad) continue
+      read += 1
+      const [, right, , left] = sides(pad[1])
+      expect(right, `${sel} { padding: ${pad[1].trim()} }`).toBe(left)
+    }
+    expect(read).toBeGreaterThanOrEqual(3)   // the page's bar, its phone form, the board's
+  })
+})

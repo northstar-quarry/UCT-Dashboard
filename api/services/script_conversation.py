@@ -485,6 +485,8 @@ def with_not_built(said: Any, answer: Any, message: Any = None, cap: Optional[in
     in lower case, as "Not included: ...", placed before the reply's closing offer."""
     parts = [p for p in (reply_voice.not_included_item(x) for x in reply_voice.asked_parts(not_built_of(answer), message))
              if p]
+    from api.services import not_built_said        # (2026-12-26, X044) a part the reply already says is not said twice
+    parts = not_built_said.unsaid(parts, said)
     said = said_with_line(said, NOT_BUILT_LINE.format(what="; ".join(parts)), cap) if parts else str(said or "")
     return with_estimates(said, answer, cap)
 
@@ -1124,6 +1126,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
     def verified(pine: str) -> Any:
         """⭐⭐ (2026-12-07) THIS script, as the chart door turns it, run on the chart's own bars and checked, once."""
         if pine not in verdicts:
+            from api.services import door_turn_events   # noqa: PLC0415 -- (2026-12-25) said only while a run is made
+            door_turn_events.stage(door_turn_events.TESTING)
             from api.services import runtime_definitions as _rd   # (2026-12-10) the member's own runtime-lane answer
             verdicts[pine] = door_self_verify.verify_pine(pine, message, chart,
                                                           runtime_permitted=_rd.pane_permitted(None, user_id))
@@ -1318,6 +1322,8 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
             return ship(*fallback) if fallback is not None else _refused("cost:user", **extra())
         attempts += 1
         door_repair_log.note("script", attempts, messages, trace.get("script"), logged)
+        from api.services import door_turn_events   # noqa: PLC0415 -- (2026-12-25) a streamed turn's stage
+        door_turn_events.stage(door_turn_events.WRITING if attempts == 1 and not refused else door_turn_events.FIXING)
         from api.services import definition_conversation as _dcn
         request = {"system": system_blocks(), "tools": [TOOL], "messages": _dcn.priced_messages(messages)}
         try:

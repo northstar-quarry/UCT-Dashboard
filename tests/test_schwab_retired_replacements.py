@@ -171,7 +171,7 @@ def test_recorder_without_a_key_or_contracts_asks_nothing(recorder, monkeypatch)
 
 
 def test_recorder_is_capped_and_paced_like_the_flow_record_sweep(recorder):
-    assert daily.SNAPSHOT_CAP == tracker.SNAPSHOT_CAP == 200
+    assert daily.SNAPSHOT_CAP == 200 and tracker.SNAPSHOT_CAP == 1000      # the record grows by ten a day since 2026-12-26
     daily._data["registered"] = [_contract(f"S{i:03d}") for i in range(230)]
     recorder.state.default = M_FIELDS
     result = recorder.run()

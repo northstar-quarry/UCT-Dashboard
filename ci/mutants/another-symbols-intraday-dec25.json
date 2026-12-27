@@ -1,0 +1,96 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Another symbol's bars inside a day, on a daily chart (engine 155, hist-check-657 and -658).",
+  "mutants": [
+    {
+      "id": "OI-1",
+      "mutant": "this symbol's bars stand in for the other's",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "intraday.get(theirs ? `${theirs.ticker}@${k}` : k)",
+      "to": "intraday.get(k)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "every list"
+    },
+    {
+      "id": "OI-2",
+      "mutant": "which listing the script names is not asked",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "    if (hit) return { refusal: { guard: REQUEST_GUARD, message: `This indicator reads ${otherSymbolLabel(hit.ticker)}: ${hit.code} — ${hit.reason}` } }\n    theirs",
+      "to": "    if (hit) return { refusal: { guard: REQUEST_GUARD, message: '' } }\n    theirs",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "waits while they load"
+    },
+    {
+      "id": "OI-3",
+      "mutant": "a run handed no other symbol does not say so",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "    if (ctx && ctx.otherSymbolSupply === false) {\n      return { refusal: { guard: REQUEST_GUARD",
+      "to": "    if (false) {\n      return { refusal: { guard: REQUEST_GUARD",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "waits while they load"
+    },
+    {
+      "id": "OI-4",
+      "mutant": "a day whose bars we lack reads the day before",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "days.has(isoDay(rows[i].t)) ? -1 : last",
+      "to": "last",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "a day it did not trade"
+    },
+    {
+      "id": "OI-5",
+      "mutant": "a day it did not trade reads nothing",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "days.has(isoDay(rows[i].t)) ? -1 : last",
+      "to": "-1",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "a day it did not trade"
+    },
+    {
+      "id": "OI-6",
+      "mutant": "the chart is not asked for them",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "...(tf === 'D' ? lowerTfOthersFor(def, inputs) : [])",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "under its own name"
+    },
+    {
+      "id": "OI-7",
+      "mutant": "a run is not repeated when they land",
+      "file": "app/src/components/chart/engine/lowerTf.js",
+      "from": "const codes = [...others, ...lowerTfCodesOf(def)",
+      "to": "const codes = [...lowerTfCodesOf(def)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "a new run"
+    },
+    {
+      "id": "OI-8",
+      "mutant": "no limit on how many symbols",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (intradayOthers.size > LOWER_TF_OTHERS_MAX)",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "no more symbols"
+    },
+    {
+      "id": "OI-9",
+      "mutant": "a look-ahead chosen by a setting is not read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return named(settledArg(settledRequestWord(argOf(ahead), scope, true), scope))",
+      "to": "return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "a function handed the symbol"
+    },
+    {
+      "id": "OI-10",
+      "mutant": "a function handed the look-ahead has no copy of its own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        err.requestParams = handed\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/anotherSymbolIntraday.test.js",
+      "expectRed": "one function handed only"
+    }
+  ]
+}

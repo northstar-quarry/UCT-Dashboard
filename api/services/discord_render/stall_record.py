@@ -32,11 +32,14 @@ for exactly that shape; a hardcoded `"/data/..."` literal lands in `unpinnable`,
 root tripwire under pytest, and — worse — writes into the owner's live `C:\data` on a bare local
 run.
 
-⭐ **WHY THE WRITE IS INLINE ON THE LOOP.** Appending one short line costs tens of microseconds
-and happens ~30 times a DAY (measured: 29.7 stalls >= 1 s/day). Handing it to the shared anyio
-threadpool would add pressure to the exact resource C-02 is about, to avoid a cost three orders
-of magnitude below the thing being measured. The page is fire-and-forget by contract in
-`chart_health_alerts._page_discord`.
+⛔ **A STALL IS WRITTEN AND PAGED OFF THE LOOP (2026-12-25).** This used to run inline: "one short
+line costs tens of microseconds". The line does; the page does not. `chart_health_alerts.emit`
+claims its cooldown with a SQLite commit on the volume before it posts, and on 2026-12-25 16:57:32Z
+that commit held the loop for more than 541 ms, straight after the 1,018 ms stall it was reporting:
+the alarm froze every member a second time. `loopwatch` now hands every reading at or past
+`LOOP_STALL_ALERT_MS` (`is_stall`) to ONE thread of its own (never the shared anyio pool, the
+resource C-02 is about), in order, with the time the stall was seen. A smaller reading touches no
+disk and stays inline.
 """
 from __future__ import annotations
 
@@ -81,6 +84,11 @@ def _thresholds() -> tuple[float, float, float, float]:
             observe.LOOP_STALL_PAGE_ALWAYS_MS,
             observe.LOOP_STALL_PAGE_UPTIME_FLOOR_S,
             observe.LOOP_STALL_PAGE_COOLDOWN_S)
+
+
+def is_stall(overshoot_ms: float) -> bool:
+    """Will `note` write (and perhaps page) for this reading? Then it must not run on the loop."""
+    return overshoot_ms >= _thresholds()[0]
 
 
 def record_path() -> pathlib.Path:
@@ -172,7 +180,8 @@ def _append(entry: dict) -> None:
 
 
 def note(overshoot_ms: float, *, uptime_s: float, commit: str = "", now: float | None = None) -> dict:
-    """Called from `LoopWatch.record` for EVERY sample. Never raises into the event loop."""
+    """Called from `LoopWatch.record` for EVERY sample; for a stall (`is_stall`) on its own thread,
+    because everything below the threshold check reads or writes the volume. Never raises."""
     global _lifetime_max_ms, _lifetime_count, _below_floor_count
     out = {"recorded": False, "paged": False, "tier": None}
     try:

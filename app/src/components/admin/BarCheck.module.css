@@ -1,0 +1,68 @@
+/* "Check this bar" in the admin conversation drawer (Release 4), UCT Signature: one hairline block like the
+   developers' block under it, one column at every width. No gold. No colour carries meaning alone: a value that
+   differs is bold and says "differs". */
+.panel {
+  --barcheck-gap: 8px;
+  display: flex; flex-direction: column; gap: var(--barcheck-gap); min-width: 0; padding: 10px 12px;
+  border: 1px solid var(--set-edge); border-radius: 9px;
+}
+.line { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* "Checking this bar...", then the answer's headline. Always in the page; empty, it takes no room. */
+.headline { margin: 0; font: 600 13.5px/1.4 var(--font-sans); color: var(--set-bright); overflow-wrap: anywhere; }
+.headline:empty { margin-top: calc(-1 * var(--barcheck-gap)); }
+
+/* the three bars side by side: a real table, so a screen reader says "High, Provider, 135.40" */
+.table {
+  width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; line-height: 1.45;
+  color: var(--set-text); font-variant-numeric: tabular-nums;
+}
+.table caption { caption-side: top; padding-bottom: 4px; text-align: left; font-size: 12px; color: var(--set-dim); overflow-wrap: anywhere; }
+.table th, .table td {
+  padding: 5px 8px 5px 0; border-top: 1px solid var(--set-line); text-align: left; vertical-align: top;
+  font-weight: 500; overflow-wrap: anywhere;
+}
+.table th:last-child, .table td:last-child { padding-right: 0; }
+.table thead th, .table thead td { border-top: 0; }
+.table thead th { font: 600 11.5px/1.3 var(--font-sans); color: var(--set-dim); }
+.table tbody th { color: var(--set-dim); }
+.corner { width: 62px; }
+.table strong { font-weight: 700; color: var(--set-bright); }
+/* the word goes under its number where the column is narrow, never off the edge */
+.differs { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--set-bright); }
+.empty { color: var(--set-dim); }
+
+.notes { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.5; color: var(--set-dim); overflow-wrap: anywhere; }
+.reply { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.label { margin: 0; font: 600 12px var(--font-sans); color: var(--set-text); }
+/* the reply as the server wrote it: the same well the developers' block shows its ready line in */
+.ready {
+  margin: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--set-line); background: var(--set-well);
+  font: 500 13px/1.5 var(--font-sans); color: var(--set-text); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/* how to correct stored bars: what to ask the developers for, then (smaller) the developers' own line */
+.fix { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.detail { margin: 0; font-size: 12px; line-height: 1.5; color: var(--set-dim); overflow-wrap: anywhere; }
+.small { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--set-faint); overflow-wrap: anywhere; }
+.bad { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-bad); overflow-wrap: anywhere; }
+.bad:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+
+.buttons { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.btn, .btnPrimary {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border-radius: 8px; border: 0;
+  font: 600 12.5px var(--font-sans); cursor: pointer; transition: background .14s, color .14s; white-space: nowrap;
+}
+.btn { background: var(--set-soft); color: var(--set-text); }
+.btn:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); color: var(--set-bright); }
+.btnPrimary { background: var(--set-soft-top-hi); color: var(--set-bright); }
+.btnPrimary:hover:not([aria-disabled="true"]) { background: var(--set-soft-hi); }
+.btn[aria-disabled="true"], .btnPrimary[aria-disabled="true"] { opacity: .45; cursor: default; }
+.btn:focus-visible, .btnPrimary:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+
+@media (max-width: 1024px) {
+  .btn, .btnPrimary { min-height: var(--tap-min, 44px); }
+}
+@media (max-width: 640px) {
+  /* a phone: a little less air, so three columns of prices still fit beside their row names */
+  .table th, .table td { padding-right: 6px; }
+  .corner { width: 52px; }
+}

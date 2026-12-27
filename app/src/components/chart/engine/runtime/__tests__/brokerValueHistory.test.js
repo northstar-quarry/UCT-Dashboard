@@ -194,7 +194,6 @@ describe('the past of a broker value, broker on', () => {
 
   it('⛔ a strategy whose fills can land after the script ran on a bar refuses in words, naming what it sets', () => {
     for (const [opts, word] of [
-      [{ decl: ', process_orders_on_close=true' }, 'process_orders_on_close'],
       [{ decl: ', calc_on_order_fills=true' }, 'calc_on_order_fills'],
       [{ close: ', immediately=true' }, 'immediately'],
     ]) {
@@ -249,15 +248,17 @@ describe('the past of a broker value, broker on', () => {
       'plot(ta.sma(eq, 5) + ta.highest(eq, 4) + ta.change(eq) + ta.stdev(eq / 10, 6), "out")'],
   ])('⭐ %s', (_, written, kept) => beside(written, kept))
 
-  it('⛔ and a strategy whose fills can land after the run on a bar still refuses there, in a block and in a function', () => {
+  it('⛔ and a strategy whose fills can land after the run on a bar still refuses there, in a block and in a function; one that fills at the close is served (`hist-check-809`)', () => {
     for (const s of [NESTED, IN_FUNCTION]) {
       expect(brokerBuild(src(s)).ok).toBe(true)
-      expect(brokerBuild(src(s, { decl: ', process_orders_on_close=true' })).refusal.message).toMatch(/process_orders_on_close/)
+      expect(brokerBuild(src(s, { decl: ', process_orders_on_close=true' })).ok).toBe(true)
+      expect(brokerBuild(src(s, { decl: ', calc_on_order_fills=true' })).refusal.message).toMatch(/calc_on_order_fills/)
     }
   })
 
-  it('the three settings, in words, and none', () => {
-    expect(brokerFillsAfterRun({ processOrdersOnClose: true }, false)).toMatch(/process_orders_on_close/)
+  it('the settings that stop it, in words, and those that do not', () => {
+    // (what the script read on the bar, before the fill at its close: `hist-check-809`, 98 fills)
+    expect(brokerFillsAfterRun({ processOrdersOnClose: true }, false)).toBe(null)
     expect(brokerFillsAfterRun({ calcOnOrderFills: true }, false)).toMatch(/calc_on_order_fills/)
     expect(brokerFillsAfterRun({}, true)).toMatch(/immediately/)
     expect(brokerFillsAfterRun({ processOrdersOnClose: false, calcOnOrderFills: false }, false)).toBe(null)

@@ -24,6 +24,7 @@ import { noteChartFault } from '../chartFaults'
 import { useFlagged } from '../../../hooks/useFlagged'
 import useWatchlistAlerts from '../../../hooks/useWatchlistAlerts'
 import { alertRefusal, REFUSAL_MS } from '../../../lib/priceAlert'
+import { alertPriceText } from '../../../lib/alertPrice'
 import CellChartHeader from '../../../components/chart/pane/CellChartHeader'
 import { useCellSession, useCellStats } from '../../../components/chart/pane/useCellChart'
 import useTickerMeta from '../../../hooks/useTickerMeta'
@@ -321,10 +322,11 @@ function GridChartCell({
   const handleBarContextMenu = useCallback((p) => {
     try { p.event?.preventDefault?.() } catch { /* noop */ }
     const x = Math.min(p.clientX, window.innerWidth - 236)
-    const y = Math.min(p.clientY, window.innerHeight - 150)
+    const y = Math.min(p.clientY, window.innerHeight - 186)
     setCtxMenu({
       x: Math.max(6, x), y: Math.max(6, y),
       price: p.clickPrice, currentPrice: p.currentPrice, resetView: p.resetView,
+      reportItem: p.reportItem || null,
     })
   }, [])
   const handleSetAlert = useCallback(() => {
@@ -334,7 +336,7 @@ function GridChartCell({
     closeCtx()
     // "Set" is the server's answer, never ours: it refuses a symbol it cannot check, and says why.
     Promise.resolve(createAlert(sym, price, dir))
-      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} $${price.toFixed(2)}`))
+      .then((r) => setCtxToast(alertRefusal(r) || `Alert set: ${sym} ${dir} ${alertPriceText(sym, price)}`))
       .catch(() => setCtxToast('Could not set alert'))
   }, [ctxMenu, sym, createAlert, closeCtx])
 
@@ -535,7 +537,7 @@ function GridChartCell({
             {Number.isFinite(ctxMenu.price) && (
               <button type="button" className={wsStyles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                 <UIcon name="bell" size={14} className={wsStyles.chartCtxIcon} />
-                Set alert @ ${ctxMenu.price.toFixed(2)}
+                Set alert @ {alertPriceText(sym, ctxMenu.price)}
               </button>
             )}
             <button type="button" className={wsStyles.chartCtxItem} onClick={() => { ctxMenu.resetView?.(); closeCtx() }}>
@@ -544,6 +546,11 @@ function GridChartCell({
             {onOpenSettings && (
               <button type="button" className={wsStyles.chartCtxItem} onClick={() => { onOpenSettings(); closeCtx() }}>
                 <UIcon name="gear" size={14} className={wsStyles.chartCtxIcon} />Chart settings
+              </button>
+            )}
+            {ctxMenu.reportItem && (
+              <button type="button" className={wsStyles.chartCtxItem} data-menu-id="report-bar" onClick={() => { const it = ctxMenu.reportItem; closeCtx(); it.onSelect() }}>
+                <UIcon name="flag" size={14} className={wsStyles.chartCtxIcon} />{ctxMenu.reportItem.label}
               </button>
             )}
           </div>

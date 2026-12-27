@@ -157,6 +157,28 @@ _COMMENTARY = {
     "yahoofinance": "Yahoo",
 }
 
+#: The newsrooms of the coin lane (`/stable/news/crypto-latest`), read only for a story tagged with a COIN (2026-12-26: 1,000
+#: articles over 2.7 days, 42 publishers). Reporting desks only; the price-prediction sites (NewsBTC, Bitcoinist, UToday,
+#: AMBCrypto, CoinPedia, CoinGape, ZyCrypto, Blockonomi, Coinpaper...) stay unlisted, so stored and never shown. Kept apart
+#: from `_JOURNALISM` so a company's feed (COIN, MSTR) is what it was.
+_COIN_JOURNALISM = {
+    "coindesk": "CoinDesk",
+    "cointelegraph": "Cointelegraph",
+    "theblock": "The Block",
+    "decrypt": "Decrypt",
+    "blockworks": "Blockworks",
+    "dlnews": "DL News",
+    "bitcoinmagazine": "Bitcoin Magazine",
+    "unchained": "Unchained",
+    "unchainedcrypto": "Unchained",
+    "cryptobriefing": "Crypto Briefing",
+    "cryptoslate": "CryptoSlate",
+    "cryptopolitan": "Cryptopolitan",
+    "cryptonews": "Crypto News",
+    "beincrypto": "BeInCrypto",
+    "tokenpost": "TokenPost",
+}
+
 _PRIMARY = {
     "sec": "SEC",
     "secedgar": "SEC",
@@ -196,11 +218,12 @@ def reset_env_cache() -> None:
         _ENV_LOADED = False
 
 
-def classify(publisher: str, *, provider: str = "") -> tuple[str, str]:
+def classify(publisher: str, *, provider: str = "", coin: bool = False) -> tuple[str, str]:
     """(source_class, canonical_display_name) for a raw publisher string.
 
     `provider` lets a source assert its own class regardless of the publisher
     field: SEC filings are primary and tweets are social by construction.
+    `coin`: the story came on the coin lane, whose newsrooms count too.
     """
     _load_env()
     if provider == "sec":
@@ -223,6 +246,8 @@ def classify(publisher: str, *, provider: str = "") -> tuple[str, str]:
         return CLASS_JOURNALISM, _JOURNALISM[key]
     if key in _ENV_JOURNALISM:
         return CLASS_JOURNALISM, _ENV_JOURNALISM[key]
+    if coin and key in _COIN_JOURNALISM:
+        return CLASS_JOURNALISM, _COIN_JOURNALISM[key]
     if key in _COMMENTARY:
         return CLASS_COMMENTARY, _COMMENTARY[key]
     return CLASS_UNKNOWN, (publisher or "").strip()

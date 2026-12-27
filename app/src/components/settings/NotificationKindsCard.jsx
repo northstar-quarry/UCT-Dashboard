@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { CheckGrid, SetRow, SoftCheck } from '../../pages/settings/SettingsKit'
 import ErrorState from '../ErrorState'
 import TileCard from '../TileCard'
-import { showAppToast } from '../../lib/appToast'
+import { showAppToast, FAILED_TOAST } from '../../lib/appToast'
 import { isMobileApp } from '../../lib/nativeBridge'
 
 // ── Settings → Notifications → "Which notifications" (Lane E2, parity with the phone app) ──────────────────────
@@ -56,7 +56,7 @@ export default function NotificationKindsCard() {
       setKinds(body.kinds)
     } catch {
       setKinds(before)
-      showAppToast('That notification setting could not be saved. Try again.')
+      showAppToast('That notification setting could not be saved. Try again.', 'error', FAILED_TOAST)
     }
   }, [kinds])
 
