@@ -496,6 +496,52 @@ def test_a_series_that_stopped_is_not_served(clock, fmp, inline):
     assert crypto_bars._refresh(PAIR) is True
 
 
+def _with_invented_days(monkeypatch, fmp, n):
+    """The last `n` days the vendor serves: one flat price, far from the last real one, and the volume of the day before."""
+    was = fmp.eod
+
+    def eod(*a, **k):
+        got = was(*a, **k).value
+        got = sorted(got, key=lambda r: r["date"])
+        real = [r for r in got if r["date"] < "2026-11-%02d" % (15 - n)]
+        fake = [{**r, "open": 9000.0, "high": 9000.0, "low": 9000.0, "close": 9000.0, "volume": real[-1]["volume"]}
+                for r in got[len(real):]] if real else got
+        return SimpleNamespace(value=real + fake)
+    monkeypatch.setattr(fc, "get_crypto_history_eod_full", eod)
+
+
+@pytest.mark.parametrize("n", [1, 2, 4])
+def test_days_written_after_a_coins_last_trade_are_not_its_candles(clock, fmp, inline, monkeypatch, n):
+    _with_invented_days(monkeypatch, fmp, n)
+    last = dt.date(2026, 11, 14 - n)
+    fmp.quote_value = [{**fmp.quote_value[0], "timestamp": dt.datetime(last.year, last.month, last.day, 6, tzinfo=UTC).timestamp()}]
+    assert crypto_bars._refresh(PAIR) is True
+    assert crypto_bars.serve_bars(PAIR, "D", 5)[1]["bars"][-1]["t"] == last.isoformat()
+
+
+@pytest.mark.parametrize("quote", ["trades on", "nobody can say"])
+def test_flat_days_of_a_coin_that_may_still_trade_are_kept(clock, fmp, inline, monkeypatch, quote):
+    _with_invented_days(monkeypatch, fmp, 2)
+    if quote == "trades on":
+        fmp.quote_value = [{**fmp.quote_value[0], "timestamp": clock.now}]
+    else:
+        fmp.quote_error = fc.FMPTransient("timed out", vendor="fmp")
+    assert crypto_bars._refresh(PAIR) is True
+    assert crypto_bars.serve_bars(PAIR, "D", 5)[1]["bars"][-1]["t"] == "2026-11-14"
+
+
+@pytest.mark.parametrize("volume", [lambda i: 3.0 + i, lambda i: 0.0], ids=["its own each day", "none"])
+def test_a_flat_day_with_a_volume_of_its_own_is_a_day_that_was_traded(clock, fmp, volume):
+    fmp.quote_value = [{**fmp.quote_value[0], "timestamp": dt.datetime(2026, 11, 9, tzinfo=UTC).timestamp()}]
+    days = {dt.date(2026, 11, 10 + i): {"t": "", "o": 5.0, "h": 5.0, "l": 5.0, "c": 5.0, "v": volume(i)} for i in range(4)}
+    assert crypto_bars._drop_invented_days(PAIR, days, clock.now) == days
+
+
+def test_a_coin_whose_days_differ_costs_no_quote_read(clock, fmp, inline):
+    assert crypto_bars._refresh(PAIR) is True
+    assert fmp.quote_calls == []
+
+
 def test_a_row_that_does_not_parse_is_dropped_never_repaired():
     good = row(dt.date(2026, 3, 2))
     bad = [
