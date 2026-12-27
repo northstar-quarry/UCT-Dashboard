@@ -58,7 +58,7 @@ MISSING_SHOWN = 10
 #: one row, by the service's own names (iv_rank_leaders.build)
 ROW_FIELDS = ("symbol", "atm_iv", "iv_rank", "iv_percentile", "rank_word", "low", "high", "sessions", "atm_dte", "open_interest")
 #: the counts, by the service's own names (iv_rank_leaders._counts)
-COUNT_FIELDS = ("ranked", "below_min", "flat", "not_in_latest", "latest_rows", "latest_no_atm_iv", "symbols_logged",
+COUNT_FIELDS = ("ranked", "loose", "below_min", "flat", "not_in_latest", "latest_rows", "latest_no_atm_iv", "symbols_logged",
                 "implausible_iv", "iv_above_watch")   # the last two: readings under iv_history.IV_FLOOR (never points) / above IV_WATCH
 SIDE_WORDS = {"high": "highest", "low": "lowest"}
 
@@ -71,7 +71,9 @@ NOTE_AS_OF = ("`as_of` is the close of the session the list read ({day}, an end-
 NOTE_NO_SESSION = "`as_of` is null: the held list names no session, so it carries no date"
 NOTE_RANKED = ("{ranked} symbols are ranked; left out and counted: {below} with fewer than {min} logged sessions, {flat} "
                "whose ATM IV never moved (no rank), {stale} not in the latest session")
-NOTE_CUT = "{ranked} symbols are ranked and the {shown} {side} are returned: the list is cut from the middle of the ranking"
+NOTE_LOOSE = ("{loose} of the ranked symbols are on neither list: their options were quoted wide apart at that close, and wide "
+              "quotes make highs and lows that are gone the next day")
+NOTE_CUT = "{listed} symbols can be listed and the {shown} {side} are returned: the list is cut from the middle of the ranking"
 NOTE_MISSING = ("{n} trading sessions since the log began were not logged (the newest {shown} are returned); a missed day "
                 "is a gap, never filled in")
 NOTE_BEHIND = ("the list read the session of {session}; the last scheduled build should have read {target}, and this read "
@@ -166,9 +168,12 @@ def _answer(params: dict, got: dict, side: str, limit: int) -> dict:
              NOTE_AS_OF.format(day=session, at=built_at or "a time it does not give") if session else NOTE_NO_SESSION,
              NOTE_RANKED.format(ranked=counts["ranked"], below=counts["below_min"], min=min_sessions, flat=counts["flat"],
                                 stale=counts["not_in_latest"])]
+    if counts["loose"]:
+        notes.append(NOTE_LOOSE.format(loose=counts["loose"]))
+    listed = counts["ranked"] - counts["loose"]
     for s in ("high", "low"):
-        if side in (s, "both") and counts["ranked"] > len(shown[s]):
-            notes.append(NOTE_CUT.format(ranked=counts["ranked"], shown=len(shown[s]), side=SIDE_WORDS[s]))
+        if side in (s, "both") and listed > len(shown[s]):
+            notes.append(NOTE_CUT.format(listed=listed, shown=len(shown[s]), side=SIDE_WORDS[s]))
     if missing:
         notes.append(NOTE_MISSING.format(n=len(missing), shown=min(len(missing), MISSING_SHOWN)))
     stale_for = []

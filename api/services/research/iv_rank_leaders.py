@@ -43,6 +43,14 @@ THE FULL MAP (2026-11-23, the Screener's `iv_rank` / `iv_percentile` columns)
   build's peak did not move (8.2 MB either way), the map holds 1.2 MB more until it is written, and the
   write is 0.3 s for a 138 KB file of 6,028 symbols.
 
+WHAT THE TWO LISTS LEAVE OUT (2026-12-26). A list of extremes picks its own mistakes: over the log's first 50
+  sessions 27% of the 20 highest ranks of a day were one-day blips, up over 12% and gone again at the next reading,
+  because the day's quotes were wide. Of stocks quoted no more than 30% wide (`LIST_SPREAD_MAX`, the readings file's own
+  `atm_spread`) it was 10%, and 7% with 25,000 or more contracts open. So a stock whose newest reading came from wider
+  quotes keeps its rank (the map, the header, IVH) and is left off both lists, counted in `counts.loose`; and each of
+  `OI_FLOORS` has its own two lists, so a caller that wants the stocks people trade gets 100 of them, not what is left
+  of 100 others. The same rule for the high and the low end.
+
 PLACEHOLDERS (2026-11-23). Every ATM IV is read through `iv_history.atm_iv`, the one reader IVH uses:
   a reading under `iv_history.IV_FLOOR` is a placeholder, never a point (it neither ranks nor sets a
   low or a high; the symbol's other sessions still count). `counts.implausible_iv` says how many
@@ -75,6 +83,10 @@ _log = logging.getLogger(__name__)
 
 SOURCE = iv_history.SOURCE
 MAX_PER_SIDE = 100
+#: The widest quotes a listed stock's newest reading may stand on: the call's and the put's spread together, over their price.
+LIST_SPREAD_MAX = 0.30
+#: The smallest open interest a caller may ask for. The option screener's unusual volume offers the same sizes.
+OI_FLOORS = (1000, 5000, 10000, 25000)
 RUN_AT_ET = (20, 45)                 # daily, New York time (scan_period's quiet span starts 20:15 on a weekday)
 CATCHUP_BOOT_DELAY_S = 900           # the catch-up's boot check: this long after registration (INS CLUSTER's is 600 s)
 CATCHUP_AT_ET = (23, 20)             # and its daily retry, inside the quiet span every day, clear of the 23:00 jobs
@@ -101,6 +113,8 @@ RANK_METHOD = ("IV rank = where the latest session's ATM IV sits between its low
                "earlier sessions whose ATM IV was below it. " + iv_history.METHOD)
 HIGH_ORDER = "Highest IV rank first; a tie goes to the higher IV percentile, then to more open interest."
 LOW_ORDER = "Lowest IV rank first; a tie goes to the lower IV percentile, then to more open interest."
+LIST_RULE = (f"Only stocks whose options were quoted no more than {LIST_SPREAD_MAX:.0%} wide at the latest close are listed: "
+             "wider quotes make highs and lows that are gone the next day.")
 
 
 def now_et() -> datetime:
@@ -191,7 +205,7 @@ def _int(v) -> Optional[int]:
 
 def _read_day(path: str):
     """`(rule, rows)` of one summary file, rows streamed as `(symbol, atm_iv, implausible, atm_dte,
-    open_interest)`: `atm_iv` and `implausible` are `iv_history.atm_iv`'s (a placeholder is None and True).
+    open_interest, atm_spread)`: `atm_iv` and `implausible` are `iv_history.atm_iv`'s (a placeholder is None and True).
     `rows` is None for a file that is not the current rule or has no ATM IV column."""
     fh = gzip.open(path, "rt", newline="", encoding="utf-8")
     reader = csv.reader(fh)
@@ -202,7 +216,7 @@ def _read_day(path: str):
     if rule != iv_history.CURRENT_RULE or iu is None or iiv is None:
         fh.close()
         return rule, None
-    idte, icoi, ipoi = col.get("atm_dte"), col.get("call_oi"), col.get("put_oi")
+    idte, icoi, ipoi, iwide = col.get("atm_dte"), col.get("call_oi"), col.get("put_oi"), col.get("atm_spread")
 
     def cell(r: list, k: Optional[int]):
         return r[k] if k is not None and k < len(r) else None
@@ -216,7 +230,7 @@ def _read_day(path: str):
                 coi, poi = _int(cell(r, icoi)), _int(cell(r, ipoi))
                 oi = None if coi is None and poi is None else (coi or 0) + (poi or 0)
                 iv, implausible = iv_history.atm_iv(cell(r, iiv))
-                yield sym, iv, implausible, _int(cell(r, idte)), oi
+                yield sym, iv, implausible, _int(cell(r, idte)), oi, iv_history._num(cell(r, iwide))
         finally:
             fh.close()
     return rule, rows()
@@ -232,7 +246,8 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
     base = {"v": DISK_VERSION, "source": SOURCE, "method": RANK_METHOD, "high_order": HIGH_ORDER,
             "low_order": LOW_ORDER, "rank_min_sessions": iv_history.RANK_MIN_SESSIONS,
             "rank_window": iv_history.RANK_WINDOW, "max_per_side": MAX_PER_SIDE, "built_at": _now_iso(),
-            "data_basis": "end-of-day snapshot", "iv_floor": iv_history.IV_FLOOR, "iv_watch": iv_history.IV_WATCH}
+            "data_basis": "end-of-day snapshot", "iv_floor": iv_history.IV_FLOOR, "iv_watch": iv_history.IV_WATCH,
+            "list_rule": LIST_RULE, "list_spread_max": LIST_SPREAD_MAX, "by_floor": {}}
     sessions = sorted(manifests)
     if not sessions:
         _rank_map(map_out, None, base["built_at"], [], {})
@@ -260,7 +275,7 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
             (legacy if rule in iv_history.OLD_RULES else unread).append(d)
             continue
         day_extra, day_rows, day_no_iv, seen = {}, 0, 0, set()
-        for sym, iv, odd, dte, oi in day:
+        for sym, iv, odd, dte, oi, wide in day:
             if sym in seen:                 # one row a symbol a day: the first, as iv_history's reader
                 continue
             seen.add(sym)
@@ -278,7 +293,7 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
             if len(a) > iv_history.RANK_WINDOW:
                 del a[0]
             last_seen[sym] = i
-            day_extra[sym] = (dte, oi)
+            day_extra[sym] = (dte, oi, wide)
         del day
         rankable += 1
         latest_idx, latest_extra, latest_rows, latest_no_iv = i, day_extra, day_rows, day_no_iv
@@ -289,7 +304,7 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
         _rank_map(map_out, None, base["built_at"], [], {})
         return {**out, "session": None, "counts": _counts(implausible_iv=implausible, iv_above_watch=above_watch),
                 "high": [], "low": []}
-    ranked, below, flat, stale = [], 0, 0, 0
+    ranked, listable, below, flat, stale = [], [], 0, 0, 0
     for sym, a in series.items():
         if last_seen[sym] != latest_idx:
             stale += 1
@@ -301,23 +316,32 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
         if r["iv_rank"] is None:
             flat += 1
             continue
-        dte, oi = latest_extra.get(sym, (None, None))
+        dte, oi, wide = latest_extra.get(sym, (None, None, None))
         ranked.append({"symbol": sym, "atm_iv": r["current"], "iv_rank": r["iv_rank"],
                        "iv_percentile": r["iv_percentile"], "rank_word": rank_label(r["iv_rank"]),
                        "low": r["low"], "high": r["high"], "sessions": r["window_sessions"],
                        "atm_dte": dte, "open_interest": oi})
-    oi_of = (lambda r: -(r["open_interest"] or 0))
-    high = sorted(ranked, key=lambda r: (-r["iv_rank"], -r["iv_percentile"], oi_of(r), r["symbol"]))[:MAX_PER_SIDE]
-    low = sorted(ranked, key=lambda r: (r["iv_rank"], r["iv_percentile"], oi_of(r), r["symbol"]))[:MAX_PER_SIDE]
-    counts = _counts(ranked=len(ranked), below_min=below, flat=flat, not_in_latest=stale,
+        if wide is not None and wide <= LIST_SPREAD_MAX:
+            listable.append(ranked[-1])
+    counts = _counts(ranked=len(ranked), loose=len(ranked) - len(listable), below_min=below, flat=flat, not_in_latest=stale,
                      latest_rows=latest_rows, latest_no_atm_iv=latest_no_iv, symbols_logged=len(series),
                      implausible_iv=implausible, iv_above_watch=above_watch)
     _rank_map(map_out, sessions[latest_idx], base["built_at"], ranked, counts)
-    return {**out, "session": sessions[latest_idx], "counts": counts, "high": high, "low": low}
+    return {**out, "session": sessions[latest_idx], "counts": counts, **_two_ends(listable),
+            "by_floor": {str(n): _two_ends(listable, n) for n in OI_FLOORS}}
+
+
+def _two_ends(rows: list, floor: int = 0) -> dict:
+    """`{listed, high, low}` of the rows with at least `floor` open interest: how many there are, and both ends of them."""
+    rows = [r for r in rows if (r["open_interest"] or 0) >= floor]
+    oi_of = (lambda r: -(r["open_interest"] or 0))
+    return {"listed": len(rows),
+            "high": sorted(rows, key=lambda r: (-r["iv_rank"], -r["iv_percentile"], oi_of(r), r["symbol"]))[:MAX_PER_SIDE],
+            "low": sorted(rows, key=lambda r: (r["iv_rank"], r["iv_percentile"], oi_of(r), r["symbol"]))[:MAX_PER_SIDE]}
 
 
 def _counts(**kw) -> dict:
-    keys = ("ranked", "below_min", "flat", "not_in_latest", "latest_rows", "latest_no_atm_iv", "symbols_logged",
+    keys = ("ranked", "loose", "below_min", "flat", "not_in_latest", "latest_rows", "latest_no_atm_iv", "symbols_logged",
             "implausible_iv", "iv_above_watch")
     return {k: int(kw.get(k, 0)) for k in keys}
 
@@ -522,7 +546,8 @@ def run_scheduled(now: Optional[datetime] = None) -> dict:
 
 def catch_up(now: Optional[datetime] = None) -> dict:
     """THE CATCH-UP ENTRY (`api/main.py`: a DATE job `CATCHUP_BOOT_DELAY_S` after boot and a daily retry at
-    `CATCHUP_AT_ET`): `run_scheduled` itself (the switch, the quiet span, one build at a time) only when `behind`;
+    `CATCHUP_AT_ET`): `run_scheduled` itself (the switch, the quiet span, one build at a time) only when `behind`, or when
+    the held list was built before the lists by open interest were (`by_floor`), which is served until the new one is ready;
     otherwise it reads the held list (from disk once) and nothing else, never the log. Never on a member's request.
     Returns at once: `{"started": False, "reason": "current"}`, or `run_scheduled`'s answer (which says "running"
     while a build is in flight)."""
@@ -530,12 +555,12 @@ def catch_up(now: Optional[datetime] = None) -> dict:
     _ensure_loaded()
     with _lock:
         held = _state["held"]
-    if not behind(held, now):
+    if not behind(held, now) and "by_floor" in held:
         return {"started": False, "reason": "current"}
     return run_scheduled(now)
 
 
-def get_leaders(now: Optional[datetime] = None) -> dict:
+def get_leaders(now: Optional[datetime] = None, *, min_open_interest: int = 0) -> dict:
     """THE REQUEST PATH (`GET /api/options-screener/iv-rank`): only what is held, never a read of the log.
 
     status: 'ok' | 'no_log' (the log held no session at the last build) | 'not_built' (no evening has
@@ -544,7 +569,11 @@ def get_leaders(now: Optional[datetime] = None) -> dict:
             legacy_sessions, unread_sessions, missing_sessions, counts {ranked, below_min, flat,
             not_in_latest, latest_rows, latest_no_atm_iv, symbols_logged}, high / low [{symbol, atm_iv,
             iv_rank, iv_percentile, rank_word, low, high, sessions, atm_dte, open_interest}] (at most
-            max_per_side each), source, method, high_order, low_order, rank_min_sessions, rank_window
+            max_per_side each), listed (how many the two ends were cut from), min_open_interest, source, method,
+            list_rule, high_order, low_order, rank_min_sessions, rank_window
+
+    `min_open_interest`: one of `OI_FLOORS`, for the two ends of the stocks with at least that many contracts open; anything
+    else is every stock. A list held from before those were built answers with its own rows that are large enough.
     """
     _ensure_loaded()
     with _lock:
@@ -554,8 +583,12 @@ def get_leaders(now: Optional[datetime] = None) -> dict:
         return {"status": "not_built", "building": building, "next_run": upcoming, "last_run": last,
                 "source": SOURCE, "method": RANK_METHOD, "rank_min_sessions": iv_history.RANK_MIN_SESSIONS,
                 "max_per_side": MAX_PER_SIDE}
-    return {**{k: v for k, v in held.items() if k != "v"}, "building": building, "next_run": upcoming,
-            "last_run": last}
+    floor = min_open_interest if min_open_interest in OI_FLOORS else 0
+    ends = (held.get("by_floor") or {}).get(str(floor)) if floor else None
+    if floor and ends is None:
+        ends = {side: [r for r in held[side] if (r.get("open_interest") or 0) >= floor] for side in ("high", "low")}
+    return {**{k: v for k, v in held.items() if k not in ("v", "by_floor")}, **(ends or {}), "min_open_interest": floor,
+            "building": building, "next_run": upcoming, "last_run": last}
 
 
 def drain(timeout: float = 5.0) -> None:

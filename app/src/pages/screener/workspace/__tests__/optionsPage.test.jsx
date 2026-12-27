@@ -50,7 +50,7 @@ const answer = (path, q) => {
   const only = (q.get('underlyings') || q.get('symbols'))?.split(','), of = rows => rows.filter(r => !only || only.includes(r.underlying))
   if (path === 'screen') { const rows = of(ROWS).filter(r => !q.get('type') || r.type === q.get('type')); return { status: 'ok', session: DAY, rows, matched: rows.length, shown: rows.length, source: 'log' } }
   if (path === 'unusual-volume') { const rows = of(TRADED).filter(r => r.volume >= Number(q.get('min_volume') || 0)); return { status: 'ok', session: DAY, ranked: rows, matched: rows.length, volume_source: 'flow_tape', source: 'log' } }
-  if (path === 'iv-rank') return { status: 'ok', session: DAY, rankable_sessions: 49, high: [ranked('KTOS', 98), ranked('NVDA', 91)], low: [ranked('AMD', 2)], source: 'log' }
+  if (path === 'iv-rank') return { status: 'ok', session: DAY, rankable_sessions: 49, list_rule: 'Only tight quotes.', high: [ranked('KTOS', 98), ranked('NVDA', 91)], low: [ranked('AMD', 2)], source: 'log' }
   if (path === 'iv-percentile') return { status: 'ok', session: DAY, rankable_sessions: 49, ranked: of([ranked('NVDA', 91), ranked('AMD', 2)]), source: 'log' }
   if (path.startsWith('oi-change/')) { const symbol = path.slice(10); return { status: 'ok', session: DAY, prior_session: '2026-12-23', symbol, matched: 1, rows: [{ contract: `${symbol}-1`, expiration: '2027-01-15', type: 'call', strike: 120, oi: 900, prior_oi: null, kind: 'new' }], source: 'log' } }
   return { status: 'ok', session: DAY, prior_session: '2026-12-23', matched: 2, rows: [{ symbol: 'AMD', oi: 9000, prior_oi: 8000, change: 1000, change_pct: 12.5, call_change: 1200, put_change: -200 }, { symbol: 'NVDA', oi: 7000, prior_oi: 9000, change: -2000, change_pct: -22.2, call_change: -2000, put_change: 0 }], source: 'log' }
@@ -214,6 +214,16 @@ describe('who leads the chart', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Lowest in their range' }))
     await waitFor(() => expect(rowsOf(screen.getByRole('grid', { name: 'IV rank' }))).toEqual(['AMD']))
     await waitFor(() => expect(chart()).toBe('AMD'))
+  })
+  test('IV rank asks for stocks people trade, says what its list leaves out, and keeps another size', async () => {
+    open(board([W('w-1', IV_RANK, 0, 0, 12, 20), CHART]))
+    await grid('IV rank')
+    expect(asks('iv-rank')).toEqual(['iv-rank?min_open_interest=25000'])
+    expect(screen.getByText(/Range of 49 closes · Tight quotes only$/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^At least:/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Any number' }))
+    await waitFor(() => expect(asks('iv-rank').at(-1)).toBe('iv-rank'))
+    expect((await kept()).boards[1].widgets[0].opts).toEqual({ floor: 0 })
   })
   test('a stock typed on the chart stays there, though no row is about it', async () => {
     open(board([W('w-1', VOLUME, 0, 0, 12, 20), CHART]))
