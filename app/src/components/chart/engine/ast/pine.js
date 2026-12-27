@@ -2912,10 +2912,13 @@ export const BUILTIN_CALL_TREE = Object.freeze({
   vwma: (a) => CALL_EXPANSIONS.vwma.build(a),
   // ⭐ (2026-12-27) …and a blank anywhere in its bars is a blank (`hist-check-959` d3, `-960` a13, a14), where the sum above reaches past it. `ta.dev`
   // is blank exactly there, so a source that may miss a bar has nought of it added.
-  linreg: (a) => {
+  linreg: (given) => {
+    // (`-10`, a point ahead of the last bar, is a number with a sign in front: `ta.linreg(x, n, -10)` met no answer here, and only the run read it)
+    const a = given.map((x, i) => (i === 2 && x && x.type === 'op' && x.name === 'u-' && x.args[0] && x.args[0].type === 'num' ? { type: 'num', value: -Number(x.args[0].value) } : x))
     const line = CALL_EXPANSIONS.linreg.build(a)
     if (!line || line.refusal || !line.type || goesOnWithoutGap(a[0])) return line
-    return cOp('+', [line, cOp('*', [cNum(0), cCall('dev', [a[0], a[1]])])])
+    const n = line.args[0].args[1]   // (its length as a number, whatever it was handed)
+    return cOp('+', [line, cOp('*', [cNum(0), cCall('dev', [a[0], n])])])
   },
   // ⭐⭐ `ta.correlation(source1, source2, length)` — THE PEARSON CORRELATION
   // COEFFICIENT, and it costs this table ZERO NEW VOCABULARY. TradingView's own

@@ -184,10 +184,11 @@ describe('WS-E review L1-L3 — fills', () => {
     }
   })
 
-  it('L3 ⭐ CONTROL — a visible fill the run does not draw (a gradient) is still named; a solid one is drawn (engine 129)', () => {
+  it('L3 ⭐ CONTROL — a gradient fill (engine 162) and a solid one (engine 129) are drawn, and not named as left out', () => {
     flags()
     const g = door(`${H}${P}fill(p1, p2, acc, acc * 0.9, color.red, color.green)\n`)
-    expect(notDrawn(g) && notDrawn(g).note).toMatch(/a fill between two plots/)
+    expect(notDrawn(g)).toBeUndefined()
+    expect(g.definition.plots.filter((p) => p.fill)).toHaveLength(1)
     const d = door(`${H}${P}fill(p1, p2, color = color.red)\n`)
     expect(notDrawn(d)).toBeUndefined()
     expect(d.definition.plots.filter((p) => p.fill)).toHaveLength(1)

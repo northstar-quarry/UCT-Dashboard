@@ -462,13 +462,14 @@ describe('WS-E 7 — a run\'s fills are named in the document\'s "Not drawn" not
   const ACC = 'var float acc = 0.0\nacc += close\np1 = plot(acc, "A")\np2 = plot(acc * 0.9, "B")\n'
   const notDrawn = (d) => (d.notes || []).find((n) => n.name === 'Not drawn by this pane')
 
-  it('⭐⭐ a GRADIENT fill no longer declines the script: its lines draw, and the fill is named', () => {
+  it('⭐⭐ a GRADIENT fill no longer declines the script: its lines draw, and so does the fill (engine 162; ⚰️ only named until then)', () => {
     flags()
     const d = door(`${H}${ACC}fill(p1, p2, acc, acc * 0.9, color.new(color.green, 50), color.new(color.red, 50))\n`)
     expect(d.ok, d.runtimeDeclined && d.runtimeDeclined.why).toBe(true)
     expect(d.lane).toBe('runtime')
     expect(d.definition.plots.filter((p) => !p.hidden).map((p) => p.label)).toEqual(['A', 'B'])
-    expect(notDrawn(d) && notDrawn(d).note).toMatch(/a fill between two plots/)
+    expect(notDrawn(d)).toBeUndefined()
+    expect(d.definition.plots.filter((p) => p.fill)).toHaveLength(1)
   })
 
   it('⭐ a SOLID fill from the run is DRAWN since engine 129 (it was named, and before that dropped with nothing said)', () => {

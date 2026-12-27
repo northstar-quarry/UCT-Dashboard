@@ -10008,7 +10008,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         built = BUILTIN_CALL_TREE[bare]([{ type: 'series', name: HOLE }, { type: 'num', value: n },
           ...(bare === 'linreg' ? [{ type: 'num', value: off }] : [])])
       } catch { return null }
-      const SPELL = { sma: v5 ? 'ta.sma' : 'sma', wma: v5 ? 'ta.wma' : 'wma', sum: v5 ? 'math.sum' : 'sum' }
+      const SPELL = { sma: v5 ? 'ta.sma' : 'sma', wma: v5 ? 'ta.wma' : 'wma', sum: v5 ? 'math.sum' : 'sum', dev: v5 ? 'ta.dev' : 'dev' }
       const ARITH = new Set(['+', '-', '*', '/'])
       const toParse = (c) => {
         if (!c || typeof c !== 'object') return null

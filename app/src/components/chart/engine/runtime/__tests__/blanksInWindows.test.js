@@ -87,6 +87,22 @@ describe('a blank in the source of a built-in, beside TradingView', () => {
     expect(interpret(rank, bars, {})[20]).toBeNaN()
   })
 
+  it('a regression read ahead of its last bar, which the run writes out itself, holds the same', () => {
+    const bars = barsOf(capture(959))
+    const read = (x) => paste(`//@version=5\nindicator("t")\ngap = bar_index % 60 == 7 ? na : close\nx = ${x}\nplot(ta.linreg(x, 10, -10))\nplot(ta.linreg(x, 10, 10))\nplot(ta.linreg(x, 10, 0))\n`, { bars, symbol: SYMBOL, exchangeOf: () => 'NYSE' })
+    const [whole, gappy] = [read('close'), read('gap')]
+    for (const r of [whole, gappy]) expect(r.ok, String(r.reason)).toBe(true)
+    for (let i = 60; i < bars.length; i++) {
+      const hole = i % 60 >= 7 && i % 60 < 17
+      for (let k = 0; k < 3; k++) {
+        if (hole) expect(gappy.plots[k][i], `${k} ${i}`).toBeNaN()
+        else expect(gappy.plots[k][i], `${k} ${i}`).toBeCloseTo(whole.plots[k][i], 8)
+      }
+      // (a straight line: as far on from its end as the third is back)
+      expect(whole.plots[0][i] + whole.plots[1][i], String(i)).toBeCloseTo(2 * whole.plots[2][i], 6)
+    }
+  }, 60000)
+
   it('a regression of a price, or of averages of one, is written as it was; of a source that may miss a bar, its deviation is asked too', () => {
     const tree = (x) => JSON.stringify(translatePine(`//@version=6\nindicator("t")\nplot(ta.linreg(${x}, 20, 0))\n`, { strict: true }).outputs[0].ast)
     for (const x of ['close', 'hl2', 'ta.ema(close, 9)', 'close - math.avg(ta.highest(high, 20), ta.sma(close, 20))', 'close[1]']) expect(tree(x), x).not.toContain('"dev"')
