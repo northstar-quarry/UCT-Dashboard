@@ -2,7 +2,7 @@
 creation engine to make it"): breadth series scripts ask for that no stored metric answers, made with the SAME engine a
 member's custom Monitor column is made with (`breadth_custom`), and listed in the breadth library for everyone.
 
-  * the RULE is the engine's own grammar, validated by it: nothing is computed here;
+  * the RULE is the engine's own grammar, as its checker writes it: nothing is computed here;
   * the HISTORY is the breadth runner's backfill over the point-in-time daily files, like a member's column. A new
     finished session arrives twice: the live engine's last minute at the close (`record_closes`), then the runner's own
     number from the day file, which replaces it (`breadth_custom_backfill.house_once`);
@@ -13,6 +13,8 @@ from __future__ import annotations
 import threading
 import time
 from typing import Optional
+
+from api.services import breadth_custom_store as store
 
 _UP = {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}
 _DOWN = {"cmp": [{"field": "price"}, "<", {"field": "prev_close"}]}
@@ -32,7 +34,7 @@ def _volume_rule(universe: str, when: Optional[dict]) -> dict:
     return {**out, "when": when} if when else out
 
 
-#: registry id → the rule as the engine's own `validate` writes it
+#: registry id → the rule, exactly as the engine's own `validate` writes it
 SERIES: dict = {
     **{f"{x}:{k}": _volume_rule(u, w) for x, u in _EXCHANGES.items() for k, w in _VOLUME.items()},
     **{f"{x}:{k}": {"measure": "pct", "universe": u,
@@ -50,30 +52,19 @@ _ready: dict = {"at": 0.0, "ids": frozenset()}
 READY_TTL_S = 60
 
 
-def _checked(raw: dict) -> dict:
-    """The rule as the engine writes it. A sector the screener does not list right now keeps its own spelling."""
-    from api.services import breadth_custom as bc
-    try:
-        return bc.validate(raw)
-    except bc.RuleError:
-        if "among" not in raw:
-            raise
-        return raw
-
-
 def rules() -> dict:
-    """{rule_key: rule}, validated by the engine."""
+    """{rule_key: rule}. ⛔ Read as written, never through `breadth_custom.validate`: a chart read comes here, and the
+    checker reaches a member's lists and scans (the bars service must not carry those). The rules below ARE what it
+    writes: `test_every_rule_is_written_as_the_engine_writes_it`."""
     global _rules
     if _rules is None:
-        from api.services import breadth_custom as bc
-        _rules = {bc.rule_key(r): r for r in (_checked(r) for r in SERIES.values())}
+        _rules = {store.rule_key(r): r for r in SERIES.values()}
     return _rules
 
 
 def key_of(series_id: str) -> Optional[str]:
-    from api.services import breadth_custom as bc
     r = SERIES.get((series_id or "").strip().upper())
-    return bc.rule_key(_checked(r)) if r else None
+    return store.rule_key(r) if r else None
 
 
 def ensure() -> None:
@@ -98,12 +89,12 @@ def ensure_again() -> None:
 
 def held() -> list:
     """[{"key", "rule", "last"}] of the columns whose history is held: what the runner carries on from."""
-    from api.services import breadth_custom_daily as bcd
     out = []
-    for k, r in rules().items():
-        st = bcd.status(k)
-        if st.get("state") == "done" and st.get("last"):
-            out.append({"key": k, "rule": r, "last": st["last"]})
+    with store.reading() as c:
+        for k, r in rules().items() if c else ():
+            st = store.status(c, k)
+            if st.get("state") == "done" and st.get("last"):
+                out.append({"key": k, "rule": r, "last": st["last"]})
     return out
 
 
@@ -121,9 +112,9 @@ def ready() -> frozenset:
 
 def daily(series_id: str) -> tuple:
     """(dates, values) of one column, oldest first."""
-    from api.services import breadth_custom_daily as bcd
     k = key_of(series_id)
-    rows = bcd.series(k) if k else []
+    with store.reading() as c:
+        rows = store.series(c, k) if c and k else []
     return [d for d, _ in rows], [v for _, v in rows]
 
 
