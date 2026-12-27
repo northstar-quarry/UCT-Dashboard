@@ -311,3 +311,6 @@ tools/ui_space_audit_out/
 # under (api/services/bars_series_start.py; written by tools/history_lake/series_start.py, railed by
 # tests/test_bars_series_start.py)
 !/api/data/bars_series_start.json
+# (2026-12-26) the ticker each renamed index member traded under before (api/services/index_history.py; without it an
+# index's past days cannot be matched, railed by tests/test_breadth_house.py)
+!/api/data/index_member_tickers.json

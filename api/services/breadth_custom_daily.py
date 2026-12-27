@@ -22,12 +22,15 @@ from typing import Optional
 import numpy as np
 
 from api.services import breadth_custom as bc
+from api.services import breadth_custom_store as store
 
 #: Sessions before a block's first day that its levels need (the 52-week window is 251 prior closes; the Wilder RSI /
 #: ATR and the 20-day EMA converge well inside this).
 WARMUP = 260
-#: Universes with a point-in-time membership history (the official breadth history's own).
-HISTORY_UNIVERSES = ("uct", "us", "nyse", "nasdaq")
+#: Universes with a point-in-time membership history: the official breadth history's own, and (owner 2026-12-26) the
+#: indexes whose past members are known from their recorded changes (`index_history`). The Russell 2000 has none.
+INDEX_UNIVERSES = ("sp500", "ndx", "dow")
+HISTORY_UNIVERSES = ("uct", "us", "nyse", "nasdaq") + INDEX_UNIVERSES
 #: A failed backfill is tried again after this long.
 RETRY_FAILED_S = 6 * 3600
 #: Fields a daily bar can answer. Everything else is intraday-only.
@@ -39,13 +42,16 @@ DAILY_FIELDS = frozenset({
 })
 
 
+NO_INDEX_HISTORY = "This index has no point-in-time membership yet, so this column starts today."
+
+
 def history_support(rule: dict) -> tuple:
     """(True, None) when every part of the rule has a daily history, else (False, a plain reason)."""
     if (rule.get("within") or {}).get("list"):
         return False, "A watchlist has no past membership, so this column starts today."
     # (owner 2026-12-09) a saved scan is re-run on every past day from the scanner's daily archive (the runner)
     if (rule.get("universe") or "uct") not in HISTORY_UNIVERSES:
-        return False, "This index has no point-in-time membership yet, so this column starts today."
+        return False, NO_INDEX_HISTORY
     for c in bc._conds(rule):
         if bc._for_minutes(c):
             return False, "“For the last N minutes” is intraday only, so this column starts today."
@@ -179,12 +185,14 @@ class Rows:
         return self._cache[k]
 
 
-def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None):
+def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None, traded=None):
     """The (frame, levels) of sessions start … end of the arrays (stocks × all sessions, the WARMUP before `start`
     included). `members` = {universe: stocks × all sessions bool}; `meta` = {"<cat>_code": stocks, ...} (today's
     categories: a stock's sector does not change with the date here). Returns lazy Rows the live code reads.
-    o / h / lo / v may be zero-argument callables: each is loaded the first time a rule needs it (closes always are)."""
-    lazy = {"o": o, "h": h, "lo": lo, "v": v}
+    o / h / lo / v may be zero-argument callables: each is loaded the first time a rule needs it (closes always are).
+    `traded` = the shares that changed hands each day, BEFORE any split restates them: what a volume total adds up (a
+    20-for-1 split must not multiply that stock's share of the volume of ten years ago by 20). None = `v`."""
+    lazy = {"o": o, "h": h, "lo": lo, "v": v, "traded": v if traded is None else traded}
     got: dict = {}
 
     def A(k):
@@ -279,7 +287,9 @@ def block(o, h, lo, c, v, start: int, members: dict, meta: Optional[dict] = None
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        return Rows(bc._FI, frame_row, shape), Rows(bc._LI, level_row, shape)
+        fr = Rows(bc._FI, frame_row, shape)
+        fr.traded = lambda: A("traded")[:, sl]
+        return fr, Rows(bc._LI, level_row, shape)
 
 
 # ── the measure, one value per day ─────────────────────────────────────────────────────────────────
@@ -303,6 +313,10 @@ def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None, tickers
         if m == "groups":                        # (owner 2026-12-09, step 4) breadth of groups, per day
             got = bc.group_breadth(rule, fr, lv, ctx, have)
             return [x if o_ else None for x, o_ in zip(got, of)]
+        if m == "sum":
+            sel = have & bc._mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
+            total = np.where(sel, np.nan_to_num(fr.traded(), nan=0.0), 0.0).sum(axis=0)
+            return [float(round(float(x))) if o_ else None for x, o_ in zip(total, of)]
         if m in bc.STATS:
             sel = have & bc._mask(rule["when"], fr, lv, ctx) if rule.get("when") else have
             vals = np.broadcast_to(bc._term(rule["of"], fr, lv, ctx), have.shape).astype(np.float64)
@@ -313,7 +327,8 @@ def values(rule: dict, fr: Rows, lv: Rows, vocab: Optional[dict] = None, tickers
         count = hit.sum(axis=0)
         w = None
         if rule.get("weight"):
-            w = np.nan_to_num(bc._field(rule["weight"], fr, lv, ctx), nan=0.0)
+            w = np.nan_to_num(fr.traded() if rule["weight"] == "volume" else bc._field(rule["weight"], fr, lv, ctx),
+                              nan=0.0)
         if m in ("net", "ratio"):
             mm = bc._mask(rule["minus"], fr, lv, ctx) & have
             if m == "net":
@@ -401,7 +416,7 @@ def drill_put(rule_key: str, date: str, body: dict) -> bool:
 def listable(rule: dict) -> bool:
     """A rule whose value counts stocks meeting a condition (count, %, net, ratio): its day has a list. A median /
     mean of a field has no "stocks that meet it"."""
-    return bool(rule.get("when")) and rule.get("measure") not in bc.STATS + bc.PICKS + ("groups",)
+    return bool(rule.get("when")) and rule.get("measure") not in bc.OF_STATS + bc.PICKS + ("groups",)
 
 
 def day_items(rule: dict, fr, lv, names: list, vocab: Optional[dict] = None, limit: int = 2000) -> dict:
@@ -472,16 +487,13 @@ def series(rule_key: str) -> list:
     """[[date, value], …] oldest first."""
     with bc._conn() as c:
         _schema(c)
-        return [[d, v] for d, v in c.execute(
-            "SELECT date, value FROM metric_daily WHERE rule_key=? ORDER BY date", (rule_key,))]
+        return store.series(c, rule_key)
 
 
 def status(rule_key: str) -> dict:
     with bc._conn() as c:
         _schema(c)
-        r = c.execute("SELECT state, reason, first_date, last_date FROM metric_history WHERE rule_key=?",
-                      (rule_key,)).fetchone()
-    return {"state": r[0], "reason": r[1], "first": r[2], "last": r[3]} if r else {"state": None}
+        return store.status(c, rule_key)
 
 
 def rule_of(rule_key: str) -> Optional[dict]:
@@ -509,11 +521,29 @@ def request_history(rule: dict) -> dict:
         return {"state": "done"}
     key = bc.rule_key(rule)
     st = status(key)
-    if st.get("state"):
-        return st
     ok, why = history_support(rule)
+    # a column that started "today" because its index had no past members gets its history now that it has them
+    if st.get("state") and not (ok and st["state"] == "today" and st.get("reason") == NO_INDEX_HISTORY):
+        return st
     set_status(key, rule, "queued" if ok else "today", None if ok else why)
     return status(key)
+
+
+#: every price of a past day is on one basis from this moment (`breadth_custom_backfill._adjust`, 2026-12-26), and a
+#: volume weight counts the shares traded that day: a history built before it is built once more
+RESTATED_AT = 1798342210.0
+
+
+def requeue_restated() -> int:
+    """Queue again each finished history built before RESTATED_AT (its stored values stay until the new ones replace
+    them). Asked for by a runner that has the correction, never by an older one. Returns how many."""
+    import time
+    with bc._lock, bc._conn() as c:
+        _schema(c)
+        n = c.execute("UPDATE metric_history SET state='queued', updated_at=? WHERE state='done' AND updated_at < ?",
+                      (max(time.time(), RESTATED_AT), RESTATED_AT)).rowcount
+        c.commit()
+    return n
 
 
 def saved_keys() -> set:
@@ -526,7 +556,7 @@ def saved_keys() -> set:
                 out.add(bc.rule_key(json.loads(r)))
             except Exception:                    # noqa: BLE001 - one bad row never stops the queue
                 continue
-        return out
+    return out
 
 
 def queued(limit: int = 20) -> list:
@@ -541,7 +571,9 @@ def queued(limit: int = 20) -> list:
             "SELECT rule_key, rule, updated_at FROM metric_history "
             "WHERE state='queued' OR (state='failed' AND updated_at < ?)", (time.time() - RETRY_FAILED_S,))]
     kept = saved_keys() if rows else set()
-    rows.sort(key=lambda x: (x[0] not in kept, -x[2]))
+    from api.services import breadth_house
+    house = breadth_house.rules()                # the site's own columns wait for every member's
+    rows.sort(key=lambda x: (x[0] in house, x[0] not in kept, -x[2]))
     return [(k, r) for k, r, _ in rows[:limit]]
 
 
@@ -551,9 +583,15 @@ def yield_to_kept(rule_key: str) -> bool:
     waiting = [k for k, _ in queued()]
     if not waiting:
         return False
-    kept = saved_keys()
-    if rule_key in kept or waiting[0] not in kept:
-        return False
+    from api.services import breadth_house
+    if rule_key in breadth_house.rules():        # one of the site's own gives way to any member's
+        if waiting[0] in breadth_house.rules():
+            return False
+        breadth_house.ensure_again()
+    else:
+        kept = saved_keys()
+        if rule_key in kept or waiting[0] not in kept:
+            return False
     with bc._lock, bc._conn() as c:
         _schema(c)
         c.execute("DELETE FROM metric_history WHERE rule_key=?", (rule_key,))
@@ -580,7 +618,8 @@ def record_closes(now_et=None) -> int:
         marks = ",".join("?" * len(sessions))
         have = {(k, d) for k, d in c.execute(
             f"SELECT rule_key, date FROM metric_daily WHERE date IN ({marks})", sessions)} if sessions else set()
-    rules = bc.all_rules()
+    from api.services import breadth_house
+    rules = {**bc.all_rules(), **breadth_house.rules()}
     for d in sessions:
         if not _session_over(d, now_et):
             continue
