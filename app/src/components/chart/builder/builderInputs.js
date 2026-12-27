@@ -161,7 +161,7 @@ export function chromeInputsFor(rows) {
 // invisible unless it says what would change its mind.
 
 import { TABLE, KEY_RE } from '../engine/ast/parse'
-import { readFormulaSource } from '../engine/ast/pcf'
+import { readFormulaSource, detectDialect } from '../engine/ast/pcf'
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
@@ -181,8 +181,13 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
  * (`mid_engagement__13-spma-trend`) — two of the eight C0 SAVE_BLOCKED scripts,
  * both uppercase-initial, both unbacked in EVERY output.
  *
- * ⛔ COMPOSED, NEVER RE-TYPED. `KEY_RE` is `parse.js`'s identifier shape and the
- * lower-case rule is `BuilderSheet.inputKeyProblem`'s. A third copy of either is
+ * ⭐⭐ (engine 162) A CAPITAL FIRST LETTER IS NO REASON. The lower-case rule was the typed box's own style
+ * (`BuilderSheet.inputKeyProblem`); every reader of a formula takes `KEY_RE`. ⚰️ One published script in six names a setting
+ * that way, and each of those switches, lengths and prices stood at the author's value with no control at all.
+ * ⛔ A NAME TC2000 WOULD READ AS ITS OWN IS NOT ONE (`C`, `H`, `AVGC20`): a formula of such names alone is read as TC2000's
+ * (`pcf.js::detectDialect`), by the save door too. It stays folded, as it was.
+ *
+ * ⛔ COMPOSED, NEVER RE-TYPED. `KEY_RE` is `parse.js`'s identifier shape. A second copy of it is
  * the second-authority-over-one-value defect that produced this bug in the first
  * place.
  *
@@ -191,7 +196,16 @@ const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 export function memberInputKey(named) {
   if (typeof named !== 'string' || !named) return null
   if (!KEY_RE.test(named)) return null
-  return named[0] === named[0].toLowerCase() ? named : null
+  return detectDialect(named) === 'pcf' ? null : named
+}
+
+const startsCapital = (n) => n[0] !== n[0].toLowerCase()
+
+/** The capitalised ones of `names` a translation without them gives a numbered parameter (`inputParams`): see `memberInputTranslation`.
+ *  Asked only when there is a capitalised name at all. */
+function addressedNames(names, without) {
+  if (!names.some(startsCapital)) return new Set()
+  return new Set((without().inputParams || []).map((p) => p && p.sourceName).filter((n) => typeof n === 'string' && startsCapital(n)))
 }
 
 /**
@@ -265,6 +279,9 @@ export function unbackedDeclaredInputs(outputs, declaredNames) {
  *  requires an integer default, which `0`/`1` already are. */
 export const FOLDED_INPUT_TYPES = Object.freeze({
   'input.int': 'int', 'input.float': 'float', 'input.bool': 'int', input: null,
+  // ⭐ (engine 162) a price is a number the member may type; `confirm = true` also asks for a click on the chart (`runtimeInputs.js::pickOf`).
+  // ⚰️ It was left out as "picked on the chart, ships later", so the author's price stood and nothing could change it.
+  'input.price': 'float',
 })
 
 /** 🔴 PINE INPUT KINDS THAT CANNOT BECOME A MEMBER INPUT HERE, EACH WITH ITS
@@ -288,12 +305,6 @@ export const FOLDED_INPUT_INEXPRESSIBLE = Object.freeze({
     + 'the translator changed. TO UNBLOCK: an `enum` input the formula lane can read '
     + '(`defSchema.INPUT_TYPES` declares `string` and `enum`; neither reaches '
     + '`interpret` today).',
-  'input.price': 'is a price the member picks ON THE CHART, and `price` sits in '
-    + '`defSchema.RESERVED_INPUT_TYPES` — schema-reserved for a later phase and '
-    + 'refused by the save door with the "ships later" sentence rather than the '
-    + '"you typo\'d" one. Landing it as a plain number field would be a different '
-    + 'control wearing the same name. TO UNBLOCK: the phase that ships the `price` '
-    + 'input type.',
 })
 
 /** Every name the closed table already owns. ⛔ DERIVED FROM THE MANIFEST, never
@@ -567,17 +578,11 @@ export function inputsFromFolded(folded, source) {
     const key = memberInputKey(named)
     if (!key) {
       push(named
-        // ⛔⛔ THE TWO CAUSES ARE NOW SAID APART, AND THAT IS NOT COSMETIC.
-        // Measured on `high_engagement__03-supertrend-kivancozbilgic` and
-        // `mid_engagement__13-spma-trend`: `Multiplier` and `GateInp` DO have a
-        // bound name — they are simply UPPERCASE-initial, which a member-input
-        // key may not be. Both were reported with the "no bound name" sentence
-        // above, which sent every reader (and this session, for an hour) looking
-        // for a missing hand-back in `pine.js` that had shipped long ago.
+        // ⛔⛔ THE TWO CAUSES ARE SAID APART, AND THAT IS NOT COSMETIC: a name that cannot be a key HAS a bound name, and
+        // the "no bound name" sentence sent every reader looking for a missing hand-back in `pine.js`.
         // A refusal that names the wrong cause is worse than a vague one.
         ? `\`${named}\` is not a legal member-input key — a key must match `
-          + `${KEY_RE} AND begin with a lower-case letter (\`BuilderSheet.inputKeyProblem\`'s `
-          + 'rule, composed here rather than re-typed). The default stays folded into the '
+          + `${KEY_RE} and not be a name TC2000 formulas own (\`C\`, \`AVGC20\`). The default stays folded into the `
           + 'formula, so the column is still right; it is the KNOB that cannot exist under '
           + 'this name.'
         : 'no bound name on the folded entry — `pine.js::resolveInput` records '
@@ -824,7 +829,7 @@ export function memberInputTranslation(translate, source, opts = {}) {
         return { ...t, outputs: annotate(t, none, none, none), declaredNames: names }
       }
       const base = { ...folded, declaredNames: [] }
-      const drawn = withDrawingInputs(first, base, base, declareOnly, { windowBound: none, displacementBound: none })
+      const drawn = withDrawingInputs(first, base, base, declareOnly, { windowBound: none, displacementBound: none, addressed: none })
       if (drawn) return drawn
     }
     return folded
@@ -853,11 +858,16 @@ export function memberInputTranslation(translate, source, opts = {}) {
   // a helper's parameter whose arms are more than it expands yet) is never declared, by any lane below: the script
   // folds to its default, and the member is told why (`withheldKnobs`, carried on the result)
   const withheldKnobs = new Set(((first.withheldKnobs) || []).map((w) => w && w.name).filter(Boolean))
-  const declarable = [...new Set(probed.flatMap(
+  const named = [...new Set(probed.flatMap(
     (o) => (o.inputsFolded || [])
       .filter((e) => memberInputKey(e.name) && !windowBound.has(e.name)
         && !displacementBound.has(e.name) && !withheldKnobs.has(e.name))
       .map((e) => e.name)))]
+  // ⛔⛔ (engine 162) A NAME THAT ALREADY HAS AN ADDRESS KEEPS IT. A capital first letter used to rule a name out, so such a number in a plot's value was
+  // a numbered parameter (`__uct_param_3`), and the copies members saved hold their values by that number. Declared by name it would
+  // be another setting, and theirs would be lost. So a capitalised name is offered only where it had no control at all.
+  const addressed = addressedNames(named, () => translate(source, { ...opts, declareInputs: named.filter((n) => !startsCapital(n)) }))
+  const declarable = named.filter((n) => !addressed.has(n))
 
   // ⭐⭐ AND THEN THE CLOSURE IS *MEASURED*, NOT ARGUED.
   //
@@ -973,15 +983,15 @@ export function memberInputTranslation(translate, source, opts = {}) {
 
   let out = { ...final, outputs: final.outputs, declared: final.declaredNames }
   if (wantColour) {
-    const coloured = withColourInputs(first, final, withDeclarations, { windowBound, displacementBound })
+    const coloured = withColourInputs(first, final, withDeclarations, { windowBound, displacementBound, addressed })
     if (coloured) out = coloured
   }
   if (wantGuard) {
-    const guarded = withGuardInputs(first, out, final, withDeclarations, { windowBound, displacementBound })
+    const guarded = withGuardInputs(first, out, final, withDeclarations, { windowBound, displacementBound, addressed })
     if (guarded) out = guarded
   }
   if (wantDrawing) {
-    const drawn = withDrawingInputs(first, out, final, withDeclarations, { windowBound, displacementBound })
+    const drawn = withDrawingInputs(first, out, final, withDeclarations, { windowBound, displacementBound, addressed })
     if (drawn) out = drawn
   }
   // ⭐ e97 U8 — the settings withheld for their size, for the door to say (`memberPaneDefinition`)
@@ -1041,7 +1051,7 @@ const samePresentationShape = (a, b) => (a.outputs || []).every((o, i) => presen
  * @returns the translation with `guardInputs` (spec rows, `BUILDER_INPUTS`
  *   shape) and the added names in `declared`, or `null` when nothing is added.
  */
-function withGuardInputs(first, base, final, withDeclarations, { windowBound, displacementBound }) {
+function withGuardInputs(first, base, final, withDeclarations, { windowBound, displacementBound, addressed }) {
   const stopsOf = (t) => ((t && t.runtimeErrors && t.runtimeErrors.stops) || [])
   if (!stopsOf(first).length) return null
   const valueNames = new Set()
@@ -1064,7 +1074,7 @@ function withGuardInputs(first, base, final, withDeclarations, { windowBound, di
     }
   }
   const already = [...new Set(base.declaredNames || base.declared || [])]
-  let names = [...entryByName.keys()].filter((n) => memberInputKey(n) && !valueNames.has(n)
+  let names = [...entryByName.keys()].filter((n) => memberInputKey(n) && !addressed.has(n) && !valueNames.has(n)
     && !objectNames.has(n) && !windowBound.has(n) && !displacementBound.has(n)
     && !windowed.has(n) && !already.includes(n))
   if (!names.length) return null
@@ -1127,7 +1137,7 @@ function withGuardInputs(first, base, final, withDeclarations, { windowBound, di
  * @returns the translation with `drawingInputs` (spec rows, `BUILDER_INPUTS` shape) and the added names
  *   in `declared`, or `null` when nothing is added.
  */
-function withDrawingInputs(first, base, final, withDeclarations, { windowBound, displacementBound }) {
+function withDrawingInputs(first, base, final, withDeclarations, { windowBound, displacementBound, addressed }) {
   const program = first && first.objects
   const entries = (program && Array.isArray(program._inputsRead)) ? program._inputsRead : []
   if (!entries.length || !base.objects) return null
@@ -1137,11 +1147,19 @@ function withDrawingInputs(first, base, final, withDeclarations, { windowBound, 
   const entryByName = new Map()
   for (const e of entries) {
     if (!e || !e.name || e.windowBound || entryByName.has(e.name)) continue
-    if (!memberInputKey(e.name) || !readByName.has(e.name) || windowBound.has(e.name)
+    if (!memberInputKey(e.name) || addressed.has(e.name) || !readByName.has(e.name) || windowBound.has(e.name)
       || displacementBound.has(e.name) || withheld.has(e.name) || already.includes(e.name)) continue
     entryByName.set(e.name, e)
   }
-  if (!entryByName.size) return null
+  // ⭐⭐ (engine 162) …AND ONE ANOTHER LANE DECLARED BUT NOBODY OFFERS. `plot(_show ? avg : na)` declares `avg`; with `_show`
+  // off that line is nothing at all, no output reads the name, and the table went on reading a setting the document
+  // does not hold: its cells were left out. The drawing offers it then.
+  const offered = new Set()
+  for (const o of base.outputs || []) if (o && o.ast) seriesNamesOf(o.ast, offered)
+  for (const row of [...(base.guardInputs || []), ...(base.colourInputs || [])]) if (row && row.key) offered.add(row.key)
+  const nobody = entries.filter((e) => e && e.name && already.includes(e.name) && memberInputKey(e.name) && readByName.has(e.name) && !offered.has(e.name))
+  const { inputs: orphans } = inputsFromFolded(nobody, nobody.map((e) => e.name).join(' + '))
+  if (!entryByName.size) return orphans.length ? { ...base, drawingInputs: orphans } : null
   const { inputs: rows } = inputsFromFolded([...entryByName.values()], [...entryByName.keys()].join(' + '))
   const specs = new Map(rows.map((r) => [r.key, r]))
   const names = [...entryByName.keys()].filter((n) => specs.has(n) && typeof specs.get(n).default === 'number')
@@ -1155,16 +1173,45 @@ function withDrawingInputs(first, base, final, withDeclarations, { windowBound, 
   const added = new Set(names)
   const readNow = namesAnywhere((t.objects && t.objects.trees) || [])
   if (!names.every((n) => readNow.has(n))) return null
-  const atDefault = JSON.stringify(t.objects || null, (k, v) => (v && typeof v === 'object' && v.type === 'series'
-    && added.has(v.name) ? { type: 'num', value: specs.get(v.name).default } : v))
-  if (atDefault !== JSON.stringify(base.objects)) return null
+  // ⭐⭐ (engine 162) A COLOUR A SWITCH CHOOSES (`text_color = Show ? c : na`) is one colour while the switch is a constant and a choice of two
+  // once it is a setting: the same colour at its default. ⚰️ The two read as different programs, and every setting only the drawings read
+  // was dropped with it (a table of nine switches offered none).
+  const settled = (n) => {
+    if (n && n.type === 'num') return Number(n.value)
+    if (n && n.type === 'series' && added.has(n.name)) return specs.get(n.name).default
+    if (n && n.type === 'op' && (n.name === '!' || n.name === '&&' || n.name === '||')) {
+      const [x, y] = n.args.map(settled)
+      if (x === null || y === null) return null
+      return (n.name === '!' ? !x : n.name === '&&' ? x && y : x || y) ? 1 : 0
+    }
+    return null
+  }
+  // ⛔ …and compared by WHAT EACH STEP READS, never by its number in the list: nine switches that are all on share one constant, and are
+  // nine settings (every reference is a `tree` number, `pine.js::internTree`; a tree no step reads any more says nothing).
+  const readOf = (program) => {
+    const trees = (program && program.trees) || []
+    const at = (node) => {
+      let v = node
+      for (;;) {
+        if (!v || typeof v !== 'object') return v
+        const colour = v.c === 'if' && v.cond && v.cond.v === 'tree'
+        const on = colour ? settled(trees[v.cond.tree]) : v.type === 'op' && v.name === '?:' ? settled(v.args[0]) : null
+        if (on === null) break
+        v = colour ? (on ? v.then : v.else) : v.args[on ? 1 : 2]
+      }
+      const n = v.type === 'series' || v.type === 'op' ? settled(v) : null
+      return n === null ? v : { type: 'num', value: n }
+    }
+    return JSON.stringify(program || null, (k, v) => (k === 'trees' ? undefined : at(k === 'tree' && Number.isInteger(v) ? trees[v] : v)))
+  }
+  if (readOf(t.objects) !== readOf(base.objects)) return null
   return {
     ...t,
     outputs: t.outputs,
     declared: t.declaredNames,
     ...(base.colourInputs ? { colourInputs: base.colourInputs } : {}),
     ...(base.guardInputs ? { guardInputs: base.guardInputs } : {}),
-    drawingInputs: names.map((n) => specs.get(n)),
+    drawingInputs: [...orphans, ...names.map((n) => specs.get(n))],
   }
 }
 
@@ -1257,7 +1304,7 @@ function colourRulesOf(t) {
  * @returns the translation with `colourInputs` (spec rows, `BUILDER_INPUTS`
  *   shape) and the added names in `declared`, or `null` when nothing is added.
  */
-function withColourInputs(first, final, withDeclarations, { windowBound, displacementBound }) {
+function withColourInputs(first, final, withDeclarations, { windowBound, displacementBound, addressed }) {
   const valueNames = new Set()
   for (const o of (first.outputs || [])) for (const e of (o.inputsFolded || [])) if (e && e.name) valueNames.add(e.name)
   const objectNames = namesAnywhere((first.objects && first.objects.trees) || [])
@@ -1282,7 +1329,7 @@ function withColourInputs(first, final, withDeclarations, { windowBound, displac
   // ⛔ A name the colour reads in a WINDOW (`ta.rising(hma, len)`) is not added:
   // a window takes a literal only, so declaring it would decline the colour rule.
   const withheld = new Set(((first.withheldKnobs) || []).map((w) => w && w.name).filter(Boolean))
-  const names = [...entryByName.keys()].filter((n) => memberInputKey(n) && !valueNames.has(n) && !withheld.has(n)
+  const names = [...entryByName.keys()].filter((n) => memberInputKey(n) && !addressed.has(n) && !valueNames.has(n) && !withheld.has(n)
     && !objectNames.has(n) && !windowBound.has(n) && !displacementBound.has(n)
     && !windowed.has(n) && !already.has(n))
   // (`sameParamIds` … `samePresentationShape` — module level since C43, shared

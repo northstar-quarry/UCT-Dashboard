@@ -6,7 +6,8 @@
 // and `builder/memberPane/savedDocumentRoundTrip` (a pre-C46 document still
 // addresses the same inputs).
 import { describe, it, expect } from 'vitest'
-import { translatePine, lexPine } from './pine.js'
+import { translatePine, lexPine, blockStatements, parseWholeExpression } from './pine.js'
+import { withConstants } from './pineConstants.js'
 import {
   SOURCE_ID_BASE, inputCallSites, sourceOrdinalOf, scriptKey, paramIdFor, paramIdNumber,
   legacyLaneOf, decodeLegacyLane,
@@ -54,6 +55,14 @@ describe('C46 — the source rule', () => {
       expect(flat).toContain(readAs)
       expect(tokens.written.map((t) => t.value).join('')).not.toContain(readAs)
     }
+  })
+
+  it('⛔⛔ …and numbers settled before the first bar are a reading too: the settings keep the address of the script as typed', () => {
+    const typed = '//@version=5\nindicator("t")\nn = input.int(3, "N")\nk = 7 / 2\nplot(ta.sma(close, n) * k)\n'
+    const { tokens, indents, version } = lexPine(typed)
+    const read = withConstants({ tokens, indents, version }, { blockStatements, parseWholeExpression }).tokens
+    expect(read.some((t) => t.judged)).toBe(true)
+    expect(read.unlinked).toBe(tokens)
   })
 
   it('⛔⛔ a legacy id and a source id can never be the same number', () => {

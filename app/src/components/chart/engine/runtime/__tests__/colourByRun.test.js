@@ -83,7 +83,7 @@ describe('a line whose colour the page cannot read is drawn by the run', () => {
     expect(open(V5('b = ta.rsi(close, 14)\nplot(b, "B", color.from_gradient(b, 0, 100, #0000FF, #0AFF00))')).def.compute.kind).toBe('ast')
   })
   it('⛔ where the run would draw another picture, the page keeps the script and says the colour is not read', () => {
-    const p = open(`${GRADIENTS}\nu = plot(70)\nd = plot(30)\nfill(u, d, 70, 30, color.new(#089981, 80), color.new(#f23645, 80))`)
+    const p = open(`${GRADIENTS}\nplotcandle(open, high, low, close, "K", c, c, bordercolor = c)`)   // (candles the run draws as lines)
     expect(p.def.compute.kind).toBe('ast')
     expect(p.built.rows[0].colorWithheld.code).toBe('pine:colour-unread')
   })

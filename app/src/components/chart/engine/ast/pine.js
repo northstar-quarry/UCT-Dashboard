@@ -9534,7 +9534,7 @@ const BUDGET_CHECK_MASK = 4095
  *  DIFFERENT representation (a column reference, a schema-reserved future
  *  type, free text), not a plain number, and `resolveInput`'s existing
  *  refusal path already handles every kind this set does not name. */
-const PARAM_MANIFEST_ELIGIBLE_KINDS = Object.freeze(new Set(['input', 'int', 'float', 'bool']))
+const PARAM_MANIFEST_ELIGIBLE_KINDS = Object.freeze(new Set(['input', 'int', 'float', 'bool', 'price']))
 
 /** ⭐⭐ KEPT READS — one name read again in exactly the same state is answered from the first answer.
  *

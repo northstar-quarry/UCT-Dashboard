@@ -136,6 +136,15 @@
       "to": "    rounds: (v) =>",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/settledConstants.test.js",
       "expectRed": "b18: "
+    },
+    {
+      "id": "SC17",
+      "mutant": "a script with settled numbers forgets what was typed, so its saved settings lose their address",
+      "file": "app/src/components/chart/engine/ast/pineConstants.js",
+      "from": "  Object.defineProperty(out, 'unlinked',",
+      "to": "  Object.defineProperty({}, 'unlinked',",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/paramIdSource.test.js",
+      "expectRed": "numbers settled before the first bar are a reading too"
     }
   ]
 }

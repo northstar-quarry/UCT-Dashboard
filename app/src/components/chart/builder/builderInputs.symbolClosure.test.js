@@ -75,11 +75,12 @@ describe('memberInputKey — the one predicate both sides compose', () => {
     expect(memberInputKey('bandStdevMult')).toBe('bandStdevMult')
   })
 
-  it('refuses an UPPERCASE-initial name — the `Multiplier`/`GateInp` class', () => {
-    expect(memberInputKey('Multiplier')).toBeNull()
-    expect(memberInputKey('GateInp')).toBeNull()
-    // ⭐ AND FOR AN ARBITRARY NAME, not just the two the corpus happened to have.
-    expect(memberInputKey('Zephyr')).toBeNull()
+  it('⭐ admits an UPPERCASE-initial name — the `Multiplier`/`GateInp` class (engine 162; ⚰️ refused until then)', () => {
+    for (const n of ['Multiplier', 'GateInp', 'Zephyr', 'MA', 'A']) expect(memberInputKey(n)).toBe(n)
+  })
+
+  it('⛔ refuses a name TC2000 would read as its own: the save door reads a formula of such names as TC2000\'s', () => {
+    for (const n of ['C', 'H', 'V', 'AVGC20']) expect(memberInputKey(n), n).toBeNull()
   })
 
   it('refuses a name that is not an identifier at all', () => {
@@ -123,35 +124,26 @@ describe('⭐⭐ the invariant — every declared name a formula reads is backed
   })
 })
 
+const UPPERCASE_INITIAL = `//@version=5
+indicator("Upper", overlay = false)
+Multiplier = input.float(2.0, "Multiplier")
+plot(ta.atr(14) * Multiplier, title = "X")
+`
+const TC2000_NAME = UPPERCASE_INITIAL.replaceAll('Multiplier', 'AVGC20')
+
 describe('⛔ MUTATION CONTROLS — the audit must be able to FAIL', () => {
   // ⭐⭐ WITHOUT THESE THE SUITE ABOVE PASSES WITH THE FIX DELETED. Each control
   // re-implements one half of the old behaviour and asserts the audit catches it,
   // so a future "simplification" back to either shape goes red here first.
 
-  it('the pre-fix `declarable` WOULD have declared a name no row can back', () => {
-    // ⚠️ THIS DOCUMENTS THE ORIGINAL DEFECT; IT IS NOT THE GUARD.
-    // Measured while writing this file: reverting `declarable` to the old
-    // name-only filter leaves all 18 cases GREEN, because the closure loop below
-    // removes the offender on its next round. So the loop — not the key
-    // predicate — is what actually holds the invariant, and the mutation control
-    // that matters is the next test. Saying that here rather than letting a
-    // reader assume this line is load-bearing.
-    // ⚰ SPECIMEN MOVED 2026-09-12 (R-F). It was `…03-supertrend`/`Multiplier`; that
-    // script refuses now, so it has no usable output to fold an input INTO and
-    // `oldDeclarable` came back empty. `…13-spma-trend` carries the same class —
-    // uppercase-initial names the old filter would have declared — three of them.
-    // ⛔ AND THAT LEAVES THE CLASS ON ONE CORPUS SCRIPT, which is the coverage R-F
-    // actually cost here. The written witness below restores a second one, under the
-    // original name, where no future ruling can take it away.
-    const src = read('mid_engagement__13-spma-trend')
-    const probe = translatePine(src, { paramManifest: true, declareInputs: 'all' })
-    const usable = (probe.outputs || []).filter((o) => !o.refusal && o.formula)
-    const oldDeclarable = [...new Set(usable.flatMap(
-      (o) => (o.inputsFolded || []).filter((e) => e.name).map((e) => e.name)))]
-    expect(oldDeclarable).toContain('GateInp')
-    expect(memberInputKey('GateInp')).toBeNull()
-    // The shipped door does not declare it, by either mechanism.
-    expect(translate(src).declared).not.toContain('GateInp')
+  it('a name that can be no key is declared by neither mechanism, though the translator would have declared it', () => {
+    // ⚠️ THIS IS NOT THE GUARD: the closure loop below removes such a name on its next round, and the test that
+    // matters is the next one. (Until engine 162 the class was every UPPERCASE-initial name, `GateInp` its witness.)
+    const probe = translatePine(TC2000_NAME, { paramManifest: true, declareInputs: 'all' })
+    const folded = (probe.outputs || []).filter((o) => !o.refusal && o.formula).flatMap((o) => o.inputsFolded || []).map((e) => e.name)
+    expect(folded).toContain('AVGC20')
+    expect(memberInputKey('AVGC20')).toBeNull()
+    expect(translate(TC2000_NAME).declared).not.toContain('AVGC20')
   })
 
   // ⭐⭐ THE CLOSURE LOOP'S OWN WITNESS, AND IT TOOK THREE TRIES TO FIND ONE.
@@ -194,48 +186,31 @@ plot(close * lineWidth, title = "X")
     )).toBe(true)
   })
 
-  it('the skip reason names the KEY rule, not a missing hand-back', () => {
-    // ⚰️ The old sentence said *"no bound name on the folded entry … TO UNBLOCK:
-    // `usedInputs[]` gaining `name`"* for a name that was RIGHT THERE. It sent
-    // this session looking for a hand-back that had shipped long ago. A refusal
-    // that names the wrong cause is worse than a vague one.
-    // ⚰ 2026-09-12: the `…03-supertrend`/`Multiplier` pair left this loop with R-F — a
-    // refused script reports no skipped inputs, because nothing got as far as folding
-    // one. `UPPERCASE_INITIAL` below carries that name now.
-    for (const [script, id] of [['mid_engagement__13-spma-trend', 'GateInp']]) {
-      const t = translate(read(script))
-      const hit = (t.outputs || []).flatMap((o) => o.skippedInputs || [])
-        .find((s) => s && s.name === id)
-      expect(hit, `${script}: ${id} should be reported as skipped`).toBeTruthy()
-      expect(hit.reason).toMatch(/not a legal member-input key/)
-      expect(hit.reason).not.toMatch(/no bound name/)
-    }
+  it('⭐ the class that used to be skipped is a setting on the corpus script that has it', () => {
+    const t = translate(read('mid_engagement__13-spma-trend'))
+    const rows = (t.outputs || []).flatMap((o) => o.memberInputs || []).map((r) => r.key)
+    expect(rows).toContain('GateInp')
+    expect((t.outputs || []).flatMap((o) => o.skippedInputs || []).filter((x) => x && x.name === 'GateInp' && /not a legal/.test(x.reason))).toEqual([])
+    expect([...unbackedDeclaredInputs(t.outputs, t.declared).keys()]).toEqual([])
   })
 
-  // ⭐⭐ THE WRITTEN WITNESS FOR THE UPPERCASE-INITIAL CLASS (2026-09-12). The class had
-  // two corpus witnesses, `Multiplier` and `GateInp`; R-F removed the script the first
-  // one lived in. A class held up by ONE fixture is one ruling away from being held up
-  // by none — this repo's own lesson — so the name that opened C0R keeps a home that
-  // does not depend on any published script continuing to translate.
-  const UPPERCASE_INITIAL = `//@version=5
-indicator("Upper", overlay = false)
-Multiplier = input.float(2.0, "Multiplier")
-plot(ta.atr(14) * Multiplier, title = "X")
-`
-
-  it('⭐ `Multiplier` keeps its witness — declared by nobody, folded, and reported', () => {
+  it('⭐ `Multiplier` keeps its witness — declared, backed by a row, and read by the formula', () => {
     const t = translate(UPPERCASE_INITIAL)
-    expect(memberInputKey('Multiplier')).toBeNull()
-    expect(t.declared).not.toContain('Multiplier')
+    expect(t.declared).toContain('Multiplier')
     const out = (t.outputs || []).find((o) => o && o.formula)
-    // ⭐ THE COLUMN IS STILL RIGHT — the default folds in, so the member loses the KNOB
-    // and not the indicator. That distinction is the whole argument of the skip reason.
-    // (2026-09-27: a Pine `ta.atr` lowers to `atrPine`, Pine's own seed — see PARITY-PROGRAMME.)
-    expect(out.formula).toBe('atrPine(high, low, close, 14) * 2')
-    expect(seriesNamesOf(out.ast).has('Multiplier')).toBe(false)
+    expect(out.formula).toBe('atrPine(high, low, close, 14) * Multiplier')
+    expect(out.memberInputs.map((r) => r.key)).toEqual(['Multiplier'])
     expect([...unbackedDeclaredInputs(t.outputs, t.declared).keys()]).toEqual([])
-    const hit = (out.skippedInputs || []).find((x) => x && x.name === 'Multiplier')
-    expect(hit, 'Multiplier must be reported as skipped').toBeTruthy()
+  })
+
+  it('the skip reason names the KEY rule, not a missing hand-back — and the column is still right', () => {
+    // ⚰️ The old sentence said *"no bound name on the folded entry … TO UNBLOCK: `usedInputs[]` gaining `name`"* for a
+    // name that was RIGHT THERE. A refusal that names the wrong cause is worse than a vague one.
+    const t = translate(TC2000_NAME)
+    const out = (t.outputs || []).find((o) => o && o.formula)
+    expect(out.formula).toBe('atrPine(high, low, close, 14) * 2')
+    const hit = (out.skippedInputs || []).find((x) => x && x.name === 'AVGC20')
+    expect(hit, 'AVGC20 must be reported as skipped').toBeTruthy()
     expect(hit.reason).toMatch(/not a legal member-input key/)
     expect(hit.reason).not.toMatch(/no bound name/)
   })

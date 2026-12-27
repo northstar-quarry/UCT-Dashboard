@@ -408,5 +408,7 @@ export function withConstants(lexed, { blockStatements, parseWholeExpression }) 
     }
     out.push(judged.has(t) ? { ...t, judged: true, ...(judged.get(t) === null ? {} : { quotient: judged.get(t) }) } : t)
   }
+  // ⛔ a member's saved settings are found by the script as it was TYPED (`newParamMint`), never by this reading of it
+  Object.defineProperty(out, 'unlinked', { value: tokens.unlinked || tokens, enumerable: false })
   return { ...lexed, tokens: out }
 }
