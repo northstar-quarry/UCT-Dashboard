@@ -69,8 +69,8 @@
       "id": "BH8",
       "mutant": "the runner sends the whole history again every day",
       "file": "api/services/breadth_custom_backfill.py",
-      "from": "cube, after=r[\"last\"])",
-      "to": "cube)",
+      "from": "history_cube(r[\"rule\"], cube, q.get(\"meta\") or {}, after=r[\"last\"])",
+      "to": "history_cube(r[\"rule\"], cube, q.get(\"meta\") or {})",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k carries_the_sites",
       "expectRed": "carries_the_sites"
     },
