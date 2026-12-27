@@ -11494,7 +11494,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const reader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod })
     if (inputs && typeof inputs === 'object') reader.inputValues = inputs
     const reads = (f) => { try { return f() } catch (e) { if (!(e instanceof PineRefusal) || e.guard === 'pine:timeout') throw e; return null } }
-    const sent = [symNode, tfNode].flatMap((n) => ownParamsIn(n, scope))
+    const sent = [symNode, tfNode].flatMap((n) => barsParamsIn(n, scope))
     const tfReach = reader.requestTimeframeReach()
     const tfFixed = !tfReachesSlot(tfNode, scope)
     const isOwn = tfFixed && reads(() => reader.ownTimeframeOf(tfNode, 0, tfReach)) !== null
@@ -12000,7 +12000,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     })()
     if (nestedIn !== null && askedPeriod === null) {
       const err = new RuntimeRefusal('runtime:request', 'a request inside the value of another asks for a timeframe that is not settled before the first bar', at)
-      err.requestParams = [0, 1].flatMap((k) => ownParamsIn(argOf(positional[k]), scope))
+      err.requestParams = [0, 1].flatMap((k) => barsParamsIn(argOf(positional[k]), scope))
       throw err
     }
     if (askedPeriod !== null) {
@@ -12079,7 +12079,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const tf = argOf(positional[1])
       const held = (n) => `\`${n && n.type === 'name' ? n.name : 'an expression'}\``
       const parts = []
-      const whose = (n) => (ownParamsIn(n, scope).length ? 'is not the same fixed value at a call of the function this request is in'
+      const whose = (n) => (barsParamsIn(n, scope).length ? 'is not the same fixed value at a call of the function this request is in'
         : loopDepth > 0 ? 'is picked inside a loop' : 'is not settled before the first bar')
       if (tfReachesSlot(sym, scope)) parts.push(`its symbol ${held(sym)} ${whose(sym)}`)
       if (tfReachesSlot(tf, scope)) parts.push(fnWhy || `its timeframe ${held(tf)} ${whose(tf)}`)
@@ -12194,7 +12194,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       note('runtime:request-with-state')
       const err = new RuntimeRefusal('runtime:request-with-state', `\`${node.name}\`${sliceWhy ? `: ${sliceWhy}` : ''}`, at)
       // ⭐ ENGINE 130 — a parameter a call site fixes (`ta.sma(close, len)`) is no state of this chart's run there
-      err.requestParams = [...[0, 1, 2].flatMap((k) => ownParamsIn(argOf(positional[k]), scope)), ...handed]
+      err.requestParams = [...[0, 1].flatMap((k) => barsParamsIn(argOf(positional[k]), scope)), ...ownParamsIn(argOf(positional[2]), scope), ...handed]
       noteRequestValueParams(owner === null ? null : functions[owner].name, [...ownParamsIn(argOf(positional[2]), scope), ...handed])
       throw err
     }
@@ -12239,7 +12239,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // ⭐⭐ ENGINE 138 — a symbol or a timeframe that is a parameter is fixed by each call of the function
         // (`requestSpecialisation`), look-ahead or not. ⚰️ Only the refusal below said so, so `tf(t) => request.security(
         // syminfo.tickerid, t, high[1], lookahead = barmerge.lookahead_on)` was refused whatever its calls passed.
-        err.requestParams = [0, 1].flatMap((k) => ownParamsIn(argOf(positional[k]), scope))
+        err.requestParams = [0, 1].flatMap((k) => barsParamsIn(argOf(positional[k]), scope))
         throw err
       }
     }
@@ -12261,7 +12261,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const err = new RuntimeRefusal('runtime:request',
         (hostTarget === null ? unreadWhy(fnWhy) : null) || 'the timeframe of a request has to be fixed when the script is written — '
         + 'it decides which bars must be fetched before the run' + (fnWhy ? ` (${fnWhy})` : ''), at)
-      err.requestParams = [0, 1].flatMap((k) => ownParamsIn(argOf(positional[k]), scope))
+      err.requestParams = [0, 1].flatMap((k) => barsParamsIn(argOf(positional[k]), scope))
       throw err
     }
 
@@ -12442,7 +12442,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     // at each CALL, so the shared body names the parameters and a call site compiles its own copy
     // (`requestSpecialisation`). A call that cannot keeps this shared site, unread, and the supply's refusal of it.
     if (!hostTarget && !ownUnread && owner !== null) {
-      const ps = [positional[0], positional[1]].flatMap((x) => ownParamsIn(argOf(x), scope))
+      const ps = [positional[0], positional[1]].flatMap((x) => barsParamsIn(argOf(x), scope))
       if (ps.length) functions[owner].requestParams = [...new Set([...(functions[owner].requestParams || []), ...ps])]
     }
     const heldTys = handedTysOf(node, results, scope)
@@ -16884,7 +16884,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           const spec = needed ? requestSpecialisation(node, scope, needed) : null
           if (!needed || spec || owner === null) return spec
           // ⭐ the argument is the CALLER's own parameter (`outer(s) => chg(s)`): the caller's call site fixes it in turn
-          const mine = fnParamNamesByName.get(node.name).flatMap((p, i) => (needed.includes(p) ? ownParamsIn(argNode(node.args[i]), scope) : []))
+          const mine = fnParamNamesByName.get(node.name).flatMap((p, i) => (!needed.includes(p) ? [] : (requestValueParams.get(node.name) || new Set()).has(p) ? ownParamsIn(argNode(node.args[i]), scope) : barsParamsIn(argNode(node.args[i]), scope)))
           const asValue = requestValueParams.get(node.name)
           if (asValue) {
             noteRequestValueParams(functions[owner].name, fnParamNamesByName.get(node.name)
@@ -24860,6 +24860,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     walk(fnLines.list)
   }
+  /** …asked of a request's symbol and timeframe alone (`barsParamsIn`). ⚰️ Asked of its VALUE too, `e = high[len]` under a name made `len` a value of
+   *  the request, and a function handed a timeframe, a length and a colour was refused (`colourBesideARequest.test.js`) */
+  let behindNames = false
+  const barsParamsIn = (node, scope) => {
+    const was = behindNames
+    behindNames = true
+    try { return ownParamsIn(node, scope) } finally { behindNames = was }
+  }
   /** The parameters of the function being compiled that `node` reads, by name (through its once-bound locals). */
   const ownParamsIn = (node, scope, depth = 0, out = []) => {
     if (owner === null || !node || typeof node !== 'object' || depth > 24) return out
@@ -24872,7 +24880,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       const slot = slots[s]
       if (slot && slot.owner === owner && Number.isInteger(slot.index) && slot.index < functions[owner].params) out.push(slot.name)
-      else if (slot && slot.owner === owner && !atObjectDoor) paramsBehind(node.name, out)
+      else if (behindNames && slot && slot.owner === owner && !atObjectDoor) paramsBehind(node.name, out)
       return out
     }
     for (const [k, v] of Object.entries(node)) if (k !== 'tok' && v && typeof v === 'object') ownParamsIn(v, scope, depth + 1, out)

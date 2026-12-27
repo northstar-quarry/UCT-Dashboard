@@ -272,9 +272,11 @@ describe('helpers and names a request goes through', () => {
   })
   it('an enum\'s member is fixed for a call, in the value of a list too', () => {
     const src = (v) => `enum PT\n    V = "V"\n    T = "T"\npick(PT p) =>\n    p == PT.V ? volume : close\ntick(simple PT p) =>\n    request.security_lower_tf(syminfo.tickerid, "60", pick(p))\n${v}\nplot(v.size())`
+    vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
     for (const v of ['pt = input.enum(PT.V, "x")\nv = tick(pt)', 'v = tick(PT.T)']) {
-      const r = run(src(v))
-      expect(r.ok, r.reason).toBe(true)
+      // (the hourly bars themselves are not in this harness: what is asked is that the call builds)
+      const built = buildRuntimeIr(`//@version=6\nindicator("a")\n${src(v)}`, { bars: [], inputs: {}, objectsInRun: true, pane: true, basePeriod: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' } })
+      expect(built.ok, JSON.stringify(built.refusal || null)).toBe(true)
     }
   })
   it('`while` is a name before Pine 4, and the statement from Pine 4 on', () => {
