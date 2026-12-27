@@ -3877,6 +3877,12 @@ function inputKindTokens(tokens, version) {
     ? { ...t, value: given.get(t.value) } : t))
 }
 
+/** (2026-12-27, `hist-check-929`) `timeframe.change()` asks of the timeframe it stands on, `timeframe.change(timeframe.period)`: no bar of 694 differs, on
+ *  the chart or inside a weekly request */
+const changeOfItsOwn = (tokens) => (!tokens.some((t) => t.value === 'timeframe.change') ? tokens : tokens.flatMap((t, k) => (
+  k > 1 && t.kind === 'punct' && t.value === ')' && tokens[k - 1].kind === 'punct' && tokens[k - 1].value === '(' && tokens[k - 2].kind === 'ident'
+    && tokens[k - 2].value === 'timeframe.change' ? [{ ...t, kind: 'ident', value: 'timeframe.period' }, t] : [t])))
+
 export function lexPine(src) {
   const raw = String(src == null ? '' : src)
   // ⭐⭐ RISK-004 FIX (2026-09-06) — THE CANONICAL RAW↔NORMALIZED OFFSET
@@ -4148,7 +4154,7 @@ export function lexPine(src) {
   // either lane's parser.
   const typed = stripTypeArguments(tokens)
   const v1Declared = pineV1Declared(typed, version)
-  return { tokens: inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version), indents, version, v1Declared, lines, rawOffsetMap }
+  return { tokens: changeOfItsOwn(inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version)), indents, version, v1Declared, lines, rawOffsetMap }
 }
 
 // --------------------------------------------------------------------------- //
@@ -15759,6 +15765,9 @@ export class Resolver {
 
   constantBranchOf(node) {
     if (!node || node.type !== 'ternary') return null
+    // ⭐ (2026-12-27) `isContinuous and not na(syminfo.current_contract) ? … : …`: a side known to be false decides it, whatever the other is
+    const decided = this.settledSideOf(node.test)
+    if (decided !== null) return decided ? node.yes : node.no
     let test = null
     try {
       test = this.resolve(node.test)
@@ -15782,6 +15791,24 @@ export class Resolver {
     }
     if (!test || test.type !== 'num') return null
     return test.value ? node.yes : node.no
+  }
+
+  /** …whether one side of an `and` / `or` settles it: `a and false`, `a or true`; or null. ⛔ Asked only of a side made of `na(…)` of a
+   *  symbol fact TradingView leaves blank on every listing (`SYMBOL_ALIASES`): nothing else is read this way here. */
+  settledSideOf(node) {
+    if (!node || node.type !== 'binary' || (node.op !== 'and' && node.op !== 'or')) return null
+    const blank = (n) => {
+      const not = n && n.type === 'unary' && n.op === 'not'
+      const c = not ? n.arg : n
+      const x = c && c.type === 'call' && c.name === 'na' && c.args.length === 1 ? c.args[0] : null
+      const of = x && x.value !== undefined && x.type === undefined ? x.value : x
+      return !of || of.type !== 'name' || of.name !== 'na' || !(of.tok && of.tok.ofChart) ? null : !not
+    }
+    for (const side of [node.left, node.right]) {
+      const v = blank(side) ?? this.settledSideOf(side)
+      if (v !== null && v === (node.op === 'or')) return v
+    }
+    return null
   }
 
   /** ⭐ ENGINE 138 — the number an expression is before the first bar, or null: every part of it a number written into the

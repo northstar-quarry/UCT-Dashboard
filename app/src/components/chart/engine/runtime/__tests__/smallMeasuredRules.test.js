@@ -10,6 +10,12 @@
 //   927  before Pine 5, a setting's kind kept in a name (`string_ = input.string`, then `type=string_`)
 //   917  the first and the last bar of a session: every day is both, the oldest too
 //   923  a name starting with a dollar sign is no symbol: blank where the script says to ignore those
+//   928  on requested bars, a record that a function or a method of the script makes, its bar before, and the change of one of its fields
+//   929  `timeframe.change()` with nothing in its brackets asks of the timeframe it stands on
+//   932  on requested bars, a function called in one arm of a choice looks back over the bars that arm was taken: `?:`, `switch`, `if` as a value, `and`
+//   933  `ta.cci`, `ta.percentrank` over bars asked for under a name; a block of a function, chosen by a setting, that reads its own past
+//   934  a length a function keeps in a `var`, version 4: `correlation`, `variance`, `cci`, …, one of them the first bar's of a changing value
+//   935  the same with `ema`, `rma`, `rsi`, `atr`, `stoch`, `dev`
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,14 +42,32 @@ export function gradeCapture(cap, tf = 'D') {
 }
 
 describe('small rules, each beside TradingView', () => {
-  for (const n of [894, 895, 897, 917, 919, 920, 921, 922, 923, 924, 925, 926, 927]) {
+  for (const n of [894, 895, 897, 917, 919, 920, 921, 922, 923, 924, 925, 926, 927, 928, 929, 932, 933, 934, 935]) {
     it(`hist-check-${n}`, () => {
       const cap = read(n)
       // (a listing nobody has ever heard of is asked of the store when the script meets its chart: refused there, not here)
       if (n === 923) cap.source.text = cap.source.text.replace('g("NYSE:NOSUCHNAME")', 'float(na)')
-      const { bars, off } = gradeCapture(cap)
-      expect(bars).toBe(694)
+      // (SPY's bars are not handed to this run: its four columns are read as this symbol's, and left out)
+      if (n === 928) cap.source.text = cap.source.text.replaceAll('"AMEX:SPY"', 'syminfo.tickerid')
+      const got = gradeCapture(cap)
+      const off = got.off.filter(([title]) => n !== 928 || !['b1', 'b2', 'b3', 'd2'].includes(title))
+      expect(got.bars).toBe(694)
+      expect(off.length).toBeGreaterThan(0)
       expect(off).toEqual(off.map(([title]) => [title, 0]))
     })
   }
+  // (`syminfo.current_contract` is `na` on every stock, `hist-check-462`: that side alone settles the choice)
+  it.each([
+    ['a side known to be false settles an `and`', 'ends and not na(syminfo.current_contract) ? syminfo.current_contract : syminfo.tickerid', true],
+    ['…and one known to be true an `or`', 'ends or na(syminfo.current_contract) ? syminfo.tickerid : "NYSE:" + str.tostring(close)', true],
+    ['⛔ a true side of an `and` settles nothing', 'ends and na(syminfo.current_contract) ? syminfo.tickerid : "NYSE:F"', false],
+  ])('%s', (_, choice, served) => {
+    const cap = read(894)
+    cap.source.text = `//@version=6\nindicator("p")\nends = close > open\nstring who = ${choice}\nplot(request.security(who, "D", volume), "v")\n`
+    cap.study.plots = [{ title: 'v' }]
+    cap.plotValues.rows = cap.bars.rows.map((r) => [r[0], r[5]])
+    const run = () => gradeCapture(cap)
+    if (served) expect(run().off).toEqual([['v', 0]])
+    else expect(run).toThrow(/reads `F`/)
+  })
 })

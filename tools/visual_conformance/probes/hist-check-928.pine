@@ -1,0 +1,61 @@
+//@version=6
+indicator("Hist Check 928", overlay = false)
+type Bar
+    float o
+    float h
+    float l
+    float c
+type Reading
+    float value
+    float over
+method step(Bar b) =>
+    Bar p = b[1]
+    float q = na(p) ? na : p.c
+    na(q) ? b.h - b.l : math.max(b.h - b.l, math.abs(b.h - q))
+method smooth(Bar b) =>
+    Bar r = Bar.new(na, na, na, na)
+    Bar p = r[1]
+    float a = na(p) ? na : p.o
+    float e = na(p) ? na : p.c
+    float hc = math.avg(b.o, b.h, b.l, b.c)
+    float ho = na(a) ? math.avg(b.o, b.c) : math.avg(a, e)
+    r := Bar.new(ho, math.max(b.h, ho, hc), math.min(b.l, ho, hc), hc)
+    r
+method flow(Bar b, simple int len) =>
+    float up = ta.rma(math.max(ta.change(b.h), 0), len)
+    float dn = ta.rma(math.max(ta.change(b.l) * -1, 0), len)
+    float d = up + dn
+    float v = d < 1e-10 ? 0.0 : (up - dn) / d * 100
+    Reading.new(v, v > 25 ? v - 25 : na)
+method move(Bar b, simple int len) =>
+    float hi = ta.highest(b.h, len)
+    float t = b.c > b.o ? b.step() : hi - b.l
+    Reading.new(ta.sma(t, len), hi)
+on = input.bool(true, "On")
+work(bool sm) =>
+    Bar x = Bar.new(open, high, low, close)
+    Bar y = sm ? x.smooth() : x
+    Reading m = x.move(5)
+    Reading f = y.flow(5)
+    [m.value, f.value, f.over]
+one() =>
+    Bar x = Bar.new(open, high, low, close)
+    ta.change(x.h)
+three() =>
+    Bar x = Bar.new(open, high, low, close)
+    ta.change(x.h, 3)
+[a1, a2, a3] = request.security(syminfo.tickerid, "W", work(on))
+[b1, b2, b3] = request.security("AMEX:SPY", "D", work(false))
+[c1, c2, c3] = work(on)
+plot(a1, "a1")
+plot(a2, "a2")
+plot(a3, "a3")
+plot(b1, "b1")
+plot(b2, "b2")
+plot(b3, "b3")
+plot(c1, "c1")
+plot(c2, "c2")
+plot(c3, "c3")
+plot(request.security(syminfo.tickerid, "W", one()), "d1")
+plot(request.security("AMEX:SPY", "D", three()), "d2")
+plot(one(), "d3")

@@ -87,8 +87,8 @@
       "id": "SM10",
       "mutant": "a setting's kind kept in a name is not read",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "tokens: inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version)",
-      "to": "tokens: pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared)",
+      "from": "tokens: changeOfItsOwn(inputKindTokens(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), version))",
+      "to": "tokens: changeOfItsOwn(pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared))",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
       "expectRed": "hist-check-927"
     },
@@ -109,6 +109,168 @@
       "to": "if (name === 'session.isfirstbar' && days) return { type: 'series', name: 'sessionfirst' }",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
       "expectRed": "hist-check-917"
+    },
+    {
+      "id": "SM13",
+      "mutant": "on requested bars a choice holding a function of the script is worked out on every bar",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!arms.some((a) => !a.ir && callsOwnFunction(a))) return null",
+      "to": "    if (arms.length) return null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-932"
+    },
+    {
+      "id": "SM14",
+      "mutant": "a method called there is no function of the script",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(isUserFn(n.name) || methodDecls.has(String(n.name).split('.').pop()))",
+      "to": "(isUserFn(n.name))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-928"
+    },
+    {
+      "id": "SM15",
+      "mutant": "a block read as a value keeps its lines above itself there",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (inRequestValue && !!hoistSink && inSlice) {\n      const was = hoistSink",
+      "to": "    if (hoistSink === undefined) {\n      const was = hoistSink",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-932"
+    },
+    {
+      "id": "SM16",
+      "mutant": "the right side of `and` runs on every requested bar",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (written) return binary(BIN[node.op], read(written.asks), read(written.out))",
+      "to": "          if (written === undefined) return binary(BIN[node.op], read(written.asks), read(written.out))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-932"
+    },
+    {
+      "id": "SM17",
+      "mutant": "a record a function makes there is written out at each read",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    return ty && ty.kind === 'udt' ? ty : null\n  }\n  const lowerInlineCall",
+      "to": "    return ty === undefined ? ty : null\n  }\n  const lowerInlineCall",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-928"
+    },
+    {
+      "id": "SM18",
+      "mutant": "the change of a record's field looks for a name",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " || (fieldOf && fieldOf.kind === 'num')) {",
+      "to": " || (fieldOf === undefined)) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-928"
+    },
+    {
+      "id": "SM19",
+      "mutant": "`timeframe.change()` asks of nothing",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "[{ ...t, kind: 'ident', value: 'timeframe.period' }, t] : [t]",
+      "to": "[t] : [t]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-929"
+    },
+    {
+      "id": "SM20",
+      "mutant": "two members of one enum are one",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "(a === b) === (op === '==')",
+      "to": "op === '=='",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineBeforeBars.test.js",
+      "expectRed": "a member of an enum chosen"
+    },
+    {
+      "id": "SM21",
+      "mutant": "a script goes on past `runtime.error`",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "throw new Stop('stopped')",
+      "to": "return NA",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineBeforeBars.test.js",
+      "expectRed": "after an error"
+    },
+    {
+      "id": "SM22",
+      "mutant": "a list of values handed back is dropped",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "each && !goesOn(n) ? each[i] : NOT_KNOWN",
+      "to": "NOT_KNOWN",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineBeforeBars.test.js",
+      "expectRed": "two values handed back"
+    },
+    {
+      "id": "SM23",
+      "mutant": "a place outside a text is cut to it",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "(a >= 0 && a <= b && b <= s.length ? s.slice(a, b) : NOT_KNOWN)",
+      "to": "s.slice(a, b)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/pineBeforeBars.test.js",
+      "expectRed": "a place outside the text"
+    },
+    {
+      "id": "SM24",
+      "mutant": "the chart's own bars under a name are not a request there",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return callArgReadsRequest(x) || dependsOnTextInput(x, scope)",
+      "to": "return callArgReadsRequest(x)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-933"
+    },
+    {
+      "id": "SM25",
+      "mutant": "a steady block of a function keeps no lines of its own",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const steadyBlock = condDepth > 0 && loopDepth === 0 && r4Level() === 0 && !inRequestValue",
+      "to": "const steadyBlock = condDepth > 0 && loopDepth === 0 && owner === null && r4Level() === 0 && !inRequestValue",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-933"
+    },
+    {
+      "id": "SM27",
+      "mutant": "a kept length is not the parameter's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const kept = atObjectDoor ? undefined : keptDefs.get(s)",
+      "to": "const kept = undefined",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-935"
+    },
+    {
+      "id": "SM28",
+      "mutant": "a built-in this lane wrote out is looked up as version 5 spells it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": " || (version === 4 && table[name.replace(/^(ta|math)\\./, '')] === 'series int')",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-934"
+    },
+    {
+      "id": "SM29",
+      "mutant": "a price's change over a kept length has no line",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "srcNode.type === 'name' && chartSeriesName(srcNode.name, scope)) return changeWrittenOut",
+      "to": "srcNode.type === 'none') return changeWrittenOut",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-934"
+    },
+    {
+      "id": "SM30",
+      "mutant": "both sides must be known",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    if (decided !== null) return decided ? node.yes : node.no\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "a side known to be false"
+    },
+    {
+      "id": "SM31",
+      "mutant": "any known side settles",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (v !== null && v === (node.op === 'or')) return v",
+      "to": "if (v !== null) return v",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "a true side of an `and`"
     }
   ]
 }

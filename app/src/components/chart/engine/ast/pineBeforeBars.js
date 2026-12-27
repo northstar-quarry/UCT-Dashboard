@@ -22,6 +22,19 @@ const isI = (t, v) => !!t && t.kind === 'ident' && t.value === v
 const known = (v) => v !== NOT_KNOWN
 const num = (v) => (typeof v === 'boolean' ? Number(v) : v)
 class Stop { constructor(kind) { this.kind = kind } }
+/** a member of an enum (`Unit.days`): itself and nothing else */
+class Member { constructor(of, name) { this.of = of; this.name = name } }
+/** the values a bracket list hands back (`[q, unit]`) */
+class Several { constructor(values) { this.values = values } }
+/** Pine's own text functions, of texts and whole numbers in hand. ⛔ A place outside the text is not known, not cut to it. */
+const TEXTS = {
+  length: (s) => s.length, upper: (s) => s.toUpperCase(), lower: (s) => s.toLowerCase(), trim: (s) => s.trim(),
+  contains: (s, x) => s.includes(x), startswith: (s, x) => s.startsWith(x), endswith: (s, x) => s.endsWith(x),
+  substring: (s, a, b = s.length) => (a >= 0 && a <= b && b <= s.length ? s.slice(a, b) : NOT_KNOWN),
+  replace_all: (s, x, y) => (x === '' ? NOT_KNOWN : s.split(x).join(y)),
+  tonumber: (s) => (/^\d+(\.\d+)?$/.test(s) ? Number(s) : /^[A-Za-z]+$/.test(s) ? NA : NOT_KNOWN),
+}
+const TEXT_ARGS = { length: 's', upper: 's', lower: 's', trim: 's', contains: 'ss', startswith: 'ss', endswith: 'ss', substring: 'snn', replace_all: 'sss', tonumber: 's' }
 
 /** the first place outside brackets where `test` holds, or -1 */
 const topAt = (toks, test) => {
@@ -54,8 +67,15 @@ const givenBy = (h) => {
  * @param split a list of statements → the same with `a = 1, b = 2` as two
  * @param leaf  (node) → a number, a text or a yes/no fixed before the first bar, or undefined
  * @param sixth whole numbers divide as decimals (Pine v6)
+ * @param memberOf (name) → `[enum, field]` where the name is a member of one of the script's enums, or null
  */
-export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
+export function linesBeforeBars({ stmts, parse, split, leaf, sixth, memberOf = () => null }) {
+  const members = new Map()
+  const member = (name) => {
+    if (!name.includes('.')) return null
+    if (!members.has(name)) { const m = memberOf(name); members.set(name, m ? new Member(m[0], m[1]) : null) }
+    return members.get(name)
+  }
   const all = split(stmts || [])
   const defs = new Map()
   for (const st of all) {
@@ -179,7 +199,8 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
   }
   const both = (v, f) => { if (v && typeof v === 'object' && 'cut' in v) { const a = f(v.cut); return a === f(v.whole) ? a : NOT_KNOWN } return f(v) }
   const binary = (op, a, b) => {
-    if (!known(a) || !known(b)) return NOT_KNOWN
+    if (!known(a) || !known(b) || a instanceof Several || b instanceof Several) return NOT_KNOWN
+    if (a instanceof Member || b instanceof Member) return a.of === b.of && a.of !== undefined && (op === '==' || op === '!=') ? (a === b) === (op === '==') : NOT_KNOWN
     if (a === NA || b === NA) return ['+', '-', '*', '/', '%'].includes(op) ? NA : NOT_KNOWN
     if (typeof a === 'string' || typeof b === 'string') {
       if (typeof a !== typeof b) return NOT_KNOWN
@@ -241,7 +262,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         const t = truth(value(node.test, scope))
         return known(t) ? value(t ? node.yes : node.no, scope) : NOT_KNOWN
       }
-      case 'collection': return NOT_KNOWN
+      case 'collection': return Array.isArray(node.elements) && node.elements.length > 1 ? new Several(node.elements.map((n) => value(n, scope))) : NOT_KNOWN
       case 'name': {
         if (node.name === 'na') return NA
         if (node.name === 'true' || node.name === 'false') return node.name === 'true'
@@ -249,6 +270,8 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         if (node.name === 'barstate.isfirst' && settling) return settling.first
         const at = find(scope, node.name)
         if (at) return at.names.get(node.name)
+        const one = member(node.name)
+        if (one) return one
         const mine = node.name.includes('.') ? undefined : topValue(node.name)
         if (mine !== undefined) return mine
         const v = leaf(node)
@@ -277,6 +300,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       return v === undefined || v === null || (held !== null && typeof held !== 'string') ? NOT_KNOWN : v
     }
     const m = splitMethodName(name)
+    if (name === 'runtime.error') throw new Stop('stopped')   // (the script ends there: nothing after it is worked out)
     if (m && methods.has(m.method)) return NOT_KNOWN
     if (name === 'array.from') { const l = args.map((a) => value(a, scope)); return l.every(known) ? l : NOT_KNOWN }
     if (/^array\.new(_\w+)?$/.test(name)) {
@@ -289,8 +313,13 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       return listCall(on, m.method, args.map((a) => value(a, scope)))
     }
     const got = args.map((a) => value(a, scope))
-    if (got.some((v) => !known(v)) || (node.args || []).some((a) => a && a.name)) return NOT_KNOWN
+    if (got.some((v) => !known(v) || v instanceof Several) || (node.args || []).some((a) => a && a.name)) return NOT_KNOWN
     const fn = m && m.recv === 'math' ? m.method : m ? '' : name
+    if (m && m.recv === 'str' && Object.prototype.hasOwnProperty.call(TEXTS, m.method)) {
+      const takes = TEXT_ARGS[m.method]
+      const fits = got.length <= takes.length && got.length >= (m.method === 'substring' ? 2 : takes.length)
+      return fits && got.every((v, i) => (takes[i] === 's' ? typeof v === 'string' : Number.isInteger(v))) ? TEXTS[m.method](...got) : NOT_KNOWN
+    }
     if (name === 'na') return got[0] === NA
     if (name === 'nz') return got[0] === NA ? (got.length > 1 ? got[1] : 0) : got[0]
     if (name === 'str.tostring' || name === 'tostring') {
@@ -421,6 +450,13 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         }
       }
       if (!g) { last = of(h); continue }
+      if (g.several && g.op === '=') {
+        const v = of(g.rhs)
+        const each = v instanceof Several && v.values.length === g.names.length ? v.values : null
+        g.names.forEach((n, i) => scope.names.set(n, each && !goesOn(n) ? each[i] : NOT_KNOWN))
+        last = NOT_KNOWN
+        continue
+      }
       if (g.several || g.names[0].includes('.')) { of(g.rhs); g.names.forEach((n) => scope.names.set(n.split('.')[0], NOT_KNOWN)); last = NOT_KNOWN; continue }
       const n = g.names[0]
       let v = of(g.rhs, n)
