@@ -18,10 +18,12 @@ const currentLabel = (filter, value, customOpen) => {
 
 // A filter whose column no stock has a value for (the server measured it: `distribution.refused`) says so BEFORE it is
 // set, because any threshold on it finds nothing. One line of words, no numbers: the owner took the measured range off
-// this control. A live-only or extended-hours column is blank by design outside its hours, so it says when it fills.
+// this control. A table with no stocks at all is the page's to say, not every filter's. A live-only or extended-hours
+// column is blank by design outside its hours, so it says when it fills.
 const EMPTY = new Set(['no_data', 'column_absent'])
 const emptyNote = filter => {
-  if (!EMPTY.has(filter.distribution?.refused)) return null
+  const { refused, universe } = filter.distribution || {}
+  if (!EMPTY.has(refused) || !(universe > 0)) return null
   if (filter.premarket_only) return 'Fills before the open and after the close.'
   if (filter.live_only) return 'Fills during the session, from 9:45 ET.'
   return 'No stock has a value for this today.'

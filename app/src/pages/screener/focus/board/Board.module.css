@@ -84,7 +84,7 @@
 .cRs { flex: none; width: calc(28px * var(--scr-size, 1)); text-align: right; font-weight: 600; color: var(--scr-dim); font-variant-numeric: tabular-nums; }
 .rsTop { color: var(--scr-bright); font-weight: 700; }
 .cChg { flex: none; width: calc(54px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; font-size: calc(12.5px * var(--scr-size, 1)) !important; }
-.cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; color: var(--scr-text); }
+.cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; } /* in the row's own ink */
 .cols .cRs, .cols .cChg, .cols .cPrice { font-weight: 600; color: var(--scr-faint); font-size: calc(11.5px * var(--scr-size, 1)) !important; }
 .softTag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: calc(10.5px * var(--scr-size, 1)); font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
 /* A narrower list says its setups in fewer words (shortWords.js) before it cuts one. */

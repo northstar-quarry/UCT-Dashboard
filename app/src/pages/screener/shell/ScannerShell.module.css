@@ -576,8 +576,9 @@
 .railSheet[data-skin='signature'] .railPip { background: var(--scr-soft-hi); color: var(--scr-bright); border-radius: 5px; padding: 2px 6px; font-size: 11px; }
 .railSheet[data-skin='signature'] .railFilterActive { background: var(--scr-card); box-shadow: inset 2px 0 0 var(--scr-rest); border-radius: 6px; }
 .railSheet[data-skin='signature'] .filterRow { padding: 6px 10px; gap: 5px; }
-.railSheet[data-skin='signature'] .filterLabel { color: var(--scr-rest); font-size: 11.5px; font-weight: 600; text-transform: none; letter-spacing: 0; }
-.railSheet[data-skin='signature'] .filterNote { color: var(--scr-rest); font-size: 12px; }
+.railSheet[data-skin='signature'] .filterLabel, .railSheet[data-skin='signature'] .filterNote { color: var(--scr-rest); }
+.railSheet[data-skin='signature'] .filterLabel { font-size: 11.5px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.railSheet[data-skin='signature'] .filterNote { font-size: 12px; }
 .railSheet[data-skin='signature'] .presetGroup { padding: 8px 10px; gap: 7px; }
 .railSheet[data-skin='signature'] .presetRow { gap: 4px; }
 .railSheet[data-skin='signature'] .presetBtn { background: var(--scr-soft); border: 0; border-radius: 7px; color: var(--scr-text); font-size: 12px; font-weight: 600; min-height: 30px; padding: 0 11px; }
