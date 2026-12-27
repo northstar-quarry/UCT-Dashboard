@@ -8053,7 +8053,9 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     if macro:
         out["data_reads_macro"] = macro
     # ⭐⭐ (2026-11-30) and the FRED series by id, every turn (derived: `fred_data_reads`), whatever the words
-    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads() if code in r["charts"]]
+    from api.services.econ.fred import BY_WORDS
+    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads()
+            if code in r["charts"] and r["ticker"].split(":", 1)[1] not in BY_WORDS]
     if fred:
         out["data_reads_fred"] = fred
     # ⭐ fundamentals depth (2026-11-30): a measure the member names (CANSLIM C / A, EPS acceleration, margin
