@@ -1,5 +1,5 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { factWords } from './rowFact'
+import { NO_FACT, factWords } from './rowFact'
 import { setupLine } from './setupLine'
 import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
@@ -238,7 +238,7 @@ const ResultList = forwardRef(function ResultList(
             // A screen for one pattern says that pattern in the Structure column too; the row's own first one follows in the tip.
             const own = table && structures.matched?.length ? setupLine({ ...r, price }, structures) : null
             const lead = table ? null : leadOf(r)
-            const near = !d && !table && structures.fact ? factWords(structures.fact, { ...r, price }) : null
+            const near = !d && !table && structures.fact ? factWords(structures.fact, { ...r, price }, undefined, structures) ?? NO_FACT : null
             const Row = table ? table.Row : BoardRow
             const gh = labels && (i === 0 || labels[i] !== labels[i - 1])
               ? <div key={`g-${i}`} className={boardStyles.groupHead} role="presentation">{labels[i]}<span className={boardStyles.groupN}>{groupCounts[labels[i]]}</span></div> : null

@@ -193,3 +193,14 @@ def test_every_live_volume_starter_says_live_during_the_session(monkeypatch):
             hits += 1
             assert "live during the session" in s["description"], s["id"]
     assert hits >= 5, "the live starters went missing: this check is vacuous"
+
+
+def test_a_pattern_screen_says_what_its_pattern_asks_for(monkeypatch):
+    # The numbers are the pattern's own. Buyable Gap-Up tests no volume (its source gives two different multiples), so
+    # its line may not promise any.
+    from api.services.screener import base_catalog as cat
+    said = {s["id"]: s["description"] for s in _all(monkeypatch)}
+    assert f"{cat.BREAKOUT_VOL_MULT:g}x weekly volume" in said["starter_stage2_breakout"]
+    assert "above 50 and 200 day" in said["starter_base_pocket_pivot"]
+    gap = said["starter_setup_buyable_gap_up"]
+    assert "volume" not in gap and "after doubling" in gap and f"last {cat.BGU_MAX_AGE_BARS} sessions" in gap
