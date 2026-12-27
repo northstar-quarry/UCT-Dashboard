@@ -241,3 +241,82 @@ describe('AMZN 2026-12-26 regressions', () => {
     expect(below.strike).toBeCloseTo(259.10, 2)
   })
 })
+
+
+// ── The TSLA 2026-12-27 reading: a range that is NOT tradeable as one ─────
+// Spot 392.15 with walls at 390/400 and the danger line at 398.67 BETWEEN
+// them. Total GEX is +$339.5M, yet spot sits BELOW the flip, so the safety
+// net is off and dealers amplify. Widening the range test to `sp*0.05` was
+// tuned on AMZN, where spot was ABOVE the flip; on TSLA alone it turned a
+// short-gamma name into "sell weekly premium — iron condor".
+const tsla = () => ({
+  spot: 392.15,
+  totalGex: 3.395e8,
+  zeroGamma: 398.67,
+  levels: {
+    call_wall:  { strike: 400, gex: 1.729e8, label: 'Ceiling',     role: 'resistance' },
+    put_wall:   { strike: 390, gex: -7.39e7, label: 'Floor',       role: 'support' },
+    zero_gamma: { strike: 398.67, label: 'Danger Line',            role: 'danger' },
+  },
+  strikes: [
+    { strike: 380, gex: -1.44e7 }, { strike: 385, gex: -6.0e6 },
+    { strike: 388, gex: -3.3e6 },  { strike: 390, gex: -1.71e7 },
+    { strike: 392.5, gex: 2e6 },   { strike: 395, gex: 4.34e7 },
+    { strike: 397.5, gex: 2.0e7 }, { strike: 400, gex: 1.102e8 },
+    { strike: 405, gex: 2.46e7 },  { strike: 410, gex: 3.1e7 },
+    { strike: 420, gex: 3.99e7 },  { strike: 450, gex: 3.58e7 },
+  ],
+})
+
+// Mirrors the page's branch test so the rule is checked without rendering.
+const classify = (d, cw, pw) => {
+  const sp = d.spot
+  const lo = Math.min(cw, pw), hi = Math.max(cw, pw)
+  const spotBetweenWalls = cw === pw || (sp >= lo && sp <= hi)
+  const wallSpread = Math.abs(cw - pw)
+  const isPositive = d.totalGex > 0 && (!d.zeroGamma || sp >= d.zeroGamma)
+  const pinSetup = cw === pw || (spotBetweenWalls && wallsAdjacent(d, cw, pw))
+  const squeezeSetup = !pinSetup && spotBetweenWalls
+                       && wallSpread <= sp * 0.05 && isPositive
+  return { isPositive, pinSetup, squeezeSetup }
+}
+
+describe('TSLA 2026-12-27: a range needs the safety net on', () => {
+  it('positive total GEX is NOT enough — spot below the flip means no safety net', () => {
+    const d = tsla()
+    expect(d.totalGex).toBeGreaterThan(0)
+    expect(d.spot).toBeLessThan(d.zeroGamma)
+    expect(classify(d, 400, 390).isPositive).toBe(false)
+  })
+
+  it('a short-gamma name does NOT become a range, however close the walls', () => {
+    const d = tsla()
+    const c = classify(d, 400, 390)
+    expect(c.pinSetup).toBe(false)
+    expect(Math.abs(400 - 390) <= d.spot * 0.05).toBe(true)   // width alone would qualify
+    expect(c.squeezeSetup).toBe(false)                        // the safety net vetoes it
+  })
+
+  it('the danger line sits INSIDE the walls, which is why the box does not hold', () => {
+    const strip = buildLevelStrip(tsla())
+    const flip = strip.find((l) => l.key === 'zero_gamma')
+    expect(flip.strike).toBeGreaterThan(390)
+    expect(flip.strike).toBeLessThan(400)
+  })
+
+  it('the nearest level above spot is the $395 build, not the $400 ceiling', () => {
+    // The page reports ~$101.7M between spot and the ceiling. Clear air must
+    // not be claimed just because the ceiling is 2% off.
+    const above = nextLevelAbove(buildLevelStrip(tsla()), 392.15)
+    expect(above.strike).toBe(395)
+    expect((above.strike - 392.15) / 392.15).toBeLessThan(0.015)
+  })
+
+  it('AMZN still routes to the range branch: same width, safety net ON', () => {
+    const d = { ...amzn(), totalGex: 7.125e8, zeroGamma: 259.10 }
+    const c = classify(d, 275, 270)
+    expect(c.isPositive).toBe(true)        // spot 273.90 is ABOVE the flip
+    expect(c.pinSetup).toBe(false)
+    expect(c.squeezeSetup).toBe(true)
+  })
+})

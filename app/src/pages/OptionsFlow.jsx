@@ -4915,9 +4915,25 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   // level only when they are the same strike or adjacent ones.
                   const _adjacent = wallsAdjacent(gexData, cwStrike, pwStrike);
                   const pinSetup = (cwStrike === pwStrike) || (spotBetweenWalls && _adjacent);
-                  // Spot between two DISTINCT walls is a range, however wide, up to
-                  // the point where calling it a range stops meaning anything.
-                  const squeezeSetup = !pinSetup && spotBetweenWalls && wallSpread <= sp * 0.05;
+                  // Hoisted above the branch test: a range is only a range when the
+                  // safety net is on, so the test needs this. Positive GEX AND above
+                  // the danger line — both, because one without the other is not a
+                  // dampening regime.
+                  const isPositive = tg > 0 && (!zg || sp >= zg);
+                  // ⛔ A RANGE NEEDS THE SAFETY NET ON (2026-12-27, caught on TSLA).
+                  // Widening this from `sp*0.01` to `sp*0.05` was tuned on AMZN,
+                  // where spot sat ABOVE the flip. TSLA sits BELOW it: spot 392.15,
+                  // walls 390/400, danger line 398.67, total GEX +$339.5M but
+                  // `isPositive` false. On `sp*0.05` alone TSLA became a squeeze and
+                  // the branch offered "sell weekly premium — iron condor" on the
+                  // same screen that reads "Below danger line — drops accelerate".
+                  // Below the flip dealers AMPLIFY, so two walls do not pin price
+                  // between them and the range is not tradeable as a range. It also
+                  // cost the correct "Path up is blocked" bullet, which this branch
+                  // gates off. Let a short-gamma name fall through to directional,
+                  // which already says "no safety net, size down, wider stops".
+                  const squeezeSetup = !pinSetup && spotBetweenWalls
+                                       && wallSpread <= sp * 0.05 && isPositive;
 
                   const cwRatio = pwGex > 0 ? (cwGex / pwGex).toFixed(1) : "∞";
                   const cwDominant = cwGex > pwGex * 1.5;
@@ -4925,7 +4941,6 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   const cwPct = Math.round(cwGex / (cwGex + pwGex) * 100);
                   const pwPct = 100 - cwPct;
 
-                  const isPositive = tg > 0 && (!zg || sp >= zg); // positive GEX AND above danger line
                   // Prefer the backend's gated flag — only true when spot is
                   // below the flip AND within the near threshold (stops the
                   // "below danger" warning firing any time zg sits above spot).
@@ -5192,7 +5207,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     const pinAboveSpot = pinStrike > sp;
                     const pinBelowSpot = pinStrike < sp;
                     if (isIntraday) {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — sell premium here (iron fly). Profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." });
+                      trades.push(isPositive
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — sell premium here (iron fly). Profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell premium against it." });
                       if (pinAboveSpot) {
                         trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Buy dips near $"+sp.toFixed(0)+" — support at $"+pinStrike+" catches pullbacks. Target $"+pinStrike+"." });
                       }
@@ -5206,7 +5223,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above the pin — if price breaks above $"+fadeHi+", it can run fast. Join the breakout, don't fade it." });
                       if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below — if $"+fadeLo+" breaks, price can slice through quickly. Protect downside." });
                     } else {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — sell weekly premium around it. Iron fly or short straddle with defined risk." });
+                      trades.push(isPositive
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — sell weekly premium around it. Iron fly or short straddle with defined risk." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell weekly premium against it." });
                       if (pinAboveSpot) {
                         trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Price below the $"+pinStrike+" pin — support catches pullbacks. Buy dips this week targeting $"+pinStrike+". "+fmtGex(cwGex+pwGex)+" wants price there." });
                       }
