@@ -10,7 +10,9 @@ import csv
 import datetime as dt
 import gzip
 import json
+import math
 import os
+from statistics import NormalDist
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -276,15 +278,32 @@ def sized(lg, *, last_wide=None):
     return days
 
 
-def test_a_stock_quoted_wide_apart_that_day_keeps_its_rank_and_is_on_neither_list(seeded):
-    """The day's own quotes decide, not the ones before it (all 0.45 here), and exactly 30% is still listed."""
+def test_a_stock_quoted_wide_apart_that_day_keeps_its_rank_and_is_on_neither_list(seeded, monkeypatch):
+    """The day's own quotes decide, not the ones before it (all 0.45 here), and exactly the limit is still listed."""
+    monkeypatch.setattr(ivr, "LIST_WIDTH_MAX", ivr.quoted_width(0.54, 40.0, 40.0, 30, 0.3))
     sized(seeded, last_wide={"WDQX": 0.31, "LGQX": 0.30, "XXQX": ""})
     rank_map = {}
     out = ivr.build(now=NOW, map_out=rank_map)
     assert {r["symbol"] for r in out["high"]} == {r["symbol"] for r in out["low"]} == {"SMQX", "MDQX", "LGQX"}
     assert (out["counts"]["ranked"], out["counts"]["loose"], out["listed"]) == (5, 2, 3)      # no width given is not a tight quote
     assert set(rank_map["symbols"]) == {"SMQX", "MDQX", "LGQX", "WDQX", "XXQX"}                # the Screener's column keeps every rank
-    assert "30% wide" in out["list_rule"]
+    assert "within 15% either way" in out["list_rule"]
+
+
+def test_the_width_that_counts_is_the_volatilitys_not_the_prices():
+    """A strike away from the money is mostly intrinsic value: the same money of spread is a far wider volatility there."""
+    assert ivr.quoted_width(0.5, 100, 100, 30, 0.2) == pytest.approx(0.2, rel=0.01)                    # at the money: the spread itself
+    kie = ivr.quoted_width(0.2595, 62.0, 57.0, 22, 0.2775)                                           # KIE's reading of 2026-12-24
+    assert kie == pytest.approx(1.17, abs=0.02)
+
+    def pair(iv):                                                                                     # the two prices, worked out here on their own
+        s = iv * math.sqrt(22 / 365)
+        d1 = math.log(62 / 57) / s + s / 2
+        n = NormalDist().cdf
+        return 2 * (62 * n(d1) - 57 * n(d1 - s)) - 5
+    money = 0.2775 * pair(0.2595)
+    assert money / ((pair(0.2605) - pair(0.2585)) / 0.002) / 0.2595 == pytest.approx(kie, rel=0.01)   # = the spread over the slope
+    assert [ivr.quoted_width(*a) for a in ((None, 1, 1, 1, 0.1), (0.5, 0, 1, 1, 0.1), (0.5, 100, 100, 30, None), (0.2, 100, 1, 1, 0.1))] == [None] * 4
 
 
 def test_each_smallest_open_interest_has_both_ends_of_its_own(seeded, monkeypatch):

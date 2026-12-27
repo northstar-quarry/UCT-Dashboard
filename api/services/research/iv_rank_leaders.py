@@ -45,9 +45,10 @@ THE FULL MAP (2026-11-23, the Screener's `iv_rank` / `iv_percentile` columns)
 
 WHAT THE TWO LISTS LEAVE OUT (2026-12-26). A list of extremes picks its own mistakes: over the log's first 50
   sessions 27% of the 20 highest ranks of a day were one-day blips, up over 12% and gone again at the next reading,
-  because the day's quotes were wide. Of stocks quoted no more than 30% wide (`LIST_SPREAD_MAX`, the readings file's own
-  `atm_spread`) it was 10%, and 7% with 25,000 or more contracts open. So a stock whose newest reading came from wider
-  quotes keeps its rank (the map, the header, IVH) and is left off both lists, counted in `counts.loose`; and each of
+  because the day's quotes were wide. What counts is how much they leave the VOLATILITY open (`quoted_width`), not the
+  price: a strike away from the money is mostly intrinsic value, so a quote that leaves the volatility 117% open there can
+  look 28% wide (KIE, 2026-12-24). Of stocks no more than 30% open (`LIST_WIDTH_MAX`) 5% were blips; by the price's own
+  width it was 10%. So a stock whose newest reading came from wider quotes keeps its rank (the map, the header, IVH) and is left off both lists, counted in `counts.loose`; and each of
   `OI_FLOORS` has its own two lists, so a caller that wants the stocks people trade gets 100 of them, not what is left
   of 100 others. The same rule for the high and the low end.
 
@@ -68,6 +69,7 @@ import csv
 import gzip
 import json
 import logging
+import math
 import os
 import tempfile
 import threading
@@ -83,8 +85,8 @@ _log = logging.getLogger(__name__)
 
 SOURCE = iv_history.SOURCE
 MAX_PER_SIDE = 100
-#: The widest quotes a listed stock's newest reading may stand on: the call's and the put's spread together, over their price.
-LIST_SPREAD_MAX = 0.30
+#: How far open a listed stock's newest reading may be, from the bid's volatility to the ask's, over the volatility itself.
+LIST_WIDTH_MAX = 0.30
 #: The smallest open interest a caller may ask for. The option screener's unusual volume offers the same sizes.
 OI_FLOORS = (1000, 5000, 10000, 25000)
 RUN_AT_ET = (20, 45)                 # daily, New York time (scan_period's quiet span starts 20:15 on a weekday)
@@ -113,8 +115,8 @@ RANK_METHOD = ("IV rank = where the latest session's ATM IV sits between its low
                "earlier sessions whose ATM IV was below it. " + iv_history.METHOD)
 HIGH_ORDER = "Highest IV rank first; a tie goes to the higher IV percentile, then to more open interest."
 LOW_ORDER = "Lowest IV rank first; a tie goes to the lower IV percentile, then to more open interest."
-LIST_RULE = (f"Only stocks whose options were quoted no more than {LIST_SPREAD_MAX:.0%} wide at the latest close are listed: "
-             "wider quotes make highs and lows that are gone the next day.")
+LIST_RULE = (f"Only stocks whose quotes at the latest close settle their implied volatility to within {LIST_WIDTH_MAX / 2:.0%} "
+             "either way are listed: wider quotes make highs and lows that are gone the next day.")
 
 
 def now_et() -> datetime:
@@ -203,9 +205,23 @@ def _int(v) -> Optional[int]:
     return int(n) if n is not None and n == n else None
 
 
+def quoted_width(iv, price, strike, dte, spread) -> Optional[float]:
+    """How far open the quotes of a reading's call and put leave its volatility, as a share of it: their two spreads
+    (`spread`, a share of the two prices) in money, over what the two prices gain from one more time the volatility.
+    At the money that is `spread` itself. None when a part is missing."""
+    if not all(isinstance(v, (int, float)) and v > 0 for v in (iv, price, strike, dte)) or spread is None:
+        return None
+    s = iv * math.sqrt(dte / 365)
+    d1 = math.log(price / strike) / s + s / 2
+    cdf = lambda x: 0.5 * (1 + math.erf(x / math.sqrt(2)))                                           # noqa: E731
+    pair = 2 * (price * cdf(d1) - strike * cdf(d1 - s)) - (price - strike)
+    gain = 2 * price * math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi) * s
+    return spread * pair / gain if gain > 0 else None
+
+
 def _read_day(path: str):
     """`(rule, rows)` of one summary file, rows streamed as `(symbol, atm_iv, implausible, atm_dte,
-    open_interest, atm_spread)`: `atm_iv` and `implausible` are `iv_history.atm_iv`'s (a placeholder is None and True).
+    open_interest, width)`: `width` is `quoted_width`'s; `atm_iv` and `implausible` are `iv_history.atm_iv`'s (a placeholder is None and True).
     `rows` is None for a file that is not the current rule or has no ATM IV column."""
     fh = gzip.open(path, "rt", newline="", encoding="utf-8")
     reader = csv.reader(fh)
@@ -216,7 +232,8 @@ def _read_day(path: str):
     if rule != iv_history.CURRENT_RULE or iu is None or iiv is None:
         fh.close()
         return rule, None
-    idte, icoi, ipoi, iwide = col.get("atm_dte"), col.get("call_oi"), col.get("put_oi"), col.get("atm_spread")
+    idte, icoi, ipoi = col.get("atm_dte"), col.get("call_oi"), col.get("put_oi")
+    ipair = [col.get(k) for k in ("underlying_price", "atm_strike", "atm_dte", "atm_spread")]
 
     def cell(r: list, k: Optional[int]):
         return r[k] if k is not None and k < len(r) else None
@@ -230,7 +247,7 @@ def _read_day(path: str):
                 coi, poi = _int(cell(r, icoi)), _int(cell(r, ipoi))
                 oi = None if coi is None and poi is None else (coi or 0) + (poi or 0)
                 iv, implausible = iv_history.atm_iv(cell(r, iiv))
-                yield sym, iv, implausible, _int(cell(r, idte)), oi, iv_history._num(cell(r, iwide))
+                yield sym, iv, implausible, _int(cell(r, idte)), oi, quoted_width(iv, *(iv_history._num(cell(r, k)) for k in ipair))
         finally:
             fh.close()
     return rule, rows()
@@ -247,7 +264,7 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
             "low_order": LOW_ORDER, "rank_min_sessions": iv_history.RANK_MIN_SESSIONS,
             "rank_window": iv_history.RANK_WINDOW, "max_per_side": MAX_PER_SIDE, "built_at": _now_iso(),
             "data_basis": "end-of-day snapshot", "iv_floor": iv_history.IV_FLOOR, "iv_watch": iv_history.IV_WATCH,
-            "list_rule": LIST_RULE, "list_spread_max": LIST_SPREAD_MAX, "by_floor": {}}
+            "list_rule": LIST_RULE, "list_width_max": LIST_WIDTH_MAX, "by_floor": {}}
     sessions = sorted(manifests)
     if not sessions:
         _rank_map(map_out, None, base["built_at"], [], {})
@@ -321,7 +338,7 @@ def build(*, store=None, now: Optional[datetime] = None, map_out: Optional[dict]
                        "iv_percentile": r["iv_percentile"], "rank_word": rank_label(r["iv_rank"]),
                        "low": r["low"], "high": r["high"], "sessions": r["window_sessions"],
                        "atm_dte": dte, "open_interest": oi})
-        if wide is not None and wide <= LIST_SPREAD_MAX:
+        if wide is not None and wide <= LIST_WIDTH_MAX:
             listable.append(ranked[-1])
     counts = _counts(ranked=len(ranked), loose=len(ranked) - len(listable), below_min=below, flat=flat, not_in_latest=stale,
                      latest_rows=latest_rows, latest_no_atm_iv=latest_no_iv, symbols_logged=len(series),
