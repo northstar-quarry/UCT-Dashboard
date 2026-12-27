@@ -12303,6 +12303,13 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const counted = node.args.some((x) => x && x.name === 'calc_bars_count')   // (changes nothing: `hist-check-572` A5, A6)
     // (written out as off, which is what it is without it)
     const gapsOff = gapped && (!!targetReader && targetReader.requestGapsOf(argOf(gapsAt)) === 'off')
+    // (2026-12-27: the shortest bar held is a minute's, and that is what a member is told. ⚰️ A function asked of fifteen seconds was refused for the first
+    // line of its own that did not fit, `timeframe.change`)
+    const shorter = list || atObjectDoor || deadArms > 0 || !targetReader || !lowerTfServingEnabled() || tfReachesSlot(positional[1], scope) ? null
+      : (() => { try { return targetReader.timeframeLiteralOf(argOf(positional[1]), 0, targetReader.requestTimeframeReach()) } catch { return null } })()
+    if (typeof shorter === 'string' && /^\d{0,4}[ST]$/.test(shorter.trim().toUpperCase())) {
+      throw new RuntimeRefusal(LOWER_TF_REFUSAL.NOT_SERVED, `\`${shorter.trim()}\` asks for bars shorter than a minute, and UCT holds none: a minute is the shortest there is here`, at)
+    }
     const below = (() => {
       if (list || atObjectDoor || !targetReader || !lowerTfServingEnabled()) return null
       // (`gaps_on` changes nothing here: every chart bar holds a new intraday one, `hist-check-567` A12. The host's reader has no answer

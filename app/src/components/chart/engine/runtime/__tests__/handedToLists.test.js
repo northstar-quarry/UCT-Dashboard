@@ -43,6 +43,15 @@ describe('handed on into a list of hours', () => {
   })
 })
 
+it('⛔ bars shorter than a minute are named as what is missing, whatever is asked of them', () => {
+  for (const v of ['close', 'f()']) {
+    const p = paste(`//@version=6\nindicator("t")\nf() =>\n    var float s = 0.0\n    if timeframe.change(timeframe.main_period)\n        s := 0.0\n    s += volume\n    s\nplot(request.security(syminfo.tickerid, "15S", ${v}))\n`,
+      { bars, lowerTf, symbol: { ticker: 'RDDT', exchange: 'NYSE', tickerid: 'NYSE:RDDT', securityType: 'Stock' }, exchangeOf: () => 'NYSE' })
+    expect(p.ok).toBe(false)
+    expect(String((p.declined && p.declined.why) || p.reason)).toMatch(/shorter than a minute/)
+  }
+})
+
 describe('an arm of a `switch` that ends a function', () => {
   it('gives a name a value and reads it on the same line', () => {
     const of = (arm) => run(`k = input.string("DEMA")\nf(string t, float s, int n) =>\n    switch t\n        "EMA" => ta.ema(s, n)\n        ${arm}\n        => s\nplot(f(k, close, 9))`)
