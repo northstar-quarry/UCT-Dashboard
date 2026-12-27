@@ -56,7 +56,8 @@
  * with itself forever.
  */
 import { describe, it, expect } from 'vitest'
-import { CHORDS } from './chords.js'
+import { CHORDS, matchesChord } from './chords.js'
+import { chordMatches, shortcutById } from './shortcutRegistry'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -291,5 +292,46 @@ describe('S2 CP1 — platform-alias variants reach no NEW surface', () => {
     // table cannot be loose by construction - `forbids` is enforced in one place - so a
     // migration can only ever SHRINK the loose set, never hide it.
     expect(claimsOf(chord).length + tableReadersOf(chord).length).toBeGreaterThanOrEqual(5)
+  })
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Release 2 of Help (2026-12-23, spec B7c): Ctrl/Cmd+Shift+U opens "Report a problem"
+// (shortcutRegistry.js `help.report`). It must be one chord, and nobody else's.
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('help.report (Ctrl/Cmd+Shift+U) is declared and collides with nothing', () => {
+  const HELP = shortcutById('help.report')
+  const press = (mods) => ({ type: 'keydown', key: 'U', code: 'KeyU', repeat: false, ...mods })
+
+  it('is declared: the platform accelerator, Shift and the physical U key', () => {
+    expect(HELP, 'help.report is not declared in shortcutRegistry.js').toBeTruthy()
+    expect(HELP.chord).toEqual({ code: 'KeyU', mod: 'platform', shift: true })
+    expect(chordMatches(HELP.chord, press({ ctrlKey: true, shiftKey: true }), { isMac: false })).toBe(true)
+    expect(chordMatches(HELP.chord, press({ metaKey: true, shiftKey: true }), { isMac: true })).toBe(true)
+  })
+
+  it('is ONE chord under modifier order and the platform alias, and no row of the chord table is that chord', () => {
+    const mine = new Set([
+      normalizeChord('U', ['ctrl', 'shift']), normalizeChord('u', ['shift', 'ctrl']),
+      normalizeChord('U', ['meta', 'shift']), normalizeChord('U', ['shift', 'cmd']),
+    ])
+    expect(mine.size).toBe(1)
+    const [chord] = [...mine]
+    expect(CHORDS.length).toBeGreaterThanOrEqual(1)                       // NON-VACUITY
+    for (const c of CHORDS) {
+      expect(normalizeChord(c.key, c.requires), `${c.id} is the same chord as help.report`).not.toBe(chord)
+      // and the table's own matcher does not answer the event help.report answers
+      for (const mods of [{ ctrlKey: true, shiftKey: true }, { metaKey: true, shiftKey: true }]) {
+        expect(matchesChord(press(mods), c), `${c.id} answers Ctrl/Cmd+Shift+U`).toBe(false)
+      }
+    }
+  })
+
+  it('no surface spells an inline Shift+U guard (one without modifier exclusions would fire on the chord too)', () => {
+    const inline = [...claimsOf({ key: 'U' }), ...claimsOf({ key: 'u' })].map((c) => c.file)
+    expect(inline).toEqual([])
+    // CONTROL: the same walk does see the inline or table-read guards of a chord that exists
+    expect(claimsOf(CHORDS[0]).length + tableReadersOf(CHORDS[0]).length).toBeGreaterThanOrEqual(5)
   })
 })

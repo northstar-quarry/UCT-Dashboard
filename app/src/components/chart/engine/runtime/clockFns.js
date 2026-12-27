@@ -32,6 +32,7 @@
 // the EARLIER instant.
 import { tradingViewCloseMinute, SESSION_OPEN_MINUTE } from '../../../../lib/marketClock/tradingViewSession.js'
 
+import { longPeriodBucket } from '../requestPeriods.js'
 import { covers, isHalfDay, isTradingDay } from '../../../../lib/marketClock/sessionCalendar.js'
 
 /** A zone, canonicalised: `'exchange'`, or `'fixed:<minutes east of UTC>'`, or
@@ -264,6 +265,46 @@ export function sessionInstantFrom(t, before, step, closing) {
   return timestampMs('exchange', ...parts(at), 0, closing ? closeOf(at) : SESSION_OPEN_MINUTE, 0)
 }
 
+/** ⭐⭐ ENGINE 153 — THE PERIODS EITHER SIDE OF A BAR'S (`hist-check-582`, NYSE:RDDT 1D, every one of 694 bars): `time("M", timeframe_bars_back = -1)`
+ *  is 09:30 of the first session of the calendar month after the bar's, `1` of the one before it (from the listing's first bar on), and
+ *  `time_close` the close of that period's last session (13:00 on a half day). `step` counts back, as the argument does.
+ *  ⛔ A fortnight is left out: from 23 December 2024 TradingView's next is 6 January, not the 30 December our count of a year's weeks says (A33). */
+export const PERIODS_BACK = Object.freeze(['W', 'M', '3M', '6M', '12M'])
+/** ⭐⭐ ENGINE 157 — any number of days, weeks or months, for the period a daily bar is in (`hist-check-686`: `time` and `time_close` of eighteen of them):
+ *  the code this file counts by, or null. */
+export const periodCodeOf = (raw) => {
+  const m = /^(\d{0,3})([DWM])$/.exec(String(raw).trim().toUpperCase())
+  const n = m && (m[1] === '' ? 1 : Number(m[1]))
+  return !m || !(n >= 1) || n > (m[2] === 'D' ? 365 : m[2] === 'W' ? 52 : 60) ? null : n === 1 ? m[2] : `${n}${m[2]}`
+}
+const _periodsBack = new Map()
+export function periodInstantFrom(t, code, step, closing) {
+  if (Number.isNaN(t)) return NaN
+  const DAY = 86400000
+  const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, t, 'exchange'))
+  const iso = (at) => new Date(at).toISOString().slice(0, 10)
+  const closeOf = (at) => tradingViewCloseMinute(Number(iso(at).replace(/-/g, '')))
+  const bucket = (at) => (code === 'M' ? iso(at).slice(0, 7)
+    : code === 'W' ? String(Math.floor((at / DAY + 3) / 7)) : longPeriodBucket(iso(at), code))
+  let at = Date.UTC(y, m - 1, d)
+  if (closeOf(at) === null) throw new Error(`${iso(at)} is no session of the exchange's calendar, and TradingView was not asked which period a bar there counts from`)
+  const key = `${code}|${bucket(at)}|${step}|${closing ? 1 : 0}`
+  if (_periodsBack.has(key)) return _periodsBack.get(key)
+  const by = step > 0 ? -DAY : DAY
+  for (let left = Math.abs(step); left > 0; left -= 1) {
+    const here = bucket(at)
+    while (bucket(at) === here || closeOf(at) === null) at += by
+  }
+  const own = bucket(at)
+  let end = at
+  for (let x = at; bucket(x) === own; x += closing ? DAY : -DAY) if (closeOf(x) !== null) end = x
+  const e = new Date(end)
+  const out = timestampMs('exchange', e.getUTCFullYear(), e.getUTCMonth() + 1, e.getUTCDate(), 0, closing ? closeOf(end) : SESSION_OPEN_MINUTE, 0)
+  if (_periodsBack.size > 5000) _periodsBack.clear()
+  _periodsBack.set(key, out)
+  return out
+}
+
 /** ⭐⭐ ENGINE 139 — THE TIMEFRAMES A CLOCK IS READ ON WHEN ITS TIMEFRAME IS ONLY KNOWN WHILE THE SCRIPT RUNS (`timeframe.change(tf)` with
  *  `tf` a function's parameter, an auto-chosen higher timeframe): one column each, the same one the timeframe written out answers, and
  *  the text says which is read. A timeframe that is not here, or that this chart cannot answer, stops the script by name. */
@@ -275,6 +316,12 @@ export const pickedTfAt = (text) => {
   const code = String(text).trim().toUpperCase()
   const i = PICKED_AT.get(PICKED_ALIAS[code] || code)
   return i === undefined ? -1 : i
+}
+/** ⭐⭐ ENGINE 157 — the minutes `time(tf, session)` counts by where `tf` is a text only known while the script runs (0: the chart's own), or null. */
+export const sessionMinutesAt = (text) => {
+  const code = PICKED_TFS[pickedTfAt(text)]
+  const long = longSpanOf(periodCodeOf(text))
+  return long !== null ? long : code === undefined ? null : code === '' ? 0 : code === 'D' ? 1440 : Number(code)
 }
 /** ⭐⭐ ENGINE 139 — A SESSION TEXT, READ: `{ spans: [{ start, end, wraps }], days }`, or a sentence saying why it is not one read here.
  *  `days` is the set of Pine's weekdays (1 = Sunday), or null for every day; `weekdays` is what a text without a day list means before
@@ -313,6 +360,7 @@ export function sessionOf(text, weekdays) {
  *  `minutes` (0: the chart's own, `ownSecs` long; 1440: the window itself) are counted from the window's start in that zone; outside it the
  *  answer is `na`. `closing` answers the end of that bar, cut short by the end of the window. */
 export function sessionInstant(ms, ownSecs, minutes, session, zone, closing) {
+  if (minutes > 1440) return longSessionInstant(ms, ownSecs, minutes, session, zone, closing)
   const p = partsIn(ms, zone)
   if (p === null) return NaN
   const now = p.h * 60 + p.min
@@ -329,6 +377,52 @@ export function sessionInstant(ms, ownSecs, minutes, session, zone, closing) {
     return ms + (closing ? Math.min(grid - gone, left) : -gone) * 1000
   }
   return NaN
+}
+
+/** ⭐⭐ ENGINE 157 — A WEEK'S OR A LONGER BAR WITH A SESSION (`time("W", "0930-1600")`): the plain calendar, a holiday or not. It opens where the session
+ *  of its first day does and ends with its last day's on a daily chart, or where the next one opens on an intraday one; its days are the session's (all
+ *  seven for one window with no list), and a session that passes midnight belongs to the day it ends on. The chart's bar is in it from that opening on:
+ *  a Monday 09:30 bar is in last week for `"1000-1200"` (`hist-check-685` and `-688`, 694 days; `-687` and `-688`, 989 hours; `-57` a13).
+ *  → what stands for such a timeframe beside the minutes of a shorter one (weeks in minutes, months in millions), or null. */
+export const longSpanOf = (code) => {
+  const m = /^(\d*)([WM])$/.exec(String(code))
+  return m ? (m[2] === 'W' ? 10080 : 1000000) * Number(m[1] || 1) : null
+}
+const A_DAY = 86400000
+const DATE = (y, m, d) => Date.UTC(y, m, d)
+/** The first and the last calendar day of the period of `span` the day `at` (UTC midnight) stands in: weeks from the year's first Monday, months from January. */
+function longSpanDays(at, span) {
+  const t = new Date(at)
+  if (span >= 1000000) {
+    const n = Math.min(12, span / 1000000)
+    const from = Math.floor(t.getUTCMonth() / n) * n
+    return [DATE(t.getUTCFullYear(), from, 1), DATE(t.getUTCFullYear(), Math.min(12, from + n), 1) - A_DAY]
+  }
+  const monday = at - ((t.getUTCDay() + 6) % 7) * A_DAY
+  const y = new Date(monday).getUTCFullYear()
+  const firstOf = (year) => DATE(year, 0, 1 + ((8 - new Date(DATE(year, 0, 1)).getUTCDay()) % 7))
+  const from = firstOf(y) + Math.floor((monday - firstOf(y)) / (span / 1440 * A_DAY)) * (span / 1440 * A_DAY)
+  return [from, Math.min(from + span / 1440 * A_DAY, firstOf(y + 1)) - A_DAY]
+}
+function longSessionInstant(ms, ownSecs, span, session, zone, closing) {
+  if (Number.isNaN(ms)) return NaN
+  const { spans, days } = session
+  const listed = (at) => !days || days.has(new Date(at).getUTCDay() + 1)
+  const minuteOf = (at, minute) => {
+    const x = new Date(at)
+    return timestampMs(zone, x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate(), 0, minute, 0)
+  }
+  const opens = ([from]) => { let at = from; while (!listed(at)) at += A_DAY; return minuteOf(at, spans[0].start - (spans[0].wraps ? 1440 : 0)) }
+  const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, ms, zone))
+  let period = longSpanDays(DATE(y, m - 1, d), span)
+  const next = (one) => longSpanDays(one[1] + A_DAY, span)
+  if (ms < opens(period)) period = longSpanDays(period[0] - A_DAY, span)
+  else if (ms >= opens(next(period))) period = next(period)
+  if (!closing) return opens(period)
+  if (ownSecs < 86400) return opens(next(period))
+  let at = period[1]
+  while (!listed(at)) at -= A_DAY
+  return minuteOf(at, spans[spans.length - 1].end)
 }
 
 /** ⭐⭐ ENGINE 149 — THE BAR `ahead` BARS TO COME (`time(timeframe.period, -1)`) → `{ opens, closes }` in UNIX milliseconds, or why

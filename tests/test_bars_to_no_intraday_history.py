@@ -37,6 +37,8 @@ def _keys(prefix):
 def win(store, monkeypatch):
     monkeypatch.setattr(bars_fetch, "_TO_WINDOW_FAIL_TTL", 0)       # "at least the fail TTL apart" at once
     monkeypatch.setattr(bars_fetch, "_fetch_intraday_range", lambda *a, **k: [])   # the vendor: empty rounds
+    for p in ("towingap_", "towinwarm_"):                           # an earlier file's gaps are not this test's
+        cache.delete_prefix(p)
     yield
     for p in ("towingap_", "towinwarm_"):
         cache.delete_prefix(p)

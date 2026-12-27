@@ -17,6 +17,8 @@
 #   gh workflow run rig-ab.yml -R northstar-quarry/UCT-Dashboard -f tag=T -f base_sha=<40 hex> -f cand_sha=<40 hex> -f branch=<branch holding cand>
 #   A/A (the noise floor; run it after any change of runner, Chrome or rig): leave cand_sha empty. Both sides are then
 #   the base commit, and the verdict job prints the noise per metric and how many pairs the goal needs.
+#   SMOKE (round 7: does the rig boot and drive?): -f smoke=true -f pairs=1 (or 2), any mix, from 3 minutes. Never graded, no
+#   noise (plan_ab.py THE SMOKE; verdict.py refuses a smoke's pairs wherever they are read); read rig-ab-pair-<n>'s rows and meta.
 #
 # ⛔ COST: STANDARD runners only, named exactly (`ubuntu-24.04`, free for this public repository): never the paid larger
 # runner, never `vars.FAST_RUNNER`, never self-hosted. workflow_dispatch only for anything that measures; a pull request
@@ -91,11 +93,23 @@ on:
         type: choice
         options: [slow, normal, slow-soft]
         default: slow
+      mix:
+        description: "the switches timed: core = /charts clicks, arrows, typed tickers, timeframe presses (every A/B before 2026-12-24; comparable with them); all = core plus the range board's range presets and go-to-date jumps (graded as their own trigger rows; 8 pairs or more, 20 minutes or more: the range board has 360 s of every 600 of the clock, both sides on the same board at the same moment; its noise is its own A/A's)"
+        required: false
+        type: choice
+        options: [core, all]
+        default: core
+      smoke:
+        description: "a SMOKE: 1-2 pairs (any mix, from 3 minutes) that only show the rig boots and drives. NEVER graded, no noise: the verdict job stamps SMOKE and runs no verdict; the pairs' rows and rig-meta are uploaded as always"
+        required: false
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'scripts/proofs/switch-rig/**'
       - '.github/workflows/rig-ab.yml'
       - 'tests/test_switch_rig_scrub.py'
+      - 'app/src/lib/marketClock/market_calendar.json'
 
 concurrency:
   group: rig-ab-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('tag-{0}', inputs.tag) }}
@@ -128,6 +142,7 @@ jobs:
             tools/secret_scrub.py
             scripts/proofs/speed-rig/
             tests/test_switch_rig_scrub.py
+            app/src/lib/marketClock/market_calendar.json
             .github/workflows/rig-ab.yml
       - uses: actions/setup-node@v4
         with:
@@ -144,6 +159,7 @@ jobs:
           for f in sweep.mjs isolate.mjs signout.mjs lib.mjs pace.mjs; do node --check "scripts/proofs/switch-rig/$f"; done
           node --check scripts/proofs/switch-rig/page-probe.js
           node scripts/proofs/switch-rig/isolate.mjs --self-check
+          node scripts/proofs/switch-rig/lib.mjs --self-check
           python3 -m pip install --quiet pytest pyyaml
           python3 -m pytest -q tests/test_switch_rig_scrub.py
 
@@ -151,7 +167,7 @@ jobs:
     name: plan the A/B
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10   # (the self-checks: verdict.py alone takes ~1.5 min on a runner since the other triggers)
     outputs:
       base_sha: ${{ steps.plan.outputs.base_sha }}
       cand_sha: ${{ steps.plan.outputs.cand_sha }}
@@ -161,6 +177,8 @@ jobs:
       minutes: ${{ steps.plan.outputs.minutes }}
       seed: ${{ steps.plan.outputs.seed }}
       device: ${{ steps.plan.outputs.device }}
+      mix: ${{ steps.plan.outputs.mix }}
+      smoke: ${{ steps.plan.outputs.smoke }}
       tag: ${{ steps.plan.outputs.tag }}
       timeout: ${{ steps.plan.outputs.timeout }}
     steps:
@@ -282,6 +300,7 @@ jobs:
             scripts/proofs/switch-rig/
             tools/secret_scrub.py
             scripts/proofs/speed-rig/
+            app/src/lib/marketClock/market_calendar.json
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -340,11 +359,15 @@ jobs:
           MINUTES: ${{ needs.plan.outputs.minutes }}
           SEED: ${{ needs.plan.outputs.seed }}
           DEVICE: ${{ needs.plan.outputs.device }}
+          MIX: ${{ needs.plan.outputs.mix }}
           AA: ${{ needs.plan.outputs.aa }}
+          SMOKE: ${{ needs.plan.outputs.smoke }}
         run: |
           set +e -uo pipefail
-          extra=()
+          extra=(--mix "$MIX")
           [ "$AA" = "true" ] && extra+=(--aa)
+          # (a smoke's every pair.json says so: verdict.py refuses to grade it or keep its noise wherever it is read)
+          [ "$SMOKE" = "true" ] && extra+=(--smoke)
           python3 scripts/proofs/switch-rig/pair.py --pair "$PAIR" --base-dist "$RUNNER_TEMP/dist-base" --cand-dist "$RUNNER_TEMP/dist-cand" \
             --raw "$RUNNER_TEMP/rig-raw" --out "$RUNNER_TEMP/rig-export" --minutes "$MINUTES" --seed "$SEED" --device "$DEVICE" \
             --chrome-version "$CHROME_VERSION" --run-id "$GITHUB_RUN_ID" "${extra[@]}"
@@ -394,6 +417,7 @@ jobs:
       - name: The verdict
         env:
           AA: ${{ needs.plan.outputs.aa }}
+          SMOKE: ${{ needs.plan.outputs.smoke }}
           DEVICE: ${{ needs.plan.outputs.device }}
           TAG: ${{ needs.plan.outputs.tag }}
           SHA_BASE: ${{ needs.plan.outputs.base_sha }}
@@ -403,8 +427,13 @@ jobs:
           set +e -uo pipefail
           out="$RUNNER_TEMP/verdict"; mkdir -p "$out"
           mode=(); [ "$AA" = "true" ] && mode=(--aa)
-          python3 scripts/proofs/switch-rig/verdict.py "$RUNNER_TEMP/pooled" --device "$DEVICE" "${mode[@]}" --md "$out/table.md" --json "$out/verdict.json" > /dev/null
-          rc=$?
+          if [ "$SMOKE" = "true" ]; then
+            # THE SMOKE: no verdict, no noise. plan_ab.py --stamp writes SMOKE (it reads no verdict.json under a smoke)
+            rc=0
+          else
+            python3 scripts/proofs/switch-rig/verdict.py "$RUNNER_TEMP/pooled" --device "$DEVICE" "${mode[@]}" --md "$out/table.md" --json "$out/verdict.json" > /dev/null
+            rc=$?
+          fi
           python3 scripts/proofs/switch-rig/plan_ab.py --stamp "$out" --exit "$rc"
           cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           cat "$out/summary.md"

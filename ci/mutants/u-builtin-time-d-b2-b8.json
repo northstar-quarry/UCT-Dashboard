@@ -78,8 +78,8 @@
    "id": "B6",
    "mutant": "a name bound to an extend.* choice is not read through",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "      try { return containsObjectEnum(bound.node) } finally { enumNamesInFlight.delete(n.name) }",
-   "to": "      try { return false } finally { enumNamesInFlight.delete(n.name) }",
+   "from": "try { return containsObjectEnum(bound.node, inInput) }",
+   "to": "try { return false }",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/ast/pineBuiltinsUnit.test.js",
    "expectRed": "extend"
   },

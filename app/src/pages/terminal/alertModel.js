@@ -2,11 +2,12 @@
 // No React, no fetch: args.js and parseCommand read `parseAlertPrice`, so this module must stay
 // import-cheap. The network half (create, current price) is alertCommand.js.
 import { formatCurrency } from '../../lib/presentation/presentationPrimitives'
+import { quotePrice } from '../../lib/presentation/quoteCore'
 
 /** The widest move from the current price an alert may sit at before it is called a typo. */
 export const MAX_DISTANCE = 10   // 10x away (or 1/10th) — `NVDA ALRT 9500` on a $180 stock
 
-const PRICE_RE = /^([<>])?\$?(\d{1,7}(?:\.\d{1,4})?)$/
+const PRICE_RE = /^([<>])?\$?(\d{1,7}(?:\.\d{1,12})?)$/   // (a coin's price needs more than four decimals: 0.0000036)
 
 /** Pure: an alert price token → `{ price, direction }` (direction null = work it out), or null. */
 export function parseAlertPrice(tok) {
@@ -26,6 +27,8 @@ export function inferDirection(target, current) {
 
 /** Pure: a dollar amount the way an alert reads it: "$950.00", "$1,234.50". */
 export function money(v) {
+  const n = Number(v)
+  if (n > 0 && n < 0.1) return quotePrice(n, { dollar: true })   // (cents read a small coin "$0.00")
   return formatCurrency(Number(v), { decimals: 2, grouping: true })
 }
 

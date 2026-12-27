@@ -19,6 +19,12 @@ export const PLOT = 'screenPlot'
 export const COMPARE = 'screenCompare'
 export const HEAT = 'screenHeat'
 export const DAYS = 'screenDays'
+// the ones about options (options/). ⛔ Every one starts with `screenOpt`, and nothing else does (`isOptionType`).
+export const CONTRACTS = 'screenOptList'
+export const VOLUME = 'screenOptVolume'
+export const IV_RANK = 'screenOptRank'
+export const INTEREST = 'screenOptInterest'
+export const CONTRACT = 'screenOptContract'
 
 export const SCREENER_WIDGETS = Object.freeze({
   [RESULTS]: { label: 'Results', icon: 'screener', blurb: 'A screen of your own and the stocks it finds.', defaults: { w: 7, h: 12, minW: 4, minH: 4 } },
@@ -32,7 +38,13 @@ export const SCREENER_WIDGETS = Object.freeze({
   [HEAT]: { label: 'Heat map', icon: 'board', blurb: 'The stocks of a list as tiles, by group, sized by one number and colored by another.', defaults: { w: 10, h: 10, minW: 5, minH: 6 } },
   [DAYS]: { label: 'Matches by day', icon: 'calendar', blurb: 'How many stocks a screen found on each past day, up to a year back, and which were new or gone.', defaults: { w: 8, h: 9, minW: 5, minH: 5 } },
   [COMPARE]: { label: 'Compare screens', icon: 'columns', blurb: 'Two screens side by side: the stocks in both, and the ones only one of them has.', defaults: { w: 6, h: 9, minW: 4, minH: 5 } },
+  [CONTRACTS]: { label: 'Option contracts', icon: 'rows', blurb: 'Every listed option, narrowed by days left, distance, delta, implied volatility, price and open interest. Of the whole market, one stock or a list.', defaults: { w: 10, h: 12, minW: 5, minH: 5 } },
+  [VOLUME]: { label: 'Unusual options volume', icon: 'chart', blurb: 'The stocks whose options traded the most against their own average, calls beside puts.', defaults: { w: 8, h: 12, minW: 4, minH: 5 } },
+  [IV_RANK]: { label: 'IV rank', icon: 'breadth', blurb: 'Where implied volatility stands between its own low and high: the stocks at the top of their range, or at the bottom.', defaults: { w: 8, h: 12, minW: 4, minH: 5 } },
+  [INTEREST]: { label: 'Open interest change', icon: 'scale', blurb: 'Where contracts were opened and closed since the day before, by stock or by contract, or for one stock.', defaults: { w: 8, h: 10, minW: 4, minH: 5 } },
+  [CONTRACT]: { label: 'Contract', icon: 'flow', blurb: 'One option up close: what it costs, where it breaks even, and what a buyer makes or loses at expiry.', defaults: { w: 9, h: 8, minW: 4, minH: 5 } },
 })
+export const isOptionType = type => typeof type === 'string' && type.startsWith('screenOpt')
 export const isScreenerType = type => Object.prototype.hasOwnProperty.call(SCREENER_WIDGETS, type)
 
 // type -> { w, h, minW, minH }: what the board's rules (boardModel.js) and the shared drop rule read.
@@ -44,7 +56,7 @@ export const TYPES = Object.freeze({
 // A phone draws the Screener's own widgets, one at a time (phone/PhoneWorkspace.jsx): Charts' have a phone page each. Why a
 // stock is on the list is said with its chart, where the stock is.
 const ROW = Object.freeze({ w: 24, h: 1, minW: 24, minH: 1 })
-export const PHONE_TYPES = Object.freeze(Object.fromEntries(Object.keys(SCREENER_WIDGETS).filter(t => t !== WHY).map(t => [t, ROW])))
+export const PHONE_TYPES = Object.freeze(Object.fromEntries(Object.keys(SCREENER_WIDGETS).filter(t => t !== WHY && !isOptionType(t)).map(t => [t, ROW])))
 export const typesFor = tier => (tier === 'phone' ? PHONE_TYPES : TYPES)
 
 export const typeName = type => SCREENER_WIDGETS[type]?.label || WIDGET_REGISTRY[type]?.labels?.header || 'Widget'

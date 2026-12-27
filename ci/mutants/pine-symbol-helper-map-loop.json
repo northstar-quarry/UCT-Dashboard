@@ -123,8 +123,8 @@
    "id": "C3",
    "mutant": "syminfo.ticker(symbol) keeps the exchange",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "/^\\s*(?:[A-Za-z0-9_]+:)?([A-Za-z0-9]",
-   "to": "/^\\s*((?:[A-Za-z0-9_]+:)?[A-Za-z0-9]",
+   "from": "/^\\s*(?:([A-Za-z0-9_]+):)?([A-Za-z0-9]",
+   "to": "/^\\s*(?:(\\b\\B):)?((?:[A-Za-z0-9_]+:)?[A-Za-z0-9]",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/correlationBoard.test.js",
    "expectRed": "with and without a prefix"
   },
@@ -150,8 +150,8 @@
    "id": "E1",
    "mutant": "the formula lane's sentence always stands (master)",
    "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
-   "from": "  if (!hostReason || !hostGuard ||",
-   "to": "  if (true || !hostReason || !hostGuard ||",
+   "from": "  if (!hostReason || (!hostGuard && !nothing) ||",
+   "to": "  if (true || !hostReason || (!hostGuard && !nothing) ||",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
    "expectRed": "the correlation board's own case"
   },
@@ -168,7 +168,7 @@
    "id": "E3",
    "mutant": "a reason either lane needs is dropped",
    "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
-   "from": "  const replaces = throughParam || FORMULA_LIMITS.has(hostGuard)",
+   "from": "  const replaces = nothing || throughParam || FORMULA_LIMITS.has(hostGuard)",
    "to": "  const replaces = true",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
    "expectRed": "a reason either lane needs is kept"
@@ -177,7 +177,7 @@
    "id": "E4",
    "mutant": "a decline that is not in the script is told to the member",
    "file": "app/src/components/chart/builder/memberPane/decisiveReason.js",
-   "from": " || NOT_THE_SCRIPT.has(code)) return null",
+   "from": "\n    || (NOT_THE_SCRIPT.has(code) && !(nothing && code === 'runtime:object-op'))) return null",
    "to": ") return null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/decisiveReason.test.js",
    "expectRed": "a decline that is not in the script"

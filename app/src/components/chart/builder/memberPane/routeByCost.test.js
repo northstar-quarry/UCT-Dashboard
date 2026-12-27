@@ -97,11 +97,22 @@ describe('route by cost — the door', () => {
     expect(built.costRoute.why).toMatch(/the colour setting of its fills/)
   })
 
+  it('⭐⭐ engine 152: a drawing whose formula is past the size one may have here is the run\'s, and a shorter one stays', () => {
+    runtimeView()
+    const src = (n) => ['//@version=5', 'indicator("Highest of a list", overlay = true)', 'var w = array.new_float()', 'if close > open', '    w.unshift(high)',
+      `if w.size() > ${n}`, '    w.pop()', 'if close < open', '    label.new(bar_index, w.max(), "top")', 'plot(close)'].join('\n')
+    const long = memberPaneDefinition({ source: src(20), id: 'u_member-pane-cost' })
+    expect(kindOf(long)).toBe('runtime')
+    expect(long.costRoute).toMatchObject({ moved: true })
+    expect(long.notes.find((n) => n && n.name === 'Drawn bar by bar').note).toMatch(/too long to be drawn as one formula/)
+    expect(kindOf(memberPaneDefinition({ source: src(5), id: 'u_member-pane-cost' }))).toBe('ast')
+  })
+
   it('⛔ a script the runtime lane declines keeps the host answer, with the decline\'s own code', () => {
     runtimeView()
     const built = memberPaneDefinition({ source: script(PMAX), id: 'u_member-pane-cost' })
     expect(kindOf(built)).toBe('ast')
-    expect(built.costRoute).toMatchObject({ moved: false, code: 'runtime:request-with-state' })
+    expect(built.costRoute).toMatchObject({ moved: false, code: 'pine:request' })
   })
 
   it('⛔ a script not graded for the runtime lane keeps the host answer', () => {

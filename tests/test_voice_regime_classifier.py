@@ -35,7 +35,7 @@ def test_strong_bull_signals_yield_bull_trend():
     regime, conf, reasons = vrc._classify(sig)
     assert regime == "bull_trend"
     assert conf > 0.4
-    assert any("50MA" in r or "200MA" in r for r in reasons)
+    assert any("50-day average" in r or "200-day average" in r for r in reasons)
 
 
 def test_broken_signals_yield_bear_trend():

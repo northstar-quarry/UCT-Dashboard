@@ -1,0 +1,21 @@
+//@version=6
+strategy("Hist Check 880")
+m = ta.sma(close, 12)
+d = 1.5 * ta.stdev(close, 12)
+if ta.crossover(close, m - d)
+    strategy.entry("Lo", strategy.long, stop = m - d, oca_name = "G", oca_type = strategy.oca.cancel)
+else
+    strategy.cancel("Lo")
+if ta.crossunder(close, m + d)
+    strategy.entry("Hi", strategy.short, stop = m + d, oca_name = "G", oca_type = strategy.oca.cancel)
+else
+    strategy.cancel("Hi")
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.equity, "eq")
+plot(strategy.netprofit, "net")
+plot(strategy.closedtrades, "ct")
+plot(strategy.opentrades, "ot")
+plot(strategy.opentrades > 0 ? strategy.opentrades.entry_price(0) : na, "ep0")
+plot(strategy.opentrades > 0 ? strategy.opentrades.size(0) : na, "sz0")
+plot(strategy.closedtrades > 0 ? strategy.closedtrades.profit(strategy.closedtrades - 1) : na, "lp")

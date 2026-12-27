@@ -1,0 +1,192 @@
+/* The picture row of the report panel (Release 3 spec B3), UCT Signature like the panel around it
+   (ReportPanel.module.css): graphite, two greys, quiet buttons, no gold.
+
+   ⛔ THE ROW'S HEIGHT IS FIXED: 44 px, or 64 px once grown (data-grown: from the first paint on the automatic path,
+   after the member's own press on the button path). What stands in it never changes it, so nothing in the panel
+   shifts when a picture arrives, fails or goes.
+   Breakpoints: 640 and 1024 only. At 1024 or narrower every control is a finger's height (var(--tap-min)); View,
+   Remove and the switch get theirs with margins that reach into the gaps around the row, so the row stays 64 px. */
+
+.wrap { display: flex; flex-direction: column; min-width: 0; }
+/* in the card's scroller the row keeps the card's inner width, like the text box and the fold above and under it */
+.row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 44px;
+  transition: height 150ms var(--ease-out);
+}
+.row[data-grown] { height: 64px; }
+
+/* ── "Add a picture" and the two buttons it swaps for ─────────────────────────────────────────────────────────── */
+.add, .quiet {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--signature-card);
+  font: 600 13px/1 var(--font-sans);
+  color: var(--signature-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.add:hover, .quiet:hover { background: var(--signature-raised); color: var(--signature-bright); }
+.add { color: var(--signature-rest); }
+.add[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.menu { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-width: 0; flex: 1 1 auto; }
+.menuButtons { display: flex; gap: 8px; min-width: 0; }
+.menuButtons > .quiet { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; }
+.menuHint { font: 500 12px/1.2 var(--font-sans); color: var(--signature-faint); }
+
+/* ── taking: an empty frame with a still outline (nothing here moves or loops) ───────────────────────────────── */
+.frame, .thumb {
+  flex: none;
+  box-sizing: border-box;
+  width: 88px;
+  height: 56px;
+  border: 1px solid var(--signature-outline);
+  border-radius: 6px;
+  background: var(--signature-well);
+}
+.taking { flex: 1 1 auto; min-width: 0; font: 500 13px/1.35 var(--font-sans); color: var(--signature-dim); }
+
+/* ── ready: the thumbnail, then two lines ─────────────────────────────────────────────────────────────────────── */
+.thumb {
+  position: relative;
+  display: block;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  animation: thumbIn 150ms ease-out 1;
+}
+@keyframes thumbIn { from { opacity: 0; } to { opacity: 1; } }
+/* the picture, scaled to fill the frame and centred: its marks are placed on IT, in percent */
+.thumbInner { position: absolute; left: 50%; top: 50%; display: block; transform: translate(-50%, -50%); }
+.thumbImg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mark { position: absolute; box-sizing: border-box; pointer-events: none; }
+.mark[data-tool="hide"] { background: #000; }
+.mark[data-tool="highlight"] { border: 1px solid #ffd60a; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); }
+
+.about { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.first { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; }
+.label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 13px/1.3 var(--font-sans);
+  color: var(--signature-bright);
+}
+.actions { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+.textBtn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  margin: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: 600 12.5px/1 var(--font-sans);
+  color: var(--signature-rest);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.textBtn:hover { background: var(--signature-card); color: var(--signature-bright); }
+
+/* "Hide my amounts": the app's Switch with the panel's own look */
+.hide {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-width: 0;
+  height: 22px;
+  font: 500 12.5px/1.2 var(--font-sans);
+  color: var(--signature-dim);
+  cursor: pointer;
+}
+.hide[data-locked] { cursor: default; }
+.switch {
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--signature-outline);
+  border-radius: 999px;
+  background: var(--signature-well);
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out);
+}
+.switch:disabled { cursor: default; opacity: 0.7; }
+.knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--signature-faint);
+  transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
+}
+.switchOn { background: var(--signature-sel); border-color: var(--signature-faint); }
+.switchOn .knob { transform: translateX(12px); background: var(--signature-bright); }
+.hideWords { white-space: nowrap; }
+.lockedNote { font: 500 11.5px/1.2 var(--font-sans); color: var(--signature-faint); }
+
+/* ── the quiet line under the row: it takes room only while it says something ───────────────────────────────── */
+.line { margin: 0; font: 500 12.5px/1.4 var(--font-sans); color: var(--signature-dim); overflow-wrap: anywhere; }
+.line:not(:empty) { margin-top: 6px; }
+.srOnly {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── Focus: every control shows a ring to the keyboard ────────────────────────────────────────────────────────── */
+.add:focus-visible, .quiet:focus-visible, .textBtn:focus-visible, .switch:focus-visible {
+  outline: 2px solid rgba(248, 247, 243, 0.55);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row { transition: none; }
+  .thumb { animation: none; }
+  .switch, .knob { transition: none; }
+}
+
+/* A touch screen wider than 1024 gets the card: its controls are still a finger's height. Above the width rule on
+   purpose (styles/tapFloor.test.js reads the LAST floor that applies at 390 and 820). */
+@media (pointer: coarse) {
+  .add, .quiet { min-height: var(--tap-min); }
+  .textBtn { min-height: var(--tap-min); min-width: var(--tap-min); margin-top: -10px; margin-bottom: -10px; }
+  .hide { min-height: var(--tap-min); margin-top: -8px; margin-bottom: -14px; }
+}
+@media (max-width: 1024px) {
+  .add, .quiet { min-height: var(--tap-min); font-size: 14.5px; }
+  /* 44 px to the finger, 24 px in the layout: the rest reaches into the row's own padding and the gap above it */
+  .textBtn { min-height: var(--tap-min); min-width: var(--tap-min); margin-top: -10px; margin-bottom: -10px; font-size: 14px; }
+  .hide { min-height: var(--tap-min); margin-top: -8px; margin-bottom: -14px; font-size: 13.5px; }
+  .label, .taking { font-size: 14px; }
+  .menuHint, .line { font-size: 13px; }
+  .lockedNote { font-size: 12.5px; }
+}
+@media (max-width: 640px) {
+  /* the hint under the two buttons is for wider panels: here they take the row's whole height */
+  .menuHint { display: none; }
+}

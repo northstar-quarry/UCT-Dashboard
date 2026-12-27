@@ -410,7 +410,11 @@ def read_pattern_fields(targets, failures=None) -> dict:
                  if pid_symbols.get(pid, 0) < uninformative_floor]
         row["pattern_engine_ids"] = (MATCH_SEP + MATCH_SEP.join(shown[:_MAX_IDS])
                                      + MATCH_SEP) if shown else None
-        row["pattern_engine_conf"] = max(d["confidence"] for d in dets)
+        # ⛔ THE CONFIDENCE OF A PATTERN THE LIST CAN NAME. Taken over every detection it was 100 on 3,706 of 3,713
+        # symbols (`swing_pivots` always says 100 and fires on nearly all of them), so the filter kept everyone and
+        # the sort was alphabetical. The same measured rule that drops those ids from the list drops them here.
+        row["pattern_engine_conf"] = max((d["confidence"] for d in dets
+                                          if pid_symbols.get(d["pattern_id"], 0) < uninformative_floor), default=None)
 
         # Per-pattern flags, from the UNCAPPED id set (`seen_set`, never
         # `seen[:_MAX_IDS]` — see the docstring). We only reach this line
@@ -684,8 +688,8 @@ def apply_canonical_pilot_overlay(rows: list, user: dict) -> list:
 #   comparison_error      — building either side for one ticker raised
 #
 # ⛔ CONFIDENCE IS DELIBERATELY NOT COMPARED. `read_pattern_fields`'s
-# `pattern_engine_conf` is `max(d["confidence"] for d in dets)` — the
-# highest confidence across EVERY active detection for the ticker,
+# `pattern_engine_conf` is the highest confidence across the ticker's active
+# detections whose detector does not fire on nearly every symbol,
 # regardless of whether that detection has levels. Canonical's `confidence`
 # is the BEST-detection's own confidence (entry+stop required). These are
 # two different aggregates by design (module docstring's own "D6: two

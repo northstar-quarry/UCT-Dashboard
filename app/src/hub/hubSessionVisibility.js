@@ -2,18 +2,19 @@
 //
 // ⛔ WHY A MODULE-LEVEL STORE AND NOT CONTEXT OR COMPONENT STATE.
 //
-// Three places need this answer and two of them are outside `<HubProvider>`:
+// Two places need this answer and one of them is outside `<HubProvider>`:
 //   HubRoot.jsx  — whether to render the hub or the restore tab
-//   Layout.jsx   — whether to keep mounting <FeedbackWidget/>
-//   App.jsx:207  — whether to keep mounting <GlobalVoiceGate/> (the voice orb)
+//   App.jsx      — whether to keep mounting <GlobalVoiceGate/> (the voice orb)
+// (Layout.jsx was a third, for the corner Help button <FeedbackWidget/>, until that button was
+// deleted in Release 2 of Help, 2026-12-23.)
 //
 // `App.jsx` calls `useHubActive()` as a SIBLING of the routed Layout tree, so a context
 // provider mounted inside Layout cannot reach it. Component state in HubRoot cannot either.
 //
 // ⭐ AND GETTING THIS WRONG PUTS TWO CONTROLS IN ONE CORNER. If a session hide were invisible
-// to `useHubActive`, the orb and the feedback FAB would come back while the hub's restore tab
-// was still on screen — the exact 36-42px overlap Wave 0 measured and the whole reason the hub
-// gates them at all.
+// to `useHubActive`, the orb would come back while the hub's restore tab was still on
+// screen — the exact 36-42px overlap Wave 0 measured and the whole reason the hub gates it
+// at all.
 //
 // `useSyncExternalStore` rather than state + effect, for the same reason `hubViewport.js` uses
 // it: subscribe and read in one atomic step, with no window between the initial read and the

@@ -309,7 +309,7 @@ NOTE_DATE_LOOKBACK_DAYS = 3
 
 #: The price roles an index row can carry (plan_extract.PRICE_ROLES).
 NOTE_PRICE_ROLES = ("entry", "stop", "target")
-#: The date roles (a Review Date property; a catalyst/event/earnings date property).
+#: The date roles (a Review date property; a catalyst/event/earnings date property).
 NOTE_DATE_ROLES = ("review_date", "catalyst_date")
 
 _ROLE_WORD = {"entry": "entry", "stop": "stop", "target": "target"}
@@ -443,7 +443,7 @@ def rule_note_big_move(scan_ctx: dict, user_ctx: dict) -> list[ResurfaceCandidat
 
 
 def rule_note_date_due(scan_ctx: dict, user_ctx: dict) -> list[ResurfaceCandidate]:
-    """R9: a date the member set on a note (its Review Date, or a catalyst / event
+    """R9: a date the member set on a note (its Review date, or a catalyst / event
     / earnings date property) is today, or passed at most NOTE_DATE_LOOKBACK_DAYS
     ago. Once ever per (note, date): `once=True`."""
     today = scan_ctx.get("today")

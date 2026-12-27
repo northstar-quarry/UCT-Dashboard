@@ -162,18 +162,29 @@ def _payload(sym):
             "components": {}, "checkup": [], "method": "x", "metrics": {"market_cap": 1e9}}
 
 
-def test_research_snapshot_fresh_is_identical_on_the_follower_and_stale_hands_off(snap, monkeypatch):
+def test_research_snapshot_fresh_is_identical_on_the_follower_stale_is_served_and_missing_hands_off(snap, monkeypatch):
+    """(2026-12-25) A stale row within the stale-serve window is the follower's own answer, plus ONE background kick to
+    the leader (which rebuilds); it is no longer handed off. Only a missing row hands off."""
     from api.routers import research as r
-    from api.services import fundamentals_snapshot_store as store
+    from api.services import fundamentals_snapshot_store as store, leader_refresh_kick as k
+    kicked = []
+    k._reset_for_tests()
+    monkeypatch.setattr(k, "_q", type("Q", (), {"put_nowait": staticmethod(kicked.append), "qsize": lambda self: 0})())
+    monkeypatch.setattr(k, "_started", [True])
     store.put("research_snapshot", "ACME", _payload("ACME"), ttl=1800)
     monkeypatch.setattr(web_roles, "_role", "leader")
     lb = asyncio.run(r.research_snapshot_route(sym="ACME"))
     monkeypatch.setattr(web_roles, "_role", "follower")
     fb = asyncio.run(r.research_snapshot_route(sym="ACME"))
     assert lb == fb and fb["composite"] == 80
+    assert kicked == []                                        # a fresh row asks the leader for nothing
     store.put("research_snapshot", "STALE", _payload("STALE"), ttl=1800, now=time.time() - 3600)
-    assert _is_hand_off(asyncio.run(r.research_snapshot_route(sym="STALE")))
+    got = asyncio.run(r.research_snapshot_route(sym="STALE"))
+    assert not _is_hand_off(got) and got["composite"] == 80 and got["sym"] == "STALE"
+    assert kicked == ["/api/research/snapshot/STALE"]
     assert _is_hand_off(asyncio.run(r.research_snapshot_route(sym="NONE")))
+    store.put("research_snapshot", "ANCIENT", _payload("ANCIENT"), ttl=1800, now=time.time() - 3 * 86400)
+    assert _is_hand_off(asyncio.run(r.research_snapshot_route(sym="ANCIENT")))   # past the stale-serve window
 
 
 # ── single-stock ETFs ─────────────────────────────────────────────────────────

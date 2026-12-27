@@ -73,10 +73,15 @@ def test_the_prune_still_keeps_the_bound(armed, monkeypatch):
             return con.execute("SELECT COUNT(*) FROM workspace_doc_versions WHERE user_id=?", (USER,)).fetchone()[0]
         finally:
             con.close()
-    end = time.time() + 5
+    # A save made WHILE a prune runs queues no second one (one pending per board): its version goes with the next save's
+    # prune. So let the lane finish, make that next save, and only then hold the bound (red on 2026-12-24: 3 rows).
+    end = time.time() + 10
+    while time.time() < end and wds._PRUNE_LANE.stats()["pending"]:
+        time.sleep(0.02)
+    assert _save(6)["appended"] is True
     while time.time() < end and rows() > 2:
         time.sleep(0.02)
-    assert rows() <= 2
+    assert rows() == 2
 
 
 def test_inline_when_switched_off(armed, monkeypatch):

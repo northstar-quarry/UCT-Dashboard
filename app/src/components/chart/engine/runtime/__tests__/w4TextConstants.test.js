@@ -129,12 +129,13 @@ period := close > 0 ? "15" : "5"
       + `timeinrange(res, sess) => time(res, sess) != 0
 plot(timeinrange(period, "0930-1000:23456") ? 1 : 0)
 `)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+    // (engine 157 reads a timeframe that changes from bar to bar, `hist-check-685`; not on this chart, which runs through the night)
+    expect(r.guard).toBe('runtime:chart-clock')
   })
   it('CONTROL: a timeframe written per bar is not fixed', () => {
     const r = refuse5(`${HEAD5}var string t = "5"\nt := close > 0 ? "5" : "15"\n`
       + `inS(r, s) => not na(time(r, s))\nplot(inS(t, "0930-1000:23456") ? 1 : 0)\n`)
-    expect(r.guard).toBe('runtime:history-dynamic-offset')
+    expect(r.guard).toBe('runtime:chart-clock') // (engine 157, as above)
   })
 })
 
@@ -272,6 +273,19 @@ r = if c
 plot(r + x * 0)
 `, LATE)
     })
+    // ⚰️ (engine 154) without `var` the outer value was read: a window's length, a window of time
+    it('and so for a name bound plainly: a length, an offset, a window', () => {
+      const plain = (outer, body) => head(run5(`${HEAD5}${STATE}${G.replace('"0945-1000:23456"', '3')}${outer}\n${body}`)[0])
+      const inner = (call) => `c = close > 0\nr = if c\n    [n, k] = g()\n    ${call}\nplot(r + x * 0)\n`
+      for (const call of ['ta.sma(close, n)', 'ta.highest(high, n)', 'math.sum(close, n)', 'ta.change(close, n)', 'close[n]']) {
+        const want = plain('m = 3', inner(call).replace('[n, k]', '[q, k]').replace(/\bn\)/, 'm)').replace('[n]', '[m]'))
+        expect(plain('n = 20', inner(call)), call).toEqual(want)
+        expect(want.some(Number.isFinite), call).toBe(true)
+      }
+      const r = refuse5(`${HEAD5}${STATE}${G.replace('"0945-1000:23456"', '3')}n = 20\n${inner('ta.rsi(close, n)')}`)
+      expect(r.guard).toBe('runtime:history-dynamic-offset')
+      expect(head(run5(`${HEAD5}${STATE}${G}SESS = "0930-1000:23456"\nc = close > 0\nr = if c\n    [SESS, k] = g()\n    ${USE}\nplot(r + x * 0)\n`)[0])).toEqual(LATE)
+    })
     it('a same-name local in an `if` block, a loop and a function', () => {
       reads(`c = close > 0
 r = if c
@@ -354,10 +368,10 @@ describe('what stays refused BY NAME', () => {
     const want = BARS5.map((_, i) => (i >= 102 && i < 198 ? 1 : 0))
     expect(o).toEqual(want)
   })
-  it('a week in the session clock, by name; 15 minutes on a chart that runs through the night, by its clock (engine 139)', () => {
+  it('15 minutes on a chart that runs through the night, by its clock (engine 139); a week with a session is read (engine 157, `hist-check-685`)', () => {
     const at = (tf) => refuse5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s))\nplot(inS("${tf}", "0930-1000:23456") ? 1 : 0)\n`)
-    expect(at('W').guard).toBe('pine:function')
-    expect(at('W').message).toMatch(/this asks for "W"/)
+    const [week] = run5(`${HEAD5}${STATE}inS(r, s) => not na(time(r, s))\nplot(inS("W", "0930-1000:23456") ? 1 : 0)\n`)
+    expect(week).toHaveLength(BARS5.length)
     expect(at('15').guard).toBe('runtime:chart-clock')
   })
   it('a malformed day list', () => {

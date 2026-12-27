@@ -219,8 +219,9 @@ describe('a broker run refused by name: the stand-in run draws exactly what no b
     expect(thrown.guard).toBe('runtime:strategy-unsettled')
   })
 
-  it('⭐ the door: a broker document that would NOT draw a plot the host document shows (a forward `offset`) does not replace it', () => {
-    const fwd = `${H}plot(ta.sma(close, 5), "fwd", offset = 3)
+  it('⭐ the door: a broker document that would NOT draw a plot the host document shows (an `offset` a function works out) does not replace it', () => {
+    const fwd = `${H}f(n) => n + 1
+plot(ta.sma(close, 5), "fwd", offset = f(2))
 plot(close, "c")
 ${ORDERS}`
     __allowEveryRuntimeScriptForTests()
@@ -230,9 +231,12 @@ ${ORDERS}`
     expect((d.definition.plots || []).filter((p) => p.hidden !== true).map((p) => p.label)).toEqual(['fwd', 'c'])
     const note = (d.notes || []).find((n) => /backtest is not run/.test(String(n.note)))
     expect(note && note.note).toMatch(/running the backtest here would leave the 'fwd' line undrawn, so the chart draws the script without it\.$/)
-    // CONTROL: the same strategy with no forward offset is the broker's
-    const d2 = memberPaneDefinition({ source: fwd.replace(', offset = 3', ''), id: DEF_ID, name: 'offset' })
+    // CONTROL: the same strategy with no offset, or (engine 152) a plain forward one, is the broker's, and draws it that far ahead
+    const d2 = memberPaneDefinition({ source: fwd.replace(', offset = f(2)', ''), id: DEF_ID, name: 'offset' })
     expect(isStrategyWindowDefinition(d2.definition)).toBe(true)
+    const d3 = memberPaneDefinition({ source: fwd.replace('f(2)', '3'), id: DEF_ID, name: 'offset' })
+    expect(isStrategyWindowDefinition(d3.definition)).toBe(true)
+    expect(d3.definition.plots.find((p) => p.label === 'fwd').displace).toBe(3)
   })
 
   it('CONTROL: order logic that reads the broker, plots that do not: every plot drawn, nothing withheld', () => {

@@ -28,8 +28,8 @@ import { tickersIn } from './multiChart'
 import { sideBySideWords, SIDE_REPLACE } from './sideBySideWords'
 import { matchPosition } from './fastPath'
 import { readCopyIntent } from './copyIntent'
-import { ordinalChart, thingWord, chartishWord, relativeChart, relationMatch } from './deixis'
-import { CLASS as STATE_CLASS } from './stateRail'
+import { ordinalChart, thingWord, chartishWord, relativeChart, relationMatch, N_OF } from './deixis'
+import { CLASS as STATE_CLASS, INDEFINITE } from './stateRail'
 import { excludedCharts, UNPLACED, LOWER_STOP } from './spatialCheck'
 import { widgetTabList } from '../pages/charts/widgetTabs'
 import { sanitizeChartTabs } from '../pages/charts/chartTabs'
@@ -928,6 +928,18 @@ function removalTargetRefusal(w, host, removed, { selected, subject, picked, kno
   if (one && new Set(all.filter(c => ids.has(c.ref)).map(c => (linked(c.group) ? `g:${c.group}` : `c:${c.ref}`))).size > 1) {
     const fits = all.filter(c => ids.has(c.ref)).map(where)
     return `Which chart should I close? “${one[0]}” fits ${fits.length} charts (${listOf(fits)}), so nothing was changed — say which one.`
+  }
+  // ⛔ W1 (C1 probe 2026-12-05): an INDEFINITE chart removal object — an object of a removal verb (removalObjects) that is a chart
+  // (not a thing) and opens with an indefinite determiner (stateRail INDEFINITE) or a count of one (deixis N_OF): "close one", "get
+  // rid of a chart", "remove one of the charts" — names no chart, so on a board of two or more chart objects the plan's pick is no
+  // answer: asked, nothing closed — WHATEVER the plan closes (B1: a plan closing every chart is no answer to "close a chart"), and
+  // whatever else the words name (W1c: "close a chart and the last one" — the indefinite half is still a guess; "close a chart and
+  // delete the trendline"). A DEFINITE object ("close the charts", "close my charts") names the set and runs as before
+  const objOf = (c) => (linked(c.group) ? `g:${c.group}` : `c:${c.ref}`)
+  const objects = new Set(all.map(objOf))
+  const indefinite = (o) => o.type !== 'thing' && (INDEFINITE.test(o.np) || N_OF[String(o.np.toLowerCase().match(/^\S+/)?.[0])] === 1)
+  if (!excluded.size && !SET_REMOVAL.test(w) && objs.some(indefinite) && objects.size >= 2) {
+    return `Which chart should I close? Your words don’t say which one, so nothing was changed — pick one: ${listOf(all.map(where))}.`
   }
   const bad = removed.filter(e => excluded.has(e.ref) || (ids.size && !ids.has(e.ref)))
   if (!bad.length) return null

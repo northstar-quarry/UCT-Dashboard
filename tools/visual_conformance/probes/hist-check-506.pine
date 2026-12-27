@@ -1,0 +1,7 @@
+//@version=4
+study("Hist Check 506", overlay=true)
+plot(hl2, "P", color=color.orange, linewidth=8)
+plotshape(close > open, "S", shape.circle, location.absolute, color.maroon, size=size.small, transp=0)
+if barstate.islast
+    label.new(bar_index - 7, 104, "LABEL", style=label.style_label_center, color=color.blue, textcolor=color.white, size=size.large)
+    line.new(bar_index - 12, 108, bar_index, 108, color=color.red, width=6)

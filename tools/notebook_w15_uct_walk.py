@@ -28,7 +28,7 @@ them -- see docs/notebook/evidence/scorecard-research/uct-proposals.md):
         Checked at BOTH 1200 and 390 px -- the dialog is a `Sheet`, which
         renders a bottom sheet on touch, a real phone form.
 
-  G153  G-153 "Reminders with notifications on date mentions / Review Date".
+  G153  G-153 "Reminders with notifications on date mentions / Review date".
         The ledger's own row says plainly: "Never observed on a walk:
         W11_reminders INCONCLUSIVE on the wave-6 and wave-7 walks (a scheduled
         pass with no reachable trigger)" -- and the wave-7 walk's own

@@ -36,6 +36,11 @@ import threading
 import time
 from typing import Optional
 
+from api.services import pass_beat
+
+#: at work, on disk, once per series (`pass_beat`): what a process of its own can see
+BEAT_FILE = pass_beat.file("reseal_cleanup")
+
 _log = logging.getLogger(__name__)
 
 #: the bad run's `to` (its log: "[reseal] start: 50 series to 1795816800.0", 2026-11-27 17:00 ET, the half day)
@@ -308,6 +313,7 @@ def run(limit: Optional[int] = None) -> dict:
                     continue                    # the 5m is clean: stays derive-pending, finished by the next run
                 o = {"status": "failed", "note": type(e).__name__, "requests": 1 + len(OFFSETS)}
             _record(sym, o)
+            pass_beat.beat(BEAT_FILE)
             _status[o["status"]] = _status.get(o["status"], 0) + 1
             _status["done"] += 1
             for k in ("replaced", "deleted", "derived", "requests"):

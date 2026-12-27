@@ -226,3 +226,14 @@ def test_write_stall_in_session_shouts_once_out_of_session_never(monkeypatch):
     for _ in range(4):
         c.check_stall(101, in_session=True)
     assert len(said) == 2
+
+
+def test_the_regular_session_ends_at_1300_on_an_early_close_day():
+    """2026-12-24 13:30 ET: "NO NEW flow rows during market hours", half an hour after the market had closed."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from api import flow_integrity_canary as c
+    live = lambda *a: c._in_regular_session(datetime(*a, tzinfo=ZoneInfo("America/New_York")))  # noqa: E731
+    assert live(2026, 12, 24, 12, 59) and not live(2026, 12, 24, 13, 0) and not live(2026, 12, 24, 13, 30)
+    assert live(2026, 12, 23, 13, 30) and live(2026, 12, 23, 15, 59) and not live(2026, 12, 23, 16, 0)
+    assert not live(2026, 12, 25, 11, 0) and not live(2026, 12, 23, 9, 30)

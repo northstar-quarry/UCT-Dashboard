@@ -466,7 +466,7 @@ def find(S, ctx, prev=None) -> dict:
     if stage1(S, k):
         add("stage1", k, "Stage 1 base", "bull",
             "A %d-week range after a %.0f%%+ decline; the 200-day is flattening and price is over it."
-            % (S1_LEN // 5, 100 * S1_DECLINE))
+            % (S1_LEN // C.week_len(), 100 * S1_DECLINE))
     marks, extra = [], []
     idx = {S.t(i): i for i in range(max(0, w0 - 5), k + 1)}
     for kind, ms in out.items():

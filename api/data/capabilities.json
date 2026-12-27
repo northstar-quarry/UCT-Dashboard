@@ -356,6 +356,7 @@
     "library:DevLucem/ZigLib/1",
     "library:HeWhoMustNotBeNamed/RecursiveAlerts/2",
     "library:HeWhoMustNotBeNamed/iLogger/1",
+    "library:HeWhoMustNotBeNamed/utils/1",
     "library:MUQWISHI/colorLab/2",
     "library:PineCoders/Time/2",
     "library:PineCoders/Time/3",
@@ -920,7 +921,7 @@
    "financial": 237,
    "fred": 29,
    "index": 4,
-   "mi_breadth": 18,
+   "mi_breadth": 56,
    "mi_mcclellan": 6,
    "mi_positioning": 174,
    "mi_sentiment": 4,
@@ -931,7 +932,7 @@
    "uct_universe_symbol": 12,
    "uct_volume_breadth": 4
   },
-  "reads_total": 825,
+  "reads_total": 863,
   "breadth": [
    {
     "id": "ADD",
@@ -959,6 +960,36 @@
     "family": "breadth"
    },
    {
+    "id": "DOW:A100",
+    "name": "Dow · % of Stocks Above 100-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "DOW:A150",
+    "name": "Dow · % of Stocks Above 150-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "DOW:A20",
+    "name": "Dow · % of Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "DOW:A200",
+    "name": "Dow · % of Stocks Above 200-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "DOW:A5",
+    "name": "Dow · % of Stocks Above 5-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "DOW:A50",
+    "name": "Dow · % of Stocks Above 50-Day MA",
+    "family": "mi_breadth"
+   },
+   {
     "id": "NASDAQ:AD",
     "name": "Nasdaq · Advance/Decline Line",
     "family": "mi_breadth"
@@ -971,6 +1002,11 @@
    {
     "id": "NASDAQ:ADR",
     "name": "Nasdaq · Advance/Decline Ratio",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NASDAQ:DVOL",
+    "name": "Nasdaq · Down Volume",
     "family": "mi_breadth"
    },
    {
@@ -994,8 +1030,48 @@
     "family": "mi_breadth"
    },
    {
+    "id": "NASDAQ:TVOL",
+    "name": "Nasdaq · Total Volume",
+    "family": "mi_breadth"
+   },
+   {
     "id": "NASDAQ:UNCH",
     "name": "Nasdaq · Unchanged Issues",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NASDAQ:UVOL",
+    "name": "Nasdaq · Up Volume",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NDX:A100",
+    "name": "Nasdaq-100 · % of Stocks Above 100-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NDX:A150",
+    "name": "Nasdaq-100 · % of Stocks Above 150-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NDX:A20",
+    "name": "Nasdaq-100 · % of Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NDX:A200",
+    "name": "Nasdaq-100 · % of Stocks Above 200-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NDX:A5",
+    "name": "Nasdaq-100 · % of Stocks Above 5-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NDX:A50",
+    "name": "Nasdaq-100 · % of Stocks Above 50-Day MA",
     "family": "mi_breadth"
    },
    {
@@ -1011,6 +1087,11 @@
    {
     "id": "NYSE:ADR",
     "name": "NYSE · Advance/Decline Ratio",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NYSE:DVOL",
+    "name": "NYSE · Down Volume",
     "family": "mi_breadth"
    },
    {
@@ -1034,8 +1115,103 @@
     "family": "mi_breadth"
    },
    {
+    "id": "NYSE:TVOL",
+    "name": "NYSE · Total Volume",
+    "family": "mi_breadth"
+   },
+   {
     "id": "NYSE:UNCH",
     "name": "NYSE · Unchanged Issues",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "NYSE:UVOL",
+    "name": "NYSE · Up Volume",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:A100",
+    "name": "S&P 500 · % of Stocks Above 100-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:A150",
+    "name": "S&P 500 · % of Stocks Above 150-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:A20",
+    "name": "S&P 500 · % of Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:A200",
+    "name": "S&P 500 · % of Stocks Above 200-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:A5",
+    "name": "S&P 500 · % of Stocks Above 5-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:A50",
+    "name": "S&P 500 · % of Stocks Above 50-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:COMM:A20",
+    "name": "S&P 500 · % of Communication Services Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:DISC:A20",
+    "name": "S&P 500 · % of Consumer Cyclical Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:ENRG:A20",
+    "name": "S&P 500 · % of Energy Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:FINL:A20",
+    "name": "S&P 500 · % of Financial Services Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:HLTH:A20",
+    "name": "S&P 500 · % of Healthcare Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:INDU:A20",
+    "name": "S&P 500 · % of Industrials Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:MATR:A20",
+    "name": "S&P 500 · % of Basic Materials Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:REAL:A20",
+    "name": "S&P 500 · % of Real Estate Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:STPL:A20",
+    "name": "S&P 500 · % of Consumer Defensive Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:TECH:A20",
+    "name": "S&P 500 · % of Technology Stocks Above 20-Day MA",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "SP500:UTIL:A20",
+    "name": "S&P 500 · % of Utilities Stocks Above 20-Day MA",
     "family": "mi_breadth"
    },
    {
@@ -1284,6 +1460,11 @@
     "family": "mi_breadth"
    },
    {
+    "id": "US:DVOL",
+    "name": "US · Down Volume",
+    "family": "mi_breadth"
+   },
+   {
     "id": "US:HLI",
     "name": "US · High-Low Index",
     "family": "mi_breadth"
@@ -1301,6 +1482,16 @@
    {
     "id": "US:RHP",
     "name": "US · Record High Percent",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "US:TVOL",
+    "name": "US · Total Volume",
+    "family": "mi_breadth"
+   },
+   {
+    "id": "US:UVOL",
+    "name": "US · Up Volume",
     "family": "mi_breadth"
    },
    {

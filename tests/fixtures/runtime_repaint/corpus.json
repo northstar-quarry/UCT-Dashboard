@@ -1346,10 +1346,6 @@
    "forward": "unbounded",
    "reads": [
     [
-     "barstate.isnew",
-     1
-    ],
-    [
      "request.security",
      "unbounded"
     ]
@@ -2400,10 +2396,6 @@
    "reads": [
     [
      "barstate.islast",
-     1
-    ],
-    [
-     "barstate.isnew",
      1
     ],
     [

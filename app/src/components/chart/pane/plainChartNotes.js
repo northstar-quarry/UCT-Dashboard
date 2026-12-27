@@ -57,7 +57,7 @@ const dataOf = (t) => { const s = symbolOf(t); return s ? `${s} data` : 'Some da
 const FROM_LISTING_UNCHECKED = 'only been checked against TradingView from the listing on daily charts'
 const LISTING_CODES = ['bar-index:window', 'bar-index:early-bars', 'running-total:window', 'running-total:early-bars',
   'bar-index:first-bar', 'var-origin:window', 'var-origin:bars', 'window-extreme:left-edge',
-  'request:htf-first-period-partial', 'stoch:left-edge', 'rci:left-edge']
+  'request:htf-first-period-partial', 'stoch:left-edge', 'rci:left-edge', 'percentile:left-edge']
 
 // ⛔ An id is this table's own name, never shaped like a refusal code (a guard namespace, a colon, a word):
 // tools/support_loop/refusal_codes.py would read it as one.
@@ -166,6 +166,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('extreme:early', LIMITED, { code: 'window-extreme:left-edge' }, 'Early highs and lows are left out: they need older bars than this chart has loaded.'),
   E('stoch:flat', LIMITED, { code: 'stoch:flat-window' }, 'The stochastic is left out on some bars where price was flat.'),
   E('stoch:early', LIMITED, { code: 'stoch:left-edge' }, 'The first stochastic values are left out: they need older bars than are loaded.'),
+  E('percentile:early', LIMITED, { code: 'percentile:left-edge' }, 'The first percentile values are left out: they need older bars than are loaded.'),
   E('rci:early', LIMITED, { code: 'rci:left-edge' }, 'The first RCI values are left out: they need older bars than are loaded.'),
   E('since:from', LIMITED, { code: 'vwap:before-first-anchor', has: ['On this chart that first happens on'] }, (t) => `Drawn from ${first(/first happens on ([A-Z][a-z]+ \d+, \d{4})/, t)}, when its event first happens on this chart.`),
   E('since:never', MISSING, { code: 'vwap:before-first-anchor', has: ["hasn't happened on the bars this chart has"] }, 'Nothing to draw: its event hasn\'t happened on these bars. Try a chart that goes back further.'),
@@ -239,6 +240,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('depends:extreme', LIMITED, { name: 'extreme_dependent', has: ['highest or lowest value since the first bar that was loaded'] }, (t) => `Its high or low covers only the history loaded${bars(t)}.`),
   E('tables:scaled', LIMITED, { name: 'Tables', has: ['Tables are scaled to fit this screen width'] }, 'Tables are scaled to fit this screen, so text is not the original size.'),
   E('source:classification', LIMITED, { has: ['it uses UCT data for it', 'classification may differ'] }, 'Sector or industry comes from UCT data and may differ from TradingView\'s.'),
+  E('source:random', LIMITED, { has: ['draws random numbers and gives them no seed'] }, 'It draws random numbers, so it looks different on TradingView every time.'),
   E('source:company', LIMITED, { has: ['It uses UCT data (company filings)'] }, 'Company figures come from filings, so they can differ from TradingView\'s.'),
   E('source:events', LIMITED, { has: ['It uses UCT', 'each event is placed on the chart'] }, (t) => `${first(/It uses (UCT \w+ data)/, t)} is used, so some values can differ from TradingView's.`),
   E('source:breadth', LIMITED, { name: /^USI:/, has: ['UCT'] }, 'It uses UCT\'s own breadth counts, which differ from TradingView\'s.'),
@@ -259,7 +261,7 @@ export const PLAIN_NOTES = Object.freeze([
   E('repaint:next', LIMITED, { has: ['can move until the next bar arrives'] }, 'A point can still move until the next bar arrives.'),
   E('repaint:closed', LIMITED, { has: ['can move after its bar has closed'] }, 'A point can still move after its bar has closed.'),
   E('part:read-back', MISSING, { name: 'Not drawn on this chart', has: ["read back from the script's drawings"] }, (t) => `${subjectOf(t)} is left out: it needs bars from the symbol's first day. Drawings are shown.`),
-  E('part:arrows', MISSING, { has: [' is not drawn:', 'TradingView draws a `plotarrow`'] }, (t) => `${subjectOf(t)} is left out: up and down arrows are not available yet.`),
+  E('part:arrows', MISSING, { has: [' is not drawn:', 'the colours of its up and down arrows'] }, (t) => `${subjectOf(t)} is left out: this chart could not work out the colours of its arrows.`),
   E('part:not-drawn', MISSING, { has: [' is not drawn:'] }, (t) => `${subjectOf(t)} is left out: this chart can't draw it yet.`),
 ])
 

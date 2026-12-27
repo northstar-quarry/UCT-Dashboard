@@ -21,7 +21,7 @@
 //   · BUILTIN_BARSTATE_SERIES — the clock columns a PANE evaluates per bar,
 //     read off `closedTable.json::_barstate`.
 //   · BUILTIN_BARSTATE_REFUSED — EMPTY since RULING-ISNEW-CLOSED (2026-12-11):
-//                               `isnew` is a column, 1 on history, BLANK on the newest bar.
+//                               `isnew` is a column, the bar's own `ishistory` (engine 153).
 //   · window_dependent        — `isfirst`, served on a pane, refused for a screen.
 //
 // ⛔ BOTH DIRECTIONS STILL MATTER. A test that only checked what resolves would
@@ -141,9 +141,9 @@ describe('the four the evaluation model answers', () => {
 })
 
 describe('🔴 what is still refused, and refused with its own reason', () => {
-  it('⭐ barstate.isnew is a COLUMN on BOTH contracts: 1 on history, BLANK on the newest bar', () => {
+  it('⭐ barstate.isnew is a COLUMN on BOTH contracts: 1 on history, and on the newest bar once it has closed', () => {
     // ⚰️ It refused on both by RULING-0927 (`per-tick`). RULING-ISNEW-CLOSED (2026-12-11)
-    // serves history, witnessed by barstate-full-spy-1d-closed-2026-09-10 (`ruling0927.test.js`).
+    // served history, witnessed by barstate-full-spy-1d-closed-2026-09-10 (`ruling0927.test.js`); engine 153 the newest bar.
     for (const opts of [{}, { strict: true }]) {
       const r = translatePine(script('barstate.isnew ? close : open'), opts)
       const found = (r.outputs || []).find((o) => o.ast || o.refusal)
@@ -152,7 +152,7 @@ describe('🔴 what is still refused, and refused with its own reason', () => {
         const out = [...interpret(found.ast, BARS, {}, undefined, undefined, { newestBarIsForming: forming })]
         expect(out[10], 'a history bar did not take the isnew branch').toBe(BARS[10].c)
         expect(out[BARS.length - 2]).toBe(BARS[BARS.length - 2].c)
-        expect(Number.isNaN(out[BARS.length - 1]), 'the newest bar was answered').toBe(true)
+        expect(out[BARS.length - 1], 'the newest bar').toBe(forming ? BARS[BARS.length - 1].o : BARS[BARS.length - 1].c)
       }
       // ⛔ untold: blank everywhere, like its realtime siblings
       expect([...interpret(found.ast, BARS, {})].every(Number.isNaN)).toBe(true)

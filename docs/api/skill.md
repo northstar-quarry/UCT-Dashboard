@@ -108,7 +108,7 @@ Response 200:
 {"series": {...}, "placed": 1, "refused": 0, "future": 0, "duplicates": 0}
 ```
 
-## Member session reads (868)
+## Member session reads (872)
 
 ### Limits
 
@@ -308,6 +308,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/crypto/markets` | member | market-data |  |
 | GET | `/api/crypto/pairs` | member | market-data | symbol |
 | GET | `/api/crypto/quote/{symbol}` | member | market-data | {symbol} |
+| GET | `/api/crypto/rows` | member | market-data | tickers (required) |
 | GET | `/api/darkpool/aggregated` | member | options-flow | days=1, all_data=False |
 | GET | `/api/darkpool/data` | member | options-flow | days=1, all_data=False |
 | GET | `/api/darkpool/dates` | member | options-flow |  |
@@ -406,6 +407,8 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/gex/data` | member | options-flow | ticker (required), dte=all, adjusted=False |
 | GET | `/api/groups` | paid | market-analytics |  |
 | GET | `/api/groups/peers` | paid | market-analytics | sym (required), n=8, prefer |
+| GET | `/api/groups/taxonomy` | paid | market-analytics |  |
+| GET | `/api/groups/taxonomy/members` | paid | market-analytics | kind (required), name (required), n=150 |
 | GET | `/api/groups/{group_id}/top` | paid | market-analytics | {group_id}, n=9, by=today |
 | GET | `/api/hub/planned-trades` | member | member-workspace | limit=200 |
 | GET | `/api/inbound-alerts/receiver` | member | inbound-alerts |  |
@@ -506,6 +509,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/j2/notes/backlinks` | member | member-workspace | symbol (required), limit=5 |
 | GET | `/api/j2/notes/by-folders` | member | member-workspace | ids (required), limit=200 |
 | GET | `/api/j2/notes/by-trade-ref` | member | member-workspace | tradeRef (required), tradeRefType (required) |
+| GET | `/api/j2/notes/daily` | member | member-workspace | date (required) |
 | GET | `/api/j2/notes/documents/search` | member | member-workspace | q, limit=20 |
 | GET | `/api/j2/notes/documents/{document_id}/pages/{page_number}/text` | member | member-workspace | {document_id}, {page_number} |
 | GET | `/api/j2/notes/excerpts/search` | member | member-workspace | q, limit=20 |
@@ -859,7 +863,7 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/screener/grammar` | paid | screener |  |
 | GET | `/api/screener/history` | paid | screener |  |
 | GET | `/api/screener/history/{column}` | paid | screener | {column}, symbols (required), span=5Y, group |
-| GET | `/api/screener/layout-gallery` | paid | screener |  |
+| GET | `/api/screener/layout-gallery` | paid | screener | boards=False |
 | GET | `/api/screener/meta` | paid | screener |  |
 | GET | `/api/screener/methodology` | paid | screener | column |
 | GET | `/api/screener/row/{ticker}` | paid | screener | {ticker}, columns |
@@ -1013,5 +1017,5 @@ Responses are JSON unless the path says export. Params: `{name}` is a path param
 | GET | `/api/wisdom/team-calls` | paid | research | tickers |
 | GET | `/api/workspace/doc` | member | member-workspace | board=charts |
 | GET | `/api/workspace/doc/health` | member | member-workspace |  |
-| GET | `/api/workspace/doc/versions` | member | member-workspace | board=charts, limit=50 |
+| GET | `/api/workspace/doc/versions` | member | member-workspace | board=charts, limit=50, kept=False |
 | GET | `/api/workspace/doc/versions/{version}` | member | member-workspace | {version}, board=charts |

@@ -347,8 +347,8 @@ def test_control_the_members_own_tagged_chart_is_a_template(conn, seeded):
 # ── journal styles (Notebook P1): the kind-mapping offer and the preview's ticker ───────────
 
 def test_a_sample_is_never_counted_in_the_kind_mapping_offer_nor_written_by_it(conn, seeded):
-    """The offer is a count shown to the member ("N notes carry a Research Type"), offered once.
-    An example note carrying a Research Type must not make it, size it, or be written by it."""
+    """The offer is a count shown to the member ("N notes carry a Research type"), offered once.
+    An example note carrying a Research type must not make it, size it, or be written by it."""
     from api.services.journal_two import note_kinds
     notes.update_note(U1, seeded["thesis"], {"properties": {"builtin:research_type": "long_thesis"}}, conn=conn)
     assert note_kinds.NOTE_KIND_PROPERTY not in notes.get_note(U1, seeded["thesis"], conn=conn)["propertiesJson"], \
@@ -356,7 +356,7 @@ def test_a_sample_is_never_counted_in_the_kind_mapping_offer_nor_written_by_it(c
     assert note_kinds.mapping_offer(U1, conn) is None, "a sample was offered for kind mapping"
     assert note_kinds.apply_mapping(U1, conn=conn) == []
     assert note_kinds.NOTE_KIND_PROPERTY not in notes.get_note(U1, seeded["thesis"], conn=conn)["propertiesJson"]
-    # Control: the member's own note with the same Research Type IS offered, and is the only one written.
+    # Control: the member's own note with the same Research type IS offered, and is the only one written.
     own = own_note(conn, U1, "My NVDA thesis", sample_examples._thesis_note_body("NVDA", 110.0), ticker="NVDA")
     notes.update_note(U1, own, {"properties": {"builtin:research_type": "long_thesis"}}, conn=conn)
     offer = note_kinds.mapping_offer(U1, conn)

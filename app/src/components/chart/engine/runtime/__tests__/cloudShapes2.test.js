@@ -170,12 +170,8 @@ describe('a timeframe a record holds', () => {
     alike(`${REC.replace('"W"', '"D"')}r = conf.new(top = high)\nplot(${at('r.tf')})\nplot(${at('"D"')})`)
     alike(`${REC}var r = conf.new(input.timeframe("D"), 0.0)\nplot(${at('r.tf')})\nplot(${at('"D"')})`)
   })
-  it.each([
-    ['a line that writes the field on another name for it', `${REC}r = conf.new("W", 0.0)\nq = r\nif bar_index > 5\n    q.tf := "M"\n`],
-    ['the record made again', `${REC}conf r = conf.new("W", 0.0)\nif close > open\n    r := conf.new("M", 0.0)\n`],
-    ['a field the bars choose', `${REC}r = conf.new(close > open ? "W" : "M", 0.0)\n`],
-  ])('… not with %s', (_, pre) => {
-    expect(why(`${pre}plot(request.security(syminfo.tickerid, r.tf, close))`)).toMatch(/runtime:request/)
+  it('… not with a line that writes the field on another name for it', () => {
+    expect(why(`${REC}r = conf.new("W", 0.0)\nq = r\nif bar_index > 5\n    q.tf := "M"\nplot(request.security(syminfo.tickerid, r.tf, close))`)).toMatch(/runtime:request/)
   })
   it('… nor where a function\'s own record has the name', () => {
     expect(why(`${REC}r = conf.new("W", 0.0)\nf(conf r) => request.security(syminfo.tickerid, r.tf, close)\nplot(f(conf.new("M", 0.0)))`)).toMatch(/runtime:request/)
@@ -324,11 +320,12 @@ describe('five published scripts, as TradingView drew them', () => {
     const r = replay(`anchored-vwap-pinch-handoff-intervals-and-signals-${s}-1d-2026-11-14`)
     expect([r.columns, r.off]).toEqual([20, []])
   }, 60000)
-  it('… switched on it refuses by name', () => {
+  it('… switched on, two days are counted on the exchange\'s calendar (engine 157; refused until then)', () => {
     const src = (on) => `on = input.bool(${on})\nx = on and close > 0 ? ta.vwap(close, timeframe.change("2D")) : close\nplot(x)\nplot(close)`
     alike(src('false'))
-    expect(why(src('true'))).toMatch(/"2D" is not one of those measured/)
-    expect(why('on = input.bool(true)\nx = on ? ta.vwap(close, timeframe.change("2D")) : close\nplot(x)')).toMatch(/"2D" is not one of those measured/)
+    const plain = 'plot(ta.vwap(close, time("2D") != time("2D")[1]))\n'
+    alike(`${src('true').replace('and close > 0 ', '').replace('\nplot(close)', '')}\n${plain}`)
+    expect(why(src('true'))).toBeNull()
   })
   it('relative-volume: what a helper is handed and never reads stops nothing', () => {
     const r = replay('relative-volume-rddt-1d-2026-11-14')

@@ -95,15 +95,15 @@ const savedOpts = async id => { await waitFor(() => expect(prefPosts(WORKSPACE_P
 describe('part of a list', () => {
   test('a group pressed leaves its stocks on the list; the other widgets follow it, its own picture stays whole', async () => {
     open(beside(GROUPS, NUMBERS))
-    await press('w-1', 'Technology: 2, 67% of the list')
+    await press('w-1', 'Technology: 2, 67% of the list, +1.0% today on average')
     await shows('NVDA', 'AMD')
     expect(within(line()).getByRole('status')).toHaveTextContent('2 of 3')
     await find('w-2', /^Stocks: 2\./)
-    expect(pressed('w-1')).toEqual(['Technology: 2, 67% of the list'])
-    await find('w-1', 'Healthcare: 1, 33% of the list')
+    expect(pressed('w-1')).toEqual(['Technology: 2, 67% of the list, +1.0% today on average'])
+    await find('w-1', 'Healthcare: 1, 33% of the list, +1.0% today on average')
     // The screen itself is as it was: its name, its whole count, nothing to save.
     expect(inWidget('w-r').getByRole('button', { name: new RegExp(ONE.name) })).toHaveTextContent('3')
-    await press('w-1', 'Technology: 2, 67% of the list')
+    await press('w-1', 'Technology: 2, 67% of the list, +1.0% today on average')
     await shows('NVDA', 'LLY', 'AMD')
     expect(line()).toBeNull()
   })
@@ -226,11 +226,11 @@ describe('what the widgets show', () => {
     await find('w-1', /^Stocks: 3\./)
     await find('w-2', /^Stocks: 3\./)
     expect(asked).toHaveLength(1)
-    // Three figures of the list and of the whole market, though two widgets show them.
-    expect(asked[0]).toHaveLength(6)
+    // Six figures of the list and of the whole market, though two widgets show them.
+    expect(asked[0]).toHaveLength(12)
   })
   test('figures: the list next to the market; one is changed, one added, one removed', async () => {
-    open(beside(NUMBERS))
+    open(beside([NUMBERS, { figures: [{ stat: 'count' }, { stat: 'avg', field: 'rs_rank' }, { stat: 'share', field: 'above_50sma' }] }]))
     expect(await find('w-1', /^Average RS rank: 91/)).toHaveTextContent('Market 9')
     await press('w-1', /^Average RS rank/)
     fireEvent.click(await screen.findByRole('button', { name: 'Remove this figure' }))
@@ -240,6 +240,52 @@ describe('what the widgets show', () => {
     await find('w-1', /^Average price: \$?90/)
     expect((await savedOpts('w-1')).figures).toEqual([{ stat: 'count', field: null }, { stat: 'share', field: 'above_50sma' }, { stat: 'avg', field: 'price' }])
   })
+  describe('color says something', () => {
+    // Technology rose, Healthcare fell, and one that did not move is neither.
+    const list = [row('NVDA', 100, TECH, 99, { chg_pct_1d: 3 }), row('AMD', 80, TECH, 84, { chg_pct_1d: 1 }), row('LLY', 90, CARE, 91, { chg_pct_1d: -4 }), row('PEP', 90, 'Staples', 91, { chg_pct_1d: 0.02 })]
+    const was = LISTS[JSON.stringify(ONE.spec.filters)]
+    beforeEach(() => { LISTS[JSON.stringify(ONE.spec.filters)] = list })
+    afterEach(() => { LISTS[JSON.stringify(ONE.spec.filters)] = was })
+    const bar = async name => (await find('w-1', name)).querySelector('i')
+    test('a group by how its stocks moved on the day, with the number beside it', async () => {
+      open(beside(GROUPS))
+      const tech = await find('w-1', /^Technology: 2, 50% of the list, \+2\.0% today on average/)
+      expect(tech).toHaveTextContent('+2.0%')
+      expect((await bar(/^Technology/)).dataset.way).toBe('up')
+      expect((await bar(/^Healthcare/)).dataset.way).toBe('down')
+      expect((await bar(/^Staples/)).dataset.way).toBeUndefined()
+      const ink = async n => parseInt((await bar(n)).style.getPropertyValue('--ink'), 10)
+      expect(await ink(/^Healthcare/)).toBeGreaterThan(await ink(/^Technology/)) // the larger move is the stronger
+      expect(asked.flat().find(a => a.kind === 'groups').tint).toBe('chg_pct_1d')
+    })
+    test('bars already of a number with an up and a down are colored by that number alone', async () => {
+      open(beside([GROUPS, { by: 'sector', stat: 'avg', field: 'chg_pct_1d' }]))
+      await find('w-1', /^Technology/)
+      expect(asked.flat().find(a => a.kind === 'groups').tint).toBeUndefined()
+      expect(widget('w-1')).not.toHaveTextContent('Today')
+      expect((await bar(/^Healthcare/)).dataset.way).toBe('down')
+    })
+    test('an answer without it (a server from before) is neutral bars and no empty column', async () => {
+      const plain = globalThis.fetch
+      globalThis.fetch = vi.fn(async (u, o) => {
+        const r = await plain(u, o)
+        if (String(u) !== '/api/screener/analyze') return r
+        const { answers } = await r.json()
+        return { ok: true, json: async () => ({ answers: answers.map(a => (a.groups ? { ...a, groups: a.groups.map(({ tint: _, ...g }) => g) } : a)) }) }
+      })
+      open(beside(GROUPS))
+      await find('w-1', /^Technology: 2, 50% of the list$/)
+      expect(widget('w-1')).not.toHaveTextContent('Today')
+    })
+    test('a spread of moves is red under zero and green over it, and the bar the stock on the chart is in is marked', async () => {
+      open(beside([SPREAD, { field: 'rs_rank' }], [SPREAD, { field: 'chg_pct_1d' }]))
+      await find('w-1', 'RS rank 90 to 99: 3 stocks')
+      const bars = id => [...widget(id).querySelectorAll('path[data-mark], path[class*="stick"]')]
+      await waitFor(() => expect(bars('w-1').filter(b => 'mine' in b.dataset)).toHaveLength(1))
+      expect(bars('w-1').every(b => !b.dataset.way)).toBe(true) // a rank has no zero to be over
+      expect(new Set(bars('w-2').map(b => b.dataset.way))).toEqual(new Set(['up', 'down']))
+    })
+  })
   test('a figure in percent can leave the stocks that say yes on the list', async () => {
     open(beside(NUMBERS))
     await press('w-1', /^Above 50-day avg: 67%/)
@@ -247,7 +293,7 @@ describe('what the widgets show', () => {
     await shows('NVDA', 'LLY')
   })
   test('a scatter: the arrow keys step through the stocks, Enter puts one on the chart', async () => {
-    open(beside(PLOT))
+    open(beside([PLOT, { y: 'rs_rank' }]))
     await waitFor(() => expect(widget('w-1')?.querySelector('[data-plot]')).toBeTruthy())
     const plot = widget('w-1').querySelector('[data-plot]')
     fireEvent.keyDown(plot, { key: 'ArrowRight' })
@@ -460,6 +506,21 @@ describe('matches by day', () => {
     }
     await settle(1100)
     expect(days).toHaveLength(1)
+  })
+  test('days from before the archive began are not drawn as gaps: the picture starts at the first one on file', async () => {
+    const none = d => ({ d: `2026-12-${d}`, n: null })
+    FULL.next = [{ ...FULL, days: [none('09'), none(10), none(11), ...FULL.days] }]
+    open(beside(DAYS))
+    const el = await picture()
+    expect(widget('w-1')).toHaveTextContent('No day before Dec 14 is on file')
+    expect(widget('w-1')).toHaveTextContent('1 day not on file') // the gap inside it is still said
+    fireEvent.pointerMove(el, over(el, 1))
+    expect(said('w-1')).toMatch(/^Tue, Dec 15/)
+  })
+  test('the day the list is on is the marked one: today when it is on no other', async () => {
+    open(beside(DAYS))
+    const el = await picture()
+    expect([...el.querySelectorAll('[data-day][data-on]')].map(b => b.dataset.day)).toEqual(['2026-12-22'])
   })
   test('while days are still being counted it draws what there is, says how many are left, and asks on', async () => {
     const wait = d => ({ d, n: null, wait: true })

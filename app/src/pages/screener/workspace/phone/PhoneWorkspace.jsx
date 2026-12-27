@@ -24,10 +24,11 @@ import { handToBuilder } from '../arrival'
 import { boardColors, dress, undress } from '../boardColors'
 import boardItems from '../boardItems'
 import useBoardLook from '../boardLook'
-import { MAX_NAME, WORKSPACE_PREF, asColumn, inOrder, roomInColumn, sanitize } from '../boardModel'
+import { MAX_BOARDS, MAX_NAME, WORKSPACE_PREF, asColumn, inOrder, roomInColumn, sanitize } from '../boardModel'
 import { createPlan } from '../createApi'
 import { screenItem } from '../createPlan'
 import { presetsFor } from '../presets'
+import { STOCKS, onSide } from '../sides'
 import ScanBuilder from '../ScanBuilder'
 import { ScreenerBoardContext, useBus } from '../screenBus'
 import useActs from '../useActs'
@@ -132,7 +133,8 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const [askName, nameDialog] = useNameDialog()
   const name = async (title, initial, submitLabel, then) => { const n = await askName({ title, label: 'Board name', initial, submitLabel, maxLength: MAX_NAME }); if (n) then(n) }
   const pickBoard = id => { visit.leave(); setNote(null); api.pickBoard(id) }
-  const [community, communityDialog] = useCommunity({ workspace, phone: true, onUse: made => { visit.leave(); setNote(null); return api.addPresetBoard(made) } })
+  const openMade = made => { visit.leave(); setNote(null); return api.addPresetBoard(made) }
+  const [community, communityDialog] = useCommunity({ workspace, phone: true, onUse: openMade })
   // The list's own title says which screen it has open; two lists are told apart by it here too.
   const nameOf = w => (w.type === RESULTS && lists.length > 1 && (bus.get(w.id)?.screenName || w.opts?.screen?.name || bus.named(w.id)) || typeName(w.type))
   const remove = w => { api.removeWidget(w.id); setNote({ text: `${nameOf(w)} is off this board.`, undo: true }) }
@@ -141,7 +143,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
     onRename: () => name('Rename this board', board.name, 'Rename', n => api.renameBoard(board.id, n)),
     onNew: () => name('A blank board', 'New board', 'Make it', n => { visit.leave(); if (api.addBoard(n)) setSheet({ of: 'add' }) }),
     onStart: p => { visit.leave(); api.addPresetBoard(p) }, community,
-    others: (computer?.boards || []).flatMap(b => { const col = asColumn(b, PHONE_TYPES); return col ? [{ id: b.id, name: b.name, copy: () => { visit.leave(); api.addPresetBoard(col) } }] : [] }),
+    others: onSide(computer?.boards || [], STOCKS).flatMap(b => { const col = asColumn(b, PHONE_TYPES); return col ? [{ id: b.id, name: b.name, copy: () => { visit.leave(); api.addPresetBoard(col) } }] : [] }),
   })
   const adding = () => [{ label: '', rows: TYPES.map(type => ({ key: type, icon: typeMeta(type).icon, label: typeName(type), hint: typeMeta(type).blurb, run: () => add(type) })) }]
   const ofWidget = () => {
@@ -172,7 +174,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
   const addedNow = useRef(false)
   const adds = fn => (...a) => { addedNow.current = true; fn(...a) }
   const place = {
-    fits: type => TYPES.includes(type) && !!roomInColumn(board.widgets), newList: adds(opts => add(RESULTS, opts)), add: adds(add), formula: setFormula,
+    fits: type => TYPES.includes(type) && !!roomInColumn(board.widgets), newList: adds(opts => add(RESULTS, opts)), add: adds(add), formula: setFormula, newBoard: adds(openMade), say, roomForBoard: workspace.boards.length < MAX_BOARDS,
     done: () => { if (!addedNow.current) showList(); addedNow.current = false },
   }
   const openScan = scan => {
@@ -224,7 +226,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
               <div ref={setSlotEl} />
             </Sheet>
             {help.sheets}
-            {creating !== null && <Suspense fallback={null}><CreatePanel key={asked.n} start={asked.words} open={creating} onClose={() => setCreating(false)} bus={bus} door={door} types={TYPES} place={place} /></Suspense>}
+            {creating !== null && <Suspense fallback={null}><CreatePanel key={asked.n} start={asked.words} open={creating} onClose={() => setCreating(false)} bus={bus} door={door} types={TYPES} tier={TIER} place={place} /></Suspense>}
             {formula && <Suspense fallback={null}><FormulaDoor words={formula} onClose={() => setFormula(null)} onScan={openScan} /></Suspense>}
             {nameDialog}
             {communityDialog}

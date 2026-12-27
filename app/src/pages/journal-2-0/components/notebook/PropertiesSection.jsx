@@ -502,7 +502,7 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
           // The label span is only VISUALLY beside its control -- without an
           // explicit association a screen reader announces each row's
           // select/input/checkbox with no name at all ("combobox, Active" vs
-          // "Thesis Status, combobox, Active"). id/aria-labelledby closes that
+          // "Thesis status, combobox, Active"). id/aria-labelledby closes that
           // gap without a <label> wrapper (which would need its own layout
           // rework of this label/control split).
           const labelId = `j2-prop-label-${p.id}`

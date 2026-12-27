@@ -2431,24 +2431,24 @@ def derive_hook_log_max_bytes() -> int:
     return max(0, int(mb * 1024 * 1024))
 
 
-def _derive_log(sym: str, changes: dict) -> int:
-    """Append every planned row of `changes` to the rule's undo log (block above); raises DeriveLogFull past its cap.
-    The lines appended."""
+def _derive_log(sym: str, changes: dict, path: str | None = None, max_bytes: int | None = None) -> int:
+    """Append every planned row of `changes` to the rule's undo log (block above; `path`: another log of the same shape,
+    `bars_settled_intraday`'s, under its own cap `max_bytes`); raises DeriveLogFull past its cap. The lines appended."""
     lines = [_json.dumps([sym.upper(), tf, int(t), list(old) if old is not None else None,
                           list(_sqlite.stored_image(n))])
              for tf in _DERIVE_TFS for t, old, n in changes.get(tf) or ()]
     if not lines:
         return 0
     data = ("\n".join(lines) + "\n").encode("utf-8")
-    path = derive_hook_log_path()
+    path = path or derive_hook_log_path()
     with _derive_log_lock:
         try:
             size = _os.path.getsize(path)
         except OSError:
             size = 0
-        cap = derive_hook_log_max_bytes()
+        cap = derive_hook_log_max_bytes() if max_bytes is None else max(0, int(max_bytes))
         if size + len(data) > cap:
-            raise DeriveLogFull(f"{DERIVE_HOOK_LOG} {size} + {len(data)} bytes > {cap}")
+            raise DeriveLogFull(f"{_os.path.basename(path)} {size} + {len(data)} bytes > {cap}")
         with open(path, "ab") as f:
             f.write(data)
     return len(lines)
@@ -2456,7 +2456,7 @@ def _derive_log(sym: str, changes: dict) -> int:
 
 def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
                     log_reason: str | None = None, expect: dict | None = None, written: dict | None = None,
-                    paced: bool = False) -> dict:
+                    paced: bool = False, undo_path: str | None = None, undo_max_bytes: int | None = None) -> dict:
     """Write a plan, the 15m first, DERIVE_WRITE_ROWS rows a transaction (each a short hold of the store write lock;
     the timeframe's history bumped ONCE, `bump_history_once`); `log_reason`: each row undo-logged first
     (reseal_backfill's log, as the settle's re-heal does). {tf: rows written} (into `written` as it goes).
@@ -2465,13 +2465,14 @@ def _apply_rederive(sym: str, changes: dict, *, checked_at: float | None = None,
     `expect` ({"5": rev, "15": rev}, the plan's `revs_out`): each write is a compare-and-set on the base series the
     plan read (`bars_sqlite.put_bars(expect_revs=)`; each 15m slice moves the 15m rev the next ones expect);
     `RevConflict`: a base moved since the plan, nothing more is written (what was written is re-planned).
+    `undo_path` / `undo_max_bytes`: the undo log to append to and its cap (default the rule's own, DERIVE_HOOK_LOG).
     `paced` (the hook queue's thread): before each slice the write gives way to a live push in flight
     (`_derive_yield`) and waits for the write rate (BARS_DERIVE_WRITE_RATE, block above `DERIVE_WRITE_ROWS`).
     (2026-12-18) On the queue's thread inside a pass (`_derive_ctx.drain`, block above `_derive_flush`): every slice
     folds its history step into the pass's ONE accumulator and nothing is bumped here; the pass bumps each series once
     at its end (`_derive_flush`), each series marked as owing it before its first write of the pass."""
     written = {} if written is None else written
-    _derive_log(sym, changes)                    # (e) every row logged BEFORE any write; full: raises, nothing written
+    _derive_log(sym, changes, undo_path, undo_max_bytes)   # (e) every row logged BEFORE any write; full: raises, nothing written
     exp = {str(k): v for k, v in expect.items()} if expect else None
     drain = getattr(_derive_ctx, "drain", None) if paced else None
     if drain is not None:
@@ -7321,6 +7322,50 @@ def _add_only_periods(daily: list[dict], periods: list[dict], tf: str) -> list[d
     return out
 
 
+def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
+    """⛔ (2026-12-26) THE OLDEST W / M PERIOD OF A FETCH THAT STARTS INSIDE IT IS ADD-ONLY: it fills a key the store
+    lacks and never replaces a row the store holds.
+
+    WHY. A fetch resamples the daily IT read, and that daily starts where its source starts: Massive's history begins
+    on 2003-09-10 for every older series, and on a ticker's own first day for a later one (SOXX 2010-10-15, GOOGL
+    2014-04-03, TRV 2007-02-27, MP 2020-11). Its oldest period then holds only the days from there: a PARTIAL month
+    (week) whose open, high, low and volume are not the period's. The shallow fetch (`deep` False: Massive alone) is
+    the stale-while-revalidate full fetch of every M / W read under the deep threshold, and it REPLACED the stored row,
+    which the deep fetch (yfinance joined, every day of the month) had written whole. So the stored row flipped with
+    the depth of the last read (production 2026-12-26, AKAM M 2003-09: bars=2000 -> open 4.13 volume 30,077,338;
+    bars=600 -> 4.48 / 20,673,238, one history_rev), and a chart painted the whole month from the device or this
+    browser's copy, then restated it to the partial one when the answer landed (the cloud rig 12-26: SOXX M 2010-10
+    open 5.29 -> 5.01, volume -40%; HON / DVN / ADP / F / AKAM M 2003-09; 79 staged switches).
+
+    THE RULE: when some NYSE session of the oldest period falls BEFORE the fetch's first daily row, that period is an
+    `AddOnlyBar`. A store that holds the period keeps its row (the deep fetch's whole month, or the earlier answer);
+    a store that does not gets this one (a listing's first period is partial by nature and is the server's answer, as
+    before). Every later period is whole and replaces as before.
+
+    ⛔ THE SHALLOW FETCH ONLY, NEVER THE DEEP ONE. The shallow fetch's window is a truncation (Massive's start, or its
+    lookback), so its oldest period is never a better answer than the stored one. The deep fetch's oldest period is the
+    ticker's own first period (a listing month) or the deepest the sources hold, and a deep write of it is how a
+    restatement reaches it: a split re-adjustment, a first-source-own (`bars_identity`) consolidation. Add-only there
+    left the consolidation's jump stored in the first W / M period (tests/test_bars_own_from.py, SKM / UMC, the PR's
+    own bars rails)."""
+    if not daily or not periods:
+        return periods
+    try:
+        first = min(_iso_day_dt(str(b["t"])[:10]) for b in daily)
+        p = _iso_day_dt(str(periods[0]["t"])[:10])
+        start = p - timedelta(days=4) if tf == "W" else p.replace(day=1)   # a week is keyed by its Friday
+    except (KeyError, TypeError, ValueError):
+        return periods
+    d = start
+    while d < first:
+        if _is_trading_day_ymd(d):
+            if isinstance(periods[0], _sqlite.AddOnlyBar):
+                return periods
+            return [_sqlite.AddOnlyBar(periods[0]), *periods[1:]]
+        d += timedelta(days=1)
+    return periods
+
+
 def _fetch_daily(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     """Fetch daily bars from Massive API. If deep=True, also pull yfinance
     period='max' and merge for full pre-2006 history. The deep path is only
@@ -7362,7 +7407,7 @@ def _fetch_weekly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
     lookback = min(max_bars * 8, 10950)
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
     daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _resample_weekly_iso(daily)[-max_bars:]
+    return _first_period_partial_add_only(daily, _resample_weekly_iso(daily), "W")[-max_bars:]
 
 
 def _resample_monthly(daily_bars: list[dict]) -> list[dict]:
@@ -7406,7 +7451,7 @@ def _fetch_monthly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]
     lookback = min(max_bars * 35, 10950)  # ~35 calendar days per month
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
     daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _resample_monthly_iso(daily)[-max_bars:]
+    return _first_period_partial_add_only(daily, _resample_monthly_iso(daily), "M")[-max_bars:]
 
 
 def _bar_volume(bar: dict) -> float:
@@ -8098,6 +8143,14 @@ def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
     """Is there ANY `tf` bar at or before `to_key` (unix s)? "No" only on the vendor's AFFIRMATIVE empty (review of
     #3378, B2): status OK / DELAYED with the results present and empty (or resultsCount 0), on TWO reads. Anything
     else (an error status, a missing results key, a provider fault) RAISES: never read as "none"."""
+    return _vendor_intraday_before(ticker_up, tf, to_key)[0]
+
+
+def _vendor_intraday_before(ticker_up: str, tf: str, to_key: int) -> tuple:
+    """`(has, last_s)`: `_vendor_has_intraday_before`'s answer (the same one read, the same affirmative-empty rule, the
+    same raise) and, when the vendor holds a bar, the unix second of the NEWEST `tf` bar at or before `to_key` (the read
+    is `sort=desc&limit=1`), or None when its time cannot be read (2026-12-26: `bars_symbol_since` measures how long
+    before a reused symbol's current company its earlier holder stopped trading)."""
     from api.services.massive import _REST_BASE, _get_client, to_polygon_symbol
     client = _get_client()
     url = (f"{_REST_BASE}/v2/aggs/ticker/{to_polygon_symbol(ticker_up)}/range/{int(tf)}/minute/"
@@ -8108,10 +8161,20 @@ def _vendor_has_intraday_before(ticker_up: str, tf: str, to_key: int) -> bool:
             raise RuntimeError(f"vendor probe status {data.get('status') if isinstance(data, dict) else type(data)}")
         res = data.get("results")
         if res:
-            return True
+            # the NEWEST readable bar time (ms -> s) over what came back: `limit=1` asks one, and a vendor that ignored
+            # `sort=desc` or the limit can never hand the oldest one in as the newest
+            last = None
+            try:
+                ts = [b.get("t") for b in res if isinstance(b, dict)] if isinstance(res, list) else []
+                ts = [int(t) for t in ts if isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0]
+                if ts:
+                    last = max(ts) // 1000
+            except Exception:  # noqa: BLE001 - a bar without a readable time is still a bar
+                last = None
+            return True, last
         if not (isinstance(res, list) and res == []) and data.get("resultsCount") != 0:
             raise RuntimeError("vendor probe: no affirmative empty (no results key, no resultsCount 0)")
-    return False
+    return False, None
 
 
 def _run_first_t(ticker_up: str, tf: str, bars: int, to_key: int):
@@ -8257,8 +8320,11 @@ def _note_gap_end(win_key: str, ticker_up: str, tf: str, to_key: int, n: int, fi
     return True
 
 
-def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, reason: str) -> JSONResponse:
-    """The settled 200: nothing intraday exists before the cutoff (or the warming backstop gave up)."""
+def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, reason: str,
+                          earliest_from: int = 0) -> JSONResponse:
+    """The settled 200: nothing intraday exists before the cutoff (or the warming backstop gave up). `earliest_from`
+    (unix s, 2026-12-26): the `earliest` rows start there, never before (a reused symbol's current company's first day:
+    the earlier holder's rows are never sent beside the answer, `bars_symbol_since`)."""
     _mark_serve("to-no-data")
     content = {"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True, "reason": reason}
     content.update(_window_signal(ticker_up, tf, True))   # settled: the vendor holds nothing at or before the cutoff
@@ -8273,7 +8339,7 @@ def _no_intraday_response(resp_ticker: str, tf: str, ticker_up: str, bars: int, 
             content.update(_said)
     except Exception:  # noqa: BLE001 - the answer stands without it
         pass
-    _early = _earliest_held(ticker_up, tf, bars)
+    _early = _earliest_held(ticker_up, tf, bars, floor=earliest_from)
     if _early is not None:
         content["earliest"] = _early
     return JSONResponse(content=content, headers={"Cache-Control": "public, max-age=300"})
@@ -8436,7 +8502,7 @@ def _window_signal(ticker_up: str, tf: str, complete: bool) -> dict:
     return {"window_complete": bool(complete), "series_first_t": _series_first_t(ticker_up, tf)}
 
 
-def _earliest_held(ticker_up: str, tf: str, bars: int):
+def _earliest_held(ticker_up: str, tf: str, bars: int, floor: int = 0):
     """`{bars, proven}` for an INTRADAY window before the series' first bar: the series' first rows HELD (oldest first,
     the window's row shape; at most `min(bars, EARLIEST_MAX_ROWS)`), or None when nothing is held.
 
@@ -8444,8 +8510,10 @@ def _earliest_held(ticker_up: str, tf: str, bars: int):
     and a DAILY listing date is not the intraday series' start (the vendor's intraday history can begin later), so it is
     never borrowed. The client labels these "oldest bars loaded: <date>", never "first bar". An intraday proof, when one
     exists, is what may set it."""
+    n = max(1, min(int(bars), EARLIEST_MAX_ROWS))
     try:
-        rows = _sqlite.get_bars_first(ticker_up, tf, max(1, min(int(bars), EARLIEST_MAX_ROWS)))
+        # (2026-12-26) `floor`: no row before it (a reused symbol's current company, `bars_symbol_since`)
+        rows = _sqlite.get_bars_first(ticker_up, tf, n, floor=int(floor)) if floor else _sqlite.get_bars_first(ticker_up, tf, n)
     except Exception:
         return None
     if not rows:
@@ -8536,6 +8604,20 @@ def _get_bars_to_response(ticker: str, tf: str, bars: int, to_str: str, warm: bo
                 return _replay_warming_response(resp_ticker, tf)
         except Exception:
             rows = rows or []
+    if date_tf and rows:
+        # ⭐ (2026-12-26) A D / W / M CUTOFF BEFORE A REUSED SYMBOL'S CURRENT COMPANY, WHOSE EARLIER HOLDER STOPPED LONG
+        # BEFORE IT, SETTLES EMPTY AT ONCE (`bars_symbol_since.daily_settles`: RKT D at 2017-04-17 read Rock-Tenn's
+        # 2015 rows, and the listing cut cannot see a break that is not inside the window). Never the earlier holder's
+        # bars as this company's; the same settled empty answer a cutoff before any stored row gets.
+        try:
+            from api.services import bars_symbol_since as _since
+            if _since.daily_settles(ticker_up, tf, str(to_str)):
+                _mark_serve("to-no-data")
+                return JSONResponse(content={"ticker": resp_ticker, "tf": tf, "bars": [], "no_data": True,
+                                             "reason": NO_PROVIDER_DATA_REASON},
+                                    headers={"Cache-Control": "public, max-age=300"})
+        except Exception:  # noqa: BLE001 - the window is served as before
+            pass
     # Cold/PARTIAL INTRADAY replay: fetch the requested window when the store doesn't COVER it —
     # "covered" = the newest stored bar ≤ cutoff is within ~7 days of the cutoff. Otherwise only
     # some OTHER (older) window is stored (e.g. replayed 2012 earlier, now asking for 2015: the
@@ -9809,9 +9891,16 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
     thread pool and returns immediately. Errors are silenced (best-effort).
 
     Caller should pass a SHORT list (≤30) to avoid swamping the upstream API.
+
+    Only tickers THIS pod serves are warmed (as `warm_universe`). ⚰️ Every movers, earnings, themes, leadership and
+    watchlist answer kept building 8,000 daily bars per name on web long after bars-api served every chart: nobody
+    read them, and these threads were in 32 of the 56 loop stalls captured on 2026-12-24.
     """
     if not tickers:
         return
+    # The router itself, not its `bars_routed` wrapper: bars-api can run this function, and the wrapper would add a
+    # file to what it runs and watches (`railway.bars.json`, tests/test_bars_api_closure.py).
+    from api.routers import bars as bars_router
 
     def _warm_one(t: str) -> None:
         set_background_caller(True)       # warm share of the D/W/M pool (N1)
@@ -9827,6 +9916,8 @@ def warm_bars_async(tickers: list[str], tf: str = "D", bars: int = 8000) -> None
         if not t or t in seen:
             continue
         seen.add(t)
+        if not bars_router._served_here(t):
+            continue
         try:
             _bars_warm_pool.submit(_warm_one, t)
         except RuntimeError:

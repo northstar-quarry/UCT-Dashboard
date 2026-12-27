@@ -32,7 +32,7 @@ its history from that day is refused by that chart (`door_self_verify.chart_off_
 answer is not held).
 
 Kill switches, each `off` to stop one behaviour: `DOOR_CHART_DEPTH` (the deep run), `DOOR_CHART_DEPTH_SAID` (the
-sentence), `DOOR_LISTING_REACH` (the full page read). Nothing here raises, and nothing here calls a model.
+sentence), `DOOR_LISTING_REACH` (the full page read), `DOOR_DEPTH_RUN_CLOCK` (the runs' own times, `affordable`). Nothing here raises, and nothing here calls a model.
 """
 from __future__ import annotations
 
@@ -51,6 +51,8 @@ CHART_BARS = {"D": 12500, "W": 4000, "M": 1200}
 DEPTH_ENV = "DOOR_CHART_DEPTH"
 SAID_ENV = "DOOR_CHART_DEPTH_SAID"
 REACH_ENV = "DOOR_LISTING_REACH"
+#: `off`: the deep run is judged only by the check's first-run time counted from its own start, as before 2026-12-23
+CLOCK_ENV = "DOOR_DEPTH_RUN_CLOCK"
 #: the clock the deep run is given; a run it stops says nothing (a clock is not the chart's measure of work)
 DEPTH_RUN_MAX_S = 1.5
 #: a check that has already held the turn this long makes no further run
@@ -74,6 +76,25 @@ def _on(env: str) -> bool:
 
 def depth_on() -> bool:
     return _on(DEPTH_ENV)
+
+
+def affordable(clocks: Any, confirm: Any, own_bars: bool) -> bool:
+    """⭐⭐ (2026-12-23, rig set m capability-M001, 12 of 12 turns) IS THE DEEP RUN WORTH MAKING, BY THE RUNS' OWN TIMES?
+
+    The check asked it of its first run's time counted from the check's own start, so a run that took 0.02 s behind
+    0.4 s of setup (a process's first check loading its engine, reads still being gathered) read as a slow build, and a
+    build that remembers the first event in history was told to the member at the newest 1,500 bars' date. ``clocks``:
+    (bars, seconds) of each run the check made, each timed alone. True when one of them ran at the rule's own pace
+    (`door_self_verify.LONGER_RUN_MAX_S` for `confirm` bars); the deep run keeps its own clock (`DEPTH_RUN_MAX_S`).
+    False for a check handed its bars (``own_bars`` False), and when `CLOCK_ENV` is off. Never raises."""
+    try:
+        if not _on(CLOCK_ENV) or not own_bars:
+            return False
+        from api.services import door_self_verify as dsv
+        pace = dsv.LONGER_RUN_MAX_S / max(1, int(confirm or 0))
+        return any(isinstance(n, int) and n > 0 and _num(s) and 0 <= s < pace * n for n, s in (clocks or ()))
+    except Exception:                                  # noqa: BLE001 -- not known: the deep run is not made
+        return False
 
 
 def chart_bars(tf: Any) -> Optional[int]:

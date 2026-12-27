@@ -1501,6 +1501,7 @@ export const ONE_EXECUTION_TA = Object.freeze({
   'ta.change': Object.freeze({ helper: true, 1: 'na' }),
   'ta.cum': Object.freeze({ helper: true, 1: 'source' }),
   'ta.wma': Object.freeze({ helper: true, 2: 'len' }),
+  'math.sum': Object.freeze({ helper: false, 2: 'len' }),   // (`hist-check-648`, a block)
 })
 
 /** ⭐ ENGINE 139 — the states of a bar that hold on every bar but, at most, the newest: the one still forming, or (2026-12-23)
@@ -1584,10 +1585,13 @@ export function setLegacyTaCall(pred) {
   LEGACY_TA_CALL = typeof pred === 'function' ? pred : null
   return prev
 }
+/** ⭐⭐ ENGINE 155 — v5 moved `sum` into `math.`, and it keeps its history as `ta.sma` does. ⚰️ LIVE FAULT: only names that begin with `ta.`
+ *  were asked, so `math.sum(volume, 100)` in an `if` was the sum of the last hundred BARS, silently (`hist-check-648`: NaN on its one run). */
+const MATH_SUM = 'math.sum'
 /** Is `name` a call to one of Pine's `ta.*` built-ins in the script being translated? */
 export function isTaCallName(name) {
   const s = String(name || '')
-  return s.startsWith('ta.') || (LEGACY_TA_CALL !== null && !s.includes('.') && LEGACY_TA_CALL(s) === true)
+  return s.startsWith('ta.') || s === MATH_SUM || (LEGACY_TA_CALL !== null && !s.includes('.') && LEGACY_TA_CALL(s) === true)
 }
 
 /** ⭐ C42 — the first `ta.*(` call in these tokens (or, in Pine v1-v4, its bare

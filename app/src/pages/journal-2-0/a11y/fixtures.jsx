@@ -20,14 +20,14 @@ const cell = (t, type = 'tableCell') => ({ type, content: [P(t)] })
 const row = (...c) => ({ type: 'tableRow', content: c })
 
 export const STATUS_DEF = {
-  id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set',
+  id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
   options: [
     { id: 'watching', label: 'Watching', color: 'blue' },
     { id: 'active', label: 'Active', color: 'green' },
     { id: 'closed', label: 'Closed', color: 'gray' },
   ],
 }
-export const REVIEW_DEF = { id: 'builtin:review_date', name: 'Review Date', type: 'date', source: 'user_set' }
+export const REVIEW_DEF = { id: 'builtin:review_date', name: 'Review date', type: 'date', source: 'user_set' }
 export const PROPERTY_DEFS = [STATUS_DEF, REVIEW_DEF]
 
 export const NOTES = [

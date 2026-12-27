@@ -1,0 +1,78 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The same read of the bars inside a day, spelled and used the other ways real scripts do (intradayOtherSpellings.test.js).",
+  "mutants": [
+    {
+      "id": "IS-2",
+      "mutant": "the past of an inline read is the column lane's again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(armSeries(node.arg, scope) || insideDayHere(node.arg))",
+      "to": "armSeries(node.arg, scope)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "its past, whatever the offset"
+    },
+    {
+      "id": "IS-3",
+      "mutant": "the bars inside a day are taken for a column of this chart's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "t.type === 'sym' || t.type === 'ltf' || t.runOnly",
+      "to": "t.type === 'sym' || t.runOnly",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "its past, whatever the offset"
+    },
+    {
+      "id": "IS-4",
+      "mutant": "a moving offset into such a read is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "\n            const hoisted = e && (e.guard === OTHER_SYMBOL_COLUMN || insideDayOf(e)) ? hoist",
+      "to": "\n            const hoisted = e && e.guard === 'never' ? hoist",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "its past, whatever the offset"
+    },
+    {
+      "id": "IS-5",
+      "mutant": "an average of a period no table names is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "/\\blower-tf:|timeframe argument `(?:\"\\d+\"` is|[^`]*` is `\\d+`,) a timeframe this engine has no /",
+      "to": "/\\blower-tf:/",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "a period no table names is averaged"
+    },
+    {
+      "id": "IS-6",
+      "mutant": "a look-ahead read below a daily chart stays with the lane that leaves it empty",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "&& lowerTfServingEnabled() && !isIntradayTf(this.basePeriod))",
+      "to": "&& false)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "v4 with the look-ahead written"
+    },
+    {
+      "id": "IS-7",
+      "mutant": "`na` of a timeframe setting is refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (holdsText(asked, scope)) return true\n",
+      "to": "      if (holdsText(asked, null)) return false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "and in a function that reads other bars too"
+    },
+    {
+      "id": "IS-8",
+      "mutant": "a walk over a list keeps only the list's type",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (rec.error && !reads && typeof rec.error.frameName === 'string') {",
+      "to": "    if (rec.error && !reads && rec.error.frameName === null) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "a walk over a list of lengths"
+    },
+    {
+      "id": "IS-9",
+      "mutant": "the fixed past of an average of other bars is asked of the chart's columns alone",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "          if (!hoisted) throw e\n          if (back === 0) return read(hoisted.slot)",
+      "to": "          throw e",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/intradayOtherSpellings.test.js",
+      "expectRed": "in what a v4 script counts"
+    }
+  ]
+}

@@ -14,6 +14,7 @@ import CoverageLine from '../../../components/provenance/CoverageLine'
 import { WL_COLS_LS } from '../../watchlist/watchlistTemplates'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
+import { useListSymContext } from '../listSymTracker'
 import styles from './ScannerResults.module.css'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
 import { fmtScanTime, scanPerfOverride, buildScanCapture } from './captures/scannerCapture'
@@ -143,20 +144,19 @@ export const SCAN_ENDPOINTS = {
 }
 
 export default function ScannerResults({ scanKey, scanName, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, onCount = null }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}
+  const ws = useWorkspace() || {}
+  const { setGroupSym, groupTfs, activeWatchlistRef } = ws
   const listSubscribeEnabled = useListSubscribeEnabled()
   // Stable per-instance key for the wrapped watchlist table (arrow-nav / active id).
   const widgetId = useId()
 
   // Scoped sym context: a row click / selection routes into THIS widget's color
   // group (not Group A), so a paired chart follows — same wiring as WatchlistWidget.
-  const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
+  // ⭐ (2026-12-26, listSymTracker.useListSymContext) the list follows its colour's symbol through a store: this widget
+  // never renders for a switch, its own row's publish reaches the list at once and any other switch after the charts' paint.
   // `tf` = the timeframe this group's chart is on, so the wrapped list warms
   // the cache key that chart actually reads (see ThemeTrackerPage's warmTf note).
-  const scopedSymContext = useMemo(
-    () => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }),
-    [groupSyms, groupTfs, color, setSym],
-  )
+  const scopedSymContext = useListSymContext(ws, color, setGroupSym, color ? groupTfs?.[color] : undefined)
 
   // COV-10 — publish the scan this widget shows on its colour group's `list-ref` channel,
   // so a same-group Watchlist widget can subscribe to it (frozen or tracking). Publish-

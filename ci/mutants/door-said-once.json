@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "Shortfall rank class #1 read against the stored builds (2026-12-24): a staged setup that shows its armed state as a background and as a marker had both check-line slots taken by that one state, with two dates, and its buy (which fired) was never named. Each rule, broken once, turns the rail red: a background that begins where a marker fires is said once by the marker, only with as many stretches as fires, a state shown from the next bar is still paired, a mark that fired comes before one that did not and the silent one reads after the scroll-back clause, the run's facts and the line both call the rules, and the switch off restores the line.",
+ "mutants": [
+  {
+   "id": "SO1",
+   "mutant": "a silent mark keeps its slot ahead of one that fired",
+   "file": "api/services/door_said_once.py",
+   "from": "        return ([e for e in kept if e.get(\"count\") or id(e) in held]\n                + [e for e in kept if not (e.get(\"count\") or id(e) in held)])\n",
+   "to": "        return kept\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO2",
+   "mutant": "a background shown with its marker is said a second time",
+   "file": "api/services/door_said_once.py",
+   "from": "        kept = [e for e in events if not (e.get(\"same_as\") and e.get(\"same_as\") in keys)]\n",
+   "to": "        kept = events\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO3",
+   "mutant": "a state shown from the bar after its marker is not paired",
+   "file": "api/services/door_said_once.py",
+   "from": "any(s - d in at for d in range(ONSET_LAG + 1))",
+   "to": "any(s - d in at for d in range(1))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO4",
+   "mutant": "a marker that fires more often than the state begins is paired",
+   "file": "api/services/door_said_once.py",
+   "from": "                if len(at) == len(starts) and all(",
+   "to": "                if all(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO5",
+   "mutant": "the run's facts never carry the pairing",
+   "file": "api/services/door_self_verify.py",
+   "from": "    door_said_once.mark_same(events, outs, columns)    # (2026-12-24) a background showing a marker's state: `same_as`\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO6",
+   "mutant": "the line never orders its marks",
+   "file": "api/services/door_self_verify.py",
+   "from": "        named = door_said_once.ordered(named)          # (2026-12-24) one state, one date; a mark that fired first\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO7",
+   "mutant": "a silent mark moved behind one that fired is said before the scroll-back clause",
+   "file": "api/services/door_self_verify.py",
+   "from": "            tail = door_said_once.quiet_tail(said, len(silent))\n",
+   "to": "            tail = len(silent)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO8",
+   "mutant": "marks that all never fired lose their opening",
+   "file": "api/services/door_said_once.py",
+   "from": "        return before if n == len(said) else n        # (none fired: nothing comes before them)\n",
+   "to": "        return n\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO10",
+   "mutant": "an asked alert that never fired gives up its slot like a mark",
+   "file": "api/services/door_said_once.py",
+   "from": "        held = [id(e) for e in kept[:2] if e.get(\"unmarked\")]\n",
+   "to": "        held = []\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  },
+  {
+   "id": "SO9",
+   "mutant": "the switch off is ignored",
+   "file": "api/services/door_said_once.py",
+   "from": "        return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")\n",
+   "to": "        return True\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_said_once.py",
+   "expectRed": "failed"
+  }
+ ]
+}

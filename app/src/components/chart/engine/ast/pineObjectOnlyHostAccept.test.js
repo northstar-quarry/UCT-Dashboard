@@ -84,8 +84,8 @@ describe('⭐⭐ an object-only script (no plot, no alertcondition) with a clean
   })
 
   it('⛔ CONTROL — a script where the object lane also produces nothing stays correctly refused', () => {
-    const src = fs.readFileSync(path.join(CORPUS, 'correlation-matrix__dzN3DMCFJL.pine'), 'utf8')
-    const t = translatePine(src, { strict: true })
+    // (`correlation-matrix` stood here until engine 153, which reads its labels)
+    const t = translatePine('//@version=5\nindicator("t")\nvar line l = na\nx = close > open\n', { strict: true })
     expect(t.ok).toBe(false)
     expect(t.refusal.guard).toBe('pine:no-output')
   })

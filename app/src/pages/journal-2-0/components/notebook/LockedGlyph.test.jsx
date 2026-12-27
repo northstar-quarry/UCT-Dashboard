@@ -12,7 +12,7 @@ import NoteBoardView from './NoteBoardView'
 import LockedGlyph from './LockedGlyph'
 
 const STATUS = {
-  id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set',
+  id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set',
   options: [{ id: 'watching', label: 'Watching', color: 'blue' }],
 }
 const LOCKED = { id: 'n1', title: 'Locked note', tags: [], locked: true, propertiesJson: { 'builtin:thesis_status': 'watching' } }

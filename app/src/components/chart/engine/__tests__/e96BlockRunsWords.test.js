@@ -26,6 +26,7 @@ import REFERENCE from '../../supportLoop/assistantPineReference.json'
 import EXAMPLE_INDEX from '../../supportLoop/assistantExamples/index.json'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition'
 import * as nativeRegistry from '../nativeRegistry'
+import { openDoor, paste, walk } from '../runtime/__tests__/memberDoorRun'
 import { recipeBars, recipeContext } from '../../supportLoop/assistantRecipes'
 
 const flagOf = (rel) => (fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8')
@@ -48,10 +49,10 @@ describe('1 — the gate does what its sentence says (`firstRunAfterSkip`, shape
     expect(firstRunAfterSkip([true, false, true])).toEqual({ skipped: 1, bar: 2 })
     expect(firstRunAfterSkip([0, 1, 1, 1])).toEqual({ skipped: 0, bar: 1 })   // probe 12's shape: bar 0 skipped
   })
-  it('the sentence says those, names the guard by its constant, and teaches the switch', () => {
+  it('the sentence says what a skipping block draws, names the guard by its constant, and teaches the switch', () => {
     expect(BLOCK_RUNS_ADMITS).toContain(`(\`${BLOCK_RUNS_GUARD}\`)`)
-    expect(BLOCK_RUNS_ADMITS).toContain('runs on every bar from the chart\'s first bar until, at most, it stops for good')
     expect(BLOCK_RUNS_ADMITS).toContain('skips a bar and runs again later')
+    expect(BLOCK_RUNS_ADMITS).toContain('counts its call over its own runs')
     expect(BLOCK_RUNS_ADMITS).toContain('`switch`')
     expect(BLOCK_RUNS_ADMITS).not.toContain('at the top level of the script')
   })
@@ -76,7 +77,7 @@ describe('3 — the studio\'s two probes, run on a chart, answer as the sentence
     const key = Object.keys(cols).find((k) => !k.startsWith('__'))
     return { errors, values: key ? Array.from(cols[key]).filter(Number.isFinite).length : 0 }
   }
-  it('probe 12, `ta.sma` in an `if` on a price condition: refused by name', () => {
+  it('probe 12, `ta.sma` in an `if` on a price condition: the page lane alone refuses it by name', () => {
     const { errors, values } = run(P12, 'u_e96_p12')
     const all = Object.values(errors)
     expect(all.length).toBeGreaterThan(0)
@@ -88,6 +89,20 @@ describe('3 — the studio\'s two probes, run on a chart, answer as the sentence
     const { errors, values } = run(P13, 'u_e96_p13')
     expect(errors).toEqual({})
     expect(values).toBeGreaterThan(BARS.length - 40)
+  }, 120_000)
+  // ⭐ ENGINE 154 — the member's door hands probe 12 to the per-bar run: `ta.sma` there is the mean of the last bars the block ran on
+  it('probe 12 through the member\'s door: drawn over the block\'s own runs', () => {
+    const bars = walk(3, 200)
+    openDoor()
+    const drawn = paste(P12, { bars })
+    expect(drawn.ok, JSON.stringify(drawn.declined)).toBe(true)
+    const runs = []
+    const want = bars.map((b, i) => {
+      if (i && b.c > bars[i - 1].c) runs.push(b.v)
+      return runs.length < 10 ? null : runs.slice(-10).reduce((a, v) => a + v, 0) / 10
+    })
+    const got = drawn.plots.find((col) => want.every((w, i) => (w === null ? !Number.isFinite(col[i]) : i && bars[i].c <= bars[i - 1].c || Math.abs(col[i] - w) < 1e-9 * w)))
+    expect(got, 'no plot holds the average of the block\'s own bars').toBeTruthy()
   }, 120_000)
 })
 

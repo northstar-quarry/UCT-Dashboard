@@ -12,8 +12,8 @@ import path from 'node:path'
 import { paste, openDoor } from './memberDoorRun.js'
 
 const DIR = path.resolve(process.cwd(), '../tests/fixtures/vendor/harness')
-/** days and weeks by the block count from no bar the chart shows, and "24M" turns every January */
-const REFUSED = { 41: ['t6'], 48: ['p30', 'p31', 'p32', 'p33', 'p34', 'p43'], 49: ['p30', 'p31', 'p32', 'p33', 'p34', 'p43'] }
+/** nothing since engine 157, which counts days, weeks and "24M" as TradingView does: every plot is held to its numbers */
+const REFUSED = { 41: [], 48: [], 49: [] }
 
 const read = (n) => {
   const cap = JSON.parse(fs.readFileSync(path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-22.json`), 'utf8'))

@@ -1,0 +1,11 @@
+//@version=3
+study("Hist Check 527")
+w = security(tickerid, "W", close)
+s = 0.0
+for i = 0 to 4
+    s := s + w[i]
+plot(s, title="a1")
+u = 0.0
+if close > open
+    u := w[2]
+plot(u, title="a2")

@@ -228,13 +228,24 @@ def apply_series(sym: str, tf: str, night: int, rows: List[tuple], table: str = 
                     c.rollback()
                     bs._rolled_back(c)
                     raise
+            written += len(done)                       # committed: counted before anything after it can raise
+            raced += len(part) - len(done)
             if done:
                 bs._track(((sym, tf),))
-            written += len(done)
-            raced += len(part) - len(done)
-    finally:                                   # a part that raised: what the parts before it wrote still moves
-        if acc.get("hist"):                    # the history once (devices re-read it), and undo still has its log
-            bs.bump_history_once(acc)
+    except BaseException as e:                 # a part that raised: what the parts before it wrote still moves
+        try:                                   # the history once (devices re-read it), and undo still has its log
+            e.series_written = written         # what this series committed before it raised (the caller counts it)
+        except Exception:  # noqa: BLE001 - an exception refusing attributes: the count is only lost
+            pass
+        if acc.get("hist"):
+            try:
+                bs.bump_history_once(acc)
+            except Exception as e2:  # noqa: BLE001 - never masks the error being raised
+                _log.warning("[%s] %s %s: history not moved after a failed part: %s", table, sym, tf,
+                             type(e2).__name__)
+        raise
+    if acc.get("hist"):
+        bs.bump_history_once(acc)
     return written, raced
 
 

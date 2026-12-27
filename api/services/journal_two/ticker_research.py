@@ -92,7 +92,7 @@ def _theses_for_symbols(
     user_id: str, symbols: list[str], conn: sqlite3.Connection,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """A note qualifies as a thesis the SAME way Wave G's own thesis-shaped
-    check does (Research Type Long/Short, or the legacy `thesis` tag) --
+    check does (Research type Long/Short, or the legacy `thesis` tag) --
     never a second definition. Split active vs. past/other (watching/
     invalidated/closed) matching the directive's own two named buckets."""
     import json

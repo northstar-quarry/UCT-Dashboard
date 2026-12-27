@@ -18,7 +18,7 @@ const state = { noteKindValue: null }
 
 // The server's own words for the two properties (note_properties.py names this one "Kind of note").
 const serverProps = () => [
-  { id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set', value: null,
+  { id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set', value: null,
     options: [{ id: 'watching', label: 'Watching', color: 'blue' }] },
   { id: 'builtin:note_kind', name: 'Kind of note', type: 'select', source: 'user_set', value: state.noteKindValue,
     options: [{ id: 'trade_plan', label: 'Trade plan', color: 'gray' }] },
@@ -51,7 +51,7 @@ describe('Note type (builtin:note_kind) in the property section', () => {
     // switch OFF: the picker lists the other empty property, and not this one (CONTROL: it lists something)
     renderSection()
     fireEvent.click(await screen.findByRole('button', { name: /add property/i }))
-    expect(await screen.findByText('Thesis Status')).toBeTruthy()
+    expect(await screen.findByText('Thesis status')).toBeTruthy()
     expect(screen.queryByText('Note type')).toBeNull()
     cleanup()
     // switch ON
@@ -59,7 +59,7 @@ describe('Note type (builtin:note_kind) in the property section', () => {
     latchNotebookFlags({ [JOURNAL_STYLES_FLAG]: true })
     renderSection()
     fireEvent.click(await screen.findByRole('button', { name: /add property/i }))
-    expect(await screen.findByText('Thesis Status')).toBeTruthy()
+    expect(await screen.findByText('Thesis status')).toBeTruthy()
     expect(await screen.findByText('Note type')).toBeTruthy()
     expect(screen.queryByText('Kind of note')).toBeNull()
   })

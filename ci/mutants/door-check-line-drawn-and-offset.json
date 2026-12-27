@@ -1,0 +1,150 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-25) the door check line: a colour setting worn only by a line, label or box the run drew is never said to be a state that never showed (door_self_verify.unseen_states / drawn_rgbs, script_server_lane.drawn_colors), and a marker declared with a leftward offset is dated and counted back from the bar it is drawn on (door_self_verify.drawn_bar in _facts). Every rule and control, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "U1",
+   "mutant": "a colour a drawing wears is still said never to have shown",
+   "file": "api/services/door_self_verify.py",
+   "from": "            unseen = [n for n, rgb in named.items() if rgb not in painted and rgb not in drawn]\n",
+   "to": "            unseen = [n for n, rgb in named.items() if rgb not in painted]\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_THE_FIX_a_colour_a_drawn_line_wears_is_not_a_state_that_never_showed",
+   "expectRed": "test_THE_FIX_a_colour_a_drawn_line_wears_is_not_a_state_that_never_showed"
+  },
+  {
+   "id": "U2",
+   "mutant": "the check never hands the run's drawings to unseen_states",
+   "file": "api/services/door_self_verify.py",
+   "from": "        reach = unseen_states(reached[0], reached[1], message, reached_drawn)\n",
+   "to": "        reach = unseen_states(reached[0], reached[1], message)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_ON_A_REAL_CHECK_the_line_no_longer_says_the_drawn_pivot_never_showed",
+   "expectRed": "test_ON_A_REAL_CHECK_the_line_no_longer_says_the_drawn_pivot_never_showed"
+  },
+  {
+   "id": "U3",
+   "mutant": "the lane hands over no drawn colours",
+   "file": "api/services/script_server_lane.py",
+   "from": "                         \"colors\": drawn_colors(drawings),\n",
+   "to": "                         \"colors\": [],\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_ON_A_REAL_RUN_the_lane_hands_over_the_drawn_colour_and_the_check_reads_it",
+   "expectRed": "test_ON_A_REAL_RUN_the_lane_hands_over_the_drawn_colour_and_the_check_reads_it"
+  },
+  {
+   "id": "U4",
+   "mutant": "a fully clear drawing colour counts as shown",
+   "file": "api/services/door_self_verify.py",
+   "from": "            if m and (m.group(2) is None or int(m.group(2), 16) > 0):\n",
+   "to": "            if m:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_CONTROL_a_fully_clear_drawing_shows_nothing_so_the_state_is_still_said",
+   "expectRed": "test_CONTROL_a_fully_clear_drawing_shows_nothing_so_the_state_is_still_said"
+  },
+  {
+   "id": "U5",
+   "mutant": "a drawn colour is counted among the painted states that did show",
+   "file": "api/services/door_self_verify.py",
+   "from": "            seen = [n for n, rgb in named.items() if rgb in painted]\n",
+   "to": "            seen = [n for n, rgb in named.items() if rgb in painted or rgb in drawn_rgbs(drawings)]\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_CONTROL_a_drawn_colour_is_never_counted_toward_the_states_that_did",
+   "expectRed": "test_CONTROL_a_drawn_colour_is_never_counted_toward_the_states_that_did"
+  },
+  {
+   "id": "U6",
+   "mutant": "the kill switch does not turn the drawn colours off",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if not unseen_drawn_on() or not isinstance(drawings, Mapping):\n",
+   "to": "        if not isinstance(drawings, Mapping):\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_KILL_SWITCH_the_drawn_colour_is_not_read",
+   "expectRed": "test_KILL_SWITCH_the_drawn_colour_is_not_read"
+  },
+  {
+   "id": "U7",
+   "mutant": "a table's colours are read as drawn marks",
+   "file": "api/services/script_server_lane.py",
+   "from": "                       \"line\": (\"color\",)}\n",
+   "to": "                       \"line\": (\"color\",), \"table\": (\"bgcolor\",)}\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_the_lane_lists_the_colours_of_its_labels_boxes_and_lines_and_not_its_tables",
+   "expectRed": "test_the_lane_lists_the_colours_of_its_labels_boxes_and_lines_and_not_its_tables"
+  },
+  {
+   "id": "U8",
+   "mutant": "a label drawn with no body is said to wear its body colour",
+   "file": "api/services/script_server_lane.py",
+   "from": "                if key == \"color\" and d.get(\"kind\") == \"label\" and p.get(\"style\") == \"none\":\n",
+   "to": "                if False:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_the_lane_lists_the_colours_of_its_labels_boxes_and_lines_and_not_its_tables",
+   "expectRed": "test_the_lane_lists_the_colours_of_its_labels_boxes_and_lines_and_not_its_tables"
+  },
+  {
+   "id": "O1",
+   "mutant": "a leftward offset is ignored: the mark is dated where it fired",
+   "file": "api/services/door_self_verify.py",
+   "from": "            return max(0, i + off)\n",
+   "to": "            return i\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_THE_FIX_a_marker_drawn_one_bar_back_is_dated_on_that_bar",
+   "expectRed": "test_THE_FIX_a_marker_drawn_one_bar_back_is_dated_on_that_bar"
+  },
+  {
+   "id": "O2",
+   "mutant": "a mark shifted before the first bar is not held at the first bar",
+   "file": "api/services/door_self_verify.py",
+   "from": "            return max(0, i + off)\n",
+   "to": "            return i + off\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_a_mark_drawn_before_the_first_bar_is_dated_at_the_first_bar",
+   "expectRed": "test_a_mark_drawn_before_the_first_bar_is_dated_at_the_first_bar"
+  },
+  {
+   "id": "O3",
+   "mutant": "the bars back still count from the bar it fired on",
+   "file": "api/services/door_self_verify.py",
+   "from": "                           **({\"back\": len(bars) - 1 - at} if last else {})})\n",
+   "to": "                           **({\"back\": len(bars) - 1 - fired[-1]} if last else {})})\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_THE_FIX_a_marker_drawn_one_bar_back_is_dated_on_that_bar",
+   "expectRed": "test_THE_FIX_a_marker_drawn_one_bar_back_is_dated_on_that_bar"
+  },
+  {
+   "id": "O4",
+   "mutant": "the date still comes from the bar it fired on",
+   "file": "api/services/door_self_verify.py",
+   "from": "            on = session_date(bars, at) if at is not None and at < len(bars) else None\n",
+   "to": "            on = session_date(bars, fired[-1]) if at is not None and at < len(bars) else None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_THE_FIX_a_marker_drawn_one_bar_back_is_dated_on_that_bar",
+   "expectRed": "test_THE_FIX_a_marker_drawn_one_bar_back_is_dated_on_that_bar"
+  },
+  {
+   "id": "O5",
+   "mutant": "a setting offset is read as leftward whatever its sign",
+   "file": "api/services/door_self_verify.py",
+   "from": "            off = -int(value) if off.startswith(\"-\") else int(value)\n",
+   "to": "            off = -int(value)\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_a_setting_offset_is_read_at_its_default",
+   "expectRed": "test_a_setting_offset_is_read_at_its_default"
+  },
+  {
+   "id": "O6",
+   "mutant": "a rightward offset moves the date too",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if isinstance(off, int) and not isinstance(off, bool) and off < 0:\n",
+   "to": "        if isinstance(off, int) and not isinstance(off, bool) and off != 0:\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_CONTROL_any_other_offset_keeps_the_bar_it_fired_on",
+   "expectRed": "test_CONTROL_any_other_offset_keeps_the_bar_it_fired_on"
+  },
+  {
+   "id": "O7",
+   "mutant": "the kill switch does not turn the offset date off",
+   "file": "api/services/door_self_verify.py",
+   "from": "        off = spec.get(\"offset\") if offset_date_on() and isinstance(spec, Mapping) else None\n",
+   "to": "        off = spec.get(\"offset\") if isinstance(spec, Mapping) else None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_KILL_SWITCH_the_bar_it_fired_on",
+   "expectRed": "test_KILL_SWITCH_the_bar_it_fired_on"
+  },
+  {
+   "id": "O8",
+   "mutant": "a setting of any type is read as a shift",
+   "file": "api/services/door_self_verify.py",
+   "from": "            value = setting.get(\"default\") if isinstance(setting, Mapping) and setting.get(\"type\") == \"int\" else None\n",
+   "to": "            value = setting.get(\"default\") if isinstance(setting, Mapping) else None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_check_line_drawn_and_offset.py -k test_CONTROL_any_other_offset_keeps_the_bar_it_fired_on",
+   "expectRed": "test_CONTROL_any_other_offset_keeps_the_bar_it_fired_on"
+  }
+ ]
+}

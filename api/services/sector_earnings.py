@@ -83,6 +83,7 @@ def held_copies(symbols: list) -> Iterator[tuple[str, Optional[dict]]]:
     (fresh, too old, no quarters, held in memory, absent) and fails by name if one of these is renamed."""
     from api.services import earnings_intel as EI
     from api.services import fundamentals_snapshot_store as store
+    from api.services import report_date
     from api.services.cache import cache
     now = time.time()
     conn = None
@@ -96,7 +97,7 @@ def held_copies(symbols: list) -> Iterator[tuple[str, Optional[dict]]]:
             key = str(sym or "").upper().strip()
             hit = cache.get(f"{EI._KIND}::{key}") if key else None
             if isinstance(hit, dict) and EI._has_quarterly(hit):
-                yield sym, hit
+                yield sym, report_date.recorded(key, hit)
                 continue
             payload = None
             if conn is not None and key:
@@ -109,7 +110,7 @@ def held_copies(symbols: list) -> Iterator[tuple[str, Optional[dict]]]:
                             payload = got
                 except Exception:  # noqa: BLE001 -- one unreadable copy is "not held"
                     payload = None
-            yield sym, payload
+            yield sym, report_date.recorded(key, payload)
     finally:
         if conn is not None:
             conn.close()

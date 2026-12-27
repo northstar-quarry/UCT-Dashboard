@@ -159,12 +159,12 @@ describe('OSCR RICH / CHEAP: the list', () => {
     expect(screen.getByTestId('terminal-ivrank-side-high').getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByTestId('terminal-ivrank-counts').textContent).toBe('3 symbols ranked on the Nov 20 session.')
     expect(screen.getByTestId('terminal-ivrank-left-out').textContent).toBe('1,022 symbols have fewer than 20 logged sessions and are left out. '
-      + '156 of the 6,034 underlyings logged on Nov 20 had no ATM IV (no expiry 7 to 90 days out).')
+      + '156 of the 6,034 underlyings logged on Nov 20 had no reading: no call and put near the price, 7 to 90 days out, with quotes tight enough to use.')
     expect(screen.queryByTestId('terminal-ivrank-cut')).toBeNull()
     expect(screen.getByTestId('terminal-ivrank-built').textContent).toBe('From the end-of-day snapshot of Nov 20, built Fri Nov 20, 8:45 PM ET. The next build is Sat Nov 21, 8:45 PM ET.')
     const method = screen.getByTestId('terminal-ivrank-method').textContent
     expect(method).toContain('Highest IV rank first.')
-    expect(method).toContain('Sep 30 was read under the first run\'s 20 to 45 day rule and is not counted.')
+    expect(method).toContain('Sep 30 was read under an older rule and is not counted.')
     expect(method).toContain('Source: the site\'s own options log, recorded once a trading day after the close (a snapshot, not a live chain).')
     expect(lastReport(setFreshness)).toMatchObject({ source: 'The site\'s own options log (end of day)', age: { asOfDate: '2026-11-20' } })
     // each symbol is a PanelSymbol and the rows are published for the board

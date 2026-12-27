@@ -5,8 +5,8 @@ import { useEffect } from 'react'
  * the chart, and for a short idle after it lifts (decision B3, 2026-11-07).
  *
  * The floating buttons that ride the bottom of the chart shell read it: the voice
- * orb (`FloatingOrb.module.css`), the feedback "?" (`FeedbackWidget.module.css`) and
- * the joystick hub with its pill (`hub/HubRoot.jsx`). They tuck out of the way while
+ * orb (`FloatingOrb.module.css`) and the joystick hub with its pill
+ * (`hub/HubRoot.jsx`). They tuck out of the way while
  * the member is panning or reading the crosshair, so the newest bars and the last
  * pane's price-axis value are never under a button at the moment they matter.
  *

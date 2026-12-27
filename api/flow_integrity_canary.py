@@ -221,7 +221,8 @@ def _shout(msg: str) -> None:
 
 
 def _in_regular_session(now=None) -> bool:
-    """09:35-16:00 ET on a trading day (5 minutes of grace after the open)."""
+    """09:35 ET to the close on a trading day (5 minutes of grace after the open). The close is 13:00 on an early-close
+    day: on 2026-12-24 this paged "NO NEW flow rows during market hours" at 13:30, half an hour after it."""
     try:
         from datetime import datetime
         from zoneinfo import ZoneInfo
@@ -230,7 +231,7 @@ def _in_regular_session(now=None) -> bool:
         if not gf._is_trading_day(et.date()):
             return False
         mins = et.hour * 60 + et.minute
-        return 9 * 60 + 35 <= mins < 16 * 60
+        return 9 * 60 + 35 <= mins < gf._session_end_min(et.date())
     except Exception:  # noqa: BLE001
         return False
 

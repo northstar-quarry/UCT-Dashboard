@@ -35,7 +35,7 @@ import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
 import { dailyDataTree } from './dailyReadSupply.js'
 import { portReadsOf, dataFieldKey, DEEPVUE_READ_FIELDS } from './jsLane/deepvueReads.js'
-import { scriptWindowOf, onChartBars } from './jsLane/scriptWindow.js'
+import { scriptWindowOf, onChartBars, withScriptReach } from './jsLane/scriptWindow.js'
 import { SCRIPT_MAX_BARS, SCRIPT_PAGE_BARS, limitsFor, TICK_STEPS } from './jsLane/scriptLimits.js'
 import { HOST_PENDING_KEY, realignOnTime } from './hostLaneAsync.js'
 
@@ -728,6 +728,8 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
         ? { ticker: t, code: off[t], reason: timeframeReadSentence(t, ctx && ctx.tf) }
         : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
     }
+    // (2026-12-24) a window longer than these bars, said by the run itself: the chart asks for older ones (`olderBars.js`)
+    if (r.meta && r.meta.reach) withScriptReach(entry.columns, r.meta.reach)
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
     const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming, dropped: r.dropped, kept: DRAWING_BOUNDS.maxDrawings })
     if (drawn) withRuntimeObjects(entry.columns, drawn)

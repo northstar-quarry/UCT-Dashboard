@@ -68,6 +68,30 @@ def test_prolonged_staleness_keeps_counting_sessions():
     assert c["state"] == "STALE" and c["lag_sessions"] == 7
 
 
+def test_a_session_the_sec_was_closed_asks_for_the_filings_of_the_day_before():
+    # 2026-12-24: the exchange traded, federal offices were closed (EO 14444). The newest filing is Wednesday evening's.
+    c = CU.evaluate(man("2026-12-24", "2026-12-24T02:57:50+00:00"), now=at("2026-12-25T11:30:00-05:00"))
+    assert c["state"] == "CURRENT" and c["reasons"] == [] and c["lag_sessions"] == 0
+    # Columbus Day and Veterans Day: a federal holiday the exchange trades on (Monday: back over the weekend to Friday)
+    for session, cutoff, now in (("2026-10-12", "2026-10-10T01:00:00Z", "2026-10-13T09:00:00-04:00"),
+                                 ("2026-11-11", "2026-11-11T02:00:00Z", "2026-11-12T09:00:00-05:00")):
+        assert CU.evaluate(man(session, cutoff), now=at(now))["state"] == "CURRENT", session
+
+
+def test_a_closed_sec_excuses_only_its_own_day():
+    # the filings of the last open day are still owed: a cutoff before that day's close is behind
+    for session, cutoff, now in (("2026-12-24", "2026-12-23T20:59:00Z", "2026-12-25T11:30:00-05:00"),
+                                 ("2026-10-12", "2026-10-09T19:59:00Z", "2026-10-13T09:00:00-04:00")):
+        c = CU.evaluate(man(session, cutoff), now=at(now))
+        assert c["state"] == "STALE" and any("filing clock" in r for r in c["reasons"]), session
+    # the next session is an ordinary one: the evening before the closure no longer answers for it
+    c = CU.evaluate(man("2026-12-28", "2026-12-24T02:57:50+00:00"), now=at("2026-12-29T09:00:00-05:00"))
+    assert c["state"] == "STALE"
+    # and one session behind, the same holds for the session the build does value
+    c = CU.evaluate(man("2026-12-24", "2026-12-24T02:57:50+00:00"), now=at("2026-12-29T09:00:00-05:00"))
+    assert c["lag_sessions"] == 1 and not any("filing clock" in r for r in c["reasons"])
+
+
 def test_filing_clock_behind_is_not_current():
     c = CU.evaluate(man("2026-10-01", "2026-09-29T04:00:00Z"), now=at("2026-10-02T09:00:00-04:00"))
     assert c["state"] != "CURRENT" and any("filing clock" in r for r in c["reasons"])

@@ -1,0 +1,13 @@
+study("Hist Check 684")
+newBar(res) => change(time(res)) != 0
+plot(time("D"), title="p1")
+plot(time("W"), title="p2")
+plot(time - time("W"), title="p3")
+plot(pivothigh(high, 2, 2), title="p4")
+plot(pivotlow(low, 3, 1), title="p5")
+plot(fixnan(pivothigh(2, 2)), title="p6")
+plot(valuewhen(close > open, high, 0), title="p7")
+plot(valuewhen(newBar("W"), high, 1), title="p8")
+plot(valuewhen(close > open, close > open, 2) ? 1 : 0, title="p9")
+plot(barssince(newBar("M")), title="p10")
+plot(time("W") > timestamp(2025, 1, 6, 0, 0) ? 1 : 0, title="p12")

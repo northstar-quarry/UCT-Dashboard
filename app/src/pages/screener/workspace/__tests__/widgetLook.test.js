@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest'
-import { inkStyle, lookStyle, textScale } from '../widgetLook'
+import { describe, expect, it, test } from 'vitest'
+import { showsIn, inkStyle, lookStyle, textScale } from '../widgetLook'
 
 test('a widget with nothing of its own wears nothing', () => {
   expect(lookStyle(null)).toBeUndefined()
@@ -23,4 +23,12 @@ test('the title row gets the ink and not the background', () => {
   expect(ink['--scr-bright']).toBe('#14181d')
   expect('background' in ink).toBe(false)
   expect(lookStyle({ bgMode: 'gradient', bgGradient: { top: '#e9f1fb', bottom: '#ffffff' } }).background).toContain('linear-gradient')
+})
+
+describe('what a list draws beside each stock', () => {
+  it('logos, and a trend line where a stock takes one line, until the member says otherwise', () => {
+    expect([undefined, { rows: 'line' }, { rows: 'two' }].map(o => [showsIn('logos', o), showsIn('spark', o)])).toEqual([[true, true], [true, true], [true, false]])
+    expect(showsIn('hints', {})).toBe(false)
+    expect([showsIn('logos', { logos: false }), showsIn('spark', { spark: false }), showsIn('spark', { rows: 'two', spark: true })]).toEqual([false, false, true])
+  })
 })

@@ -593,6 +593,7 @@ export function toRenderState(live, opts = {}) {
         color: p.color,
         textcolor: auto && !o.props.textcolor ? readableInk(labelLayers(p.style, p.color), theme) : p.textcolor,
         size: p.size,
+        ...(typeof p.text_font_family === 'string' && p.text_font_family !== 'default' ? { text_font_family: p.text_font_family } : {}),
         textalign: p.textalign,
         ...(p.tooltip ? { tooltip: String(p.tooltip) } : {}),
         // ⭐ P2 — `text_formatting` (`bold` / `italic` / `bold_italic`), as a cell's.
@@ -647,9 +648,10 @@ export function toRenderState(live, opts = {}) {
         // ⭐ UIE PHASE 2 (M5) — and where in the box the author put it
         ...(p.text ? { text: String(p.text),
           text_color: auto && !o.props.text_color ? readableInk([p.bgcolor], theme) : p.text_color, text_size: p.text_size,
-          text_halign: p.text_halign, text_valign: p.text_valign,
+          text_halign: p.text_halign, text_valign: p.text_valign, ...(p.text_wrap === 'auto' ? { text_wrap: 'auto' } : {}),
           ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
-            ? { text_formatting: p.text_formatting } : {}) } : {}),
+            ? { text_formatting: p.text_formatting } : {}),
+          ...(typeof p.text_font_family === 'string' && p.text_font_family !== 'default' ? { text_font_family: p.text_font_family } : {}) } : {}),
       })
     } else if (o.family === 'table') {
       const shown = [...(o.cells || [])].filter((c) => {
@@ -690,6 +692,10 @@ export function toRenderState(live, opts = {}) {
           // value, and the two would disagree the first time the canonical
           // ordering changed.
           text_formatting: c.props.text_formatting,
+          ...(typeof c.props.text_font_family === 'string' && c.props.text_font_family !== 'default' ? { text_font_family: c.props.text_font_family } : {}),
+          // ⭐ ENGINE 152 — per cent of the pane (`pineTable.js`); 0, the default, is the cell's own size
+          ...(c.props.width > 0 ? { width: c.props.width } : {}),
+          ...(c.props.height > 0 ? { height: c.props.height } : {}),
           // ⭐ `table.merge_cells` — present only on a merged top-left cell.
           ...(c.props.colspan > 1 ? { colspan: c.props.colspan } : {}),
           ...(c.props.rowspan > 1 ? { rowspan: c.props.rowspan } : {}),
@@ -738,6 +744,9 @@ export function toRenderState(live, opts = {}) {
   const frame = nb >= 2 ? { n: nb, first: bars[0].t, second: bars[1].t, prev: bars[nb - 2].t, last: bars[nb - 1].t }
     : null
   return {
+    // drawn as TradingView draws a Pine script's (`pineDrawings.js`)
+    ...(opts.pineLook === true ? { pine: true } : {}),
+    ...(opts.behind === true ? { behind: true } : {}),
     lines,
     labels,
     boxes,

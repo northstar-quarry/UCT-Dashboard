@@ -570,13 +570,13 @@ const CATALOG = [
     tags: ['thesis'],
     needs: {},
     walkthrough: [
-      'Set Long or Short in the Research Type property, not in the text.',
+      'Set Long or Short in the Research type property, not in the text.',
       'Write the bear case as strongly as the bull case.',
       'Name what would prove you wrong as a price, a number, or an event.',
       'Link supporting and opposing notes in the Thesis Evidence section as you find them.',
     ],
     // Direction (Long/Short) is NOT a body field here -- checkpoint §47:
-    // set it once via the Research Type property (below the title, added
+    // set it once via the Research type property (below the title, added
     // automatically by the editor's Properties section) rather than
     // duplicating it in prose. Evidence for/against is deliberately NOT a
     // heading in this template either -- it's a structured relationship

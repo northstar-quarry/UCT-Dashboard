@@ -67,6 +67,21 @@ def get(kind: str, ticker: str, now: float | None = None):
         return None
 
 
+def rows_of(kind: str, max_age_s: float, now: float | None = None):
+    """(ticker, payload) for every snapshot of `kind` stored within `max_age_s`; empty when the store cannot be read."""
+    now = time.time() if now is None else now
+    try:
+        _ensure_init()
+        with closing(_connect()) as conn:
+            for ticker, payload in conn.execute(
+                "SELECT ticker, payload FROM fund_snapshots WHERE kind=? AND updated_at >= ?", (kind, now - max_age_s)):
+                got = json.loads(payload)
+                if isinstance(got, dict):
+                    yield ticker, got
+    except Exception as e:
+        _log.debug("fund snapshot rows_of failed for %s: %s", kind, e)
+
+
 def put(kind: str, ticker: str, payload, ttl: float, now: float | None = None) -> None:
     now = time.time() if now is None else now
     try:

@@ -72,22 +72,48 @@ describe('and in the older versions', () => {
   }, 240000)
 })
 
+describe('in a function of the script whose every call runs on every bar (`hist-check-516`, NYSE:RDDT daily from the listing)', () => {
+  const cap = JSON.parse(fs.readFileSync(path.join(DIR, 'hist-check-516-rddt-1d-2026-12-24b.json'), 'utf8'))
+  const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v == null ? 0 : v }))
+  // the script as captured, up to its weekly requests
+  const own = cap.source.text
+  it('the captured script answers as TradingView does: one line or many, two levels deep, two calls apart', () => {
+    const lines = own.split('\n')
+    const src = lines.slice(0, lines.findIndex((l) => l.startsWith('[s1, s2]'))).join('\n')
+    const out = run(src, bars)
+    expect(out.length).toBe(7)
+    out.forEach((col, i) => {
+      const bad = cap.plotValues.rows.filter((r, j) => (r[i + 1] == null ? !Number.isNaN(col[j]) : !(Math.abs(col[j] - r[i + 1]) <= 1e-9 * Math.max(1, Math.abs(r[i + 1])))))
+      expect(bad.length, `a${i + 1}`).toBe(0)
+    })
+  }, 60000)
+})
+
 describe('⛔ where no capture says what it answers, or the answer is neither simple rule, it refuses by name', () => {
   const guard = (v, body) => { const b = build(head(v) + body); return b.ok ? 'ok' : b.refusal.guard }
   const S = 'ta.sar(0.02, 0.02, 0.2)'
   it.each([
     ['in an if', `x = 0.0\nif close > open\n    x := ${S}\nplot(x)`], ['in an arm', `plot(close > open ? ${S} : na)`],
-    ['in a function', `f() =>\n    ${S}\nplot(f())`], ['in a one-line function', `f() => ${S}\nplot(f())`],
+    ['in a function called on some bars', `f() =>\n    ${S}\nx = 0.0\nif close > open\n    x := f()\nplot(x)`],
+    ['in a function one of whose calls sits in an arm', `f() => ${S}\nplot(f())\nplot(close > open ? f() : na)`],
+    ['in a function called by one that is called on some bars', `f() => ${S}\ng() =>\n    f() + 1\nplot(close > open ? g() : na)`],
+    ['in a block of a function', `f() =>\n    x = 0.0\n    if close > open\n        x := ${S}\n    x\nplot(f())`],
+    ['in an arm in a function', `f() =>\n    x = close > open ? ${S} : 0\n    x\nplot(f())`],
+    ['in an if that a function answers with', `f() =>\n    x = if close > open\n        ${S}\n    else\n        0.0\n    x\nplot(f())`],
     ['after an and', `c = close > open and ${S} > close\nplot(c ? 1 : 0)`],
     ['one such call leaves the others too', `plot(${S})\nplot(close > open ? ${S} : na)`],
   ])('%s', (_, body) => { expect(guard(6, body)).toBe('pine:function') })
-  it('Pine v2, which was not captured', () => { expect(guard(2, `plot(${S.slice(3)})`)).toBe('pine:function') })
+  it('Pine v1 and v2 in a function, which was not captured', () => {
+    for (const v of [1, 2]) expect(guard(v, `f(x) => ${S.slice(3)} + x\nplot(f(1))`)).toBe('pine:function')
+  })
   it.each([4, 5])('Pine v%i in an arm and in an if', (v) => {
     const c = v > 4 ? S : S.slice(3)
     expect(guard(v, `plot(close > open ? ${c} : na)`)).toBe('pine:function')
     expect(guard(v, `float x = na\nif close > open\n    x := ${c}\nplot(x)`)).toBe('pine:function')
   })
-  it.each([1, 3])('Pine v%i after an and', (v) => { expect(guard(v, `c = close > open and ${S.slice(3)} > close\nplot(c ? 1 : 0)`)).toBe('pine:function') })
+  it.each([1, 3, 4, 5])('CONTROL: Pine v%i after an and, both sides of which run on every bar before v6 (`hist-check-630`, `-631`, `-633`)', (v) => {
+    expect(guard(v, `c = close > open and ${v > 4 ? S : S.slice(3)} > close\nplot(c ? 1 : 0)`)).toBe('ok')
+  })
   it.each([
     ['named arguments', 'plot(ta.sar(start = 0.02, inc = 0.02, max = 0.2))'], ['inputs', `s = input.float(0.02)\nplot(ta.sar(s, s, 0.2))`],
     ['an if reads its value', `p = ${S}\nif p > close\n    label.new(bar_index, p, "x")\nplot(p)`],

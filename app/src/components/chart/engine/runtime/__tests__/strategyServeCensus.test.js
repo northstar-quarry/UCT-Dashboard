@@ -87,13 +87,20 @@ const ARMED_COMMITTED = Object.freeze([
   // (2026-12-23, engine 147) every broker rule it uses is pinned; the run reads a fill's transparency from a setting since this engine
   'atr-trailing-stoploss-strategy__oayb1wVXkZ',
   'buy-monday-exit-tuesday__8f2f69cc99',
+  // (2026-12-24, engine 153) its declared `currency = currency.USD` is the chart's own on a share quoted in dollars
+  'flawless-victory-strategy__1BVZuaaWOU',
   'highlow-channel-swing__e3692e253c',
+  // (2026-12-26, engine 158) exits of several trades beside an entry at one open fill as TradingView fills them (hist-check-854, -859, -875)
+  'inside-bar-strategy-w-sl__b39f395d5d',
   // (2026-12-23, engine 142) every broker rule it uses is pinned; the run reads the whole script since this engine
   'linear-regression-channel-breakout-strategy__3a1cf28800',
   'macd-shortlong-strategy-for-tradingview-input-optimizer__59bb295a99',
+  // (2026-12-26, engine 158) every rule of the broker is pinned
+  'optimized-keltner-channels-sltp-strategy-for-btc__48bc69cf84',
   'scalping-strategy-with-williams-r-macd-and-sma-1-minute-only__e247952471',
   'stop-loss-and-take-profit-in-example__YlblCbts4x',
   'supertrend-strategy__rcRbtoBiKG',
+  'tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy',
   // ⭐ D12c (engine 105, 2026-12-11): a v4 `strategy()` stating neither margin runs at margin 0 (16 of 16 shapes read
   // back 0 / 0); its declaration (title, overlay, pyramiding, commission value) was no witnessed shape before
   'vwap-fibo-dev-extensions-strategy__mR2vfyGjUv',
@@ -268,12 +275,13 @@ describe('the serve census over corpus/committed, broker gate on', () => {
     // and rule, at its report: its plots read no broker value, so they are drawn beside the refused backtest
     // (engine 76 #1803, engine 77 #1833). ⚰️ Until 2026-11-19 the control was B-EXIT-NA (macd-shortlong at its report,
     // stop-loss-and-take-profit at its run); macd-shortlong's own report capture pins it now, and both are served.
-    const forex = 'tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy'
+    const forex = 'tradingview-alerts-to-mt4-mt5-strategy-example__LclqojYSOA'
     expect(SERVER_ADMITS, forex).toContain(forex)
     // coverage C (2026-12-06, engine 99): B-EXIT-QTY is pinned now (W9-X2 MATCH), so the control moves to the next wall
-    // the same script meets: a partial exit WITH a commission, which no capture combines (W9-K2), refused by name.
+    // its sibling meets: a partial exit WITH a fee per contract (W9-K2), served since engine 158 (hist-check-855); then a partial
+    // exit with a fee per ORDER, which no capture combines (W9-K3), refused by name.
     expect(pinned('B-EXIT-QTY')).toBe(true)
-    expect(rows.find((r) => r.key === forex)).toMatchObject({ state: 'refused', at: 'report', guard: 'runtime:strategy-unsettled', rule: 'W9-K2' })
+    expect(rows.find((r) => r.key === forex)).toMatchObject({ state: 'refused', at: 'report', guard: 'runtime:strategy-unsettled', rule: 'W9-K3' })
     expect(rows.find((r) => r.key === forex).plotsDrawn).toBeGreaterThan(0)
     // what the two former controls show now: served, every number on a pinned rule (checked for every served row above)
     expect(rows.find((r) => r.key === 'macd-shortlong-strategy-for-tradingview-input-optimizer__59bb295a99').served.trades).toBeGreaterThan(5)

@@ -623,3 +623,12 @@ def test_state_retention_still_prunes_and_is_anchored_to_the_data_not_the_clock(
     # dates are years from any plausible run date, so a wall-clock prune would
     # have emptied the set entirely.
     assert kept == {recent, newest}
+
+
+def test_a_market_holiday_owes_no_checkpoints(mods, monkeypatch):
+    """Thanksgiving 2026 paged four "never posted" boards to a room that was off.
+    The day after is an early close, a real session, and still owes its boards."""
+    _, _, digest = mods
+    est = dt.timezone(dt.timedelta(hours=-5))
+    assert digest.due_unposted_slots(dt.datetime(2026, 11, 26, 16, 0, tzinfo=est)) == []
+    assert digest.due_unposted_slots(dt.datetime(2026, 11, 27, 16, 0, tzinfo=est)) != []

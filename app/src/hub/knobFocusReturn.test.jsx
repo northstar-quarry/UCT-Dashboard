@@ -44,7 +44,7 @@ vi.mock('./HubPad', () => ({
     return <div ref={ref} data-testid="mock-hub-pad" {...props} />
   }),
 }))
-vi.mock('../components/FeedbackWidget', () => ({ default: () => null }))
+vi.mock('../components/help/HelpHost', () => ({ default: () => null }))
 
 function stubHubCapable() {
   globalThis.CSS = { supports: () => true }

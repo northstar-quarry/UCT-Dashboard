@@ -137,16 +137,29 @@ MIN_VIEWED_TICKERS = 5
 
 
 def _served_last_ts(ticker: str, tf: str):
-    """The newest bar the bars tier serves for this chart (epoch s), or None when it gave no answer."""
+    """The newest bar a member's chart is served (epoch s), or None when there was no answer.
+
+    The tier's, unless it hands the symbol to web (501), which is asked next as the edge asks it. ⚰️ FUSD, an ETF listed
+    in 2026-06, is shaped like a currency pair, so the tier hands it over: five complete charts counted as "gave no
+    answer" and paged "20% of ACTIVELY-VIEWED charts are behind" (2026-12-24)."""
     import json
     import os
+    import urllib.error
     import urllib.request
     from api.bars_auth import bars_service_headers
-    origin = os.environ.get("BARS_ORIGIN_URL", "").strip().rstrip("/")
-    try:
-        req = urllib.request.Request(f"{origin}/api/bars/{ticker}?tf={tf}&bars=50", headers=bars_service_headers())
-        with urllib.request.urlopen(req, timeout=5) as r:
+
+    def ask(origin, extra, timeout):
+        req = urllib.request.Request(f"{origin}/api/bars/{ticker}?tf={tf}&bars=50",
+                                     headers={**bars_service_headers(), **extra})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return int((json.loads(r.read()).get("bars") or [])[-1]["t"])
+    try:
+        try:
+            return ask(os.environ.get("BARS_ORIGIN_URL", "").strip().rstrip("/"), {}, 5)
+        except urllib.error.HTTPError as e:
+            if e.code != 501:
+                raise
+            return ask(f"http://127.0.0.1:{os.environ.get('PORT', '8000')}", {"x-bars-edge-fallback": "1"}, 10)
     except Exception:  # noqa: BLE001 - no answer is an answer here, and the caller counts it
         return None
 

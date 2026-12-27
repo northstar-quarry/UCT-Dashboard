@@ -9201,7 +9201,7 @@ export default function OptionsFlowDashboard() {
                 <div style={{ width:3, background:P.ac, borderRadius:2, alignSelf:"stretch", flexShrink:0 }} />
                 <div style={{ flex:1 }}>
                   <div style={{ fontSize:13, fontWeight:700, color:P.ac, marginBottom:5 }}>Top Flow Tracker</div>
-                  <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>Tracks performance of Top Flow conviction picks over time. Picks are auto-saved when new flow data loads. Daily snapshots at 4:30 PM ET update prices. Expired contracts auto-archive.</div>
+                  <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>Follows the Top 10 Flow Picks after the day they were picked. Each day's ten are saved here after the close, and prices update every trading day at 4:30 PM ET. Expired contracts auto-archive.</div>
                 </div>
               </div>
               <div style={{ display:"flex", gap:4, marginTop:10, flexWrap:"wrap", alignItems:"center" }}>

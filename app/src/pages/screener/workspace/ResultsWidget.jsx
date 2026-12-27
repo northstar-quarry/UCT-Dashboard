@@ -8,8 +8,9 @@ import UIcon from '../../../components/ui/UIcon'
 import lazy from '../../../utils/lazyWithRetry'
 import { UctHeaderSlotContext, useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
 import { useWorkspace } from '../../charts/WorkspaceContext'
-import { scanErrorText } from '../shell/scanErrorText'
+import { scanErrorText, scanErrorReportable } from '../shell/scanErrorText'
 import FlaggedActions from '../shell/FlaggedActions'
+import { useIsTouch } from '../../../hooks/useBreakpoint'
 import useFocusScreen from '../focus/useFocusScreen'
 import { FloatMenusContext } from '../focus/floatMenus'
 import ScreenMenu from '../focus/ScreenMenu'
@@ -27,10 +28,12 @@ import { RS_ALERT_FAILED, RS_ALERT_LABEL } from '../focus/rsAlerts'
 import focus from '../focus/FocusScreener.module.css'
 import { cleanBag } from './boardModel'
 import ControlMenus from './ControlMenus'
+import { flagWords, setupWords } from '../focus/rsRows'
 import useActs from './useActs'
+import useMarketNote from './marketNote'
 import { createWidgetHome, keptIn } from './widgetHome'
 import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
-import { inkStyle, lookStyle } from './widgetLook'
+import { inkStyle, lookStyle, showsIn } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
 import ColumnChooser from './ColumnChooser'
@@ -38,6 +41,13 @@ import { TableHead, TableRow } from './TableRows'
 import tableCss from './Table.module.css'
 import useOpenSettings from './useOpenSettings'
 import { NoneLeft, PartsLine } from './ListParts'
+import { rulesIn } from '../focus/ownRules'
+import OwnProgress from './OwnProgress'
+import { useOwnList } from './useOwnRules'
+import LineHead from './LineHead'
+import { LINE_NUMBERS, lineStyle } from './lineColumns'
+import StockMenu from './StockMenu'
+import useStockMarks from './useStockMarks'
 import { rulesOf } from './analysis/asks'
 import AsOfPicker from '../../charts/widgets/AsOfPicker'
 import { useAsOfInfo } from '../../charts/widgets/scanLibrary'
@@ -49,6 +59,24 @@ const ScreenerChartGrid = lazy(() => import('../focus/ScreenerChartGrid')) // th
 const PastDay = lazy(() => import('./PastDay')) // the Charts scanner's past-date list
 const NO_ROWS = Object.freeze([])
 const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
+
+// "7 new · 7 dropped" stands beside the list's name where there is room for both, and among the controls where there is not: a
+// long name is never cut for it. Read before the first paint, and only that yes or no is kept, so a drag draws the list twice at most.
+const ROOM_BESIDE = 286, PER_LETTER = 7.2
+function useRoomBeside(ref, name) {
+  const need = ROOM_BESIDE + PER_LETTER * name.length
+  const [room, setRoom] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current, View = el?.ownerDocument.defaultView // its own window's, for a list in one
+    if (!View?.ResizeObserver) return undefined
+    const read = () => setRoom(el.clientWidth >= need)
+    read()
+    const sized = new View.ResizeObserver(read)
+    sized.observe(el)
+    return () => sized.disconnect()
+  }, [ref, need])
+  return room
+}
 
 // What is kept, as text: a widget that finds something else in its options than it last wrote (Undo,
 // another window, a link) starts again on it.
@@ -108,7 +136,11 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
   const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols,
     only: past || !parts.length ? null : parts, alsoRead: wanted?.[color] || '' })
-  const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps } = x
+  const { s, ed, sel, selected, listRows, rowsKey, pending, current, paneProps, setRetryNonce } = x
+  // Rules in the member's own words are checked on the newest finished day when their list is opened.
+  const inRules = !past && !!x.listed, listFilters = s.baseSpec?.filters
+  const rulesOwn = useMemo(() => (inRules ? rulesIn(listFilters, ...parts.map(p => p.filters)) : NO_ROWS), [inRules, listFilters, parts])
+  const checked = useOwnList(rulesOwn, x.listed?.scan_joins, setRetryNonce)
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
   // when the selected stock leaves the list, the chart stays on what the member was looking at.
@@ -204,10 +236,12 @@ function OpenScreen({ id, color, opts, setOpts }) {
     step, press: i => { sel.select(i); phone.stock(listRows[i].ticker) },
     everyStock: () => (x.newOnlyOn ? listRows.map(r => r.ticker) : x.everyTicker()),
   })
+  const words = x.rsRowShown && selected ? setupWords(selected) : '', flag = x.rsRowShown && selected ? flagWords(selected) : ''
+  const called = useMemo(() => (words ? [words, flag].filter(Boolean) : null), [words, flag]) // what this list calls the stock
   useEffect(() => {
     bus.say(id, {
       color, acts, row: selected, livePx: paneProps.livePx, liveChg: paneProps.liveChg, why: paneProps.why, theme: paneProps.theme,
-      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past,
+      isFlagged: paneProps.isFlagged, structures: paneProps.structures, busy: pending, day: past, called, own: rulesOwn,
       index: sel.index, last: sel.index >= listRows.length - 1 && !x.listHasMore,
       saved: x.saved, starters: x.starters,
       screenId: current?.id ?? null, screenName: current?.name || 'Custom screen', pinned: x.effectivePinned,
@@ -242,22 +276,34 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // Charts' lists on this board (a watchlist, a past day) answer the arrow keys anywhere on the page, and only the one
   // named here does: while this list has the keyboard, none of them moves with it.
   const ownKeys = useCallback(() => { if (!past && activeWatchlistRef) activeWatchlistRef.current = id }, [past, activeWatchlistRef, id])
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState(false), chooseBtn = useRef(null)
+  const touch = useIsTouch(), room = useRoomBeside(pageRef, current?.name || 'Custom screen')
+  const market = useMarketNote(x.rsRow ? x.marketLine : null, x.rsMarket)
   // Chosen columns are kept by the widget and by its open screen, so they stay when another screen is opened
   // here and go with this one when it is saved.
   const setCols = keys => { ed.setColumns(keys); setOpts({ cols: keys || undefined }) }
-  const shape = { logos: !!opts.logos, spark: !!opts.spark, place: !!x.rsRowShown?.place }
+  // A list in its own row style has these columns and the setup's words. One more makes it a table that shows all of them,
+  // the new one first, where a narrow widget shows it.
+  const asLine = !asTable && !asCharts && (opts.rows || 'line') === 'line'
+  const asTableNow = (keys, setup) => { ed.setColumns(keys); setOpts({ rows: 'table', cols: keys, setup: setup || undefined }) }
+  const pickCols = keys => (asLine ? asTableNow([...keys.filter(k => !LINE_NUMBERS.includes(k)), ...keys.filter(k => LINE_NUMBERS.includes(k))], true) : setCols(keys))
+  const setSetup = on => (asLine ? asTableNow(LINE_NUMBERS, on) : setOpts({ setup: on || undefined }))
+  const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key, k => (k === 'ticker' ? 'asc' : 'desc')))
+  const logos = showsIn('logos', opts), spark = showsIn('spark', opts)
+  const shape = { logos, spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
   const layout = tableCols && tableLayout(tableCols, opts.widths, shape)
   const table = tableCols && {
     Row: TableRow, columns: tableCols, className: tableCss.list, style: { '--tcols': layout.cols, '--tmin': layout.min },
-    head: <TableHead columns={tableCols} sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.widths} shape={shape} onColumns={setCols} onChoose={() => setChoosing(true)}
+    head: <TableHead columns={tableCols} sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.widths} shape={shape} onColumns={setCols} onSetup={setSetup} onChoose={() => setChoosing(true)}
       onWidths={w => setOpts({ widths: Object.keys(w).length ? w : undefined })}
-      onSort={(key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key))} />,
+      onSort={sortBy} />,
   }
-  const rows = opts.rows || 'line'
+  const rows = opts.rows || 'line', marks = useStockMarks()
   const list = {
-    table,
-    rows, head: false, logos: !!opts.logos, spark: !!opts.spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
+    table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
+    cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
+      onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
+    rows, head: false, logos, spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (
@@ -279,6 +325,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </Menu>
   )
   const counts = !past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn)
+  const beside = counts && !!row && room && !touch && !phone
   const bar = (
     <div className={css.bar}>
       <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
@@ -286,9 +333,10 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </button>
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
-      {tableCols && !past && <ColumnChooser keys={x.tableKeys} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={setCols} />}
-      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={counts ? css.beforeCounts : ''} />}
-      {counts && x.newLine}
+      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={pickCols}
+        btn={chooseBtn} drawn={!!tableCols} setup={asLine || !!opts.setup} onSetup={setSetup} />}
+      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={counts && !beside ? css.beforeCounts : ''} />}
+      {counts && !beside && x.newLine}
       <span className={css.ends}>
       {main && <FlaggedActions />}
       <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={!past && x.doors.promote && x.hasResult && !pending && x.total > 0}
@@ -298,23 +346,26 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </span>
     </div>
   )
-  const receipt = (
+  const receipt = <>
+    {market.small && main && !past && <button type="button" className={css.market} aria-label="Market note" title={x.marketLine.text} onClick={market.open}><UIcon name="warning" size={13} gold={false} /></button>}
     <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
-      notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, ...x.drops].filter(Boolean)} />
-  )
+      notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, checked.run.unsure, ...x.drops].filter(Boolean)} />
+  </>
   let body
   if (past) {
     body = (
       <Suspense fallback={<ListSkeleton />}>
         <PastDay id={id} color={color} day={past} name={current?.name || 'Custom screen'} spec={s.baseSpec} sort={s.sort} metaFilters={x.meta?.filters} earliest={earliest}
-          settings={opts.settings || null} logos={!!opts.logos} onDay={setDay} onCount={countPast} onUse={() => bus.use(id)} onPress={phone?.stock} />
+          settings={opts.settings || null} logos={logos} onDay={setDay} onCount={countPast} onUse={() => bus.use(id)} onPress={phone?.stock} />
       </Suspense>
     )
   } else if (x.error) {
     // The list is unmounted on a scan error, as on the page: mounted, it would ask for more in a loop.
-    body = <ErrorState message={scanErrorText(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
+    body = <ErrorState message={scanErrorText(x.error)} report={scanErrorReportable(x.error)} onRetry={() => x.setRetryNonce(n => n + 1)} />
   } else if (!x.result) {
     body = <ListSkeleton />
+  } else if (checked.unread) {
+    body = <div className={css.empty}><OwnProgress run={checked.run} /></div>
   } else if (x.total === 0 && narrowed) {
     body = <NoneLeft parts={parts} onAll={showAll} />
   } else if (x.total === 0) {
@@ -322,7 +373,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     body = empty ? <RsEmptyState text={empty.text} actions={x.rsWaiting ? undefined : x.rsEmptyActions} pending={pending} />
       : <EmptyState filterCount={x.filterCount} lastChange={x.lastChange} onUndo={x.undoLast} onOpenFilters={() => x.openFilters()} pending={pending}
         spec={x.answered.shown?.baseSpec || null} meta={x.meta} coverage={x.listed?.coverage || null}
-        onRemoveFilter={k => ed.setFilter(k, null)} onRemoveLogic={() => ed.setLogic(null)} />
+        onRemoveFilter={(k, left = null) => ed.setFilter(k, left)} onRemoveLogic={() => ed.setLogic(null)} />
   } else if (asCharts) {
     body = (
       <Suspense fallback={<ListSkeleton />}>
@@ -351,16 +402,18 @@ function OpenScreen({ id, color, opts, setOpts }) {
     <FloatMenusContext.Provider value={true}>
       <div ref={pageRef} className={css.results} style={lookStyle(opts.settings)} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
         onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onFocusCapture={ownKeys} onWheelCapture={x.markTouched}>
-        {row ? createPortal(head, row) : head}
+        {row ? createPortal(beside ? <>{head}<div className={css.counts}>{x.newLine}</div></> : head, row) : head}
         {moreSlot && createPortal(menu, moreSlot)}
         {bar}
         {narrowed && <PartsLine parts={parts} shown={count} whole={whole} onDrop={drop} onAll={showAll}
           onKeep={rules && (() => { rules.forEach(r => ed.setFilter(r.key, r.spec)); showAll() })} />}
-        {(x.rsMarketOn && main && !past) && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={x.hideMarketLine} /></div>}
+        {market.full && main && !past && <div className={css.note}><RsMarketLine text={x.marketLine.text} state={x.marketLine.state} onHide={market.done} hide="Got it" /></div>}
         {x.metaError && !x.meta && (
           <div className={css.note} role="alert"><span>Filters couldn&apos;t be loaded.</span><button type="button" className={focus.btn} onClick={x.retryMeta}>Retry</button></div>
         )}
-        <div className={css.body}>{body}</div>
+        {!checked.unread && checked.run.known && !checked.run.done && <div className={css.note}><OwnProgress run={checked.run} what="Checking the newest close:" /></div>}
+        {x.total === 0 && x.result && !past && checked.run.unsure && <div className={css.note}>{checked.run.unsure}</div>}
+        <StockMenu className={css.body} off={!!phone}>{body}</StockMenu>
       </div>
       <Overlays x={x} from={pageRef} />
     </FloatMenusContext.Provider>

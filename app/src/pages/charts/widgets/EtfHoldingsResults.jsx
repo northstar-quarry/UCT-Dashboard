@@ -7,12 +7,13 @@
 // meta-batch layer — that path caps at 100 alphabetically-sorted symbols and would
 // leave most of a >100-holding ETF blank); price/% chg still come from the
 // watchlist's own live layer.
-import { useMemo, useCallback, useId, useRef, useEffect } from 'react'
+import { useMemo, useId, useRef, useEffect } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import Watchlists from '../../Watchlists'
 import UIcon from '../../../components/ui/UIcon'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
+import { useListSymContext } from '../listSymTracker'
 import { prefetchListDeep } from '../../../utils/barsWarm'
 import styles from './ScannerResults.module.css'
 import { sectionFetcher } from '../../../components/research/sections/sectionFetch'
@@ -29,12 +30,12 @@ const DEFAULT_COLS = { order: ['flag', 'sym', 'chg', 'weight', 'industry'], sort
 const DEFAULT_COLS_IDX = { order: ['flag', 'sym', 'chg', 'industry'], sort: { key: 'chg', dir: 'desc' }, widths: { flag: 18, industry: 200 } }
 
 export default function EtfHoldingsResults({ sym, color, settingsOverride = null, onSettingsPersist = null }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef } = useWorkspace() || {}
+  const ws = useWorkspace() || {}
+  const { setGroupSym, groupTfs, activeWatchlistRef } = ws
   const widgetId = useId()
-  const setSym = useCallback((s) => { if (color) setGroupSym?.(color, s) }, [color, setGroupSym])
-  // `tf` = the timeframe this group's chart is on, so the wrapped list warms
-  // the cache key that chart actually reads (see ThemeTrackerPage's warmTf note).
-  const scopedSymContext = useMemo(() => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }), [groupSyms, groupTfs, color, setSym])
+  // ⭐ (2026-12-26, listSymTracker.useListSymContext) the list follows its colour's symbol through a store: this widget
+  // never renders for a switch, its own row's publish reaches the list at once and any other switch after the charts' paint
+  const scopedSymContext = useListSymContext(ws, color, setGroupSym, color ? groupTfs?.[color] : undefined)
 
   // A thematic-index pseudo-ticker ("$IDX:<slug>") lists the THEME's holdings (its
   // merged owner+engine basket) from the theme-index endpoint; a normal symbol is an

@@ -327,12 +327,13 @@ plot(s, "shift", offset=-2)
     expect(door.built.definition.plots.find((p) => p.label === 'vis').displace).toBeUndefined()
   })
 
-  it('⛔ CONTROL — a RIGHTWARD offset is still withheld by name', () => {
+  it('⭐ a RIGHTWARD offset is drawn as well (engine 152)', () => {
     vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
     const door = enterMemberDoor(SRC.replace('offset=-2', 'offset=2'))
-    expect((door.built.rows || []).map((r) => r.label)).toEqual(['vis'])
-    expect(door.built.withheld).toEqual(['shift'])
+    expect((door.built.rows || []).map((r) => r.label)).toEqual(['vis', 'shift'])
+    expect(door.built.withheld).toEqual([])
+    expect(door.built.definition.plots.find((p) => p.label === 'shift').displace).toBe(2)
   })
 
   it('⭐ R7 by the runtime lane: the counted-`for` running total is close + close[1] + close[2]', () => {

@@ -223,9 +223,12 @@ def due_unposted_slots(now_dt: dt.datetime) -> list[tuple[str, int]]:
     """(slot label, minutes late) for today's slots that have already passed
     and carry no posted record. Oldest first.
 
-    Weekends are empty by construction: the scheduler is mon-fri, so a Saturday
-    catch-up would post a board no cron would ever have produced."""
-    if now_dt.weekday() > 4:
+    Empty on a day with no session. On a weekend the scheduler never fires, so a
+    catch-up would post a board no cron would have produced; on a market holiday
+    the room is quiet, so a slot with nothing to say is not a miss (Thanksgiving
+    2026 paged four of them)."""
+    from api.services.session_calendar import is_trading_day
+    if not is_trading_day(now_dt.date()):
         return []
     day = now_dt.date().isoformat()
     mins = now_dt.hour * 60 + now_dt.minute

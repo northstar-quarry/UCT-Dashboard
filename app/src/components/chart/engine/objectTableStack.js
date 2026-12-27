@@ -95,7 +95,7 @@ export function restackTables(container) {
     } else {
       let offset = 0
       els.forEach((el, i) => {
-        setIf(el, v, `${TABLE_MARGIN + Math.round(offset)}px`)
+        setIf(el, v, `${(Number(el.getAttribute && el.getAttribute('data-uct-table-margin')) || TABLE_MARGIN) + Math.round(offset)}px`)
         offset += heights[i] + TABLE_STACK_GAP
       })
     }

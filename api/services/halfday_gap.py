@@ -32,6 +32,11 @@ from datetime import date, datetime, timedelta
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
 
+from api.services import pass_beat
+
+#: at work, on disk, once per ticker (`pass_beat`): what a process of its own can see
+BEAT_FILE = pass_beat.file("halfday_gap")
+
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 GAP_TO_MIN = 16 * 60                       # the vendor prices Form T again from 16:00 ET
@@ -217,6 +222,7 @@ def run_day(d: date, tickers: list[str], take: Callable[[], None], checked_at: O
             counts["stopped_after"] = i
             _log.info("[halfday-gap] %s stopped, to run again: %s", d, counts)
             return counts
+        pass_beat.beat(BEAT_FILE)
         try:
             got = rebuild(sym, d, take, checked_at=checked_at, rederive=rederive)
             counts["rows"] += sum((got.get("written") or {}).values())

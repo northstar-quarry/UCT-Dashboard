@@ -48,6 +48,7 @@ export function Sample({ kind, color, down, width = 2, dash, shape, className })
 }
 
 function Entry({ e, open, onToggle, styles, Icon, label, id }) {
+  const said = e.said || e.name                               // two levels of one name are told apart when spoken
   const Glyph = Icon
   const [more, setMore] = useState(false)
   const opens = e.rows.length + e.more.length > 0
@@ -55,13 +56,13 @@ function Entry({ e, open, onToggle, styles, Icon, label, id }) {
     <div className={styles.drawn} data-drawn={e.id} data-open={open ? 'true' : undefined} data-hidden={e.hidden ? 'true' : undefined}>
       <div className={styles.drawnHead}>
         {e.onShown ? (
-          <Switch checked={!e.hidden} aria-label={`${label} ${e.name} shown`} title={e.hidden ? `Show ${e.name}` : `Hide ${e.name}`}
+          <Switch checked={!e.hidden} aria-label={`${label} ${said} shown`} title={e.hidden ? `Show ${e.name}` : `Hide ${e.name}`}
             knob={false} className={styles.drawnEye} onClick={() => e.onShown(!!e.hidden)}>
             <Glyph name={e.hidden ? 'eyeoff' : 'eye'} size={16} />
           </Switch>
         ) : null}
         {opens ? (
-          <button type="button" className={styles.drawnOpen} aria-expanded={open} aria-controls={id} onClick={onToggle}>
+          <button type="button" className={styles.drawnOpen} aria-expanded={open} aria-controls={id} aria-label={said === e.name ? undefined : said} onClick={onToggle}>
             <Sample className={styles.drawnSample} {...e.sample} />
             <span className={styles.drawnName}>{e.name}</span>
             <Glyph name={open ? 'chev' : 'chevr'} size={16} />
@@ -71,7 +72,7 @@ function Entry({ e, open, onToggle, styles, Icon, label, id }) {
         )}
       </div>
       {opens && (
-        <div className={styles.drawnBody} id={id} role="group" aria-label={e.name} hidden={!open}>
+        <div className={styles.drawnBody} id={id} role="group" aria-label={said} hidden={!open}>
           {e.rows}
           {e.more.length > 0 && (
             <>
@@ -147,7 +148,7 @@ export default function DrawnThings({ def, entries, rows, look = null, label, st
   const unsaid = (c) => !(tables && tables.said && tables.said.has(c))
   const tableName = (home) => (homes.length > 1 ? `Table (${placeWords(home).toLowerCase()})` : 'Table')
   // the lines drawn across the pane: their width and stroke are this section's own (they are no output of the indicator)
-  const own = entries.map((e) => (e.guide && tables ? { ...e, extra: [...(e.extra || []), widthRow(tables, e.id, e.name, label, styles), dashRow(tables, e.id, e.name, label, styles)] } : e))
+  const own = entries.map((e) => (e.guide && tables ? { ...e, extra: [...(e.extra || []), widthRow(tables, e.id, e.said || e.name, label, styles), dashRow(tables, e.id, e.said || e.name, label, styles)] } : e))
   const all = [...own, ...homes.map((home) => ({
     id: `table:${home}`, name: tableName(home), sample: { kind: 'table' },
     hidden: tableChoice(tables.inst, home).hidden, onShown: (show) => tables.onWrite(home, 'hidden', show ? null : true),

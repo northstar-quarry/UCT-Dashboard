@@ -95,10 +95,7 @@ export const CELL_POSITIONAL = Object.freeze(['text', 'width', 'height', 'text_c
   //              text_halign, text_valign, text_size, bgcolor, tooltip,
   //              text_font_family, text_formatting)
   //
-  // ⛔ `text_font_family` IS A PLACEHOLDER, NOT A CAPABILITY, and master's own
-  // note says why: it is deliberately ABSENT from `CELL_PROPS`, so a script
-  // that writes one gets a NAMED refusal rather than a font this renderer
-  // would have had to invent.
+  // (engine 152: `text_font_family` is drawn: `objectProgram.js::CELL_PROPS`)
   'text_font_family', 'text_formatting'])
 
 /** `table.clear(table_id, start_column, start_row, end_column, end_row)` — the
@@ -123,6 +120,7 @@ export const CELL_SETTER_PROPS = Object.freeze({
   cell_set_text_halign: 'text_halign',
   cell_set_text_valign: 'text_valign',
   cell_set_text_formatting: 'text_formatting',
+  cell_set_text_font_family: 'text_font_family',
   cell_set_tooltip: 'tooltip',
   cell_set_width: 'width',
   cell_set_height: 'height',
@@ -233,7 +231,7 @@ export const SETTER_PROPS = Object.freeze({
     set_size: ['size'], set_textalign: ['textalign'], set_tooltip: ['tooltip'],
     set_yloc: ['yloc'],
     // ⭐ P2 — `label.set_xloc(id, x, xloc)` and `label.set_text_formatting(id, f)`.
-    set_xloc: ['x', 'xloc'], set_text_formatting: ['text_formatting'],
+    set_xloc: ['x', 'xloc'], set_text_formatting: ['text_formatting'], set_text_font_family: ['text_font_family'],
   }),
   box: Object.freeze({
     set_left: ['left'], set_top: ['top'], set_right: ['right'], set_bottom: ['bottom'],
@@ -245,7 +243,7 @@ export const SETTER_PROPS = Object.freeze({
     // ⭐ P2 — `box.set_xloc(id, left, right, xloc)`, and the text placement setters.
     set_xloc: ['left', 'right', 'xloc'],
     set_text_halign: ['text_halign'], set_text_valign: ['text_valign'],
-    set_text_formatting: ['text_formatting'],
+    set_text_formatting: ['text_formatting'], set_text_wrap: ['text_wrap'], set_text_font_family: ['text_font_family'],
   }),
   table: Object.freeze({
     set_position: ['position'], set_bgcolor: ['bgcolor'],

@@ -102,4 +102,16 @@ describe('the runtime lane: a runtime document carries the default-display ancho
     expect(mint('', 'u_fillanchor_rt_d').map(([, s]) => s)).toEqual(['markers', 'line'])
     expect(mint(NONE, 'u_fillanchor_rt_n')).toEqual([['Top', 'line']])
   })
+
+  it('⭐ engine 153: a plot its author hid is a hidden column, after every drawn row, and never a setting', () => {
+    const source = `${HEAD}var float m = na\nm := nz(m) + close\nplot(close * 2, "Twice", display = display.none)\nplot(m, "Top")\n`
+    const r = memberPaneDefinition({ source, id: 'u_hidden_rt', name: 'Hidden demo' })
+    expect([r.ok, r.lane], r.reason).toEqual([true, 'runtime'])
+    const rows = r.definition.plots.map((p) => [p.label, p.hidden === true])
+    expect(rows).toEqual([['Top', false], ['Twice', true]])
+    // the run's own output of that plot, not the drawn one's
+    const [top, twice] = r.definition.plots.map((p) => r.definition.compute.outputs[p.key])
+    expect([top, twice]).toEqual([1, 0])
+    expect(r.bandEdges).toEqual([{ output: 0, key: r.definition.plots[1].key }])
+  })
 })

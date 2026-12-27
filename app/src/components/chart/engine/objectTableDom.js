@@ -42,6 +42,7 @@
 // one under the other, a few pixels apart. `layoutTables` stays where it is.
 import { cssColourOrNone } from './objectColour.js'
 import { TEXT_SIZE_PX, TABLE_ANCHORS, TABLE_MARGIN, textSizePx } from './objectCanvas'
+import { buildPineTable, PINE_TABLE_MARGIN } from './pineTable.js'
 import CLOSED_TABLE from './ast/closedTable.json'
 
 /** ⭐ THE FONT STACK IS THE CANVAS PAINTER'S, VERBATIM. The two adapters draw
@@ -73,9 +74,9 @@ export const cellIsDrawn = (c) =>
  *  `clientWidth` is a number that goes stale the instant the pane resizes; a
  *  `right: 8px` is still correct at the next frame, at the next zoom level and
  *  at the next container size, with nothing having run. */
-export function anchorStyle(anchor) {
+export function anchorStyle(anchor, margin = TABLE_MARGIN) {
   const a = anchor || TABLE_ANCHORS.top_right
-  const M = `${TABLE_MARGIN}px`
+  const M = `${margin}px`
   const out = { position: 'absolute' }
   const tx = []
   if (a.h === 0) out.left = M
@@ -123,6 +124,14 @@ const setStyle = (el, style) => {
  */
 export function buildTable(tb, doc) {
   if (!tb || !tb.rows || !tb.cols || !doc) return null
+  if (tb.pine) {
+    const made = buildPineTable(tb, doc, anchorStyle(tb.anchor, PINE_TABLE_MARGIN))
+    if (!made) return null
+    made.el.setAttribute('data-uct-object-table', String(tb.id))
+    made.el.setAttribute('data-uct-table-position', String(tb.position || 'top_right'))
+    made.el.setAttribute('data-uct-table-margin', String(PINE_TABLE_MARGIN))
+    return made
+  }
   const rows = []
   let drawnCells = 0
   for (let r = 0; r < tb.rows; r += 1) {

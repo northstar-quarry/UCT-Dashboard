@@ -1,0 +1,39 @@
+//@version=6
+indicator("Hist Check 605")
+T = syminfo.tickerid
+f() =>
+    a = timeframe.isseconds ? 1 : 0
+    b = timeframe.isminutes ? 2 : 0
+    c = timeframe.isintraday ? 4 : 0
+    d = timeframe.isdaily ? 8 : 0
+    e = timeframe.isweekly ? 16 : 0
+    g = timeframe.ismonthly ? 32 : 0
+    h = timeframe.isdwm ? 64 : 0
+    k = timeframe.isticks ? 128 : 0
+    a + b + c + d + e + g + h + k
+g() => timeframe.multiplier * 1000 + str.length(timeframe.period)
+s() => timeframe.in_seconds()
+u() => timeframe.period == "W" ? 1 : timeframe.period == "1W" ? 2 : timeframe.period == "M" ? 3 : timeframe.period == "1M" ? 4 : timeframe.period == "3M" ? 5 : timeframe.period == "D" ? 6 : timeframe.period == "1D" ? 7 : timeframe.period == "3D" ? 8 : timeframe.period == "12M" ? 9 : timeframe.period == "2W" ? 10 : 0
+v() =>
+    r = 0.0
+    if close > open
+        r := timeframe.isweekly ? close : -close
+    r
+plot(f(), "A1")
+plot(request.security(T, "W", f()), "A2")
+plot(request.security(T, "M", f()), "A3")
+plot(request.security(T, "3D", f()), "A4")
+plot(request.security(T, "3M", g()), "A5")
+plot(request.security(T, "2W", g()), "A6")
+plot(request.security(T, "1W", u()), "A7")
+plot(request.security(T, "M", u()), "A8")
+plot(request.security(T, "3M", u()), "A9")
+plot(request.security(T, "D", u()), "A10")
+plot(request.security(T, "3D", u()), "A11")
+plot(request.security(T, "W", s()), "A12")
+plot(request.security(T, "3M", s()), "A13")
+plot(request.security(T, "W", v()), "A14")
+plot(request.security(T, "W", timeframe.isweekly ? high : low), "A15")
+plot(request.security(T, "12M", u()), "A16")
+plot(request.security(T, "2W", timeframe.main_period == "D" ? 1 : timeframe.main_period == "1D" ? 2 : timeframe.main_period == "2W" ? 3 : 0), "A17")
+plot(request.security(T, "W", timeframe.change("M") ? 1 : 0), "A18")

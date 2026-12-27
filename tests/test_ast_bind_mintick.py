@@ -59,14 +59,15 @@ def test_the_served_table_is_exactly_the_witnessed_entries_and_is_not_empty():
     ({"ticker": "SPY", "exchange": "NYSE Arca"}, 0.01),
     ({"ticker": "AAPL", "exchange": "NASDAQ"}, 0.01),
     ({"ticker": "BRK.A", "exchange": "NYSE"}, 0.01),
+    ({"ticker": "IMO", "exchange": "NYSE American"}, 0.01),
+    ({"ticker": "ARKK", "exchange": "Cboe BZX"}, 0.01),
 ])
 def test_a_witnessed_exchange_folds_to_the_vendor_tick(symbol, expected):
     assert B.fold_scalar(MINTICK, B.binding_constants(symbol=symbol)) == expected
 
 
 @pytest.mark.parametrize("symbol", [
-    {"ticker": "IMO", "exchange": "NYSE American"},
-    {"ticker": "ARKK", "exchange": "Cboe BZX"},
+    {"ticker": "IMO", "exchange": "Frankfurt"},
     {"ticker": "AITX", "exchange": "OTC"},
     {"ticker": "X", "exchange": "NASDAQ Global Select"},
     {"ticker": "SPY", "exchange": None},

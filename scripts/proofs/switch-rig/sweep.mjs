@@ -34,6 +34,17 @@
 //     --isolate M     browser (default) | account (the PC rig's way: the board is written to the account and restored)
 //     --profile DIR   the browser's user-data-dir (kept; default: a throwaway one, removed at the end)
 //     --headless 0|1  (default 1 off Windows) off-screen Chrome; --chrome-version X.Y.Z.W names it in the user agent
+//     --surfaces L    charts (default) and/or range: the PC rig's range board (2026-12-24, rig-ab.yml `mix: all`): a list
+//                     click, two range presets (trigger `range`), then a date typed into the go-to-date box (trigger `date`)
+//                     and every pane SEEN back at the present before the next click (`click-wide`); every other one a
+//                     timeframe press. Its code is the PC rig's (rig-coverage sweep.mjs STAGE.range), its draws keyed by step;
+//                     every row it writes carries `board: 'range'` (verdict.py keeps its clicks and tf presses off the core).
+//     --share K=N[,K=N]  tickers a surface takes per round (default charts 320, range 10): the surfaces take turns
+//     --timebox S --box-share K=F[,K=F]  (2026-12-25, rig-ab.yml `mix: all`) the surfaces share each round of S seconds of WALL
+//                     time instead: K its fraction F of it, in --surfaces order, the last surface the rest (lib boxPlan). A
+//                     stage ends at its window's end; one with under 45 s of its window left is not started.
+//     --sync DIR      (with --timebox) the two sides of a pair meet in DIR before the box starts and take one epoch (lib
+//                     meetPeers), so they switch boards at the same moments; --timed minutes then count from that epoch
 //   A file named STOP in --out, or SIGTERM / Ctrl-C, stops it cleanly.
 // Sign-in: BENCH_EMAIL / BENCH_PASSWORD from the environment (speed-rig/launch.mjs: never printed, the session signed out
 // by close()). ⛔ The repo is PUBLIC: every line printed and every file written passes scrub() (isolate.mjs), and only
@@ -45,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, typedGap, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, bootRows, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted, serverLacks, serverLacksWhy, packReopen, packStallFacts, packGrew } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -59,8 +70,8 @@ for (let i = 2, v = process.argv; i < v.length; i++) {
   const m = /^--([a-z-]+)(?:=(.*))?$/.exec(v[i]); if (!m) { console.log(`unknown argument ${v[i]}`); process.exit(2) }
   opt[m[1]] = m[2] !== undefined ? m[2] : v[i + 1] !== undefined && !v[i + 1].startsWith('--') ? v[++i] : true
 }
-const KNOWN = new Set(['smoke', 'full', 'minutes', 'dist', 'ledger', 'fresh', 'list', 'observe', 'hang', 'strict', 'seed', 'out', 'settle', 'type-gap', 'enter-gap', 'pace', 'wide', 'surfaces', 'popular', 'settle-grace-min',
-  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag'])
+const KNOWN = new Set(['smoke', 'pair', 'account-state', 'full', 'minutes', 'dist', 'ledger', 'fresh', 'list', 'observe', 'hang', 'strict', 'seed', 'out', 'settle', 'type-gap', 'enter-gap', 'pace', 'wide', 'surfaces', 'popular', 'settle-grace-min',
+  'profile', 'cpu-throttle', 'device-memory', 'cores', 'no-wait-main', 'require-packs', 'main-wait', 'packs-from', 'pack-timeline', 'typed-only', 'ls', 'ls-unset', 'ls-keep', 'info-every', 'slot', 'tag', 'isolate', 'headless', 'chrome-version', 'fps-floor', 'cpu-target-ms', 'chrome-flag', 'share', 'timebox', 'box-share', 'sync', 'sync-wait'])
 for (const k of Object.keys(opt)) if (!KNOWN.has(k)) { console.log(`unknown option --${k}`); process.exit(2) }
 const num = (k, d) => {
   if (opt[k] === undefined || opt[k] === true) return d
@@ -76,10 +87,30 @@ if (!['browser', 'account'].includes(ISOLATE)) { console.log(`--isolate browser|
 const INJECT = null   // (the PC rig's --inject runs are not part of this copy)
 const SMOKE = opt.smoke === undefined ? null : num('smoke', 200)
 if (SMOKE == null && !opt.full) { console.log('say --smoke N or --full'); process.exit(2) }
-const ALL_SURFACES = ['charts']
-const SURFACES = opt.surfaces && opt.surfaces !== true ? String(opt.surfaces).split(',').filter(Boolean) : ALL_SURFACES
-for (const s of SURFACES) if (!ALL_SURFACES.includes(s)) { console.log(`unknown surface ${s}: this copy times /charts only`); process.exit(2) }
+const ALL_SURFACES = ['charts', 'range']   // (range: the range board, --surfaces range; never by default)
+const SURFACES = opt.surfaces && opt.surfaces !== true ? String(opt.surfaces).split(',').filter(Boolean) : ['charts']
+for (const s of SURFACES) if (!ALL_SURFACES.includes(s)) { console.log(`unknown surface ${s}: this copy times ${ALL_SURFACES.join(' and ')} only`); process.exit(2) }
+const SHARE = Object.fromEntries((opt.share && opt.share !== true ? String(opt.share).split(',').filter(Boolean) : []).map((x) => {
+  const m = /^([a-z]+)=(\d{1,4})$/.exec(x); if (!m || !ALL_SURFACES.includes(m[1]) || Number(m[2]) < 1) { console.log(`--share K=N (K one of ${ALL_SURFACES.join(', ')}, N >= 1), not ${x}`); process.exit(2) }
+  return [m[1], Number(m[2])]
+}))
 const MINUTES = num('minutes', opt.full ? 600 : 60)
+// the time box (lib boxPlan): rounds of BOX_SEC seconds of the clock, each surface its fraction
+const BOX_SEC = opt.timebox === undefined ? null : num('timebox', 600)
+let BOX = null
+if (BOX_SEC != null) {
+  const sh = {}
+  for (const x of (opt['box-share'] && opt['box-share'] !== true ? String(opt['box-share']).split(',').filter(Boolean) : [])) {
+    const m = /^([a-z]+)=(0?\.\d{1,3})$/.exec(x); if (!m) { console.log(`--box-share K=F (F a fraction, 0.6), not ${x}`); process.exit(2) }
+    sh[m[1]] = Number(m[2])
+  }
+  if (!(BOX_SEC >= 120 && BOX_SEC <= 3600) || opt.share !== undefined || opt.smoke !== undefined) { console.log('--timebox S: 120-3600 seconds, with --full, and not with --share'); process.exit(2) }
+  try { BOX = boxPlan(SURFACES, sh) } catch (e) { console.log(e.message); process.exit(2) }
+}
+const SYNC = opt.sync && opt.sync !== true ? resolve(String(opt.sync)) : null
+if (SYNC && !BOX) { console.log('--sync DIR goes with --timebox'); process.exit(2) }
+// a side that ends before the box starts says so, so the other side does not wait for it (after both were ready it is never read)
+if (SYNC) { mkdirSync(SYNC, { recursive: true }); process.on('exit', () => goneFromSync(SYNC, SLOT)) }
 let PACE
 try { PACE = paceOf({ pace: opt.pace === undefined ? 'stress' : String(opt.pace), typeGap: num('type-gap', null), enterGap: num('enter-gap', null) }) } catch (e) { console.log(e.message); process.exit(2) }
 if (!opt.dist || opt.dist === true) { console.log('say --dist <app/dist> or --dist live'); process.exit(2) }
@@ -115,6 +146,18 @@ const GRACE_MIN = num('settle-grace-min', process.env.SETTLE_GRACE_MIN != null &
 if (GRACE_MIN < 0 || GRACE_MIN > 60) { console.log(`--settle-grace-min must be 0-60, not ${GRACE_MIN}`); process.exit(2) }
 const GRACE_SEC = Math.round(GRACE_MIN * 60), RULES = [...STAGED_RULES, `settling-${GRACE_MIN}m`, 'ref-at-end-overlap']
 const SEED = num('seed', Math.floor(Math.random() * 4294967296)) >>> 0, rnd = rng(SEED)
+// the range board's draws, KEYED by what they are for and the step (as the PC rig's stepRng): one seed = the same row pick and the
+// same date at the same step on both sides, whatever else either side did before it
+const tagHash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
+const keyedRnd = (tag, i) => rng((SEED ^ tagHash(tag) ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0)
+// (design 5) the pair this side belongs to (pair.py --pair): the range plan and its dates are keyed by (seed, pair), so the two sides
+// of a pair drive one plan and the pairs of a run different ones
+const PAIR_N = num('pair', 0) >>> 0
+const RIG_DIR = dirname(fileURLToPath(import.meta.url))
+/** (design 5) THE RANGE UNIVERSE and THE MEMBER SNAPSHOT: files of the rig, the same for every build (lib.mjs, isolate.mjs) */
+const RANGE_UNIVERSE = JSON.parse(readFileSync(join(RIG_DIR, 'range-universe.json'), 'utf8')).tickers
+const SNAPSHOT_TEXT = readFileSync(join(RIG_DIR, 'member-snapshot.json'), 'utf8')
+const MEMBER_SNAPSHOT = JSON.parse(SNAPSHOT_TEXT).prefs, SNAPSHOT_HASH = tagHash(JSON.stringify(MEMBER_SNAPSHOT)).toString(16)
 const PORT = 9340 + SLOT                         // slot N: its own DevTools port, so two sweeps run on one machine
 const PREF_KEYS = ['multichart_state', 'breadth_drill_board', 'terminal_layout', 'chart_settings']
 const A = 'sw-chart-a', B = 'sw-chart-b', W = 'sw-watch'
@@ -122,6 +165,7 @@ const LIQUID = ['SPY', 'QQQ', 'NVDA', 'TSLA', 'AAPL', 'AMD', 'MSFT', 'META', 'AM
 const TF_LABEL = { 1: '1m', 5: '5m', 15: '15m', 30: '30m', 60: '1h', D: '1D', W: '1W', M: '1M' }
 const TF_CYCLE = ['15', 'D', '1', 'W', '60', 'M', '5']
 const PATTERN = ['click', 'arrow', 'arrow', 'typed', 'tf', 'click', 'click', 'arrow', 'typed', 'tf']
+const RANGES = ['3M', '1Y', 'Origin', '6M', '5Y', 'YTD']   // the range board's presets, in the PC rig's order
 const LIST_PREFIX = 'bench cloudab '             // this rig's lists; the PC rig's are 'bench stress ...' and are never touched here
 const HEADLESS = opt.headless === undefined || opt.headless === true ? process.platform !== 'win32' : String(opt.headless) !== '0'
 const CHROME_VERSION = HEADLESS ? (opt['chrome-version'] && opt['chrome-version'] !== true ? String(opt['chrome-version']) : chromeVersionOf(chromeBinary())) : ''
@@ -138,7 +182,7 @@ const UA_MARKED = HEADLESS || /^\d+\.\d+\.\d+\.\d+$/.test(WINDOW_VERSION)
 const CHROME_FLAGS = (opt['chrome-flag'] && opt['chrome-flag'] !== true ? String(opt['chrome-flag']).split(',').filter(Boolean) : [])
 for (const f of CHROME_FLAGS) if (!['--disable-gpu', '--disable-gpu-compositing', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'].includes(f)) { console.log(`--chrome-flag: ${f} is not one this rig passes on`); process.exit(2) }
 LAUNCH_ARGS.push(...CHROME_FLAGS)
-const meta = { packsWaitSec: null, mainWaitSec: null }
+const meta = { packsWaitSec: null, mainWaitSec: null, turns: null }
 let net = null                                   // isolate.mjs: the build served, the board held here, the request counts
 
 const logFile = join(OUT, 'log.txt')
@@ -152,6 +196,9 @@ let stopWhy = null
 const T0 = Date.now()
 let T_END = T0 + MINUTES * 60000   // (moved on by the wait for the extended-hours packs)
 const stopping = () => { if (stopWhy) return true; if (Date.now() >= T_END) stopWhy = `the ${MINUTES} minute limit`; else if (existsSync(STOPFILE)) stopWhy = 'the STOP file'; return !!stopWhy }
+// (--timebox) the end of the window a stage runs in: its walk stops there, the run goes on (Infinity: no box)
+let STAGE_END = Infinity
+const ending = () => stopping() || Date.now() >= STAGE_END
 for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) { try { process.on(s, () => { stopWhy = stopWhy || s; say(`stopping (${s}) after this switch`) }) } catch { /* not on this platform */ } }
 
 
@@ -178,7 +225,13 @@ const head = () => [`TICKER SWEEP ${stamp} | ${DIST} | seed ${SEED} | ${Math.rou
 const ethRecs = []   // the failed switches of an --eth run, with their traces
 const clock = {}, readClock = async (when) => { let x = null; try { x = clockError(JSON.parse(await ask('__sweep.clock()', 30000))) } catch { x = null } clock[when] = x }
 const back = { tried: 0, confirmed: 0, stuck: 0, unseen: 0 }, shortOf = []
-let universe = null, stageNow = null, roundNow = 0
+let universe = null, stageNow = null, roundNow = 0, windowNow = null   // windowNow: the box window's start (one epoch: the same on both sides)
+// (design 5) isolate.mjs THE ACCOUNT'S STARTING STATE: every browser-isolated run, in every mix, starts from the member snapshot
+// (`--account-state account` keeps the account's own board, for a run on a PC that wants it)
+const SNAPSHOT_ON = ISOLATE === 'browser' && opt['account-state'] !== 'account'
+/** (design 5) clickNext's answer for a planned ticker this side cannot click: the step's turn is skipped, the stage goes on */
+const PLAN_MISS = Symbol('plan miss')
+let RANGE_PLAN = null   // (rig design 4, --sync) THE RANGE PLAN (lib.mjs): the range board's tickers, the same on both sides
 const ranOut = () => !INJECT && /^(the tickers are done|every ticker has been used)/.test(stopWhy || '') && (SMOKE == null || !universe || universe.length < SMOKE)
 const tickersNow = () => (universe ? { left: universe.filter((x) => !used.has(x)).length, start: universe.length, ranOut: ranOut(), minutes: Math.round((Date.now() - T0) / 60000), asked: MINUTES, list: opt.popular ? 'popular' : opt.wide ? 'wide' : 'all', ledger: LEDGER, stages: shortOf } : null)
 const probeLines = (f) => { try { return readFileSync(join(OUT, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
@@ -199,6 +252,9 @@ const touched = new Set()
 const savePending = () => { try { if (boardVersion == null && !listId && !touched.size) rmSync(PENDING, { force: true }); else writeFileSync(PENDING, JSON.stringify({ boardVersion, listId, prefs: origPrefs, touched: [...touched], at: stamp })) } catch { /* best effort */ } }
 const J = JSON.stringify
 const writeResult = (o) => appendFileSync(resFile, J({ ...o, pace: PACE.name, rules: RULES }) + '\n')
+// (a date turn) the rows of a jump are HELD until the turn is over, then written with its stamp (THE QUIET DATE TURN: after the fact)
+let rowHold = null
+const emitRow = (o) => { if (rowHold) rowHold.push(o); else writeResult(o) }
 const ask = (expr, ms = 30000) => {
   let timer
   return Promise.race([run(expr), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`the page did not answer in ${ms} ms: ${String(expr).slice(0, 60)}`)), ms) })]).finally(() => clearTimeout(timer))
@@ -226,6 +282,7 @@ const pageErrors = []
 const barReqs = new Map()    // the page's /api/bars requests since the last switch: request id -> {id, url, sentWall, doneWall, status}
 let pageBytes = 0
 const failedReqs = []        // ...and those that failed since the last switch: {url, wallMs, endWallMs, error}
+let barsActiveAt = 0   // the last moment a bars / hist request of the page began or ended (the settle of a date turn)
 const inFlight = new Map()   // the page's /api/bars and /api/hist requests not answered yet: request id -> {url, wallMs}
 let lastInput = 0, seq = 0
 const pace = async () => { const w = lastInput + 500 - Date.now(); if (w > 0) await sleep(w); lastInput = Date.now() }   // at most 2 switches a second
@@ -292,10 +349,10 @@ async function doSwitch({ ctx, sym, held, trigger, kind, charts, fire, view = nu
       }
     } catch (e) { c.answers = { error: String(e.message).slice(0, 160) } }
   }
-  const rec = { run: stamp, i: seq, at: new Date().toISOString(), switchAt: Math.round(switchSec * 1000) / 1000, graceMin: GRACE_MIN, surface: ctx.surface, trigger, watch, sym: raw.sym, asked: raw.asked || undefined, dbx: raw.dbx || undefined, dateWindow: raw.dateWindow || undefined, held, pack: packSlots.size ? packOf(raw.sym, charts.map((c) => c.tf), packSlots) : null, ...v, accRetry: accRetry || undefined, dec: raw.dec, ...(v.checks.a === false ? { long: raw.long, input: raw.input } : {}), load, visible: raw.visible, probeErr: raw.probeErr || undefined, ...(prof ? { prof, long: raw.long, input: raw.input } : {}), ...(trace ? { trace: { ...trace, t0: raw.t0 }, long: raw.long, input: raw.input } : {}), sinceOpen: APP_T0 ? Math.round((Date.now() - APP_T0) / 1000) : undefined, ...extra }
+  const rec = { run: stamp, i: seq, at: new Date().toISOString(), switchAt: Math.round(switchSec * 1000) / 1000, graceMin: GRACE_MIN, surface: ctx.surface, board: ctx.board || undefined, trigger, watch, sym: raw.sym, asked: raw.asked || undefined, dbx: raw.dbx || undefined, dateWindow: raw.dateWindow || undefined, held, pack: packSlots.size ? packOf(raw.sym, charts.map((c) => c.tf), packSlots) : null, ...v, accRetry: accRetry || undefined, dec: raw.dec, ...(v.checks.a === false ? { long: raw.long, input: raw.input } : {}), load, visible: raw.visible, probeErr: raw.probeErr || undefined, ...(prof ? { prof, long: raw.long, input: raw.input } : {}), ...(trace ? { trace: { ...trace, t0: raw.t0 }, long: raw.long, input: raw.input } : {}), sinceOpen: APP_T0 ? Math.round((Date.now() - APP_T0) / 1000) : undefined, ...extra }
   recs.push({ ...rec, charts: rec.charts.slice(), ...(net?.requests ? { net: { requests: net.requests } } : {}) })
   const full = v.pass ? rec : { ...rec, charts: rec.charts.map((c) => { const rc = raw.charts.find((x) => x.id === c.id); return rc ? { ...c, trace: { first: rc.first, log: rc.log, snaps: rc.snaps, passes: rc.passes } } : c }) }
-  writeResult(net ? { ...full, net } : full)
+  emitRow(net ? { ...full, net } : full)
   if (opt.eth && !v.pass) ethRecs.push(full)
   if (!v.pass) {
     appendFileSync(failFile, failLines(rec) + '\n')
@@ -324,6 +381,8 @@ async function doSwitch({ ctx, sym, held, trigger, kind, charts, fire, view = nu
 const wsel = (id) => `[data-widget-id="${id}"]`
 const ctxOf = (o) => ({ sel: wsel, list: wsel(W), rows: '[data-watch-sym]', targets: {}, ...o })
 // the list's rows in the order they are shown; `in`: the pointer can really hit it
+/** (design 4) scroll the list's row of `sym` into view, by name: false when the list holds no such row on the page */
+const revealRow = async (ctx, sym) => { try { return !!JSON.parse(await ask(`(()=>{const w=document.querySelector(${J(ctx.list)});if(!w)return 'false';for(const el of w.querySelectorAll(${J(ctx.rows)})){const s=String(el.getAttribute('data-watch-sym')||String(el.getAttribute('data-testid')||'').replace(/^(panel-symbol-|terminal-movers-row-)/,'')).toUpperCase();if(s===${J(sym)}){el.scrollIntoView({block:'center'});return 'true'}}return 'false'})()`)) } catch { return false } }
 const rowsNow = async (ctx) => JSON.parse(await ask(`(()=>{const w=document.querySelector(${J(ctx.list)});if(!w)return '[]';const out=[],seen=new Set();for(const el of w.querySelectorAll(${J(ctx.rows)})){const s=String(el.getAttribute('data-watch-sym')||String(el.getAttribute('data-testid')||'').replace(/^(panel-symbol-|terminal-movers-row-)/,'')).toUpperCase();const r=el.getBoundingClientRect();if(!s||seen.has(s)||r.width<20||r.height<8)continue;seen.add(s);const x=r.left+Math.min(40,r.width/2),y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);out.push({sym:s,x,y,in:!!(hit&&(hit===el||el.contains(hit)))})}return JSON.stringify(out)})()`))
 // WHAT EACH PANE IS ON. A pane with nothing to draw keeps its last DRAWN symbol and timeframe, so after a no-data ticker the
 // drawn state is the old chart's: the timeframe pressed on a pane is remembered here until the pane draws again.
@@ -360,11 +419,16 @@ const typeOut = (text, pace = PACE) => typeAt(text, pace, { send: sendKey, enter
 const enter = () => key('Enter', 'Enter', 13, String.fromCharCode(13))
 
 const typedSwitch = async (ctx, sym, held, { extra, at = ctx.typeAt, ids = ctx.ids } = {}) => {
+  // (design 6) THE TYPED GAP (lib.mjs typedGap): in a pair on one clock (--sync, the time box), a ticker the peer stamped first is
+  // typed TYPED_GAP_MS after the peer's stamp at the soonest, so the server's answer to the peer never warms this side's switch. The
+  // wait is before anything is armed: never timed. A stage that ends during it types nothing more.
+  let gap = null
+  if (SYNC && BOX) { gap = await typedGap({ dir: SYNC, slot: SLOT, sym, now: Date.now, sleep, stop: ending }); if (ending()) return null }
   const charts = await chartsNow(ctx, ids)
   const box = at === 'terminal' ? await centre('[data-testid="terminal-command"]') : await centre(ctx.sel(at))
   if (!box) throw new Error('nothing to type into')
   await clickAt(box.x, box.y, 120, 60); await sleep(250)
-  const x = { ...extra }
+  const x = { ...extra, ...(gap ? { typedGap: gap } : {}) }
   return doSwitch({ ctx, sym, held, trigger: 'typed', kind: 'typed', charts, extra: x, fire: async () => { x.typing = await typeOut(at === 'terminal' ? `${sym} GP` : sym) } })
 }
 let tfAt = 0
@@ -392,6 +456,57 @@ const tfSwitch = async (ctx, held, id = ctx.tfAt) => {
   return pressTf(ctx, me, tf, held)
 }
 
+// ── the range board's presses (the PC rig's rangePress / dateJump / toPresent, 2026-12-24; its device-diag stamps left out)
+const rangePress = async (ctx, id, label) => {
+  const [me] = await chartsNow(ctx, [id]); if (!me.sym) return null
+  const p = await findButton(`${ctx.sel(id)} button`, { text: label })
+  if (!p) { sayOnce(`${ctx.surface}-${label}`, `   ${ctx.surface}: no ${label} button that can be clicked`); return null }
+  await mouse('mouseMoved', p.x, p.y); await sleep(200)
+  return doSwitch({ ctx, sym: me.sym, held: null, trigger: 'range', kind: 'range', view: { kind: 'range' }, charts: [me], extra: { noLedger: true, range: label }, fire: () => clickAt(p.x, p.y, 20, 80) })
+}
+// (a date's eight digits have always been typed at 40 ms a key and 150 before Enter under the stress pace)
+const DATE_STRESS = { name: 'stress', keyMs: 40, afterLastMs: 150, clock: false }
+const dateJump = async (ctx, id, [y, m, d], more = null) => {
+  const [me] = await chartsNow(ctx, [id]); if (!me.sym) return null
+  const p = await findButton(`${ctx.sel(id)} [data-guide="chart.goToDate"]`)
+  if (!p) { sayOnce(`${ctx.surface}-date`, `   ${ctx.surface}: no date box that can be clicked`); return null }
+  await clickAt(p.x, p.y, 150, 60); await sleep(250)
+  await app.c.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2, commands: ['selectAll'] }); await app.c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 })
+  const two = (n) => String(n).padStart(2, '0'), x = { noLedger: true, date: `${y}-${two(m)}-${two(d)}`, ...(more || {}) }
+  paneDate.set(id, Date.UTC(y, m - 1, d))
+  return doSwitch({ ctx, sym: me.sym, held: null, trigger: 'date', kind: 'date', view: { kind: 'date', ms: Date.UTC(y, m - 1, d) }, charts: [me], extra: x, fire: async () => { x.typing = await typeOut(`${two(m)}${two(d)}${y}`, PACE.name === 'stress' ? DATE_STRESS : PACE) } })
+}
+/** Every pane back at the present after a date jump: its Latest button, or a range button where the narrow chart has no room for
+ *  Latest (both end the date), then SEEN back there by its right edge; a pane that will not go gets a fresh board. */
+const latestShown = async (ctx) => { const r = JSON.parse(await ask(`JSON.stringify(${J(ctx.ids.map((id) => [id, ctx.sel(id)]))}.filter(([,s])=>[...document.querySelectorAll(s+' button')].some(b=>b.textContent.trim()==='Latest'&&!b.closest('[aria-hidden="true"]'))).map(([id])=>id))`)); return Array.isArray(r) ? r : [] }
+const edgesOf = async (ids) => new Map(JSON.parse(await ask(`__sweep.edges(${J(ids)})`)).map(([id, ms, tf]) => [id, { ms, tf }]))
+async function toPresent(ctx) {
+  const jumped = new Map(paneDate), ids = [...new Set([...jumped.keys(), ...await latestShown(ctx)])]
+  if (!ids.length) return
+  const here = (x) => !!x && atPresent(x.ms, x.tf, Date.now())
+  const seen = async (tries) => { let left = ids; for (let w = 0; ; w++) { const e = await edgesOf(ids), lit = await latestShown(ctx); left = ids.filter((id) => !here(e.get(id)) || lit.includes(id)); if (!left.length || w >= tries) return { left, e, lit }; await sleep(200) } }
+  let left = ids, st = null
+  for (let t = 0; t < 2 && left.length; t++) {
+    for (const id of left) {
+      let b = await findButton(`${ctx.sel(id)} button`, { text: 'Latest' })
+      if (b) sayOnce('back-latest', '   back to the present: by the Latest button')
+      else { for (const r of ['1Y', '3M', '6M', 'YTD']) { b = await findButton(`${ctx.sel(id)} button`, { text: r }); if (b) break } if (b) sayOnce('back-range', `   back to the present: ${id} shows no Latest button, by a range button`) }
+      if (b) { await clickAt(b.x, b.y, 150, 70); await sleep(700) }
+    }
+    st = await seen(15); left = st.left
+  }
+  back.tried += ids.length; back.confirmed += ids.length - left.length
+  if (left.length) {
+    say(`   ${ctx.surface}: ${left.join(' ')} not seen back at the present: a fresh board`)
+    await ctx.reload(); await settleBoard(ctx, 'back at the present', 8000)
+    st = await seen(10)
+    const stuck = left.filter((id) => st.lit.includes(id) || atDate(st.e.get(id)?.ms, jumped.get(id), st.e.get(id)?.tf, Date.now()))
+    back.stuck += stuck.length; back.unseen += left.length - stuck.length
+    if (stuck.length) throw new Error(`${stuck.join(' ')} still at a past date`)
+  }
+  paneDate.clear()
+}
+
 // ── pages and boards
 const goBlank = async () => {   // a same-origin page with no app in it: nothing saves a board behind a restore
   await app.c.send('Page.navigate', { url: `${BASE}/api/auth/me` })
@@ -411,14 +526,37 @@ async function settleBoard(ctx, name, ms) {
   say(`   ${ctx.surface} up: ${name}, ${ctx.ids.length} chart(s), ${raf} frames/s, load ${load}%`)
   if (raf < floor && !stopping()) throw new Error(`the window draws ${raf} frames/s: not measured`)
 }
+/** what the account holds as the board and what the list shows, when the list put up shows no rows (the log's evidence) */
+async function boardFacts(ctx, widgets) {
+  const ours = (widgets.find((w) => w.type === 'watchlist') || {}).opts?.watchKey ?? null
+  try {
+    const f = JSON.parse(await ask(`(async()=>{let key=null,ids=null;try{const p=await (await fetch('/api/auth/preferences?keys=charts_workspace_layout',{credentials:'include',cache:'no-store'})).json();const l=typeof p.charts_workspace_layout==='string'?JSON.parse(p.charts_workspace_layout):p.charts_workspace_layout;const w=((l&&l.widgets)||[]);key=(w.find(x=>x.type==='watchlist')||{}).opts?.watchKey??null;ids=w.map(x=>x.id+'@'+x.x+','+x.y).join(' ')}catch(e){key='unread: '+String(e&&e.message).slice(0,60)}const el=document.querySelector(${J(ctx.list || '[data-widget-id="sw-watch"]')});return JSON.stringify({key,ids,list:!!el,text:el?(el.innerText||'').replace(/\\s+/g,' ').slice(0,100):null})})()`, 15000))
+    return `the account's board ${f.key === ours ? 'IS the one put up' : `is NOT the one put up (its list ${J(f.key)}, ours ${J(ours)}; its widgets ${f.ids})`}; the list ${f.list ? `shows "${f.text}"` : 'is not on the page'}`
+  } catch (e) { return `not read: ${String(e.message).slice(0, 80)}` }
+}
 async function loadBoard(ctx, widgets, name, ms, groups = { A: 'SPY', B: null, C: null, D: null }) {
-  const r = await post('/api/workspace/doc/apply', { base_version: await headVersion(), board: 'charts', prefs: { charts_workspace_layout: J({ cols: 24, version: 1, widgets }), charts_workspace_groups: J(groups) } })
-  if (r.status !== 200) throw new Error(`the board was refused: ${r.status}`)
-  await ask(`(()=>{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('uct.charts.viewLock')===0&&k.indexOf('Heal')<0)ks.push(k)}ks.forEach(k=>localStorage.removeItem(k));return ks.length})()`)
-  await app.charts()
-  await app.waitFor(upExpr(ctx), 90000)
-  if (ctx.list) await app.waitFor(`document.querySelectorAll(${J(`${ctx.list} ${ctx.rows}`)}).length>0`, 60000)
-  await settleBoard(ctx, name, ms)
+  for (let t = 0; ; t++) {
+    // (2026-12-25) the app is LEFT before the board is put up: a page still on a board can write that board after the apply
+    // (ChartsWorkspace saves a layout change up to 3.5 s later), and the next page then opens the LAST stage's board, its
+    // list deleted. In the first mix=all A/A every /charts stage after a range stage (32 of 32) found no list rows in 60 s,
+    // and each stage after a failed one (a page left idle) loaded. The first board is put up from the blank page already.
+    if (await ask(`location.pathname`).catch(() => '') !== '/api/auth/me') { await goBlank(); await sleep(1500) }
+    const r = await post('/api/workspace/doc/apply', { base_version: await headVersion(), board: 'charts', prefs: { charts_workspace_layout: J({ cols: 24, version: 1, widgets }), charts_workspace_groups: J(groups) } })
+    if (r.status !== 200) throw new Error(`the board was refused: ${r.status}`)
+    await ask(`(()=>{const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('uct.charts.viewLock')===0&&k.indexOf('Heal')<0)ks.push(k)}ks.forEach(k=>localStorage.removeItem(k));return ks.length})()`)
+    await app.charts()
+    await app.waitFor(upExpr(ctx), 90000)
+    if (ctx.list) {
+      try { await app.waitFor(`document.querySelectorAll(${J(`${ctx.list} ${ctx.rows}`)}).length>0`, 60000) } catch (e) {
+        // once more from the blank page; the second time it is the stage's failure
+        say(`   ${ctx.surface}: the list shows no rows after 60 s: ${await boardFacts(ctx, widgets)}${t ? '' : '; the board is put up again'}`)
+        if (t || ending()) throw e
+        await goBlank(); await sleep(1500); continue
+      }
+    }
+    await settleBoard(ctx, name, ms)
+    return
+  }
 }
 class NoList extends Error {}
 /** (2026-12-12) The device must hold the server's CURRENT main build (every main / ext slot it holds) before anything is timed:
@@ -495,7 +633,7 @@ async function walk(ctx, { listed = null, held = new Map(), typed = [], limit = 
   let k = 0, n = 0, errs = 0, last = null, listOver = !ctx.list, wheels = 0, sinceTyped = 0
   const typedQ = typed.slice(), fresh = (r) => !!r && !used.has(r.sym) && (listed ? listed.has(r.sym) : okSym(r.sym) && inList(r.sym))
   const heldIs = (s) => held.get(s) ?? (heldSet.size ? heldSet.has(s) : null)
-  while (!stopping() && errs < 5 && n < limit) {
+  while (!ending() && errs < 5 && n < limit) {
     while (typedQ.length && used.has(typedQ[0])) typedQ.shift()
     if (listOver && !typedQ.length) break
     let trig = pattern[k++ % pattern.length], target = null
@@ -541,7 +679,7 @@ async function walk(ctx, { listed = null, held = new Map(), typed = [], limit = 
   return n
 }
 function rigError(ctx, sym, trig, e) {
-  const rec = { run: stamp, i: seq, at: new Date().toISOString(), surface: ctx.surface, trigger: trig, sym: sym || '?', status: 'rig-error', charts: [], checks: {}, why: [String(e.message).slice(0, 200)], pass: false, load }
+  const rec = { run: stamp, i: seq, at: new Date().toISOString(), surface: ctx.surface, board: ctx.board || undefined, trigger: trig, sym: sym || '?', status: 'rig-error', charts: [], checks: {}, why: [String(e.message).slice(0, 200)], pass: false, load }
   recs.push(rec); writeResult(rec); appendFileSync(failFile, failLines(rec) + '\n'); say(`  RIG ERROR ${rec.surface} ${rec.sym} ${trig}: ${rec.why[0]}`)
   if (app.exited()) { stopWhy = stopWhy || 'the browser is gone'; throw new Error('the browser is gone') }
 }
@@ -564,6 +702,14 @@ async function walkBoard(ctx, ps, widgetsOf, { share = 0.25, pattern, ms = 12000
   } catch (e) { giveBack(ps); throw e }
   if (first) {
     first = false
+    // (design 5, review R5-2) THE BOOT CHECK: after the first board, is anything over the page (a first-run dialog, a tour, a modal)?
+    // Open dialogs, and the list rows a hit test does not reach with what covers them: tag, test id and class only, never text
+    // (round 8, review B2) the rows are lib.mjs bootRows': clipped to the list's scroll viewport first (off it = not shown, `hidden`),
+    // hit at the clipped centre, and only something outside the list covers one (the list's own subtree, or nothing, never does)
+    try {
+      meta.bootCheck = { surface: ctx.surface, ...JSON.parse(await ask(`(()=>{const vis=(e)=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};const dialogs=[...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog[open]')].filter(vis);const name=(e)=>e?(e.tagName.toLowerCase()+(e.getAttribute('data-testid')?'[testid='+e.getAttribute('data-testid')+']':'')+(typeof e.className==='string'&&e.className?'.'+e.className.trim().split(/\\s+/).slice(0,3).join('.'):'')).slice(0,120):null;const w=${J(ctx.list)}?document.querySelector(${J(ctx.list)}):null;let got={rows:0,covered:0,coveredBy:{},hidden:0};if(w){const els=[...w.querySelectorAll(${J(ctx.rows)})];const sc=(e)=>{for(let x=e&&e.parentElement;x&&x!==document.body;x=x.parentElement){const o=getComputedStyle(x).overflowY;if((o==='auto'||o==='scroll')&&x.scrollHeight>x.clientHeight)return x}return w};const vr=(els.length?sc(els[0]):w).getBoundingClientRect();const view={left:Math.max(0,vr.left),top:Math.max(0,vr.top),right:Math.min(innerWidth,vr.right),bottom:Math.min(innerHeight,vr.bottom)};got=(${bootRows})(els.map((e)=>e.getBoundingClientRect()),view,(i,x,y)=>{const h=document.elementFromPoint(x,y);return !h?null:els[i].contains(h)?'self':w.contains(h)?'list':name(h)})}return JSON.stringify({dialogs:dialogs.length,dialogNames:dialogs.slice(0,5).map(name),...got})})()`)) }
+      say(`   boot check: ${meta.bootCheck.dialogs} dialog(s) open, ${meta.bootCheck.covered} of ${meta.bootCheck.rows} list rows covered${meta.bootCheck.covered ? ' by ' + J(meta.bootCheck.coveredBy) : ''}`)
+    } catch (e) { meta.bootCheck = { err: String(e.message).slice(0, 120) } }
     say(`   device store: ${await ask(`JSON.stringify({choice:localStorage.getItem('uct.deviceStore'),mouse:matchMedia('(hover: hover) and (pointer: fine)').matches,size:innerWidth+'x'+innerHeight,deviceMemory:navigator.deviceMemory??null,cores:navigator.hardwareConcurrency??null,keys:Object.fromEntries(${J([...Object.keys(LS_SET), ...LS_UNSET, 'uct.deviceStore.ext', 'uct.deviceStore.piece'])}.map(k=>[k,localStorage.getItem(k)]))})`)}`)
   }
   const held = new Map(ps.map((p) => [p.sym, p.held]))
@@ -576,9 +722,132 @@ const pairWidgets = (o) => [chartW(B, 'A', 0, 0, 10, 15, '60'), chartW(A, 'A', 1
   { id: 'sw-notebook', type: 'notebook', color: 'A', x: 12, y: 15, w: 6, h: 5, opts: {} }, { id: 'sw-flow', type: 'optionsflow', color: 'A', x: 18, y: 15, w: 6, h: 5, opts: {} }]
 
 
+// THE QUIET DATE TURN (lib.mjs dateTurn): this run's turns (rig-meta.json `turns`), the steps per box window, the settle
+const STEPS = turnSteps()
+const TURN_WAIT_MS = 45000                       // the longest a side waits for the other's arrival or jump (a date jump and its way back: 2-8 s)
+const SETTLE_QUIET_MS = 1000, SETTLE_CAP_MS = 8000
+/** this side's page quiet before it hands over: no long frame and no bars request begun or ended for SETTLE_QUIET_MS, at most SETTLE_CAP_MS (ms waited) */
+async function settlePage() {
+  const t0 = Date.now()
+  for (;;) {
+    const now = Date.now()
+    let q = 0; try { q = Number(await ask('window.__sweep&&__sweep.quietMs?__sweep.quietMs():1e9', 5000)) } catch { q = 1e9 }
+    if ((!inFlight.size && now - barsActiveAt >= SETTLE_QUIET_MS && q >= SETTLE_QUIET_MS) || now - t0 >= SETTLE_CAP_MS) return now - t0
+    await sleep(100)
+  }
+}
+const turnStamp = (t) => t ? { design: TURN_DESIGN, first: t.first, quiet: t.quiet, alone: t.alone, overlapMs: t.overlapMs, settleMs: t.settleMs, waitedMs: t.waitedMs, ...(t.windows ? { windows: t.windows } : {}), ...(t.why ? { why: t.why } : {}) }
+  : { design: TURN_DESIGN, quiet: false, why: 'the turn did not finish' }
+/** (design 4) the date windows a turn's rows fetched from `start` (lake or origin: the server answered, not the device) */
+const windowsAsked = (rows, start) => rows.filter((r) => r.trigger === 'date').flatMap((r) => (r.dateWindow || []).filter((e) => e && e.key && e.key !== 'frame' && e.kind !== 'frame' && (e.source === 'lake' || e.source === 'origin') && (e.at == null || e.at >= start)).map((e) => e.key))
+/** (design 4) a date row with the windows the peer had asked the server for first marked `peerFirst` */
+const markPeerFirst = (row, t) => { if (!t || !t.peerAsked || !Array.isArray(row.dateWindow)) return row; const pf = new Set(t.peerAsked); return { ...row, dateWindow: row.dateWindow.map((e) => (e && pf.has(e.key) ? { ...e, peerFirst: true } : e)) } }
+function noteTurn(t) {
+  const m = meta.turns || (meta.turns = { design: TURN_DESIGN, taken: 0, quiet: 0, notQuiet: 0, alone: 0, stopped: 0, skipped: 0, first: 0, waitSec: 0, settleSec: 0, settleCapped: 0, why: {} })
+  if (!t) { m.skipped++; return }
+  if (t.stopped) { m.stopped++; return }
+  m.taken++; m.first += t.first ? 1 : 0; m.quiet += t.quiet ? 1 : 0; m.notQuiet += t.quiet ? 0 : 1; m.alone += t.alone ? 1 : 0
+  m.waitSec = Math.round(m.waitSec + t.waitedMs / 1000); m.settleSec = Math.round(m.settleSec + (t.settleMs.arrive + t.settleMs.done) / 1000)
+  m.settleCapped += [t.settleMs.arrive, t.settleMs.done].filter((x) => x >= SETTLE_CAP_MS).length
+  if (t.why) m.why[t.why] = (m.why[t.why] || 0) + 1
+}
 const STAGE = {
   // /charts: two linked charts, the list, typed, timeframes
   async charts(n) { if (opt['typed-only']) await walkBoard(pairCtx('charts'), take(n, (p) => typable(p.sym)), pairWidgets, { share: 1, pattern: ['typed'] }); else await walkBoard(pairCtx('charts'), take(n), pairWidgets) },
+  // range presets and go-to-date, on the same board (its views are left wide, so it is a board of its own): the PC rig's
+  // STAGE.range, its draws keyed by step (keyedRnd). Every row it writes says `board: 'range'` (verdict.py never times its clicks
+  // and timeframe presses with the /charts board's)
+  async range(n) {
+    // (design 4) the plan's block of this box round, the whole of it, on both sides; without a plan the queue's next tickers
+    const ps = RANGE_PLAN ? planBlock(RANGE_PLAN, roundNow).map((sym) => ({ sym, held: heldSet.size ? heldSet.has(sym) : null })) : take(n)
+    await walkBoard({ ...pairCtx('charts'), board: 'range' }, ps, (o) => [chartW(A, 'A', 0, 0, 13, 14, '5'), chartW(B, 'A', 13, 0, 11, 14, '60'), listW(W, 'A', 0, 14, 9, 6, o)], { share: 0, after: async (ctx, { listed }) => {
+      const mine = new Set(listed.map((p) => p.sym)), scope = `w${windowNow ?? roundNow}`, turnState = {}   // (the turns' scope: the box window)
+      let i = 0, step = 0
+      if (SYNC) rejoinTurns(SYNC, SLOT, scope)   // (a stage entered again in its window takes its turns again)
+      const planUsed = new Set()   // (design 5) the plan's tickers clicked in THIS run: the ledger is never read in plan mode
+      let scrolled = false          // (design 5) this step's row had to be scrolled to (stamped on its rows)
+      const miss = (why) => { meta.rangePlan.miss++; meta.rangePlan.missWhy[why] = (meta.rangePlan.missWhy[why] || 0) + 1; return PLAN_MISS }
+      const clickNext = async (trigger, k) => {
+        if (RANGE_PLAN) {
+          // (design 5) the plan's ticker of this turn step, found in the list BY NAME (scrolled to), never by its place on screen. A
+          // ticker this side cannot click is a MISS by reason (PLAN_MISS: the step's turn is skipped, the stage goes on); past the
+          // block the plan is over (null)
+          const want = k == null ? null : planAt(RANGE_PLAN, roundNow, k)
+          scrolled = false
+          if (!want) return null
+          if (!mine.has(want)) return miss('not in the list')
+          if (planUsed.has(want)) return miss('clicked already')
+          let seen = false   // (the row was on the page but never hit-testable: something covers it)
+          for (let w = 0; w < 30; w++) {
+            const rows = await rowsNow(ctx), p = rows.find((r) => r.sym === want)
+            if (p) seen = true
+            if (p && p.in) {
+              planUsed.add(want); used.add(want)
+              if (scrolled) meta.rangePlan.scrolled++
+              return doSwitch({ ctx, sym: want, held: heldSet.size ? heldSet.has(want) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y), extra: { plan: planKey(roundNow, k), scrolled } })
+            }
+            scrolled = true
+            if (!(await revealRow(ctx, want))) {
+              const vis = rows.filter((r) => r.in); if (!vis.length) return miss('no list rows')
+              await mouse('mouseWheel', vis[0].x, vis[0].y, { deltaX: 0, deltaY: (w < 15 ? 1 : -1) * (vis[vis.length - 1].y - vis[0].y) * 0.6 })
+            }
+            await sleep(220)
+          }
+          return miss(seen ? 'covered' : 'not hittable')
+        }
+        for (let w = 0; w < 30; w++) {
+          const rows = await rowsNow(ctx), pool = rows.filter((r) => r.in && mine.has(r.sym) && !used.has(r.sym))
+          if (pool.length) { const p = pool[Math.floor(keyedRnd('range-row', step++)() * pool.length)]; used.add(p.sym); return doSwitch({ ctx, sym: p.sym, held: heldSet.size ? heldSet.has(p.sym) : null, trigger, kind: 'click', charts: await chartsNow(ctx), fire: () => clickAt(p.x, p.y) }) }
+          const vis = rows.filter((r) => r.in); if (!vis.length || !rows.some((r) => mine.has(r.sym) && !used.has(r.sym))) return null
+          await mouse('mouseWheel', vis[0].x, vis[0].y, { deltaX: 0, deltaY: (vis[vis.length - 1].y - vis[0].y) * 0.6 }); await sleep(220)
+        }
+        return null
+      }
+      let errs = 0
+      try {
+        while (!ending() && errs < 5) {
+          // (--sync) every loop takes a turn step, a loop that fails before its jump too (skipTurn): the two sides' steps stay together
+          const turnStep = SYNC ? STEPS.take(scope) : null
+          let took = false
+          try {
+            // (design 4) the click, the pane, the presses and the date of this step keyed by the plan's (round, step): one sequence
+            const kk = RANGE_PLAN && turnStep != null ? planKey(roundNow, turnStep) : i
+            const got = await clickNext(i === 0 ? 'click' : 'click-wide', turnStep)
+            if (got === PLAN_MISS) { i++; continue }   // (design 5) a miss: this step's turn is skipped (finally), never the stage's end
+            if (!got) break
+            // (round 8, review B1) the pane and the timeframe press on the step's SECOND bit, never its first: lib.mjs turnFirst is
+            // (round + step) % 2, so on `kk % 2` every odd step was pane B AND base-first, and a stratum of the paired estimator was
+            // a pane. The DATE is always jumped on pane A: pane B (11 of 24 columns, the 60m pane) folds its Time Navigator away
+            // (ChartPane's one-row header ladder, rowHideDateNav), so its date box was never there to click and every step that
+            // drew B lost its date on both sides ("no date box that can be clicked")
+            const bit = (kk >> 1) % 2
+            if (bit) await tfSwitch(ctx, null)
+            const at = bit ? B : A
+            for (const r of [RANGES[kk % RANGES.length], RANGES[(kk + 3) % RANGES.length]]) { if (ending()) return; await rangePress(ctx, at, r); await sleep(300) }
+            if (ending()) return
+            const dr = keyedRnd(RANGE_PLAN ? `range-date-p${PAIR_N}` : 'range-date', kk), ymd = [2016 + Math.floor(dr() * 10), 1 + Math.floor(dr() * 12), 1 + Math.floor(dr() * 28)]
+            const jump = async () => { if (await dateJump(ctx, A, ymd)) await toPresent(ctx) }   // (pane A: see `bit`) both panes back, before the next scored switch
+            if (SYNC) {
+              // THE QUIET DATE TURN (lib.mjs): settled, in turns, the row written after the turn with what really happened during it
+              took = true
+              const held = []
+              let t = null
+              rowHold = held
+              try { t = await dateTurn({ dir: SYNC, slot: SLOT, scope, step: turnStep, round: roundNow, state: turnState, waitMs: TURN_WAIT_MS, now: Date.now, sleep, stop: ending, settle: settlePage, jump, asked: RANGE_PLAN ? (start) => windowsAsked(held, start) : null }) } finally {
+                rowHold = null
+                for (const row of held) writeResult(row.trigger === 'date' ? { ...markPeerFirst(row, t), turn: turnStamp(t), ...(RANGE_PLAN ? { plan: kk, scrolled } : {}) } : row)
+                noteTurn(t || { first: false, quiet: false, alone: true, overlapMs: 0, settleMs: { arrive: 0, done: 0 }, waitedMs: 0, why: 'the turn did not finish' })
+              }
+              if (t.stopped) return
+            } else await jump()
+            i++; errs = 0
+          } catch (e) { errs++; i++; rigError(ctx, null, 'range', e); await sleep(1500); if (paneDate.size) await toPresent(ctx) } finally {
+            if (SYNC && !took) { skipTurn({ dir: SYNC, slot: SLOT, scope, step: turnStep }); noteTurn(null) }
+          }
+        }
+      } finally { if (SYNC) leaveTurns(SYNC, SLOT, scope) }   // (the peer's turns of this stage go on alone, never wait for this side)
+    } })
+  },
 }
 
 // ── (rig-coverage) helpers
@@ -601,26 +870,43 @@ async function seedBoard() {
   await app.charts()
   say('   required packs: a board with every timeframe on screen is up (a new device first-seeds only what is on screen)')
 }
+/** the device's own diagnostics (client.js `window.__uctDeviceInfo()`: the worker's `info`), or null */
+async function deviceInfo() { try { return JSON.parse(await ask(`(async()=>{try{return JSON.stringify(window.__uctDeviceInfo?await window.__uctDeviceInfo():{none:'no __uctDeviceInfo on this page'})}catch(e){return JSON.stringify({err:String(e&&e.message)})}})()`, 20000)) } catch { return null } }
+/** the downloads in progress (page-probe packProgress), or {} */
+async function packProgress() { try { return JSON.parse(await ask('__sweep.packProgress()', 30000)) || {} } catch { return {} } }
 async function waitForPacks() {
   const t0 = Date.now(), want = JSON.parse(await ask('__sweep.manifests()', 60000)).main
+  // (2026-12-25) W / M the server's manifest does not name can never be held: stop now, and say it is the server's
+  const lacks = serverLacks(want, REQUIRE)
+  if (lacks.length) { meta.packsWaitSec = 0; meta.serverLacks = { tfs: lacks, build: want.build ?? null }; say(`   required packs: ${serverLacksWhy(lacks, want)}`); throw new Error(serverLacksWhy(lacks, want)) }
   const MAIN = new Set(['1', '5', '15', '30', '60', 'D', 'x1', 'x5', 'x15', 'x30', 'x60', 'xD'])
   const miss = (b) => REQUIRE.filter((k) => !b[k] || (MAIN.has(k) && want.build && b[k] !== want.build))
-  let left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000))), moved = Date.now()
-  if (!left.length) { meta.packsWaitSec = 0; say(`   required packs: all held (${REQUIRE.join(' ')}; main build ${want.build})`); return }
+  let left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000))), moved = Date.now(), quietSaid = false, prog = {}
+  if (!left.length) { meta.packsWaitSec = 0; meta.packsMissing = []; say(`   required packs: all held (${REQUIRE.join(' ')}; main build ${want.build})`); return }
   say(`   required packs: waiting for ${left.join(' ')} (the server's main build ${want.build})`)
   await seedBoard()
   for (;;) {
     const was = left.length
     left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000)))
+    // (2026-12-26) bytes still arriving are not a quiet wait (a slow D is never reopened: a reopen would only resume it)
+    const pg = await packProgress()
+    if (left.length === was && packGrew(prog, pg)) moved = Date.now()
+    prog = pg
     if (left.length !== was) { moved = Date.now(); say(`   required packs: ${left.length ? `still ${left.join(' ')}` : 'all held'} after ${Math.round((Date.now() - t0) / 1000)} s`) }
     // (a first seed that stalls: 1 browser of 56 never got D in 15 minutes, 2026-12-22. A page opened again resumes the
-    // download from the bytes on disk and names the timeframes on screen again.)
-    else if (left.length && Date.now() - moved > 3 * 60000) { say(`   required packs: nothing new in 3 minutes (still ${left.join(' ')}), the page is opened again`); await app.charts(); moved = Date.now() }
+    // download from the bytes on disk and names the timeframes on screen again.) ⭐ (2026-12-26, lib packReopen) but never while
+    // the device waits out its start jitter: a reopen draws it again (c-d5t: 60 / x60, named by no chart under extended hours)
+    else if (left.length && Date.now() - moved >= 3 * 60000) {
+      const info = await deviceInfo(), rule = packReopen(info, Date.now() - moved), facts = packStallFacts(info, prog)
+      if (rule.reopen) { say(`   required packs: ${rule.why} (still ${left.join(' ')}; ${facts}), the page is opened again`); meta.packReopens = (meta.packReopens || 0) + 1; await app.charts(); moved = Date.now(); quietSaid = false }
+      else if (rule.why && !quietSaid) { say(`   required packs: still ${left.join(' ')}; ${rule.why} (${facts})`); quietSaid = true }
+    }
     if (!left.length || existsSync(STOPFILE) || Date.now() - t0 > num('main-wait', 25) * 60000) break
     await sleep(5000)
   }
   const waited = Math.round((Date.now() - t0) / 1000); T_END += Date.now() - t0
-  if (left.length) throw new Error(`after ${waited} s the device still lacks the required packs ${left.join(' ')}`)
+  meta.packsMissing = left
+  if (left.length) { meta.packsWaitSec = waited; const facts = packStallFacts(await deviceInfo(), prog); say(`   required packs: the device's own record at the stop: ${facts}`); meta.packStall = facts.slice(0, 400); throw new Error(`after ${waited} s the device still lacks the required packs ${left.join(' ')}`) }
   meta.packsWaitSec = waited
   say(`   required packs: all held after ${waited} s`)
 }
@@ -649,9 +935,9 @@ async function main() {
     else if (m.method === 'Network.responseReceived') { const q = barReqs.get(m.params.requestId); if (q) q.status = m.params.response.status }
     else if (m.method === 'Network.loadingFinished') { const q = barReqs.get(m.params.requestId); if (q) q.doneWall = q.sentWall + (m.params.timestamp - q.sent) * 1000 }
     else if (m.method === 'Network.loadingFailed') barReqs.delete(m.params.requestId)
-    if (m.method === 'Network.requestWillBeSent') { if (/\/api\/(bars|hist)/.test(m.params.request.url)) inFlight.set(m.params.requestId, { url: m.params.request.url, wallMs: m.params.wallTime * 1000 }) }
+    if (m.method === 'Network.requestWillBeSent') { if (/\/api\/(bars|hist)/.test(m.params.request.url)) { inFlight.set(m.params.requestId, { url: m.params.request.url, wallMs: m.params.wallTime * 1000 }); barsActiveAt = Date.now() } }
     else if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') {
-      const q = inFlight.get(m.params.requestId); inFlight.delete(m.params.requestId)
+      const q = inFlight.get(m.params.requestId); inFlight.delete(m.params.requestId); if (q) barsActiveAt = Date.now()
       if (q && m.method === 'Network.loadingFailed' && failedReqs.length < 200) failedReqs.push({ ...q, endWallMs: Date.now(), error: `${m.params.errorText || 'failed'}${m.params.canceled ? ' (cancelled by the page)' : ''}` })
     }
     if (m.method === 'Inspector.targetCrashed') { pageErrors.push('the page crashed'); stopWhy = stopWhy || 'the page crashed' }
@@ -683,10 +969,11 @@ async function main() {
     writeFileSync(join(OUT, 'calib.json'), J(calib))
   }
   // the build this browser runs, the board it holds for itself, and the count of what it asks of production (isolate.mjs)
-  net = await installNet({ c: app.c, run, base: BASE, dist: DIST === 'live' ? null : DIST, isolate: ISOLATE, say })
+  // (design 5) both accounts start from ONE state, the member snapshot (isolate.mjs THE ACCOUNT'S STARTING STATE)
+  net = await installNet({ c: app.c, run, base: BASE, dist: DIST === 'live' ? null : DIST, isolate: ISOLATE, snapshot: SNAPSHOT_ON ? MEMBER_SNAPSHOT : null, snapshotHash: SNAPSHOT_ON ? SNAPSHOT_HASH : null, say })
   cacheOff = DIST !== 'live'
   if (net.info.dist) say(`   build: ${net.info.dist.files} files held in memory, entry ${net.info.dist.entry}`)
-  if (net.info.iso) say(`   isolation: this browser holds its own board (the account's revision ${net.info.iso.version}, never written; origin round trip ${net.info.iso.rttMs} ms)`)
+  if (net.info.iso) say(`   isolation: this browser holds its own board (${net.info.iso.accountState === 'snapshot' ? `the member snapshot ${net.info.iso.snapshotHash}, revision ${net.info.iso.version}` : `the account's revision ${net.info.iso.version}`}, never written; origin round trip ${net.info.iso.rttMs} ms)`)
   // what an earlier killed run still owes, then lists left behind (the rig's own name prefix)
   let owed = null; try { owed = JSON.parse(readFileSync(PENDING, 'utf8')) } catch { owed = null }
   if (owed) await goBlank()
@@ -750,12 +1037,24 @@ async function main() {
   }
   say(`tickers: the device packs hold ${heldL.length}; ${usedBefore} used already; this run ${queue.length} (${queue.filter((p) => !p.held).length} the packs do not hold)`)
   if (opt['typed-only']) { const was = queue.length; queue = queue.filter((p) => typable(p.sym)); say(`   typed only: ${queue.length} of ${was} tickers can be typed`) }
+  if (SYNC && SURFACES.includes('range') && BOX) {
+    // THE RANGE PLAN (rig design 5): drawn once, before anything is timed, from THE RANGE UNIVERSE (a file of the rig) shuffled by
+    // (seed, pair) alone; never from the build's packs, the ledger, this account's list as shown or this run's clock
+    const src = shuffle([...RANGE_UNIVERSE], rng(planSeed(SEED, PAIR_N)))
+    RANGE_PLAN = rangePlan(src, Math.ceil(MINUTES * 60 / BOX_SEC) + 1)
+    const planned = new Set(RANGE_PLAN)
+    queue = queue.filter((p) => !planned.has(p.sym))   // (the /charts stage never times a planned ticker)
+    meta.rangePlan = { design: TURN_DESIGN, pair: PAIR_N, n: RANGE_PLAN.length, block: RANGE_BLOCK, hash: planHash(RANGE_PLAN), first: RANGE_PLAN.slice(0, 6), miss: 0, missWhy: {}, scrolled: 0 }
+    say(`   range plan (design ${TURN_DESIGN}): ${RANGE_PLAN.length} tickers, ${RANGE_BLOCK} a box round, hash ${meta.rangePlan.hash} (first ${RANGE_PLAN.slice(0, 6).join(' ')})`)
+  }
   universe = queue.map((p) => p.sym)
   if (!queue.length) { stopWhy = 'every ticker has been used (--fresh starts over)'; return }
 
+  if (BOX) { await boxedRounds(); return }
   // ── round after round: each surface in turn. A smoke run gives each its share once, and /charts what is left
-  const share = SMOKE == null ? { charts: Math.ceil(LIST_N * 4 / 3), range: 10, linked: 45, grid: 24, breadth: 40, terminal: 24, session: 60 }
-    : Object.fromEntries(Object.entries({ charts: 0.45, range: 0.08, linked: 0.17, grid: 0.1, breadth: 0.12, terminal: 0.08, session: 1 }).map(([k, w]) => [k, Math.max(4, Math.min(Math.ceil(SMOKE * w), Math.ceil(LIST_N * 4 / 3)))]))
+  const share = { ...(SMOKE == null ? { charts: Math.ceil(LIST_N * 4 / 3), range: 10, linked: 45, grid: 24, breadth: 40, terminal: 24, session: 60 }
+    : Object.fromEntries(Object.entries({ charts: 0.45, range: 0.08, linked: 0.17, grid: 0.1, breadth: 0.12, terminal: 0.08, session: 1 }).map(([k, w]) => [k, Math.max(4, Math.min(Math.ceil(SMOKE * w), Math.ceil(LIST_N * 4 / 3)))]))), ...SHARE }
+  if (Object.keys(SHARE).length) say(`   tickers per round: ${SURFACES.map((x) => `${x} ${share[x]}`).join(', ')}`)
   const failed = {}
   for (let round = 0; !stopping(); round++) {
     queue = queue.filter((p) => !used.has(p.sym))
@@ -779,6 +1078,49 @@ async function main() {
     if (!ran) await sleep(20000)
   }
   if (!stopWhy) stopWhy = INJECT ? 'the injections are done' : 'the tickers are done'
+}
+
+// ── (--timebox) the boards by the clock: rounds of BOX_SEC s from one epoch (both sides of a pair hold it, --sync), each surface
+// its window of each round. A stage takes about as many tickers as its window can use (BOX_TICKER_SEC: the fastest seen, a
+// range-board ticker every ~10 s, a /charts switch every ~2.4 s) and gives back the rest; its walk stops at its window's end.
+// (design 6) Counted on the WINDOW's length (to the run's end at most), never the time left when the stage began: two sides that
+// both run the stage take the same tickers (design 5 took ceil(left / 2), and a stage begun a second later on one side took one
+// fewer, so every later round of the pair drove different tickers on its two sides). Not a guarantee of one sequence: a side that
+// skips a stage (under BOX_MIN_WINDOW_MS left, or 3 failures) reads another part of the queue from then on, the follower's
+// unused tickers go back to the queue's tail, and its clicks draw rnd() out of step. verdict.py prints the matched typed share.
+const BOX_TICKER_SEC = { charts: 2, range: 6 }, BOX_MIN_WINDOW_MS = 45000
+async function boxedRounds() {
+  holding = true   // (the wait for the other side is a wait for its packs: the hard stop gives it --main-wait)
+  let met
+  try {
+    met = SYNC ? await meetPeers({ dir: SYNC, slot: SLOT, waitMs: num('sync-wait', num('main-wait', 25) + 5) * 60000, sleep, stop: () => stopping() })
+      : { epoch: Date.now() + 5000, alone: true, why: 'no --sync', waitedMs: 0 }
+  } finally { holding = false }
+  T_END = met.epoch + MINUTES * 60000   // the timed minutes count from the epoch: both sides end together too
+  meta.box = { roundSec: BOX_SEC, windows: BOX.map((p) => ({ s: p.s, sec: Math.round((p.to - p.from) * BOX_SEC) })), epoch: new Date(met.epoch).toISOString(), alone: met.alone, why: met.why ?? null, waitedSec: Math.round(met.waitedMs / 1000), stages: [] }
+  say(`   time box: rounds of ${BOX_SEC} s (${meta.box.windows.map((w) => `${w.s} ${w.sec} s`).join(', ')}) from ${meta.box.epoch}${met.alone ? `, ALONE (${met.why})` : `, the other side's epoch too (waited ${meta.box.waitedSec} s for it)`}; the run ends ${new Date(T_END).toISOString()}`)
+  const failed = {}
+  const waitTill = async (t) => { while (!stopping() && Date.now() < t) await sleep(Math.min(1000, t - Date.now())) }
+  await waitTill(met.epoch)
+  while (!stopping()) {
+    queue = queue.filter((p) => !used.has(p.sym))
+    if (!queue.length) break
+    if (BOX.every((p) => (failed[p.s] || 0) >= 3)) throw new Error(`no surface ran: ${J(Object.fromEntries(notRun))}`)
+    const now = Date.now(), w = boxWindow(BOX, met.epoch, BOX_SEC * 1000, now), end = Math.min(w.end, T_END), left = end - now
+    if (left < BOX_MIN_WINDOW_MS || (failed[w.s] || 0) >= 3) { await waitTill(end); continue }
+    const before = recs.length
+    STAGE_END = end
+    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; windowNow = w.start; await STAGE[w.s](Math.min(320, Math.ceil((end - w.start) / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
+      failed[w.s] = (failed[w.s] || 0) + 1; say(`   SURFACE ${w.s} stopped: ${e.message}`); notRun.set(w.s, e.message)
+    } finally { STAGE_END = Infinity }
+    meta.box.stages.push({ s: w.s, round: w.k + 1, from: Math.round((now - met.epoch) / 1000), to: Math.round((Date.now() - met.epoch) / 1000), rows: recs.length - before, failed: !!failed[w.s] })
+    await ask('window.__sweep?__sweep.cleanup():0').catch(() => {})
+    if (listId) { await dropList(listId).catch((e) => say(`   list not deleted: ${e.message}`)); listId = null; savePending() }
+    if (app.exited()) throw new Error('the browser is gone')
+    if (failed[w.s]) await sleep(5000)
+    else if (recs.length === before) await waitTill(end)   // (no ticker it could take: the rest of its window waits)
+  }
+  if (!stopWhy) stopWhy = 'the tickers are done'
 }
 
 
@@ -811,7 +1153,7 @@ try { await main() } catch (e) { exitCode = 1; stopWhy = stopWhy || `error: ${St
   }
   if (app && lsWas && !opt['ls-keep']) { try { await ask(`(()=>{const w=${J(lsWas)};for(const k in w){if(w[k]==null)localStorage.removeItem(k);else localStorage.setItem(k,w[k])}return 1})()`, 8000); say('   page keys put back as found') } catch (e) { say(`   page keys not put back: ${e.message}`) } }
   // what this run was and what it asked of production (counts and names only), then the browser: close() SIGNS OUT first
-  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
+  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, packsMissing: meta.packsMissing ?? null, packReopens: meta.packReopens ?? 0, packStall: meta.packStall ?? null, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, rangePlan: meta.rangePlan ?? null, bootCheck: meta.bootCheck ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
   if (app) await app.close({ graceful: !!lsWas }).catch(() => {})
   say(writeSummary())
   say(`results ${resFile}\nfails   ${failFile}\ndeep    ${deepFile}`)

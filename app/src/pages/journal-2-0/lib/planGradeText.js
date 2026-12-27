@@ -47,7 +47,7 @@ export function checkDetail(key, c, plan) {
   if (s === 'unreadable') return `Your plan names more than one ${key === 'size' ? 'share count' : key}.`
   if (s === 'none' || !s) {
     if (c?.reason === 'side_mismatch') return 'Not graded: the plan points the other way.'
-    return key === 'size' ? 'No planned shares.' : `No planned ${key}${key === 'target' ? '' : ' with a stop'}.`
+    return key === 'size' ? 'No planned shares.' : `No planned ${key}${key === 'entry' ? ' with a stop' : ''}.`
   }
   if (key === 'entry') return `Planned ${px(c.planned)} · filled ${px(c.actual)} (${rr(c.chaseR)})`
   if (key === 'stop') return `Stop ${px(c.planned)} · exit ${px(c.exit)} · line ${px(c.limit)}`

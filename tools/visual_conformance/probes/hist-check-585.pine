@@ -1,0 +1,14 @@
+//@version=5
+indicator("Hist Check 585")
+n = bar_index % 6 + 1
+b(x) => x ? 1 : 0
+up = ta.rising(close, n)
+dn = ta.falling(close, n)
+f(src, len) =>
+    ta.rising(src, int(len))
+plot(b(up), "A1")
+plot(b(dn), "A2")
+plot(b(f(high, n + 0.0)), "A3")
+plot(b(ta.rising(volume, close > open ? 1 : 2)), "A4")
+plot(b(ta.falling(low, close > open ? 3 : 1)), "A5")
+plot(n, "A6")

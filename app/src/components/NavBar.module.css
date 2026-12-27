@@ -43,6 +43,16 @@
   transition: width 0.18s cubic-bezier(0.4, 0, 0.2, 1) 0.08s,
               box-shadow 0.18s ease 0.08s;
 }
+/* ⭐ HELD OPEN while the Help menu this rail opened is on screen (NavBar.jsx `helpOpen`). The menu sits to the
+   right of the Help row; without this the rail would fold back to 60px the moment the pointer left it for the menu,
+   and the row the menu belongs to would shrink away from it. Opened from the keyboard, the rail widens the same way,
+   so the row and its menu read as one thing. ⛔ Every `.nav:hover` rule in this file has its twin here: add one,
+   add both (NavBar.test.jsx holds the two lists equal). */
+.navHeld {
+  width: 200px;
+  align-items: flex-start;
+  box-shadow: 6px 0 30px rgba(0, 0, 0, 0.40), inset -1px 0 0 color-mix(in srgb, var(--text-heading) 5%, transparent);
+}
 .brand {
   display: flex;
   align-items: center;
@@ -84,7 +94,8 @@
   white-space: nowrap;
   transition: max-width 0.2s ease, opacity 0.2s ease, margin-left 0.2s ease;
 }
-.nav:hover .brandName {
+.nav:hover .brandName,
+.navHeld .brandName {
   max-width: 150px;
   margin-left: 11px;
   opacity: 1;
@@ -144,6 +155,16 @@
   font-family: inherit;
   cursor: pointer;
 }
+/* The Help row (Release 2 spec B7a): a button among links. It takes the row's own type, height and pill, so it
+   reads and behaves as its neighbours do (hover, the lit pill, the focus ring, the badge at the right). */
+.helpRow {
+  border: none;
+  background: none;
+  font-family: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .shortcutHint {
   margin-left: auto;
   flex-shrink: 0;
@@ -158,7 +179,8 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
-.nav:hover .shortcutHint {
+.nav:hover .shortcutHint,
+.navHeld .shortcutHint {
   opacity: 1;
   transition-delay: 0.12s;
 }
@@ -277,7 +299,8 @@
   opacity: 0;
   transition: opacity 0.15s;
 }
-.nav:hover .accountText {
+.nav:hover .accountText,
+.navHeld .accountText {
   opacity: 1;
 }
 .accountName {
@@ -310,7 +333,8 @@
   transition: opacity 0.15s;
   font-family: var(--font-sans);
 }
-.nav:hover .label {
+.nav:hover .label,
+.navHeld .label {
   opacity: 1;
 }
 
@@ -320,7 +344,8 @@
     width: 60px !important;
     align-items: center !important;
   }
-  .nav:hover {
+  .nav:hover,
+  .navHeld {
     width: 60px;
     align-items: center;
   }

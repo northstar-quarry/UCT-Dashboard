@@ -47,6 +47,11 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 // visit one 401, and the answer is still handed out only to the member the boot /me names (takeBootFor). The maintenance
 // check keeps the mark rule (AuthGuard asks it itself, beside /me).
 export const MEMBER_BOOT_PATH_RE = /^\/charts\/?$/i
+// ⭐ (2026-12-24, a new browser's first open of /screener) the board's settings and the member's screens leave with the page
+// too, by the same rules: the screens were asked for only once the page's code had loaded (1.05 s in, answered at 1.29), and
+// the first list's scan waits for them. Taken by useSavedScreens.
+export const SCREENER_BOOT_PATH_RE = /^\/screener\/?$/i
+export const SAVED_SCREENS_URL = '/api/screener/saved-screens'
 
 function pathNow() {
   try { return typeof location !== 'undefined' ? location.pathname : '' } catch { return '' }
@@ -65,8 +70,10 @@ export function startBootFetches({ fetchImpl = (typeof fetch === 'function' ? fe
   start(ME_URL)
   let signedInLastTime = false
   try { signedInLastTime = storage?.getItem(SIGNED_IN_HINT) === '1' } catch { /* storage blocked */ }
-  if (signedInLastTime || MEMBER_BOOT_PATH_RE.test(path || '')) {
+  const onScreener = SCREENER_BOOT_PATH_RE.test(path || '')
+  if (signedInLastTime || onScreener || MEMBER_BOOT_PATH_RE.test(path || '')) {
     start(PREFS_URL)
+    if (onScreener) start(SAVED_SCREENS_URL)
     // ⭐ (2026-11-29, the cold first open) the board's first chart bars leave the moment this answer lands
     // (lib/bootChartBars.js), not when the preferences hook first reads it (the board's mount, ~0.5 s later on the rig:
     // A/B 46275860847). A CLONE, taken before any reader can consume the body; only market-data URLs are asked from it.

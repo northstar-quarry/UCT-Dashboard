@@ -179,3 +179,18 @@ test('a list filter over stored codes is said in words', () => {
   const [item] = whyItsHere({ filters: { candle_type: { op: 'in', values: [',hammer,', ',morning-star,'] } }, metaFilters: [candle], row: { candle_type: ',hammer,new-one,' } }).items
   expect([item.label, item.value]).toEqual(['Candle type Hammer, Morning Star', 'Hammer, new-one'])
 })
+
+// ── a rule that compares two columns is said whole (2026-12-27; it read "Matches Change today") ──
+test('a column-against-column rule names both sides, by their plain names', () => {
+  const metaFilters = [{ key: 'adr_pct_1w', label: 'ADR % (1W)', presets: [] }, { key: 'made_up', label: 'Made up', presets: [] }]
+  const say = (key, spec) => whyItsHere({ filters: { [key]: spec }, metaFilters, row: {} }).items[0]
+  expect(say('chg_pct_1d', { op: 'gte_col', other: 'base_pivot_dist_pct' })).toMatchObject({ kind: 'note', label: 'Closed at or under the buy point the day before' })
+  expect(say('chg_pct_1d', { op: 'lt_col', other: 'gap_pct' }).label).toBe('Change today below gap')
+  expect(say('gap_pct', { op: 'gt_col', other: 'made_up' }).label).toBe('Gap above made up') // no plain name: the server's
+})
+test('a range with a negative end is joined by a word, never by a third dash', () => {
+  const metaFilters = [{ key: 'base_pivot_dist_pct', label: 'Distance from Buy Point', unit: '%', type: 'range', presets: [] }]
+  const say = (min, max) => whyItsHere({ filters: { base_pivot_dist_pct: { op: 'between', min, max } }, metaFilters, row: { base_pivot_dist_pct: -2 } }).items[0].label
+  expect(say(-5, 0)).toBe('From the buy point -5% to 0%')
+  expect(say(0, 5)).toBe('From the buy point 0%–5%')
+})

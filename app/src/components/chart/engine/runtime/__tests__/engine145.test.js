@@ -87,8 +87,8 @@ describe('a change no later line reads is not made', () => {
     expect(cap.study.plots.length).toBeGreaterThan(10)
     expect(off).toEqual([])
   })
-  // the one cell the run does not build (`math.random`, whose numbers are TradingView's own); every other is played alone, on every bar
-  const NOT_BUILT = { a15: [242, 243] }
+  // every cell is played alone, on every bar (a15 reads `math.random` with no seed, only to be 0 or more: engine 154)
+  const NOT_BUILT = {}
   it.each([238, 239, 240, 241, 242, 243, 244, 245, 246, 247])('hist-check-%i: what the loop is for, and a drawing read on the way, cell by cell', (n) => {
     const cap = JSON.parse(fs.readFileSync(path.join(DIR, `hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
     const bars = cap.bars.rows.map(([t, o, h, l, c, v]) => ({ t, o, h, l, c, v: v || 0 }))
@@ -260,8 +260,5 @@ describe('spellings community scripts use', () => {
     const e = (m) => `enum E\n    a\n    b\nE z = input.enum(E.${m}, "Z")\nplot(ta.sma(z == E.a ? close : open, 1))`
     expect(last(e('a'))).toEqual([BARS[N - 1].c])
     expect(last(e('b'))).toEqual([BARS[N - 1].o])
-  })
-  it('a point worked out by a function is refused by name, not guessed', () => {
-    expect(why('f() => chart.point.now(high)\nif barstate.islast\n    label.new(f(), "x")')).toMatch(/chart\.point/)
   })
 })

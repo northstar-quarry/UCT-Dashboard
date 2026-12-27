@@ -1,0 +1,28 @@
+//@version=3
+study("Hist Check 628")
+// old names (version 3)
+plot(isdwm ? 1 : 0, "a1")
+plot(isintraday ? 1 : 0, "a2")
+plot(isdaily ? 1 : 0, "a3")
+plot(interval, "a4")
+f(s, i, m) => sar(s, i, m)
+plot(f(0.02, 0.02, 0.2), "b1")
+g(s) =>
+    z = sar(s, 0.02, 0.2)
+    z + 1
+plot(g(0.03), "b2")
+on = input(true, "Show")
+p = 0.0
+if on
+    p := sar(0.02, 0.02, 0.2)
+plot(p, "b3")
+x = 0.0
+x := nz(x[1]) * 0.5 + close - open
+h(s) =>
+    y = 0.0
+    y := nz(y[1]) * 0.5 + s
+    [correlation(y, s, 7), wma(y, 5), vwma(y, 5)]
+[h1, h2, h3] = h(close - open)
+plot(h1, "c1")
+plot(h2, "c2")
+plot(h3, "c3")

@@ -19,6 +19,12 @@ import { movedDrawings } from '../calcBarsWindow.js'
 
 export const SCRIPT_WINDOW_CODE = 'script:newest-bars'
 const NOTE_KEY = '__scriptWindowNote'
+const REACH_KEY = '__scriptReach'
+
+/** ⭐ (2026-12-24) The bars a run's longest window takes, where that is more than the bars it ran on (`prelude.js`, `meta.reach`). ⛔ Not
+ *  carried by `onChartBars`: a run on the newest bars of a longer chart is short of what a run may read, not of older bars. */
+export function withScriptReach(cols, reach) { return Object.defineProperty(cols, REACH_KEY, { value: reach, enumerable: false }) }
+export const scriptReachOf = (cols) => (cols && cols[REACH_KEY]) || 0
 
 const _slices = new WeakMap()      // bars array -> its newest bars (one array per chart array: memos key on it)
 /** The bars a run reads: all of them, or the newest `most`. */

@@ -221,18 +221,17 @@ const CASES = [
   { cls: 'clean plots + objects, completed by `table.merge_cells`', script: 'momentum-volatility-scanner__4d1deaa855',
     objectsOnly: false, kind: 'clean' },
   // ⚰️ P2 (2026-10-30): this fixture was `line.set_xloc`, which is carried now. The
-  // class keeps a setter the reader still does not carry: `box.set_text_wrap` (the
-  // painter does not wrap box text, so it is named, never approximated).
-  { cls: 'plots + partial the reader never carried', script: '(fixture: `box.set_text_wrap`)',
+  // class keeps a setter the reader still does not know: `label.set_text_wrap` stands for one newer than it (`box.set_text_wrap` until engine 152).
+  { cls: 'plots + partial the reader never carried', script: '(fixture: `label.set_text_wrap`)',
     source: [
       '//@version=5',
       'indicator("reader partial", overlay = true)',
       'plot(close)',
-      'var box b = box.new(bar_index, high, bar_index + 1, low, text = "z")',
-      'box.set_text_wrap(b, text.wrap_auto)',
+      'var label l = label.new(bar_index, high, "z")',
+      'label.set_text_wrap(l, text.wrap_auto)',
     ].join(String.fromCharCode(10)),
     objectsOnly: false, kind: 'partial',
-    text: /^This script uses `box\.set_text_wrap`, which this chart doesn't draw yet, so what it draws is incomplete\.$/ },
+    text: /^This script uses `label\.set_text_wrap`, which this chart doesn't draw yet, so what it draws is incomplete\.$/ },
   // ── plots + a removal lost: plots drawn, drawings withheld, said so ───────
   // ⚰️ 2026-09-30 (C34) — this row was trend-lines-supports-and-resistances, and
   // its "removal lost in a refused helper" was two readings the helper refusal

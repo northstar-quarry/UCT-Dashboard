@@ -1132,6 +1132,11 @@ def build_row(ticker, bars, ratings_row, fundamentals, rs_row=None,
     if (pt_target is not None and price is not None
             and pt_target > 0 and price > 0 and not _stale_price):
         row["pt_upside_pct"] = round((pt_target / price - 1) * 100, 2)
+    # Pure derivation, single writer: how far the price is from the head base structure's pivot. Both come from the
+    # same stored daily bars, so they share a clock; a pivot that is not a positive number has no distance.
+    _pivot = row.get("base_pivot_px")
+    if _pivot is not None and price is not None and _pivot > 0 and price > 0:
+        row["base_pivot_dist_pct"] = round((price / _pivot - 1) * 100, 2)
     # Pure derivations, single writers: distance to the best active pattern
     # detection's entry/stop (pattern_join supplies the raw levels as CARRIER
     # keys that are deliberately not columns; K5 — either may be absent).
@@ -1193,6 +1198,21 @@ RS_PUBLISHED_AGE_BARS = 400
 RS_WINDOW_BARS = rs_columns.LOOKBACK + RS_PUBLISHED_AGE_BARS     # 652
 
 
+def _without_lone_wicks(ticker, bars):
+    """``bars`` after the chart's own wick clamp (``bars_sanitize``), its exceptions ledger included.
+
+    The chart trims a lone bad print when it serves a day; the store keeps it. VZ's 2026-01-08 low is stored at 10.60
+    (the day traded 40.06 to 40.73), so its row said 384% above the 52-week low while its chart said 33%. One rule for
+    both. Never raises: a clamp that cannot run leaves the bars as the store has them."""
+    from api.services import bars_corrections, bars_sanitize
+    try:
+        keep = {str(d).replace("-", ""): f for d, f in bars_corrections.keep_wicks(ticker, "store").items()}
+        return bars_sanitize._clamp_wicks(bars, keep)      # these bars' dates are YYYYMMDD
+    except Exception as e:  # noqa: BLE001 - one ticker's clamp never costs its row
+        log.warning("[screener] wick clamp failed for %s: %s", ticker, e)
+        return bars
+
+
 def _read_daily_bars(ticker):
     """The ticker's daily bars from the store, CURRENT LISTING ONLY.
 
@@ -1211,7 +1231,7 @@ def _read_daily_bars(ticker):
                         "c": r[4], "v": r[5]})
         except Exception:
             continue
-    return listing_break.current_listing(out)
+    return _without_lone_wicks(ticker, listing_break.current_listing(out))
 
 
 #: The benchmark symbols the bar-derived RS columns read, ONCE per build each
@@ -2416,7 +2436,8 @@ def _run_build_locked(max_tickers=None, through_ymd=None) -> dict:
     ins_map = _read_market_source(
         "insider_buys",
         lambda t, failures=None: beats_insiders_funds.read_insider_fields(
-            t, failures=failures, session=bif_session, receipt=bif_receipt["insider"]),
+            t, failures=failures, session=bif_session, today=datetime.date.today(),
+            receipt=bif_receipt["insider"]),
         targets, sources)
     bif_receipt["insider"]["seconds"] = round(time.perf_counter() - _bif_t0, 2)
     _bif_t0 = time.perf_counter()

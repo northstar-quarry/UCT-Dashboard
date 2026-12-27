@@ -43,6 +43,11 @@ from datetime import datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from api.services import pass_beat
+
+#: at work, on disk, once per series (`pass_beat`): what a process of its own can see
+BEAT_FILE = pass_beat.file("reseal_backfill")
+
 _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 
@@ -887,6 +892,7 @@ def run(now: Optional[datetime] = None, limit: Optional[int] = None) -> dict:
                     o = {"status": "failed", "note": type(e).__name__, "replaced": 0, "derived": 0,
                          "derived_sealed": 0, "requests": 1, "sealed_to": None, "first_lacking": None}
                 _record(sym, tf, o["status"], cur, o.get("sealed_to"), o.get("note", ""))
+                pass_beat.beat(BEAT_FILE)
                 with guard:
                     key = o["status"].replace("-", "_")
                     _status[key] = _status.get(key, 0) + 1

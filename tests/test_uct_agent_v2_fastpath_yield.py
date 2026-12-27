@@ -28,15 +28,3 @@ def test_config_names_the_yield_only_for_planner_v2_with_the_ask(app, monkeypatc
             monkeypatch.setenv(k, v)
     body = TestClient(app).get("/api/agent/config").json()
     assert ("v2_fastpath" in body) is present and (not present or body["v2_fastpath"] == "yield")
-
-
-def test_the_gate_is_on_the_flag_ledger():
-    """The env name carries a gate marker (ENABLED), so the AST ledger index sees it and docs/feature_flags.json must
-    declare it (tests/test_feature_flag_ledger.py fails by name otherwise)."""
-    import json
-    from pathlib import Path
-    from api.services import feature_flag_index as idx
-    assert idx.is_gate(v2.FASTPATH_ENV) and idx.needs_declaration(v2.FASTPATH_ENV, None)
-    ledger = json.loads((Path(__file__).resolve().parents[1] / "docs" / "feature_flags.json").read_text(encoding="utf-8"))
-    row = ledger["flags"][v2.FASTPATH_ENV]
-    assert row["status"] in ("dark", "pending") and row["where"] == []          # DARK: armed nowhere

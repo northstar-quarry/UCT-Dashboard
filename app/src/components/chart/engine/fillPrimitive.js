@@ -29,6 +29,7 @@
 // invisible as a bug — it looks like a band.
 
 import { fillPaint } from './fillPaint'
+import { isAhead, xReader } from './aheadOfNewest'
 
 /**
  * The contiguous spans in which BOTH columns hold a finite value.
@@ -330,6 +331,12 @@ export function timesAscending(times, m = lengthOf(times)) {
   let kind
   for (let i = 0; i < m; i += 1) {
     const t = times[i]
+    // ⭐ ENGINE 152 — the places past the newest bar (`aheadOfNewest.js`) come after every bar, one by one
+    if (isAhead(t)) {
+      if (i === 0 || t.ahead !== (isAhead(times[i - 1]) ? times[i - 1].ahead : 0) + 1) return false
+      continue
+    }
+    if (i > 0 && isAhead(times[i - 1])) return false
     const kd = timeKind(t)
     if (kd === undefined) return false
     const k = timeKey(t)
@@ -400,7 +407,7 @@ function createFillGeometry() {
   return {
     reset() { c = null; sortedFor = null; sortedLen = -1 },
     groups({ upper, lower, times, colors, ts, series }) {
-      const timeToX = (t) => { try { return ts.timeToCoordinate(t) } catch { return null } }
+      const timeToX = xReader(ts)
       const priceToY = (p) => { try { return series.priceToCoordinate(p) } catch { return null } }
       const n = Math.min(lengthOf(upper), lengthOf(lower))
       const m = Math.min(n, lengthOf(times))
@@ -691,6 +698,23 @@ export function createFillPrimitive(initial) {
   const layerGroup = (initial && initial.group) || createFillLayerGroup()
   const member = { isLive: () => !!(series && chart), frame: () => frameOf(), paintOwn: (ctx, erase) => paintOwn(ctx, erase) }
 
+  /** ⭐ ENGINE 152 — a one-colour band between two LEVELS stands across the whole pane, past the newest bar and before the
+   *  first, as the levels' own lines do (`hist-check-477`, `478`; one whose colour changes bar by bar stops at the newest
+   *  bar). The same groups come back while nothing moved, as the geometry's do. */
+  let across = null
+  function acrossGroups() {
+    if (opts.across !== true || (opts.colors && opts.colors.length)) return null
+    const first = (col) => { for (let i = 0; i < col.length; i += 1) if (Number.isFinite(col[i])) return col[i]; return null }
+    const a = first(opts.upper), b = first(opts.lower)
+    if (a === null || b === null) return null
+    let yA = null, yB = null, w = NaN
+    try { yA = series.priceToCoordinate(a); yB = series.priceToCoordinate(b); w = chart.timeScale().width() } catch { return null }
+    if (!Number.isFinite(yA) || !Number.isFinite(yB) || !(w > 0)) return null
+    if (across && across.yA === yA && across.yB === yB && across.w === w) return across.groups
+    across = { yA, yB, w, groups: [{ color: null, polys: [[{ x: 0, y: yA }, { x: w, y: yA }, { x: w, y: yB }, { x: 0, y: yB }]] }] }
+    return across.groups
+  }
+
   /** This band's frame: its geometry (the SAME groups while nothing moved), the
    *  style it paints them in, their media-space bounds, and a painter. */
   let boundsFor = null
@@ -699,7 +723,7 @@ export function createFillPrimitive(initial) {
     if (!series || !chart) return null
     const { upper, lower, times, colors } = opts
     if (!upper || !lower || !times) return null
-    const groups = geometry.groups({ upper, lower, times, colors, ts: chart.timeScale(), series })
+    const groups = acrossGroups() || geometry.groups({ upper, lower, times, colors, ts: chart.timeScale(), series })
     if (!groups.length) return null
     const dynamic = !!(colors && colors.length)
     const style = dynamic ? 'dynamic' : `${opts.color}|${opts.opacity}`
@@ -828,7 +852,8 @@ export function createFillPrimitive(initial) {
   const paneView = {
     // ⛔ BELOW THE LINES IT SITS BETWEEN. A band painted over its own edges hides
     // them, and the edges are the indicator; the fill is the annotation.
-    zOrder: () => 'bottom',
+    // ⭐ ENGINE 152: `front`, a script that stands in front of the candles whole (`behind_chart = false`), its bands with it
+    zOrder: () => (opts.front === true ? 'normal' : 'bottom'),
     renderer: () => ({
       draw: (target) => {
         // ⭐⭐ IN A LAYER, COMPOSITED ONCE — so a band composites over the CHART'S own

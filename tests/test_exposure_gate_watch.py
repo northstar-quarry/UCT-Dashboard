@@ -84,3 +84,20 @@ def test_cold_price_cache_skips_the_tick(alerts):
     _seed(price=None)
     assert gw.check_once(now=RTH)["skipped"] == "price cache cold"
     assert alerts == []
+
+
+@pytest.mark.parametrize("when,watching", [
+    ((2026, 11, 25, 14, 30), True),
+    ((2026, 11, 26, 14, 30), False),     # Thanksgiving: the cached price is Wednesday's
+    ((2026, 11, 27, 13, 5), True),       # early close, five minutes past the bell
+    ((2026, 11, 27, 13, 6), False),
+    ((2026, 11, 25, 16, 5), True),
+    ((2026, 11, 25, 16, 6), False),
+])
+def test_it_watches_only_that_days_own_session(alerts, when, watching):
+    _seed(price=733.50)
+    day = "%04d-%02d-%02d" % when[:3]
+    app_cache.invalidate(f"exposure_gate_fired_{day}_release")
+    out = gw.check_once(now=datetime(*when, tzinfo=_ET))
+    assert (out.get("fired") == ["release"]) is watching
+    assert len(alerts) == (1 if watching else 0)

@@ -73,7 +73,7 @@
       "propertyDefs": [
         {
           "builtinId": "builtin:thesis_status",
-          "name": "Thesis Status",
+          "name": "Thesis status",
           "type": "select"
         },
         {

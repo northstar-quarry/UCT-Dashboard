@@ -7,6 +7,7 @@ import { chipLabel } from '../chipLabel'
 
 // "ADR" collides with the "ADRs" type filter, so the range is spelled out.
 export const PLAIN_COLUMN_LABELS = {
+  ticker: 'Symbol', // as the lists' own heading has it
   vol_ratio: 'Volume vs avg',
   // Live only: today's volume against what the stock usually trades by this minute.
   rvol_live: 'Volume vs usual by now',
@@ -42,6 +43,7 @@ export const PLAIN_COLUMN_LABELS = {
   pattern_entry_dist_pct: 'To pattern entry',
   pattern_stop_dist_pct: 'To pattern stop',
   pt_upside_pct: 'To price target',
+  base_pivot_dist_pct: 'From the buy point',
   body_pct: 'Candle body',
   upper_wick_pct: 'Upper wick',
   lower_wick_pct: 'Lower wick',
@@ -171,11 +173,27 @@ export const plainColumnLabel = key => PLAIN_COLUMN_LABELS[key] || null
 const OPERATOR_WORDS = /^(Over|Under|Above|Below|At least|At most|More than|Less than|Between|Within|Up|Down|Near|Rising|Falling|Positive|Negative)\b/
 export const lowerOperator = s => String(s ?? '').replace(/^(.*?:\s*)(.*)$/, (m, head, rest) => head + rest.replace(OPERATOR_WORDS, w => w.toLowerCase()))
 
+// A rule that compares two columns ("this week's range below the 30-day one"), said whole. The shared chip has only the
+// first column's name for it, so it read "Matches Change today".
+const SIDE = { gt_col: 'above', gte_col: 'at or above', lt_col: 'below', lte_col: 'at or below' }
+// A comparison that means something a trader has a sentence for: today's change is at least the distance past the buy
+// point exactly when the close before today was at or under it.
+const SAID = { 'chg_pct_1d gte_col base_pivot_dist_pct': 'Closed at or under the buy point the day before' }
+const midSentence = s => String(s).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
+/** The sentence for a column-against-column rule, or null for any other. `labelOf`: a column's name when it has no plain one. */
+export function relationWords(key, label, spec, labelOf = k => k) {
+  const side = SIDE[spec?.op]
+  if (!side || !spec.other) return null
+  return SAID[`${key} ${spec.op} ${spec.other}`] || `${label} ${side} ${midSentence(plainColumnLabel(spec.other) || labelOf(spec.other))}`
+}
+
 // The Focus layout's label for an active filter: the shared chip label (the old page's, unchanged)
 // with the plain column name and the operator word lowercased. "Avg daily range: over 4%".
 export function focusChipLabel(def, spec) {
   if (!def) return ''
   const plain = plainColumnLabel(def.key) || plainColumnLabel(def.column) || def.label
+  const relation = relationWords(def.key, plain, spec)
+  if (relation) return relation
   return lowerOperator(chipLabel({ ...def, label: plain }, spec))
 }
 

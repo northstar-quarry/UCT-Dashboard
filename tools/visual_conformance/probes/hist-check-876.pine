@@ -1,0 +1,20 @@
+//@version=6
+strategy("Hist Check 876", pyramiding = 3, initial_capital = 100000)
+k = bar_index % 16
+if k == 0 or k == 1 or k == 4
+    strategy.entry("L", strategy.long, qty = 10 + k)
+strategy.exit("P1", "L", qty = 3, limit = strategy.position_avg_price * 1.03, stop = strategy.position_avg_price * 0.95)
+if k == 12
+    strategy.entry("S", strategy.short, qty = 10)
+if k == 13
+    strategy.entry("S", strategy.short, qty = 6)
+strategy.exit("P2", "S", qty = 5, limit = strategy.position_avg_price * 0.97, stop = strategy.position_avg_price * 1.05)
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.equity, "eq")
+plot(strategy.netprofit, "net")
+plot(strategy.closedtrades, "ct")
+plot(strategy.opentrades, "ot")
+plot(strategy.opentrades > 0 ? strategy.opentrades.entry_price(0) : na, "ep0")
+plot(strategy.opentrades > 0 ? strategy.opentrades.size(0) : na, "sz0")
+plot(strategy.closedtrades > 0 ? strategy.closedtrades.profit(strategy.closedtrades - 1) : na, "lp")

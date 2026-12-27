@@ -245,10 +245,14 @@ def parse_press_text(text: str) -> PressRelease:
     if _resolve(ma.group(1), int(ma.group(2)), rel) != w1:
         raise MalformedPayload("dol pdf: prose advance week != table advance week")
     pr.prose_sa = _int(ma.group(3).rstrip(","))
+    # The initial-claims paragraph only. In a week with nothing revised it says "from the previous week's unrevised level of
+    # 181,000" and has no "The previous week's level was" sentence; the next one in the release is INSURED unemployment's, and
+    # reading that refused the releases of 2026-12-10 and 2026-12-23 against a table that agreed with them.
+    para = re.split(r"The4-weekmovingaverage|insuredunemployment", sq[ma.end():], maxsplit=1)[0]
     mp = re.search(r"Thepreviousweek'?s?levelwas(?:revised(?:up|down)by[\d,]+from[\d,]+to([\d,]+)"
-                   r"|unrevisedat([\d,]+))", sq)
+                   r"|unrevisedat([\d,]+))|fromthepreviousweek'?s?unrevisedlevelof([\d,]+)", para)
     if mp:
-        pr.prose_prev_sa = _int((mp.group(1) or mp.group(2)).rstrip(",").rstrip("."))
+        pr.prose_prev_sa = _int(next(g for g in mp.groups() if g).rstrip(",").rstrip("."))
     mn = re.search(r"unadjusted,totaled([\d,]+)intheweekending" + _MONTH_RE + r"(\d{1,2})", sq)
     if mn and _resolve(mn.group(2), int(mn.group(3)), rel) == w1:
         pr.prose_nsa = _int(mn.group(1).rstrip(","))

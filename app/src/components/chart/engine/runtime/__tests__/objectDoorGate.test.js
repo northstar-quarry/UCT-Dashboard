@@ -323,8 +323,8 @@ describe('⭐⭐ W6-T5 array members are gated at the object door', () => {
 describe('⭐⭐ W6-T7 matrix members are gated at the object door', () => {
   const M = 'm = matrix.new<float>(2, 2, close)\nmatrix.set(m, 0, 1, open)\n'
   const MASTER_DOOR = { ok: false, labels: null }
-  const MASTER_SENTENCE = 'a collection operation this lane does not implement — `matrix.*`, `map.*` or an '
-    + '`array.*` member it lacks — `matrix.new`'
+  const MASTER_SENTENCE = 'a collection operation this lane does not implement — an `array.*`, '
+    + '`matrix.*` or `map.*` member it lacks — `matrix.new`'
   const SHAPES_M = {
     get: 'v = matrix.get(m, 0, 1)\n',
     rows: 'v = matrix.rows(m)\n',
@@ -443,8 +443,8 @@ describe('⭐⭐ W6-T9 receiver types keep master\'s answer at the object door, 
 describe('⭐⭐ W6-T8 map members are gated at the object door', () => {
   const MP = 'm = map.new<string, float>()\nm.put("b", close)\nmap.put(m, "a", open)\n'
   const MASTER_DOOR = { ok: false, labels: null }
-  const MASTER_SENTENCE = 'a collection operation this lane does not implement — `matrix.*`, `map.*` or an '
-    + '`array.*` member it lacks — `map.new`'
+  const MASTER_SENTENCE = 'a collection operation this lane does not implement — an `array.*`, '
+    + '`matrix.*` or `map.*` member it lacks — `map.new`'
   const SHAPES_K = {
     get: 'v = map.get(m, "a")\n',
     size: 'v = map.size(m)\n',

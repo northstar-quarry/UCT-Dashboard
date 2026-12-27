@@ -477,7 +477,7 @@ def get_current_value(sym: str, tf: str, indicator: str,
             value = _rs_prefill_value(address, bars, parsed, tf, sym.upper())
         else:
             value = (user_fn(bars, parsed) if user_fn is not None
-                     else indicator_alert_evaluator.address_value(address, bars, parsed))
+                     else indicator_alert_evaluator.address_value(address, bars, parsed, sym=sym))
     except Exception as exc:  # noqa: BLE001 - a prefill is never worth a 500
         return {"value": None, "detail": f"{type(exc).__name__}: {exc}"}
     label = (alert_user_series.instance_label_for(user["id"], address, parsed)

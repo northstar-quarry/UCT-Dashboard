@@ -107,6 +107,9 @@ COLUMNS = [
     "base_render",
     # pivot of the HEAD structure, from its own detection (REAL; see bases.py)
     "base_pivot_px",
+    # how far the price is from that pivot, percent (REAL, signed: negative = below it). Worked out by the builder from
+    # the two columns above it and `price`; live during the session (live_tier).
+    "base_pivot_dist_pct",
     # levels the LIVE tier reuses to classify the forming bar (see live_tier)
     "avg_body", "avg_range",
     # the WEEKLY bar's structure, resampled from the daily series
@@ -714,6 +717,51 @@ def prune_live_rows(session_ymd: int, *, busy_timeout_ms: int = 5000) -> int:
         return cur.rowcount or 0
 
 
+def read_into_memory() -> dict:
+    """Read every stored value of the two tables each scan reads, once: ``{table: rows}``.
+
+    ⚰️ WHY (production, 2026-12-25). A deploy starts a new container with little of this file in
+    memory, and the first member to open the Screener waited while it was read: 11.0 and 13.7 s to
+    the first list after two deploys, over 6 of them inside the scan, with 2.3% of the file in memory
+    before it and 38% after. The 44 opens that followed took 1.6 to 2.0 s. The pages then stay, and
+    every web process shares them, so once per boot is enough.
+
+    ⛔ EVERY COLUMN IS COMPARED, so its value has to be read wherever it is stored. ``COUNT(*)`` is
+    answered from the ticker index and touches no row. The columns come from the table itself: a new
+    one is read without anyone adding it here.
+    One statement a table and one row back, so the interpreter lock is free while the disk works."""
+    from api.services.screener import live_tier
+    out = {}
+    with connect() as conn:
+        for table in ("screener_rows", live_tier.LIVE_TABLE):
+            cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+            if cols:
+                out[table] = conn.execute(
+                    "SELECT COUNT(*), " + ", ".join(f'SUM("{c}" > 0)' for c in cols) + f" FROM {table}").fetchone()[0]
+    return out
+
+
+def drop_live_rows_of(days) -> int:
+    """Remove the overlay rows stamped with one of these ``YYYYMMDD`` days. Reads first: the write
+    lock is taken only when there is something to remove."""
+    from api.services.screener import live_tier
+    with connect() as conn:
+        try:
+            found = [r[0] for r in conn.execute(
+                f"SELECT DISTINCT live_session_ymd FROM {live_tier.LIVE_TABLE}") if r[0] in days]
+        except sqlite3.OperationalError as e:
+            if not _schema_refusal(e):
+                raise
+            return 0                                    # no live table yet: nothing was ever stamped
+    if not found:
+        return 0
+    with _WRITE_LOCK, connect() as conn:
+        cur = conn.execute(
+            f"DELETE FROM {live_tier.LIVE_TABLE} WHERE live_session_ymd IN ({','.join('?' * len(found))})", found)
+        conn.commit()
+        return cur.rowcount or 0
+
+
 def get_db_path() -> str:
     p = os.environ.get("SCREENER_DB_PATH")
     if p:
@@ -1274,6 +1322,28 @@ def record_build_run(stats: dict) -> None:
     except Exception as e:                                  # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning("[screener] build receipt not written: %s", e)
+
+
+#: How many builds running a column must have been filled for its emptying to be news. A column filled only on some
+#: nights (`implied_move_pct`, the night before a report) never reaches it often enough to cry wolf.
+FILLED_BEFORE = 3
+
+
+def newly_empty_columns() -> list[str]:
+    """Columns empty in the newest build that the FILLED_BEFORE builds before it all filled; [] when that cannot be
+    told. A capped run (the resume job, the boot warm) writes a receipt too and its empties say nothing about a night, so
+    only builds that reached at least half of the largest one's stocks are compared, and the newest has to be one."""
+    try:
+        with connect() as conn:
+            _ensure_build_runs(conn)
+            runs = conn.execute("SELECT built, empty_columns FROM screener_build_runs ORDER BY id DESC").fetchall()
+    except Exception:                                       # noqa: BLE001
+        return []
+    most = max((r["built"] or 0 for r in runs), default=0)
+    full = [set((r["empty_columns"] or "").split(",")) - {""} for r in runs if (r["built"] or 0) * 2 >= most > 0]
+    if len(full) <= FILLED_BEFORE or (runs[0]["built"] or 0) * 2 < most:
+        return []
+    return sorted(full[0] - set().union(*full[1:FILLED_BEFORE + 1]))
 
 
 def last_build_run() -> dict | None:

@@ -21,6 +21,7 @@ from api.services import discord_chart_context as chart_context
 from api.services import discord_chart_house as house
 from api.services import discord_chart_prefs as prefs_mod
 from api.services import discord_interactions as di
+from api.services import discord_reports
 from api.services import discord_tx_news as tx_news
 from api.services.discord_chart_render import compute_stats, render_chart_png
 
@@ -741,6 +742,22 @@ async def _dispatch_interaction(request: Request, background: BackgroundTasks):
                     interaction.get("authorizing_integration_owners"))
         # An autocomplete interaction may ONLY be answered with choices (type 8).
         return _autocomplete([]) if itype == 4 else _ephemeral(di.NOT_ALLOWED_MESSAGE)
+    # ── /report (Release 6): a person tells the team about a problem, an idea or a question ──
+    # The command opens a modal, which must be the FIRST answer, so opening it does no slow work. The
+    # submit is acknowledged privately and stored after the acknowledgement, like every other command
+    # here (run_buzz_job's note: the ack never waits on SQLite or on the shared thread pool).
+    # ⛔ Before the render V2 block, and the shadow's copy of the interaction is dropped first: what a
+    # person typed is never handed to the shadow renderer, a log or a model.
+    if discord_reports.is_ours(interaction):
+        request.state.drender_interaction = None
+        if itype == 2:
+            return discord_reports.open_modal(interaction)          # pure: no database, no network
+        app_id = str(interaction.get("application_id") or os.environ.get("DISCORD_CHART_APP_ID") or "")
+        token = str(interaction.get("token") or "")
+        if not app_id or not token:
+            return _ephemeral("Discord did not supply a reply token.")
+        background.add_task(discord_reports.run_submit_job, app_id, token, interaction)
+        return {"type": 5, "data": {"flags": di.EPHEMERAL}}         # a private "thinking" reply; the job fills it in
     # ── Discord render V2 (docs/discord-render/03-architecture.md) ──────────────
     # Behind DISCORD_RENDER_V2_ENABLED (default OFF). When it answers, the interaction
     # never reaches the pre-V2 branches below; when it returns None (flag off, a

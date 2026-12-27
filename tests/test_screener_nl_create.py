@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from api.routers import screener_nl as rx
 from api.services import daily_counters
-from api.services.screener import grammar, logic, nl_compile, nl_create as nc
+from api.services.screener import grammar, logic, nl_compile, nl_create as nc, own_rules, own_run
 
-EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
-         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "fields": [], "measures": [], "screens": [], "formula": "", "notes": [], "say": ""}
+EMPTY = {"kind": "screen", "from_open": False, "name": "", "criteria": "", "own_rules": [], "sort_key": "", "sort_dir": "desc", "rank": [], "top_n": 0,
+         "pool": "default", "tickers": [], "lists": [], "columns": [], "rows": "same", "day": "", "past_days": 0, "changes": False, "widget": "", "options": "", "fields": [], "measures": [], "board": [], "list_name": "", "more_lists": [], "screens": [], "formula": "", "notes": [], "say": ""}
 WIDGETS = [{"type": "chart", "name": "Chart", "about": ""}]
 OPEN = {"name": "Leaders", "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, {"key": "scan", "op": "eq", "value": "mine"},
                                        {"key": "universe", "op": "eq", "value": "uct"}],
@@ -299,6 +299,14 @@ def test_the_route_answers_the_plan_and_spends_one_of_the_day(client, monkeypatc
     assert seen["user_id"] == "u1" and seen["screen"]["name"] == "L" and seen["widgets"] == WIDGETS and seen["screens"] == ["UCT 50"]
 
 
+def test_the_options_widget_of_the_plan_on_show_goes_along(client, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(nc, "create", lambda text, **k: seen.update(k) or {"kind": "widget"})
+    shown = {"widget": "screenOptList", "options": {"rules": {"type": "call"}}, "stock": "NVDA"}
+    assert client.post("/api/screener/create", json={"text": "only puts", "widget": shown, "board": {"name": "B", "widgets": [shown]}}).status_code == 200
+    assert {k: seen["widget"][k] for k in shown} == shown and seen["board"]["widgets"][0]["options"] == shown["options"]
+
+
 def test_a_failure_gives_the_day_back(client, monkeypatch):
     def fail(*a, **k):
         raise nc.CompileError("Say what you want to see.")
@@ -332,3 +340,227 @@ def test_the_model_follows_the_call_shape_s_kill_switch(monkeypatch):
     for shape in (door_call_shape.SHAPE_AUTO, door_call_shape.SHAPE_FORCED):
         monkeypatch.setenv(door_call_shape.SHAPE_ENV, shape)
         assert forced_tool_choice.rejects(nc.model()) == (shape == door_call_shape.SHAPE_AUTO)
+
+
+# ── a whole board from one sentence ──
+
+OFFERED = [{"type": t, "name": t, "about": ""} for t in ("screenResults", "chart", "news", "screenHeat", "screenGroups")]
+
+
+def on_board(widget, **k):
+    return {"widget": widget, "fields": [], "measures": [], "past_days": 0, "changes": False, "options": "", "of_list": 1, **k}
+
+
+def a_list(**k):
+    return {"name": "", "screen": "", "criteria": "", "sort_key": "", "sort_dir": "desc", "top_n": 0, **k}
+
+
+def boarded(*outs, **k):
+    return nc.create("x", caller=replies(*outs), widgets=OFFERED, boards=True, **k)
+
+
+def test_a_board_is_its_list_and_the_widgets_about_it():
+    p = boarded({"kind": "board", "name": "Energy", "list_name": '"Oil and gas"', "criteria": 'sector in ["energy"]', "sort_key": "rs_rank",
+                 "board": [on_board("screenResults"), on_board("screenHeat", fields=["industry", "market_cap", "chg_pct_1d"]), on_board("chart")]})
+    assert p["kind"] == "board" and (p["name"], p["list_name"]) == ("Energy", "Oil and gas") and p["more"] == [] and not p["from_open"]
+    assert p["spec"]["filters"] == [{"key": "sector", "op": "in", "values": ["Energy"]}]
+    assert [(w["widget"], w["fields"], w["of_list"]) for w in p["board"]] == [
+        ("screenResults", [], 1), ("screenHeat", ["industry", "market_cap", "chg_pct_1d"], 1), ("chart", [], 1)]
+
+
+def test_a_second_list_is_checked_like_the_first_and_can_be_a_screen_by_name():
+    out = {"kind": "board", "criteria": 'sector in ["Energy"]', "board": [on_board("screenResults"), on_board("screenResults", of_list=2), on_board("screenResults", of_list=3)],
+           "more_lists": [a_list(name="Tech", criteria='sector in ["Technology"]', sort_key="rs_rank", top_n=20), a_list(screen="gap movers")]}
+    p = boarded(out, screens=["Gap movers"])
+    tech, gaps = p["more"]
+    assert tech["name"] == "Tech" and tech["spec"]["rank"] == {"criteria": [{"key": "rs_rank", "weight": 1, "ascending": False}], "top_n": 20}
+    assert gaps["screens"] == ["Gap movers"]
+    assert [w["of_list"] for w in p["board"]] == [1, 2, 3]
+    low = boarded({"kind": "board", "board": [on_board("chart")], "more_lists": [a_list(name="Cheap", sort_key="price", sort_dir="asc", top_n=5)]})["more"][0]
+    assert low["spec"]["rank"]["criteria"][0]["ascending"] is True
+
+
+def test_lists_side_by_side_search_the_same_stocks():
+    pool = {"key": "universe", "op": "eq", "value": "uct"}
+    more = [a_list(name="Tech", criteria='sector in ["Technology"]'), a_list(screen="Gap movers")]
+    out = {"kind": "board", "criteria": 'sector in ["Energy"]', "board": [on_board("chart")], "more_lists": more}
+    tech, gaps = boarded({**out, "pool": "uct"}, screens=["Gap movers"])["more"]
+    assert pool in tech["spec"]["filters"] and pool not in (gaps.get("spec") or {}).get("filters", [])   # a screen by name is as it was made
+    assert pool in boarded({**out, "from_open": True, "criteria": ""}, screen=OPEN, screens=["Gap movers"])["more"][0]["spec"]["filters"]
+    assert pool not in boarded(out, screen=OPEN, screens=["Gap movers"])["more"][0]["spec"]["filters"]
+
+
+@pytest.mark.parametrize("bad, why", [
+    ({"board": []}, "board is empty"),
+    ({"board": [on_board("toaster")]}, "'toaster' is not one of the WIDGETS"),
+    ({"board": [on_board("screenHeat", fields=["zzz"])]}, "'zzz' is not a field"),
+    ({"board": [on_board("screenGroups", measures=[{"stat": "avg", "field": "sector"}])]}, "avg of sector"),
+    ({"board": [on_board("chart", of_list=2)]}, "about list 2, and the board has 1"),
+    ({"board": [on_board("chart")], "more_lists": [a_list(criteria='sector in ["Tecnology"]')]}, "list 2: 'Tecnology' is not a value of sector"),
+    ({"board": [on_board("chart")], "more_lists": [a_list(name="Nothing in it")]}, "list 2: a screen needs at least one rule")])
+def test_every_part_of_a_board_is_checked(bad, why):
+    assert any(why in p for p in nc.check({**EMPTY, "kind": "board", **bad}, screen=None, widgets=OFFERED, boards=True)[1])
+
+
+def test_a_page_that_cannot_make_a_board_is_never_sent_one():
+    c = replies({"kind": "board", "board": [on_board("chart")]}, {"kind": "widget", "widget": "chart"})
+    p = nc.create("x", caller=c, widgets=OFFERED)
+    assert p["kind"] == "widget" and "cannot be made on this page" in c.calls[1][-1]["content"][0]["content"]
+
+
+def test_a_board_about_no_stocks_has_no_list():
+    p = boarded({"kind": "board", "name": "News desk", "board": [on_board("news"), on_board("chart")]})
+    assert "spec" not in p and len(p["board"]) == 2
+
+
+def test_the_board_on_show_is_said_in_the_models_words_and_its_list_can_stay():
+    shown = {"name": "Mine", "widgets": [on_board("chart")], "more": [{"name": "Tech", "filters": [{"key": "sector", "op": "in", "values": ["Technology"]}],
+             "logic": None, "sort": None, "rank": {"criteria": [{"key": "rs_rank", "weight": 1, "ascending": True}], "top_n": 5}}]}
+    c = replies({"kind": "board", "from_open": True, "board": [on_board("chart"), on_board("news")]})
+    p = nc.create("add news", caller=c, widgets=OFFERED, boards=True, screen=OPEN, board=shown)
+    asked = c.calls[0][0]["content"]
+    assert "BOARD PLAN\n" in asked and '"widget": "chart"' in asked
+    assert '"criteria": "sector in [\\"Technology\\"]", "own_rules": [], "sort_key": "rs_rank", "sort_dir": "asc", "top_n": 5' in asked
+    assert p["from_open"] and "spec" not in p                       # said nothing about its list: that list is untouched
+    c = replies({"kind": "board", "from_open": True, "criteria": "rs_rank >= 95", "board": [on_board("chart")]})
+    assert nc.create("rs over 95", caller=c, widgets=OFFERED, boards=True, screen=OPEN, board=shown)["spec"]["filters"][0] == {"key": "rs_rank", "op": "gte", "min": 95}
+
+
+def test_every_part_the_model_fills_is_required_at_every_level():
+    schema = nc._TOOL["input_schema"]["properties"]
+    for one in (schema["board"]["items"], schema["more_lists"]["items"]):
+        assert one["required"] == list(one["properties"]) and one["additionalProperties"] is False
+    assert set(EMPTY) == set(schema)
+
+
+# ── a rule no field holds ──
+
+UP3 = {"rule": "every(close > close[1], 3)", "name": "Three up days"}
+CROSS = {"rule": "within(crossed_above(close, sma(50)), 15)", "name": "Crossed the 50-day"}
+
+
+def handle(r):
+    return own_rules.handle(own_rules.definition(r["rule"], r["name"]))
+
+
+def test_a_rule_of_its_own_stands_beside_the_fields_as_a_scan_the_list_can_read():
+    p = plan({"criteria": "price > 5", "own_rules": [UP3]}, own=True)
+    price, scan = p["spec"]["filters"]
+    assert price["key"] == "price" and scan == {"key": "scan", "op": "in", "value": handle(UP3), "label": "Three up days", "own": [
+        {"handle": handle(UP3), "name": "Three up days", "rule": UP3["rule"], "lines": own_rules.say(own_rules.read(UP3["rule"]))}]}
+    assert p["kind"] == "screen" and not p["kept"]
+
+
+def test_two_of_them_are_one_filter_that_wants_both():
+    """The page's editor holds one filter for each key, and a list of scans must all hold."""
+    [scan] = plan({"own_rules": [UP3, CROSS, dict(UP3)]}, own=True)["spec"]["filters"]
+    assert scan["value"] == [handle(UP3), handle(CROSS)] and scan["label"] == "Three up days and Crossed the 50-day"
+
+
+def test_a_rule_the_language_does_not_have_goes_back_with_the_reason():
+    c = replies({"own_rules": [UP3, {"rule": "zigzag(close, 5) > 0", "name": "Zigzag"}]}, {"own_rules": [UP3]})
+    p = nc.create("x", caller=c, own=True)
+    assert "own_rules 2: " in c.calls[1][-1]["content"][0]["content"] and "zigzag" in c.calls[1][-1]["content"][0]["content"]
+    assert p["spec"]["filters"][0]["value"] == handle(UP3)
+    c = replies({"own_rules": [UP3] * 4}, {"own_rules": [UP3]})
+    nc.create("x", caller=c, own=True)
+    assert "at most 3 own_rules" in c.calls[1][-1]["content"][0]["content"]
+
+
+def test_a_page_that_cannot_run_one_gets_the_formula_as_before():
+    c = replies({"own_rules": [UP3]}, {"kind": "formula", "formula": "Three up days in a row"})
+    assert nc.create("x", caller=c)["kind"] == "formula"
+    assert "OWN RULES ARE OFF" in c.calls[0][0]["content"] and "kind formula" in c.calls[1][-1]["content"][0]["content"]
+    c = replies({"own_rules": [UP3]})
+    nc.create("x", caller=c, own=True)
+    assert "OWN RULES ARE OFF" not in c.calls[0][0]["content"]
+
+
+def test_a_change_to_a_list_with_its_own_rule_is_told_the_rule_and_can_drop_it():
+    scan = {"key": "scan", "op": "in", "value": [handle(UP3), "saved"], "label": "Three up days", "own": [{**UP3, "handle": handle(UP3), "lines": []}]}
+    shown = {**OPEN, "filters": [{"key": "rs_rank", "op": "gte", "min": 90}, scan]}
+    c = replies({"from_open": True, "criteria": "rs_rank >= 90 and price > 5", "own_rules": [UP3]})
+    p = nc.create("above $5", caller=c, screen=shown, own=True)
+    assert '"own_rules": [{"rule": "every(close > close[1], 3)", "name": "Three up days"}]' in c.calls[0][0]["content"]
+    [mine] = [f for f in p["spec"]["filters"] if f["key"] == "scan"]
+    assert mine["value"] == [handle(UP3), "saved"] and p["kept"]                      # the saved scan it cannot see stays
+    [left] = [f for f in plan({"from_open": True, "criteria": "rs_rank >= 90"}, screen=shown, own=True)["spec"]["filters"] if f["key"] == "scan"]
+    assert left["value"] == "saved" and "own" not in left
+
+
+def test_a_boards_other_lists_have_their_own_rules_too():
+    p = nc.create("x", caller=replies({"kind": "board", "criteria": "price > 5", "board": [on_board("chart")],
+                                       "more_lists": [{"name": "Up", "screen": "", "criteria": "", "own_rules": [UP3], "sort_key": "", "sort_dir": "desc", "top_n": 0}]}),
+                  widgets=OFFERED, boards=True, own=True)
+    assert p["more"][0]["spec"]["filters"][0]["value"] == handle(UP3)
+    said = nc._board_text({"name": "B", "widgets": [], "more": [p["more"][0]["spec"]]})
+    assert '"own_rules": [{"rule": "every(close > close[1], 3)"' in said
+
+
+def test_the_model_is_given_every_word_of_the_language():
+    assert own_rules.LANGUAGE in nc._system()[0]["text"]
+
+
+# ── the doors for such a rule ──
+
+def test_running_one_says_how_it_was_read_and_how_far_it_is(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(own_run, "ask", lambda uid, doc: asked.append((uid, own_rules.handle(doc))) or {"handle": own_rules.handle(doc), "state": "running", "checked": 90, "of": 200, "found": 3})
+    r = client.post("/api/screener/rules/run", json={"rules": [UP3, CROSS]})
+    assert r.status_code == 200 and asked == [("u1", handle(UP3)), ("u1", handle(CROSS))]
+    assert r.json()["rules"][0] == {"handle": handle(UP3), "state": "running", "checked": 90, "of": 200, "found": 3, "lines": own_rules.say(own_rules.read(UP3["rule"]))}
+
+
+def test_a_run_that_may_not_start_waits_its_turn_or_says_why(client, monkeypatch):
+    def full(uid, doc):
+        if doc["meta"]["name"] == UP3["name"]:
+            raise own_run.RunRefused(own_run.MEMBER_BUSY)
+        return {"handle": "h", "state": "failed", "checked": 0, "of": 0, "why": own_run.DAY_CAP}
+    monkeypatch.setattr(own_run, "ask", full)
+    got = client.post("/api/screener/rules/run", json={"rules": [UP3, CROSS]}).json()["rules"]
+    assert [(g["state"], g["why"]) for g in got] == [("waiting", own_run.MEMBER_BUSY), ("failed", own_run.DAY_CAP)]
+
+
+def test_a_member_reading_too_many_stocks_at_once_is_told(client):
+    with own_run.reading("u1"), own_run.reading("u1"), own_run.reading("u1"):
+        r = client.post("/api/screener/rules/why", json={"rules": [UP3], "symbol": "AAA"})
+    assert r.status_code == 429 and r.json()["detail"] == own_run.WHY_BUSY
+    assert client.post("/api/screener/rules/why", json={"rules": [UP3], "symbol": "AAA"}).json() == {"rules": [{"day": None, "parts": []}]}
+
+
+@pytest.mark.parametrize("door, more", [("run", {}), ("why", {"symbol": "AAA"}), ("keep", {})])
+def test_the_doors_take_words_only_and_are_shut_with_the_switch(client, monkeypatch, door, more):
+    monkeypatch.setattr(own_run, "ask", lambda uid, doc: {})
+    bad = client.post(f"/api/screener/rules/{door}", json={"rules": [{"rule": "zigzag(close) > 0"}], **more})
+    assert bad.status_code == 400 and "zigzag" in bad.json()["detail"]
+    assert client.post(f"/api/screener/rules/{door}", json={"rules": [UP3] * 4, **more}).status_code == 422
+    client.user = {"id": "u1", "plan": "free"}
+    assert client.post(f"/api/screener/rules/{door}", json={"rules": [UP3], **more}).status_code == 402
+    client.user = {"id": "u1", "plan": "pro"}
+    monkeypatch.setenv(own_run.FLAG, "0")
+    assert client.post(f"/api/screener/rules/{door}", json={"rules": [UP3], **more}).status_code == 404
+
+
+def test_the_switch_and_the_page_both_have_to_say_yes(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(nc, "create", lambda text, **k: seen.append(k["own"]) or {"kind": "screen"})
+    for said, flag in ((True, None), (False, None), (True, "0")):
+        monkeypatch.setenv(own_run.FLAG, flag) if flag else monkeypatch.delenv(own_run.FLAG, raising=False)
+        client.post("/api/screener/create", json={"text": "x", "own": said})
+    assert seen == [True, False, False]
+
+
+def test_keeping_one_puts_it_among_the_members_scans_once(client):
+    from api.services import scan_definition, user_definitions
+    client.user = {"id": "keeps", "plan": "pro"}
+    for _ in range(2):
+        assert client.post("/api/screener/rules/keep", json={"rules": [UP3]}).json() == {"rules": [{"handle": handle(UP3), "saved": True}]}
+    [row] = user_definitions.list_for_user("keeps")
+    assert scan_definition.def_hash(row["definition"]) == handle(UP3) and row["definition"]["meta"]["name"] == "Three up days"
+
+
+def test_one_that_cannot_be_kept_says_why(client, monkeypatch):
+    from api.services import user_definitions
+    client.user = {"id": "full", "plan": "pro"}
+    monkeypatch.setattr(user_definitions, "save", lambda *a, **k: (_ for _ in ()).throw(ValueError("You have 50 saved.")))
+    assert client.post("/api/screener/rules/keep", json={"rules": [UP3]}).json()["rules"] == [{"handle": handle(UP3), "saved": False, "why": "You have 50 saved."}]

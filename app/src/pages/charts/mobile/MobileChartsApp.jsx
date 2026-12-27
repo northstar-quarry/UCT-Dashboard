@@ -173,7 +173,7 @@ export default function MobileChartsApp({
   // so "Watchlists" from the More sheet landed on a chart with no list. Read once at mount: the shell remounts per visit.
   const [landType, setLandType] = useState(() => (typeof openOnLand === 'string' && openOnLand && openOnLand !== 'chart' ? openOnLand : null))
 
-  // ⭐ Decision B3 — the floating buttons (voice orb, feedback "?", the joystick
+  // ⭐ Decision B3 — the floating buttons (voice orb, the joystick
   // hub and its pill) tuck away while a finger is on the CHART and come back a
   // short idle after it lifts. The listener sits on the chart's own wrapper, not
   // on the chart area, so a touch on a widget page opened over the chart (a
@@ -185,10 +185,10 @@ export default function MobileChartsApp({
   const { tracings: _boards, activeId: _activeBoardId } = useTracings()
   const _activeBoard = _boards.find((t) => t.id === _activeBoardId)
 
-  // The global FABs (voice orb bottom-right, feedback "?" bottom-left) anchor
-  // just above the tab bar — exactly where the chart toolbar now lives. Stamp
-  // the root while this shell is mounted so their CSS steps them up over it
-  // (FloatingOrb.module.css / FeedbackWidget.module.css read this attribute).
+  // The global FAB (the voice orb, bottom-right) anchors just above the bottom
+  // edge — exactly where the chart toolbar now lives. Stamp the root while this
+  // shell is mounted so its CSS steps it up over the toolbar
+  // (FloatingOrb.module.css reads this attribute, with the shell's own sheets).
   // ⛔ The mark also hides the app's own header and tab bar. A chart that is one card on a page never sets it (a phone's
   // Journal boards lost both, 2026-12-23) except while it is full screen; it wears `data-chart-embedded` for its look.
   const [fullscreen, setFullscreen] = useState(false)

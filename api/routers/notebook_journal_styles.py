@@ -30,7 +30,7 @@ fixtures `journal-styles.*` and `note-kinds.*`, tools/notebook_contract_fixtures
   POST   /api/j2/note-kinds                             a member kind
   PUT    /api/j2/note-kinds/{kind_id}                   rename / icon / order
   DELETE /api/j2/note-kinds/{kind_id}                   409 while in use; answers purgedDeletedStyles
-  GET    /api/j2/note-kinds/mapping-offer               the one-shot Research Type -> Kind offer
+  GET    /api/j2/note-kinds/mapping-offer               the one-shot Research type -> Kind offer
   POST   /api/j2/note-kinds/mapping-offer               apply it; answers the moved revisions and
                                                         the notes it skipped (locked, or changed
                                                         under it), never a 500 mid-loop

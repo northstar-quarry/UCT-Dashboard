@@ -37,7 +37,7 @@ vi.mock('../VoiceInputButton', async () => {
 })
 
 const EMPTY_STATUS = {
-  id: 'builtin:thesis_status', name: 'Thesis Status', type: 'select', source: 'user_set', value: null,
+  id: 'builtin:thesis_status', name: 'Thesis status', type: 'select', source: 'user_set', value: null,
   options: [{ id: 'watching', label: 'Watching' }, { id: 'active', label: 'Active' }],
 }
 

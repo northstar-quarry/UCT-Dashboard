@@ -461,6 +461,8 @@ describe('C36 · parity with the Python lane — one fixture, both lanes', () =>
         // `stoch:left-edge`, `rci:left-edge`) read no clock either; `engine57Builtins.test.js` and
         // `tests/test_engine57_builtins.py` rail them on both lanes
         && !k.startsWith('stoch:') && !k.startsWith('rci:')
+        // ⭐ ENGINE 152 — nor does a percentile's left edge (`engine152.vendor.test.js`, `tests/test_engine152_missing_values.py`)
+        && k !== 'percentile:left-edge'
         // ⭐ 2026-11-17 — the two opening-range codes are not a `time(<timeframe>)` reading either: a
         // native call on bars it cannot be read from. Both lanes rail them on real bars in
         // `sessionRegular.test.js` / `tests/test_ast_session_regular.py`

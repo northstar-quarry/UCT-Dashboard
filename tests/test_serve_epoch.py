@@ -32,9 +32,9 @@ def _git(*args):
     return r.stdout if r.returncode == 0 else None
 
 
-def _base_module():
-    """serve_epoch.py as the base this commit lands on: origin/master's merge base (a PR), or the first parent (a
-    master commit). None when the checkout has no such history."""
+def _base_rev():
+    """The base this commit lands on: origin/master's merge base (a PR), or the first parent (a master commit). None
+    when the checkout has no such history."""
     head = (_git("rev-parse", "HEAD") or "").strip()
     master = (_git("rev-parse", "--verify", "-q", "origin/master") or "").strip()
     base = None
@@ -42,9 +42,25 @@ def _base_module():
         base = (_git("merge-base", "HEAD", "origin/master") or "").strip() or None
     if base is None or base == head:
         base = (_git("rev-parse", "--verify", "-q", "HEAD^1") or "").strip() or None
-    if not base:
+    return base
+
+
+def _base_module(rev):
+    return _git("show", f"{rev}:api/services/serve_epoch.py") or ""     # "" = the base predates the module
+
+
+def _base_code_digest(rev):
+    """The base's serve code under THIS file's digest. None when it cannot be read there (then nothing is excused)."""
+    def read(path):
+        rel = path.resolve().relative_to(se._ROOT.resolve()).as_posix()
+        r = subprocess.run(["git", "show", f"{rev}:{rel}"], cwd=se._ROOT, capture_output=True)
+        if r.returncode:
+            raise FileNotFoundError(rel)
+        return r.stdout
+    try:
+        return se.source_digest(read)
+    except (FileNotFoundError, SyntaxError, KeyError):
         return None
-    return _git("show", f"{base}:api/services/serve_epoch.py") or ""     # "" = the base predates the module
 
 
 def _consts(src: str) -> dict:
@@ -56,11 +72,13 @@ def _consts(src: str) -> dict:
     return out
 
 
-def _rises(base: dict, head: dict) -> list:
+def _rises(base: dict, head: dict, base_code: str | None = None) -> list:
+    """`base_code`: the base's own serve code under the head's digest. Equal to the head's pin = the code is the same and
+    only the way it is measured (or a comment) changed, so no served row can have moved."""
     bad = []
     if head["EPOCH"] < base["EPOCH"]:
         bad.append(f"EPOCH fell: {base['EPOCH']} -> {head['EPOCH']} (a browser refuses a lower history_rev)")
-    if head["SOURCE_SHA"] != base["SOURCE_SHA"] and head["EPOCH"] <= base["EPOCH"]:
+    if head["SOURCE_SHA"] not in (base["SOURCE_SHA"], base_code) and head["EPOCH"] <= base["EPOCH"]:
         bad.append("the pinned serve code changed but EPOCH did not rise")
     if head["EPOCH"] % head["STEP"]:
         bad.append("EPOCH is not a multiple of STEP")
@@ -68,14 +86,16 @@ def _rises(base: dict, head: dict) -> list:
 
 
 def test_EPOCH_only_rises_against_the_base_it_lands_on():
-    src = _base_module()
-    if src is None:
+    rev = _base_rev()
+    if rev is None:
         if os.environ.get("CI"):
             pytest.fail("CI checkout without origin/master or a parent commit: the only-rises rail cannot run")
         pytest.skip("no git history to compare with (a local checkout without origin/master)")
+    src = _base_module(rev)
     head = _consts((se._ROOT / "api" / "services" / "serve_epoch.py").read_text(encoding="utf-8"))
     base = _consts(src) if src and "EPOCH" in _consts(src) else {"EPOCH": 0, "SOURCE_SHA": head["SOURCE_SHA"], "STEP": 1}
-    assert not _rises(base, head), _rises(base, head)
+    bad = _rises(base, head, _base_code_digest(rev))
+    assert not bad, bad
 
 
 def test_the_only_rises_rail_can_FAIL():
@@ -84,6 +104,10 @@ def test_the_only_rises_rail_can_FAIL():
     assert _rises(base, dict(base, SOURCE_SHA="b"))                   # code moved, epoch did not
     assert not _rises(base, dict(base, SOURCE_SHA="b", EPOCH=3_000_000))
     assert not _rises(base, dict(base))
+    same = dict(base, SOURCE_SHA="b")                                 # a new pin over the base's own code: excused ...
+    assert not _rises(base, same, base_code="b")
+    assert _rises(base, same, base_code="c") and _rises(base, same, base_code=None)          # ... only when proved
+    assert _rises(base, dict(same, EPOCH=1_000_000), base_code="b")                          # and never for a fall
 
 
 # ── (a) what the digest covers ───────────────────────────────────────────────────────────────────────────────────
@@ -117,6 +141,22 @@ def _sub(name, pat, rep):
 ])
 def test_a_change_to_the_serve_code_moves_the_digest(name, pat, rep):
     assert se.source_digest(_reader(_sub(name, pat, rep))) != se.SOURCE_SHA
+
+
+@pytest.mark.parametrize("name,pat,rep", [
+    ("nyse_calendar.py", rb"\n#: ", b"\n#: reworded "),                          # #6320: comments only, 2026-12-24
+    ("extended_session.py", rb"\Z", b"# a last word\n"),
+    ("bars_fetch.py", rb"(def _clamp_exempt\(ticker: str\) -> bool:)", rb"\1  # why"),
+    ("intraday_grid.py", rb"(\nSTEP_S = [^\n#]*[^\n# ])", rb"\1   # seconds"),
+])
+def test_a_comment_does_not_move_it(name, pat, rep):
+    assert se.source_digest(_reader(_sub(name, pat, rep))) == se.SOURCE_SHA
+
+
+def test_only_comments_are_left_out():
+    src = 'A = "#1"  # one\n# gone\nB = \'\'\'x\n# kept\n\'\'\'\n\nC = 2 \n'
+    assert se.without_comments(src) == 'A = "#1"\nB = \'\'\'x\n# kept\n\'\'\'\n\nC = 2 \n'
+    assert se.without_comments("x = (1  # open\n") == "x = (1  # open\n"       # not tokenizable: whole, so it counts
 
 
 def test_repair_and_counter_code_does_not_move_it():

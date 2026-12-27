@@ -72,7 +72,7 @@ def test_a_refused_probe_skips_the_cycle_and_is_not_remembered(calls, monkeypatc
     monkeypatch.setattr(fmp_news, "_get", answering)
     calls.clear()
     out = ingest.run_fmp_cycle()
-    assert out["mode"] == "global-latest" and calls and all(p in LATEST for p in calls)
+    assert out["mode"] == "global-latest" and calls and all(p in LATEST | {fmp_news.COIN_LATEST} for p in calls)
     assert _health()[0] == "ok"
 
 

@@ -96,6 +96,19 @@ describe('the Settings map (pick B)', () => {
     }
   })
 
+  // Help fix round 2 (2026-12-23): a member reads "request" and "reports" on the delete-account card, never "ticket".
+  it('the delete-account card names what a member knows: the request we opened, and their reports', () => {
+    const said = []
+    walk(JsxParser.parse(SRC, { ecmaVersion: 'latest', sourceType: 'module' }), (n) => {
+      if (n.type === 'JSXText' || (n.type === 'Literal' && typeof n.value === 'string')) said.push(String(n.value).replace(/\s+/g, ' ').trim())
+    })
+    expect(said.filter((s) => s === 'the request we opened')).toHaveLength(2)          // the link, and the plain words when there is none
+    const removes = said.filter((s) => s.startsWith('Removes your journal'))
+    expect(removes).toHaveLength(2)                                                    // the row's hint, and the confirm step
+    for (const s of removes) expect(s).toBe("Removes your journal, watchlists, reports and broker connections, and cancels any subscription. This can't be undone.")
+    expect(said.filter((s) => /support ticket|watchlists, tickets/i.test(s))).toEqual([])
+  })
+
   it('a link can open one card: Settings reads ?card= as well as ?section=', () => {
     expect(S.params).toEqual(expect.arrayContaining(['section', 'card']))
   })

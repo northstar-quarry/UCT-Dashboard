@@ -1291,6 +1291,14 @@
     {
       "limit": "1200/minute",
       "method": "GET",
+      "params": "tickers (required)",
+      "path": "/api/crypto/rows",
+      "rate_limit_family": "market-data",
+      "tier": "member"
+    },
+    {
+      "limit": "1200/minute",
+      "method": "GET",
       "params": "days=1, all_data=False",
       "path": "/api/darkpool/aggregated",
       "rate_limit_family": "options-flow",
@@ -2069,6 +2077,22 @@
       "method": "GET",
       "params": "sym (required), n=8, prefer",
       "path": "/api/groups/peers",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "",
+      "path": "/api/groups/taxonomy",
+      "rate_limit_family": "market-analytics",
+      "tier": "paid"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "kind (required), name (required), n=150",
+      "path": "/api/groups/taxonomy/members",
       "rate_limit_family": "market-analytics",
       "tier": "paid"
     },
@@ -2869,6 +2893,14 @@
       "method": "GET",
       "params": "tradeRef (required), tradeRefType (required)",
       "path": "/api/j2/notes/by-trade-ref",
+      "rate_limit_family": "member-workspace",
+      "tier": "member"
+    },
+    {
+      "limit": "600/minute",
+      "method": "GET",
+      "params": "date (required)",
+      "path": "/api/j2/notes/daily",
       "rate_limit_family": "member-workspace",
       "tier": "member"
     },
@@ -5699,7 +5731,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "",
+      "params": "boards=False",
       "path": "/api/screener/layout-gallery",
       "rate_limit_family": "screener",
       "tier": "paid"
@@ -6931,7 +6963,7 @@
     {
       "limit": "600/minute",
       "method": "GET",
-      "params": "board=charts, limit=50",
+      "params": "board=charts, limit=50, kept=False",
       "path": "/api/workspace/doc/versions",
       "rate_limit_family": "member-workspace",
       "tier": "member"

@@ -137,13 +137,9 @@ export default function ZoneRead({ session, boundary, showQuote = true }) {
   // which makes the stamp more load-bearing here than it was there.
   // `wire_status` is re-judged server-side on every read, so the STAMP itself
   // cannot go stale the way the score behind it can.
-  // ⚠️ BUT IT IS NOT HOLIDAY-AWARE, and this comment used to claim it was
-  // ("judged against the trading calendar"). `engine.expected_wire_date()`
-  // says so in its own docstring — "(Holiday-naive: a market holiday reads as
-  // one calendar day of 'stale' — acceptable)" — so on Thanksgiving this line
-  // reads `stale` for a run that was never due. The backend trade-off stands;
-  // a comment asserting a mechanism that does not operate is how a false
-  // premise never gets revisited, so the sentence goes rather than the code.
+  // It is judged against the trading calendar (`engine.expected_wire_date()`,
+  // since 2026-12-24): on a market holiday the last trading day's wire is the
+  // current one. Until then a holiday read `stale` for a run that was never due.
   const wireDate = breadth?.wire_date ?? null
   const wireStale = breadth?.wire_status === 'stale'
   // ⛔ 'unknown' IS ITS OWN ANSWER, NOT A MISSING ONE. `engine.wire_freshness`

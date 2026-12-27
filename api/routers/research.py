@@ -618,6 +618,16 @@ def research_snapshot_batch(tickers: list[str] = Body(..., embed=True),
     ))[:100]
     if not syms:
         return {}
+    from api.services import crypto_facts
+    coins, syms = crypto_facts.split(syms)
+    coin_rows = {}
+    for c in coins:                                # a coin's row is known here: no stock vendor is asked about it
+        try:
+            coin_rows[c] = {**crypto_facts.meta(c), **({"next_earnings_session": None} if session else {})}
+        except Exception:
+            coin_rows[c] = {}
+    if not syms:
+        return coin_rows
 
     def _one(sym):
         try:
@@ -682,7 +692,7 @@ def research_snapshot_batch(tickers: list[str] = Body(..., embed=True),
                     cached_report_session(sym, ne) if (cached_report_session and ne) else None)
             except Exception:
                 val["next_earnings_session"] = None
-    return out
+    return {**out, **coin_rows}
 
 
 @router.get("/api/research/snapshot/{sym}")
@@ -703,13 +713,22 @@ async def research_snapshot_route(sym: str = Depends(sym_path), response: Respon
 
 
 def research_snapshot_follower(sym: str, response=None):
-    """The follower's answer: a FRESH snapshot only (`peek_snapshot`), through the same tail as `research_snapshot`;
-    a stale or missing one is the leader's, which serves stale and schedules the rebuild."""
-    from api.services import route_lanes
-    from api.services.research.snapshot import peek_snapshot
+    """The follower's answer, through the same tail as `research_snapshot`: a FRESH snapshot (`peek_snapshot`), or a
+    STALE one within the leader's own stale-serve window (`peek_stale_snapshot`), answered at once while ONE
+    background kick asks the leader to rebuild it (`leader_refresh_kick`: once per symbol per window per process; the
+    leader dedupes its rebuild per symbol again). Only a MISSING snapshot is the leader's (it builds).
+
+    ⚰️ (2026-12-25 16:51Z) A stale snapshot used to be handed to the leader too. With most of the universe past its
+    30-minute ttl, 16 browsers' warm-ahead reads all queued on the leader: 95 a minute, up to 19 s each."""
+    from api.services import leader_refresh_kick, route_lanes
+    from api.services.research.snapshot import peek_snapshot, peek_stale_snapshot
     got = peek_snapshot(sym)
     if got is None:
-        return route_lanes.HAND_OFF
+        got = peek_stale_snapshot(sym)
+        if got is None:
+            return route_lanes.HAND_OFF
+        s = (sym or "").upper().strip()
+        leader_refresh_kick.kick(("research-snapshot", s), f"/api/research/snapshot/{s}")
     return research_snapshot(sym, _get=lambda _s: got, response=response)
 
 

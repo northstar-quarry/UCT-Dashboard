@@ -1,0 +1,15 @@
+//@version=3
+study("Hist Check 529")
+// 'switch' as a name, a number that begins a past, and the week's own time asked for
+switch = input(true)
+start = security(tickerid, "W", time)
+d = 5
+b(t, c) => c[2 + t]
+plot(switch ? 1 : 0, title="a1")
+plot(change(start) != 0 ? 1 : 0, title="b1")
+plot(start / 1000, title="b2")
+plot(b(0, close), title="c1")
+plot(b(1, high), title="c2")
+plot(close[1 + 1], title="c3")
+plot(close[10/d], title="c4")
+plot(close[13/d], title="c5")

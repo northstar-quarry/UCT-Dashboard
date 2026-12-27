@@ -3,8 +3,9 @@
 // (scan joins, logic trees, ranks, field-to-field, structure contains) is a
 // plain sentence. Never a ✓ we cannot back with the row's own value.
 import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
-import { plainColumnLabel, structureSentence, patternEngineSentence, lowerOperator } from './plainWords'
+import { plainColumnLabel, structureSentence, patternEngineSentence, relationWords, lowerOperator } from './plainWords'
 import { sessionCloseLabel } from './dates'
+import { countFilters, ownOf, savedOf } from './ownRules'
 
 export const NOT_CHECKABLE_KEYS = new Set([
   'universe', 'list', 'scan', 'tickers', 'arith', 'base_structure', 'pattern_engine_id',
@@ -96,7 +97,9 @@ const LIVE_FIELDS = { price: 'price', chg_pct_1d: 'chg' }
 // P10: a structure filter reads as what the stock has or is doing ("Has a short boxy base",
 // "In a downtrend: lower highs and lows"), from the preset names in plain words (plainWords
 // structureSentence); any other filter that cannot be checked per row reads its chip.
-export function noteLabel(key, def, spec) {
+export function noteLabel(key, def, spec, labelOf) {
+  const relation = relationWords(key, def.label, spec, labelOf)
+  if (relation) return relation
   const chip = stripColon(lowerOperator(chipLabel(def, spec) || ''))
   const preset = (def.presets || []).find(o => o.op === spec.op && o.value === spec.value && o.label && o.label !== 'Any')
   if (key === 'base_structure' && preset) {
@@ -132,21 +135,29 @@ export function archiveNote(row) {
 // alone would leave them fewer than FACT_SLOTS places, the last places go to the facts and the
 // checks they displace are counted into `more` (which opens the Filters drawer, where they are).
 // A fact that does not fit is simply not shown: it is no filter, so it is never counted there.
+// `filters`: how many of them the Filters button counts (no pool, no note about the stock), and `tested`: how many of `items`,
+// from the first, came from the screen and not from `facts`.
 export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilters = [], row = {}, live = null, snapshotDate = null, facts = null } = {}) {
   const defs = Object.fromEntries((metaFilters || []).map(f => [f.key, f]))
   const all = []
+  const counted = countFilters(filters) + (logic ? 1 : 0)
   // The close the row's numbers describe: its own bars_asof, else the session before the build.
   const asOfClose = sessionCloseLabel(snapshotDate, row?.bars_asof)
   for (const [key, spec] of Object.entries(filters || {})) {
     if (!spec) continue
     if (key === 'universe') { all.push({ kind: 'pool', label: `In ${spec.label || 'UCT Universe'}` }); continue }
     if (key === 'list') { all.push({ kind: 'pool', label: `In ${spec.label || 'your list'}` }); continue }
-    if (key === 'scan') { all.push({ kind: 'note', label: `In My Scan ${spec.label || ''}`.trim() }); continue }
+    if (key === 'scan') {
+      const own = ownOf(spec) // rules in the member's own words, each by its name
+      for (const r of own) all.push({ kind: 'check', label: r.name, own: r.handle })
+      if (savedOf(spec).length) all.push({ kind: 'note', label: `In My Scan ${own.length ? '' : spec.label || ''}`.trim() })
+      continue
+    }
     const raw = defs[key] || { key, label: key, presets: [] }
     // Plain words (owner decision 5): the strip names a column as the list and sort menu do.
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
     if (!isCheckable(key, spec)) {
-      all.push({ kind: 'note', label: noteLabel(key, def, spec) }); continue
+      all.push({ kind: 'note', label: noteLabel(key, def, spec, k => defs[k]?.label || k) }); continue
     }
     const label = checkLabel(def, spec)
     const field = LIVE_FIELDS[key]
@@ -179,7 +190,7 @@ export function whyItsHere({ filters = {}, logic = null, rank = null, metaFilter
   if (notes.length) {
     const shown = notes.slice(0, Math.min(MAX, Math.max(MAX - all.length, FACT_SLOTS)))
     const kept = all.slice(0, MAX - shown.length)
-    return { items: [...kept, ...shown], more: all.length - kept.length }
+    return { items: [...kept, ...shown], more: all.length - kept.length, filters: counted, tested: kept.length }
   }
-  return { items: all.slice(0, MAX), more: Math.max(0, all.length - MAX) }
+  return { items: all.slice(0, MAX), more: Math.max(0, all.length - MAX), filters: counted, tested: Math.min(all.length, MAX) }
 }

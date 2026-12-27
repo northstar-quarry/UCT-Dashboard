@@ -4,7 +4,7 @@
 //   F1  the commit reads NO layout; the frame reads once; a row that fits renders nothing more;
 //   F2  a row that clips is stepped up INSIDE that one frame callback (flushSync): it never reaches a paint clipped;
 //   F3  several content changes before the frame: one read, of the latest content;
-//   F4  a width change, the first measure and the rested re-fit still read at once (their commits may follow the frame);
+//   F4  the first measure still reads at once; (2026-12-23, R2a) a width change and the rested re-fit read in the frame too;
 //   F5  CONTROL: without the option every read is in the commit, as before.
 //   F8  (2026-12-02) a TIMEFRAME press (`measureKey` moves, `deferKey` does not) reads in the frame, keeps its level and
 //       does not restart it; a row the new strip clips is stepped inside that frame; F9 control: the same change with the
@@ -73,16 +73,23 @@ describe('useRowLadder deferMeasure', () => {
     expect(reads).toBe(3)                          // clipped at 1, 2; fits at 3
   })
 
-  it('F4 a WIDER pane reads at once (no frame), and so does the rested re-fit', () => {
+  it('F4 (2026-12-23, R2a) a WIDER pane and the rested re-fit read in the frame, and land where they did', () => {
     const { result, rerender } = mount(3)
     need = 1
+    reads = 0
     rerender({ width: 900, content: 'AAPL' })
+    expect(reads, 'the width change read layout in its commit').toBe(0)
+    expect(frames.length).toBe(1)
+    act(() => runFrame())
     expect(result.current).toBe(1)
     expect(frames.length).toBe(0)
     rerender({ width: 900, content: 'MSFT' })
     act(() => runFrame())
     need = 0
+    reads = 0
     act(() => { vi.advanceTimersByTime(REFIT_REST_MS + 10) })
+    expect(reads, 'the rested re-fit read layout in its timer\'s commit').toBe(0)
+    for (let i = 0; i < 5 && frames.length; i++) act(() => runFrame())
     expect(result.current).toBe(0)
     expect(frames.length).toBe(0)
   })
@@ -97,16 +104,18 @@ describe('useRowLadder deferMeasure', () => {
     expect(frames.length).toBe(0)
   })
 
-  it('F6 (review of #3175) a NON-switch change (a live field), committed inside a frame callback, steps before that paint', () => {
+  it('F6 (review of #3175) a NON-switch change (a live field) whose answer is KNOWN (no layout to read) steps in that very commit', () => {
     need = 2
-    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: { width: 800, content: 'AAPL|99.99', deferKey: 'AAPL' } })
+    const p0 = { width: 800, content: 'AAPL|99.99', deferKey: 'AAPL', clipKnown: () => true }
+    const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: p0 })
     expect(result.current).toBe(2)
     need = 3                                         // 100.01 is one character longer: the row clips at level 2
     reads = 0
-    rerender({ width: 800, content: 'AAPL|100.01', deferKey: 'AAPL' })   // (as the live store's per-frame flushSync commits)
+    rerender({ ...p0, content: 'AAPL|100.01' })
     expect(result.current, 'stepped in that very commit').toBe(3)
     expect(frames.length, 'nothing left for a later frame').toBe(0)
     expect(reads).toBeGreaterThan(0)
+    // (an unknown answer inside a frame: the ResizeObserver net, useRowLadder.taskReads.test.js N1)
   })
 
   it('F8 a timeframe press (measureKey moves, deferKey does not) reads in the frame, from the level it has', () => {
@@ -126,9 +135,9 @@ describe('useRowLadder deferMeasure', () => {
     expect(frames.length).toBe(0)
   })
 
-  it('F9 CONTROL: the same re-render with the measure key unchanged reads in its commit', () => {
+  it('F9 CONTROL: the same re-render with the measure key unchanged and its answer KNOWN reads in its commit', () => {
     need = 3
-    const p0 = { width: 800, content: 'AAPL', deferKey: 'AAPL', measureKey: 'AAPL|D' }
+    const p0 = { width: 800, content: 'AAPL', deferKey: 'AAPL', measureKey: 'AAPL|D', clipKnown: () => true }
     const { result, rerender } = renderHook((p) => useHarness(p), { initialProps: p0 })
     reads = 0
     need = 4

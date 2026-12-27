@@ -50,8 +50,8 @@
    "id": "U6-D6",
    "mutant": "the all-author-hidden carve-out removed (served -> refused)",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "    if (!everyOutputAuthorHidden(t)) return no('this script declares nothing a chart can draw', null, t)",
-   "to": "    return no('this script declares nothing a chart can draw', null, t)",
+   "from": "    if (!everyOutputAuthorHidden(t)) {",
+   "to": "    if (true) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/displayKnob.test.js",
    "expectRed": "every output its author hid is served"
   },

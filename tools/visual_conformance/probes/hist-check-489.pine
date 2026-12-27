@@ -1,0 +1,18 @@
+//@version=3
+study("Hist Check 489", overlay=false)
+v = ((n % 5) + 1) / 6
+plot(v, title="line", style=line, linewidth=2)
+plot(v + 1, title="histogram", style=histogram, linewidth=3, histbase=1, color=red)
+plot(v + 2, title="columns", style=columns, linewidth=3, histbase=2, color=green)
+plot(v + 3, title="area", style=area, linewidth=2, histbase=3, color=orange)
+plot(v + 4, title="circles", style=circles, linewidth=4, color=purple)
+plot(v + 5, title="cross", style=cross, linewidth=4, color=teal)
+plot(v + 6, title="stepline", style=stepline, linewidth=2, color=maroon)
+plot(n % 5 == 0 ? na : v + 7, title="linebr", style=linebr, linewidth=2, color=navy)
+plot(n % 5 == 0 ? na : v + 8, title="areabr", style=areabr, linewidth=2, histbase=8, color=aqua)
+plot(v + 9, title="area t", style=area, linewidth=2, histbase=9, color=orange, transp=60)
+plot(v + 10, title="hist t", style=histogram, linewidth=6, histbase=10, color=blue, transp=60)
+hline(11.5, title="dotted", linestyle=dotted, linewidth=2)
+hline(12, title="solid", linestyle=solid, linewidth=2, color=red)
+hline(12.5, title="dashed", linestyle=dashed, linewidth=2, color=blue)
+hline(13, title="plain")

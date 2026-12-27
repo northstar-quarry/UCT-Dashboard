@@ -33,6 +33,7 @@ from api.services.fundamentals import get_fundamentals, _fmt_billions
 from api.services.earnings_table import get_earnings_table
 from api.services.financial_statements import get_statements
 from api.services import fundamentals_snapshot_store as snap_store
+from api.services import report_date
 from api.services import fmp_client
 from api.services.cache import cache
 from api.services.cache_policy import set_by_completeness
@@ -499,6 +500,10 @@ def get_fundamentals_endpoint(ticker: str = Depends(ticker_path)):
     # A snapshot persisted before the non-finite guards can still hold an inf;
     # scrub at the answer so it costs a blank field, never a 500 (json_finite).
     from api.services.json_finite import scrub
+    from api.services import crypto_facts
+    coin = crypto_facts.company(sym)               # a coin: from its own candles, no stock vendor asked
+    if coin is not None:
+        return coin
     payload = scrub(_fundamentals_payload(sym))
     # Wave-2 audit 2026-10-08: "empty" (every provider answered with nothing) for a symbol
     # that is not a ticker also carries the additive `not_found` marker
@@ -518,7 +523,7 @@ def _fundamentals_payload(sym: str):
 
     snap = snap_store.get(_SNAP_KIND, sym)
     if snap is not None:
-        payload, age, ttl = snap
+        payload, age, ttl = report_date.dated(sym, snap[0]), *snap[1:]
         if age <= ttl:
             cache.set(ck, payload, max(60, int(ttl - age)))
             return payload
@@ -541,7 +546,8 @@ def get_fundamentals_full(ticker: str = Depends(ticker_path)):
     sym = (ticker or "").upper().strip()
     if not sym:
         return {}
-    return get_fundamentals(sym)
+    from api.services import crypto_facts
+    return crypto_facts.company(sym) or get_fundamentals(sym)
 
 
 @router.get("/api/fundamentals-statements/{ticker}")

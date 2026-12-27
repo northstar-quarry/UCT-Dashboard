@@ -46,7 +46,7 @@
    "id": "U6",
    "mutant": "array.every / array.some over a non-bool array are served (TradingView does not compile them)",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "if (!(el && el.kind === 'bool')) {",
+   "from": "if (!(el && el.kind === 'bool') && (el || atObjectDoor || !listOfBool(given[0], scope))) {",
    "to": "if (false) {",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/udtBinarySearch.test.js"
   },

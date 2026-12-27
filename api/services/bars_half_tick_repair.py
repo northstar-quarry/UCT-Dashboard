@@ -27,10 +27,19 @@ UNDO: `python -m api.services.bars_half_tick_repair undo <run>` puts back every 
 row written since is `kept`, reported, left in the log). A run id with no row in `half_tick_undo` is REFUSED, loudly
 (exit 2, the runs it does hold listed): it is never a quiet {restored: 0}.
 
-HOW (bars-api, quiet hours only: never 04:00-20:00 ET, never before that night's settle is recorded, never beside a
-night pass of the SERVER: this runs in its own process, so it reads what the server's passes record on disk
-(`server_busy`): any pass's record written in the last RECENT_S (900 s) unless that record is dry / off, the night fill
-or the vendor check (when on) without the end of the settled night logged, a split run due. Re-checked each ticker.
+HOW (bars-api). It refuses, at the start and again before each ticker:
+  * 04:00-20:00 ET, and any time before that night's settle is recorded (bars.db `live_settle_done`) or while it is due;
+  * beside the server's night passes THAT IT CAN SEE. This runs in a process of its own, so it sees only what they
+    record on disk (`server_busy`, the list is `_RECORDS`): a record of the night fill, vendor check, split run,
+    intraday precision heal, regrain, junk remove, derive backfill, own wicks, 15m-from-5m, pack reconcile
+    (progress / applied / adopted / done), one-writer install, daily precision heal, the settle's cut-day progress /
+    resume files, the 1m retention, and the beats (`pass_beat`) of the half-day and spike backfills and the reseal
+    backfill / cleanup, written in the last RECENT_S (900 s). A DRY record counts for a pass that reads the vendor (its
+    dry run reads as much); only for a pass that reads none is a dry / off record not busy. Also: the night fill or
+    the vendor check (on or dry) without the end of the settled night logged, a cut past day's settle waiting to
+    resume, a split run due. A `_RECORDS` entry that no longer resolves REFUSES (the tool is out of date).
+  * What it cannot see: a pass that writes no record and no beat (none known at this writing), and a pass between two
+    records more than RECENT_S apart. Start it after the night's pack reconcile and vendor check have logged done.
     python -m api.services.bars_half_tick_repair dry   2026-12-01 2026-12-23 [TICKER ...]
     python -m api.services.bars_half_tick_repair apply 2026-12-01 2026-12-23 [TICKER ...]
     python -m api.services.bars_half_tick_repair undo  <run>
@@ -43,6 +52,7 @@ to undo. A dry's id is only the dry's: it logged nothing, and `undo` refuses it.
 """
 from __future__ import annotations
 
+import fnmatch
 import importlib
 import json
 import logging
@@ -63,13 +73,38 @@ MAX_TICKERS_DEFAULT = 200
 MAX_CALLS_DEFAULT = 2000
 TOP = 20
 RECENT_S = 900.0
-#: (what it is, module, its record's file name attribute): the server's night passes that write bars.db or read the
-#: vendor beside it. Each saves its record while it works and at its end.
-_RECORDS = (("night fill", "bars_night_fill", "_STATE_FILE"), ("vendor check", "bars_vendor_check", "_FILE"),
-            ("split run", "split_auto", "_FILE"), ("precision heal", "intraday_precision_heal", "STATE_FILE"),
-            ("regrain", "bars_regrain", "STATE_FILE"), ("junk remove", "bars_junk_remove", "STATE_FILE"),
-            ("derive backfill", "bars_derive_backfill", "STATE_FILE"), ("own wicks", "bars_own_wicks", "_FILE"),
-            ("15m from 5m", "bars_15m_from_5m", "_FILE"))
+#: (what it is, module, the attribute naming its record, reads the vendor): the server's night passes that write bars.db
+#: or read the vendor beside it, each saving a record (or a `pass_beat`) while it works and at its end. The attribute is
+#: a file name, a {mode: file name} dict, or a path function of a day (`f(ymd)`: every day's file). Every entry must
+#: resolve (`record_names`; tested): a renamed attribute refuses the run, never skips the check.
+_RECORDS = (
+    ("night fill", "bars_night_fill", "_STATE_FILE", True),
+    ("vendor check", "bars_vendor_check", "_FILE", True),
+    ("split run", "split_auto", "_FILE", True),
+    ("precision heal", "intraday_precision_heal", "STATE_FILE", True),
+    ("regrain", "bars_regrain", "STATE_FILE", False),
+    ("junk remove", "bars_junk_remove", "STATE_FILE", True),
+    ("derive backfill", "bars_derive_backfill", "STATE_FILE", False),
+    ("own wicks", "bars_own_wicks", "_FILE", False),
+    ("15m from 5m", "bars_15m_from_5m", "_FILE", False),
+    ("pack reconcile", "pack_reconcile", "_PROGRESS_FILE", True),
+    ("pack reconcile", "pack_reconcile", "_APPLIED_FILE", True),
+    ("pack reconcile", "pack_reconcile", "_ADOPTED_FILE", True),
+    ("pack reconcile", "pack_reconcile", "_DONE_FILE", True),
+    ("one-writer install", "one_writer", "_INSTALL_FILE", True),
+    ("one-writer install", "one_writer", "_ETH_INSTALL_FILE", True),
+    ("one-writer install", "one_writer", "_INSTALL_DONE_FILE", True),
+    ("one-writer install", "one_writer", "_INSTALLS_FILE", True),
+    ("daily precision heal", "daily_precision_heal", "STATE_FILE", True),
+    ("settle of a cut day", "bars_live_store", "_progress_path", True),
+    ("settle of a cut day", "bars_live_store", "_resume_path", True),
+    ("1m retention", "bars_live_store", "_RETAIN1_FILE", False),
+    ("1m retention", "bars_live_store", "_RETAIN1_DRY_FILE", False),
+    ("half-day backfill", "halfday_gap", "BEAT_FILE", True),
+    ("spike backfill", "spike_repair", "BEAT_FILE", True),
+    ("reseal backfill", "reseal_backfill", "BEAT_FILE", True),
+    ("reseal cleanup", "reseal_cleanup", "BEAT_FILE", True),
+)
 _EPS = 1e-9
 _HALF = Decimal("0.00005")
 _COUNTS = ("tickers", "series", "rows", "fields", "written", "raced", "same", "not_half_tick", "vendor_lacks", "held",
@@ -102,33 +137,87 @@ def _record_mode(path: str) -> Optional[str]:
     return str(p[1]) if isinstance(p, list) and len(p) > 1 and p[1] is not None else None
 
 
+class Unresolved(LookupError):
+    """A `_RECORDS` entry names a module or attribute that is not there (renamed): the check would be vacuous."""
+
+
+def record_names(mod: str, attr: str) -> List[str]:
+    """The file names (fnmatch patterns for a day's files) entry (`mod`, `attr`) stands for. Raises Unresolved."""
+    try:
+        v = getattr(importlib.import_module(f"api.services.{mod}"), attr)
+    except (ImportError, AttributeError) as e:
+        raise Unresolved(f"{mod}.{attr}: {type(e).__name__}") from e
+    if callable(v):                                       # a path function of a day: every day's file
+        base = os.path.basename(str(v(0)))
+        if "_0." not in base:
+            raise Unresolved(f"{mod}.{attr}(0) = {base!r}: not a per-day name")
+        names = [base.replace("_0.", "_*.", 1)]
+    elif isinstance(v, dict):
+        names = [str(x) for x in v.values()]
+    else:
+        names = [str(v)]
+    if not names or not all(n and os.path.basename(n) == n for n in names):
+        raise Unresolved(f"{mod}.{attr} = {v!r}: not file names")
+    return names
+
+
+def _files(d: str, pattern: str) -> List[str]:
+    if not any(ch in pattern for ch in "*?["):
+        return [os.path.join(d, pattern)]
+    try:
+        return [os.path.join(d, n) for n in os.listdir(d) if fnmatch.fnmatchcase(n, pattern)]
+    except OSError:
+        return []
+
+
+def _cut_day_waiting(now: datetime) -> Optional[int]:
+    """A past day whose settle was cut and that the loop will still resume (`bars_live_store.resume_cut_pass`)."""
+    from api.services import bars_live_store as bls
+    today = int(now.astimezone(_ET).strftime("%Y%m%d"))
+    done = int(bls._settle.get("done_ymd") or 0)
+    for ymd in bls._pending_progress_days():
+        if ymd >= today or ymd == done:
+            continue
+        st = bls._resume_load(ymd)
+        if not st.get("dead") and int(st.get("attempts") or 0) < bls.RESUME_MAX_ATTEMPTS:
+            return ymd
+    return None
+
+
 def server_busy(now: datetime, wall: Callable[[], float] = time.time) -> Optional[str]:
     """Why the SERVER's night passes may be at work now, read from what they record on disk (this tool runs in a process
     of its own: their in-memory `running` flags are never this process's), or None."""
-    from api.services import bars_live_store as bls, bars_night_fill as nf, bars_vendor_check as vc, split_auto
+    from api.services import bars_night_fill as nf, bars_vendor_check as vc, split_auto
+    from api.services import bars_live_store as bls
     d = os.environ.get("DATA_DIR", "/data")
-    for label, mod, attr in _RECORDS:
+    for label, mod, attr, vendor in _RECORDS:
         try:
-            name = getattr(importlib.import_module(f"api.services.{mod}"), attr)
-        except (ImportError, AttributeError):
-            continue
-        p = os.path.join(d, name)
-        try:
-            age = wall() - os.path.getmtime(p)
-        except OSError:
-            continue
-        if age < RECENT_S and _record_mode(p) not in ("dry", "off"):
-            return f"the {label} wrote its record {int(max(0, age))} s ago: it may be at work"
+            names = record_names(mod, attr)
+        except Unresolved as e:
+            return f"the record of the {label} does not resolve ({e}): this tool is out of date"
+        for pattern in names:
+            for p in _files(d, pattern):
+                try:
+                    age = wall() - os.path.getmtime(p)
+                except OSError:
+                    continue
+                if age < RECENT_S and (_record_mode(p) != "off" if vendor else _record_mode(p) not in ("dry", "off")):
+                    return f"the {label} wrote its record {int(max(0, age))} s ago: it may be at work"
     night = int(bls._settle.get("done_ymd") or 0)
-    if night and nf.mode() == "on":
-        st = nf._load(night, "on")
+    how = nf.mode()
+    if night and how in ("on", "dry"):
+        st = nf._load(night, how)
         if not st["done"] and st["attempts"] < nf.MAX_ATTEMPTS:
             return f"the night fill has not logged its end of {night}"
-    if night and vc.mode() == "on":
+    how = vc.mode()
+    if night and how in ("on", "dry"):
         st = vc._load()
-        if [st.get("night"), st.get("mode")] != [night, "on"] or (
+        if [st.get("night"), st.get("mode")] != [night, how] or (
                 not st.get("done") and int(st.get("attempts") or 0) < vc.MAX_ATTEMPTS):
             return f"the vendor check has not logged its end of {night}"
+    cut = _cut_day_waiting(now)
+    if cut:
+        return f"the settle of the cut day {cut} is waiting to resume"
     if split_auto.pending(now):
         return "a split run is due"
     return None
@@ -277,6 +366,9 @@ def repair_ticker(sym: str, lo: int, hi: int, run_id: int, how: str, read: Calla
             got["series"] = got.get("series", 0) + 1
             changes += [(tf, t, old, new) for t, old, new in plan]
     except Exception as e:  # noqa: BLE001 - re-raised: the ticker failed, what it wrote before stays counted
+        part = getattr(e, "series_written", 0)            # committed by the series that raised (`apply_series`)
+        if isinstance(part, int) and part > 0:
+            got["written"] = got.get("written", 0) + part
         if got.get("written"):
             raise _Partial(got, changes, e) from e
         raise

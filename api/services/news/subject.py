@@ -248,6 +248,37 @@ def classify_subject(
     return UNKNOWN if tagged else UNKNOWN
 
 
+#: Names a coin goes by in a headline beside FMP's own ("Ether" for Ethereum).
+_COIN_NAMES = {"XRPUSD": ("Ripple",), "ETHUSD": ("Ether",), "BNBUSD": ("BNB Chain", "Binance Coin"), "TONUSD": ("Toncoin",),
+               "POLUSD": ("Polygon",), "SHIBUSD": ("Shiba",), "WLDUSD": ("World Network",)}
+
+
+def coin_name(pair: str) -> str:
+    """The pair's name in FMP's list, from the copy on disk: no vendor call. '' when it is not known."""
+    try:
+        from api import crypto_bars
+        return crypto_bars.listed_name(pair)
+    except Exception:  # noqa: BLE001 -- the ticker alone still matches
+        return ""
+
+
+def classify_coin(pair: str, title: str, body: str = "", *, name: str | None = None) -> str:
+    """`classify_subject` for a story FMP tagged with one coin. The coin is named by its ticker in capitals ("LINK", never
+    "link") or by its name as a proper noun ("Near", never "near"): most of them are ordinary words in small letters.
+    A tag alone is not enough: FMP put a Lido "Reimbursement Request" on REQ and Robinhood's news on a coin called HOOD."""
+    pair = (pair or "").upper().strip()
+    base = pair[:-3]
+    names = [n for n in ((coin_name(pair) if name is None else name), *_COIN_NAMES.get(pair, ())) if len(n) >= 3]
+    words = [re.escape(n) for n in names]
+    if len(base) >= 3:
+        words.append(re.escape(base))
+    words += [r"\$" + re.escape(base), r"\(" + re.escape(base) + r"\)"]
+    named = re.compile(r"(?<![A-Za-z0-9$])(?:" + "|".join(words) + r")(?![A-Za-z0-9])")
+    if named.search(title or ""):
+        return SUBJECT
+    return RELATED if named.search(body or "") else UNKNOWN
+
+
 def relevance_for(subject_class: str, *, source_class: str = "",
                   tag_count: int = 1) -> str:
     """Map a subject class to the feed's relevance level.

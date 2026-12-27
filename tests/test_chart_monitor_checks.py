@@ -107,6 +107,24 @@ def test_frontier_half_day_after_close_is_post_market_bucket():
     assert C.phase_at(at(HALF, 13, 20)) == "post"
 
 
+def test_after_hours_end_at_1700_on_an_early_close_day():
+    """2026-12-24 17:13 ET: every 1-minute chart ended, complete, at 16:59, and 13 of 20 paged as late."""
+    monday = date(2026, 11, 30)
+    last = at(HALF, 16, 59)
+    for now in (at(HALF, 17, 13), at(HALF, 19, 30), at(HALF, 21, 0), at(date(2026, 11, 28), 12, 0), at(monday, 3, 0)):
+        assert C.et_str(C.frontier(now, "1").expected_start) == "2026-11-27 16:59", C.et_str(now)
+        assert C.check_tail(now, "1", last).status == C.PASS, C.et_str(now)
+    assert C.check_tail(at(monday, 4, 3), "1", last).status != C.FAIL       # Monday's first minutes: one bucket on
+    assert C.check_tail(at(HALF, 17, 13), "1", at(HALF, 17, 2)).status == C.PASS       # a late print is no "future bar"
+
+
+def test_an_early_close_day_still_owes_its_after_hours_until_1700():
+    assert C.check_tail(at(HALF, 17, 13), "1", at(HALF, 16, 20)).status == C.FAIL
+    assert C.check_tail(at(HALF, 15, 0), "1", at(HALF, 14, 20)).status == C.FAIL
+    assert C.check_tail(at(date(2026, 11, 30), 4, 30), "1", at(HALF, 16, 59)).status == C.FAIL
+    assert C.et_str(C.frontier(at(WED, 21, 0), "1").expected_start) == "2026-11-11 19:59"        # a full day is unchanged
+
+
 def test_frontier_60m_rth_mid_morning_counts_the_0930_bucket():
     fr = C.frontier(at(WED, 10, 45), "60", "rth")
     assert C.et_str(fr.expected_start).endswith("10:30")

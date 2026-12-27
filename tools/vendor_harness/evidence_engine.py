@@ -1666,9 +1666,9 @@ def settings_property_table(path: pathlib.Path = STRATEGY_CAPTURE_MJS) -> dict:
 
 
 def _pine_version(source: str):
-    """The `//@version=N` of a source (strategy_capture.mjs::pineVersionOf's rule), or None."""
+    """The `//@version=N` of a source (strategy_capture.mjs::pineVersionOf's rule); no version line is version 1 (`hist-check-863`)."""
     m = re.search(r"^[ \t]*//[ \t]*@version[ \t]*=[ \t]*(\d+)", str(source or ""), re.M)
-    return int(m.group(1)) if m else None
+    return int(m.group(1)) if m else 1
 
 
 def _strategy_call_args(source: str):

@@ -10,6 +10,8 @@
 // actions for the exact real estate the owner is complaining is overcrowded, and would be
 // unreachable in the one state where reporting matters most (a gesture that went wrong and left the
 // fan open). It sits outside, reachable in one tap from every state — hub visible, hub hidden.
+//
+// ⭐ A TAB ON THE EDGE THE HUB IS NOT ON (2026-12-24). As a box over the bottom-left corner it covered the page.
 
 import { useCallback, useRef, useState } from 'react'
 
@@ -23,11 +25,12 @@ const HUB_ROOT_SELECTOR = '[data-testid="hub-root"]'
  * @param {object} props
  * @param {string|null} [props.mode] The hub mode under the thumb, if any.
  * @param {object} [props.flags] Which variants produced this report (W4 / W5).
+ * @param {boolean} [props.mirrored] Left-handed: the hub is on the left, so this tab is on the right.
  * @param {function} [props.onFiled] Called with a message once the report lands — the host owns
  *   the toast, because a message rendered inside a control its own action unmounts is a message
  *   that renders for zero frames. That defect has shipped in this feature twice.
  */
-export default function HubReportButton({ mode = null, flags = {}, onFiled = null }) {
+export default function HubReportButton({ mode = null, flags = {}, mirrored = false, onFiled = null }) {
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -81,8 +84,9 @@ export default function HubReportButton({ mode = null, flags = {}, onFiled = nul
         data-testid="hub-report-button"
         onClick={capture}
         aria-label="Report a problem with the joystick"
+        style={mirrored ? { left: 'auto', right: 0, justifyContent: 'flex-end' } : undefined}
       >
-        Report
+        <span className={styles.reportGrip} style={mirrored ? { transform: 'none' } : undefined}>Report</span>
       </button>
 
       {open ? (

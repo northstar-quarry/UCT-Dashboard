@@ -27,26 +27,20 @@
    "kind": "output",
    "cannot": "Up and down arrows in their own colours (plotarrow)",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\nplotarrow(close - open, \"Move\", colorup=color.green, colordown=color.red)\n",
-   "runs": false,
+   "runs": true,
    "lane": "host",
-   "state": "runs-elsewhere",
-   "headline": "Runs in alerts; the chart cannot draw it yet: How it is drawn",
-   "guard": "pine:plotarrow-not-drawn",
-   "family": "presentation",
-   "why": "this script is not drawn: TradingView draws a `plotarrow` as up and down arrows at its positive and negative values, which this chart does not draw yet, so it is not drawn as a line of its value"
+   "state": "runs",
+   "headline": "Runs on the chart and in alerts; screens and scans need a threshold"
   },
   {
    "id": "plotcandle",
    "kind": "output",
    "cannot": "Candles drawn from computed values (Heikin Ashi, plotcandle)",
    "source": "//@version=5\nindicator(\"probe\")\nhaClose = (open + high + low + close) / 4\nvar float haOpen = na\nhaOpen := na(haOpen[1]) ? (open + close) / 2 : (haOpen[1] + haClose[1]) / 2\nplotcandle(haOpen, math.max(high, haOpen, haClose), math.min(low, haOpen, haClose), haClose, \"Heikin Ashi\", color=haClose > haOpen ? color.green : color.red)\n",
-   "runs": false,
-   "lane": "host",
-   "state": "runs-elsewhere",
-   "headline": "Runs in alerts; the chart cannot draw it yet: How it is drawn",
-   "guard": "pine:candle-not-drawn",
-   "family": "presentation",
-   "why": "this script is not drawn: `Heikin Ashi` is not drawn: it does not write `wickcolor =`, and TradingView's default for it is not captured. Nothing is drawn for it rather than a guess."
+   "runs": true,
+   "lane": "runtime",
+   "state": "runs-with-notes",
+   "headline": "Runs on the chart and in alerts, with 1 note"
   },
   {
    "id": "plotbar",
@@ -196,13 +190,10 @@
    "kind": "data",
    "cannot": "A value read from a lower timeframe than the chart's",
    "source": "//@version=5\nindicator(\"probe\", overlay=true)\nv = request.security(syminfo.tickerid, \"5\", close)\nplot(v, \"5 minute close\")\n",
-   "runs": false,
+   "runs": true,
    "lane": "host",
-   "state": "not-yet",
-   "headline": "Not yet: Data from another symbol or timeframe",
-   "guard": "pine:request",
-   "family": "request",
-   "why": "this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `request.security`: this engine resamples weekly and monthly (and `2D`, `3D`, `4D`, `5D`, `10D`, `15D`, `2W`, `3W`,"
+   "state": "runs",
+   "headline": "Runs on the chart; not in alerts, screens or scans"
   },
   {
    "id": "linefill",

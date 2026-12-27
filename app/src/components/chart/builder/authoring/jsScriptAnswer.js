@@ -19,6 +19,9 @@ import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
 import { homePartOf, panePartsOf, partDefinition } from '../../engine/paneParts.js'
 
 export const MAX_JS_ROUNDS = 2
+/** The line under a build that runs: a first build, and an edit of one (which may already be on the chart). */
+export const RUNS_NEW = 'Runs on this chart. UCT computed every bar of it here; nothing was added yet.'
+export const RUNS_EDITED = 'Runs on this chart. UCT computed every bar of it here.'
 // ⭐⭐ (2026-12-16, capability K025 / K028 / K032, dev J021: "the markers are tiny and easy to miss") A SIGNAL IS DRAWN TO BE SEEN.
 // At the chart's own size 1 an arrow is about 8 px at the default zoom, next to candles and four averages. A marker that
 // names no size and carries no text is drawn at 1.5; a size the script names (`size: 'small'`, 0.25 to 4) is drawn as named,
@@ -229,6 +232,7 @@ export async function settleJs(res, resend, { chart, cancelled = () => false, wo
   const definition = { ...built, meta: { ...built.meta, ...cornerMetaOf(script.source, { words, prior }) } }
   rememberCorner(script.source, definition.meta)
   return { definition, entry: { role: 'uct', kind: 'script-js', said,
-    lines: ['Runs on this chart. UCT computed every bar of it here; nothing was added yet.', ...cornerLine(definition.meta, said)],
+    // (2026-12-25) after an edit there is something on the chart already: "nothing was added yet" is said of a first build only
+    lines: [prior ? RUNS_EDITED : RUNS_NEW, ...cornerLine(definition.meta, said)],
     jsScript: { source: script.source, name: script.name || '', runs: true, definition, ...(script.replacesBench ? { replacesBench: true } : {}), ...(script.companion ? { companion: true } : {}) } } }
 }

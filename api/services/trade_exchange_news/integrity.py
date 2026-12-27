@@ -89,7 +89,18 @@ def id_ms(event_id: str) -> int | None:
 # ── 1. ledger accounting ─────────────────────────────────────────────────────
 
 def ledger_checks(store) -> dict[str, int]:
+    """Every count, of ONE moment. ⚰️ Each was its own read, and headlines arrive all day: 2026-12-24 17:12Z paged
+    "headline count 30503 != headline deliveries 30504" for the one headline that landed between the two. A read
+    transaction holds one snapshot (WAL), and never makes the writer wait."""
     c = store._conn()
+    c.execute("BEGIN")
+    try:
+        return _ledger_counts(c)
+    finally:
+        c.execute("ROLLBACK")
+
+
+def _ledger_counts(c) -> dict[str, int]:
     one = lambda q: int(c.execute(q).fetchone()[0] or 0)  # noqa: E731
     return {
         "headlines": one("SELECT COUNT(*) FROM headlines"),

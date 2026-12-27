@@ -1,0 +1,33 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-23, rig set m capability-M001) the run at the chart's depth is judged on each run's own time, not on the check's setup.",
+ "mutants": [
+  {
+   "id": "DC-1",
+   "mutant": "the deep run is gated by the first run's time counted from the check's start, as before",
+   "file": "api/services/door_self_verify.py",
+   "from": "(longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))",
+   "to": "(longer_affordable)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_depth_run_clock.py",
+   "expectRed": "THE_CASE_a_slow_setup"
+  },
+  {
+   "id": "DC-2",
+   "mutant": "any run, however slow, opens the deep run",
+   "file": "api/services/door_chart_depth.py",
+   "from": "and 0 <= s < pace * n for n, s",
+   "to": "and 0 <= s for n, s",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_depth_run_clock.py",
+   "expectRed": "CONTROL_a_build_slow_on_its_own_runs"
+  },
+  {
+   "id": "DC-3",
+   "mutant": "a check handed its bars is judged as one that read the store",
+   "file": "api/services/door_chart_depth.py",
+   "from": "        if not _on(CLOCK_ENV) or not own_bars:",
+   "to": "        if not _on(CLOCK_ENV):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_depth_run_clock.py",
+   "expectRed": "affordable_reads_each_runs_own_time"
+  }
+ ]
+}

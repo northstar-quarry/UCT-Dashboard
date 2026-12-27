@@ -81,6 +81,13 @@ def recording(now: Optional[float] = None) -> bool:
     return ok is not None and t - float(ok) <= CURRENT_S
 
 
+def holds(pair: str) -> bool:
+    """Is `pair` priced by this record right now (its last read landed within `CURRENT_S`)? Never raises."""
+    with _lock:
+        seen = _seen.get(pair)
+    return seen is not None and _now() - seen <= CURRENT_S
+
+
 def covered(pair: str, since: float, max_hole_s: float = 45.0, now: Optional[float] = None) -> bool:
     """Has `pair` been recorded without a hole longer than `max_hole_s` from `since` to now? Never raises."""
     try:
@@ -253,6 +260,11 @@ def _remembered() -> List[str]:
             return [str(p) for p in json.load(fh) if isinstance(p, str)]
     except (OSError, ValueError, TypeError):
         return []
+
+
+def remembered_pairs() -> List[str]:
+    """The ~200 recorded coins, from the file: any process may ask (the news lane does, in the jobs process)."""
+    return _remembered()
 
 
 def pairs_to_record(held: List[str]) -> Tuple[List[str], bool]:

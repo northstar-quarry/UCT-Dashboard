@@ -52,6 +52,9 @@ DECLARED = {
     # (2026-12-12, fix lane G) the door's self-check: a JavaScript indicator's own `bar.tf('D')` read (a bare bar field on the daily
     # bars, `script_server_lane.read_tree`), never a Pine document
     "api/services/door_self_verify.py": ("native", 1),
+    # (2026-12-25, #6479) a Screener rule in a member's own words, read closely on one stock for "Why it's here": trees made of
+    # its own small language (`own_rules.VALUES`), never a Pine document
+    "api/services/screener/own_rules.py": ("native", 1),
 }
 LANE_NAMES = {"ast_interpret", "_lane", "_ai", "A"}
 

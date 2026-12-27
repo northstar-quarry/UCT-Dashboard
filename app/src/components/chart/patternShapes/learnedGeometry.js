@@ -2,6 +2,7 @@
 // geometry. ONE authority shared by LearnedDrawn (which draws it) and PatternOverlay's label-collision
 // pass (which only decides whether a learned label's TEXT is drawn). Pure; no React.
 
+import { patternPrice } from './patternPrice'
 import { nudgeLabelOffsets } from './learnedLabelNudge'
 
 export const LEARNED_COLOR = '#a78bfa'
@@ -9,7 +10,7 @@ export const LEARNED_TAG = 'learned'
 const EXTEND_PX = 48
 
 export function levelLabel(h) {
-  const price = Number(h.price).toFixed(2)
+  const price = patternPrice(h.price)
   const what = h.label && h.label !== LEARNED_TAG ? ` · ${h.label}` : ''
   return `${LEARNED_TAG}${what} ${price}`
 }

@@ -122,7 +122,8 @@ export const FUNCTIONS = [
       why: 'the full research page is the same tabs already embedded here, plus the ones this build does not panel-ize yet; RES is the escape hatch to all of it at once', leavesTerminal: true } },
   { code: 'ASK', label: 'Ask the UCT Agent', group: 'Security',
     ticker: { panel: 'AskAi', section: 'ai' },
-    market: { door: '/ai-search', leavesTerminal: true, why: 'the AI search page owns a streaming conversation and its own history rail' } },
+    // 2026-12-25: answered here, by the same assistant as the AI Search page (the panel's Full page link opens it).
+    market: { panel: 'Ask', full: '/ai-search' } },
   // ── wave 7 lane D: stock-lens codes (terminal-native panels over routes that already exist) ──
   // PEER: the stock beside its peers, over /api/groups/peers (paid) + live prices + MON's returns read.
   { code: 'PEER', label: 'Peers and relative value', group: 'Security',
@@ -1151,7 +1152,7 @@ const FUNCTION_WORDS = {
     'breadth analogues'],
     note: 'Past sessions with similar breadth and what the S&P 500 did after each. A record, not a forecast.' },
   MKTS: { example: 'MKTS', keywords: ['markets', 'cross asset', 'indexes', 'vix', 'bitcoin', 'markets board'],
-    note: 'Index funds, VIX, Treasury yields and Bitcoin, each with its own source and time. No futures or commodity prices.' },
+    note: 'Index funds, VIX, Treasury yields and Bitcoin, each with its own source and time. Customize hides a group or adds rows of your own (GLD, NVDA, ETHUSD).' },
   IPO: { example: 'IPO', keywords: ['ipo', 'ipos', 'ipo calendar', 'new issues', 'upcoming ipos', 'priced ipos', 'lockup', 'lockups',
     'ipo lockup', 'ipo lockups'],
     note: 'Deals from last week to next week, day by day. IPO LOCKUP: lockups ending in the next 30 days, each an estimate (180 days after listing). Stocks listed in the last year are on LEAD IPO.' },

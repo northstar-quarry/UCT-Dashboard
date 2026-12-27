@@ -9,8 +9,8 @@ import useActs from './useActs'
 
 /** `share`: useSharedBoard's answer. `onCreate(words)`: Create with those words in it, or null where it is off. `onTake(change)`:
  *  told before the boards take a change. `onScreen`: told when a screen was opened through it, for a page that has the list out
- *  of sight; keeps its identity. */
-export default function AgentBridge({ share, workspace, api, tier = null, onCreate = null, onTake = null, onScreen = null }) {
+ *  of sight; keeps its identity. `options`: this page has the widgets about options. */
+export default function AgentBridge({ share, workspace, api, tier = null, options = false, onCreate = null, onTake = null, onScreen = null }) {
   const { bus } = share
   const v = useBus(bus, b => b.get(b.main()))
   const choose = v?.acts.chooseScreen
@@ -23,7 +23,7 @@ export default function AgentBridge({ share, workspace, api, tier = null, onCrea
   const { saved, starters } = useSavedScreens({ enabled: open })
   const extraColors = useExtraGroupsEnabled()
   const { live } = useActs({ live: () => ({
-    now: api.now(), tier, extraColors, writable: !workspace.waiting && workspace.save !== 'unread', canCreate: !!onCreate,
+    now: api.now(), tier, options, extraColors, writable: !workspace.waiting && workspace.save !== 'unread', canCreate: !!onCreate,
     screens: [...saved.map(s => ({ ...s, kind: 'saved' })), ...starters.filter(s => !s.hidden).map(s => ({ ...s, kind: 'starter' }))],
     color: v?.color, inUse: bus.main(), showing: w => bus.get(w.id)?.screenName || w.opts?.of?.name || null,
     take: change => { share.beforeTake(change); onTake?.(change); return api.takeBoards(change) },

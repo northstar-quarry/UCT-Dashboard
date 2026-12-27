@@ -57,23 +57,23 @@ describe('RegimeSection', () => {
 
   it('shows the unknown-bucket footnote when unknownCount > 0', () => {
     renderSection()
-    expect(screen.getByText(/without an Exposure Backdrop tag/i)).toBeInTheDocument()
-    expect(screen.getByText(/7 trades without an Exposure Backdrop tag/i)).toBeInTheDocument()
+    expect(screen.getByText(/without an exposure backdrop tag/i)).toBeInTheDocument()
+    expect(screen.getByText(/7 trades without an exposure backdrop tag/i)).toBeInTheDocument()
   })
 
   it('hides the unknown footnote when unknownCount is 0', () => {
     renderSection({ regime: { byRegime: analytics.regime.byRegime, unknownCount: 0 } })
-    expect(screen.queryByText(/without an Exposure Backdrop tag/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/without an exposure backdrop tag/i)).not.toBeInTheDocument()
   })
 
   it('empty byRegime → an honest empty message, not a bare blank', () => {
     renderSection({ regime: { byRegime: [], unknownCount: 0 } })
-    expect(screen.getByText(/Not enough Exposure-Backdrop-tagged trades yet/i)).toBeInTheDocument()
+    expect(screen.getByText(/Not enough trades with an exposure backdrop yet/i)).toBeInTheDocument()
     // No regime rows rendered.
     expect(screen.queryByText('Win rate')).not.toBeInTheDocument()
   })
 
-  it('exposes a "What is Exposure Backdrop?" control that reveals the explanation', () => {
+  it('exposes a "What is exposure backdrop?" control that reveals the explanation', () => {
     renderSection()
     const btn = screen.getByRole('button', { name: /what is exposure backdrop/i })
     expect(btn).toBeInTheDocument()
@@ -85,7 +85,7 @@ describe('RegimeSection', () => {
 
   it('is resilient to a missing regime slice (renders the empty state)', () => {
     renderSection({})
-    expect(screen.getByText(/Not enough Exposure-Backdrop-tagged trades yet/i)).toBeInTheDocument()
+    expect(screen.getByText(/Not enough trades with an exposure backdrop yet/i)).toBeInTheDocument()
   })
 
   it('renders no emoji (all iconography via UIcon)', () => {

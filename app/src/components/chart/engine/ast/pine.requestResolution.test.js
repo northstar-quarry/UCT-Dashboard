@@ -49,13 +49,20 @@ describe('REQ (a) — the symbol, known before bar 0', () => {
       "plot(request.security(ticker.modify('SPY', adjustment = adjustment.dividends), timeframe.period, close))")))).toBe('pine:request')
   })
 
-  it('⛔ a v3 / v4 `input(…, type = …)` is its own declaration, never read as a symbol here', () => {
-    // measured: reading `type = input.symbol` sent pmax-explorer's twenty symbol inputs into twenty
-    // per-symbol requests and moved its PMax plot MATCH -> DIVERGE on the production lane
-    expect(refusedAt(translatePine(src("s = input('SPY', type = input.symbol)\nplot(security(s, timeframe.period, close))", 4))))
-      .toBe('pine:request')
-    expect(refusedAt(translatePine(src("s = input('SPY', type = input.resolution)\nplot(security(s, timeframe.period, close))", 4))))
-      .toBe('pine:request')
+  it('(engine 152) a v3 / v4 `input(…, type = input.symbol)` hands over its default, as `input.symbol` does', () => {
+    // ⚰️ withdrawn on 2026-11-16 because pmax-explorer's own average then graded DIVERGE on SPY: the bench had dropped SPY's earlier
+    // history (`ourSide.js::drawsFromOtherSymbol`), the engine had not changed a bar
+    const want = treeOf(translatePine(src("plot(security('SPY', timeframe.period, close))", 4)))
+    expect(want).toBeTruthy()
+    for (const [kind, v] of [['input.symbol', 4], ['input.string', 4], ['symbol', 3], ['string', 3]]) {
+      const tf = v === 4 ? 'timeframe.period' : 'period'
+      expect(treeOf(translatePine(src(`s = input('SPY', type = ${kind})\nplot(security(s, ${tf}, close))`, v))), kind).toEqual(want)
+    }
+  })
+  it('⛔ any other `type` is its own declaration, and so is a word the version does not have', () => {
+    for (const [kind, v] of [['input.resolution', 4], ['input.source', 4], ['symbol', 4], ['input.symbol', 5], ['resolution', 3]]) {
+      expect(refusedAt(translatePine(src(`s = input('SPY', type = ${kind})\nplot(${v === 5 ? 'request.' : ''}security(s, ${v === 3 ? 'period' : 'timeframe.period'}, close))`, v))), `${kind} v${v}`).toBeTruthy()
+    }
   })
 })
 

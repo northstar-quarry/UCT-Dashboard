@@ -25,6 +25,7 @@ THE PROOF. ⛔ A split is NEVER inferred from a price step: no listed split, not
     at. Before the first trade since the split there is no jump to judge: it is applied, and the evening judges it. What
     was written by then stands (after a wild first day it may be right) and the alert says so, unless the price jumped by
     the split's WHOLE factor (`NOT_MADE`): then the split was not made that day, and what was written for it is put back.
+    CALLED OFF after it was applied, and out of the vendor's list: put back too (`take_back_called_off`).
     (IRE's 1-for-30, listed for 2026-12-22 and made on 12-23: the rows rescaled for the 22nd stood, the 22nd itself was
     on the old scale, and on the 23rd /api/bars multiplied them all by 30 once more. 17.77 was drawn as 533.)
   * ALL OF A TICKER OR NOTHING: one timeframe refused and nothing of it is written, or its chart would change scale from
@@ -96,6 +97,8 @@ UNRESOLVED_SHARE = 0.01
 STEP_TOL = 0.1
 #: how far, in days, the proven rows on the two sides of a guessed one may be and still prove it (`_bracketed`)
 BRACKET_DAYS = 7
+#: a ticker still wrong for the same reason is named again after this many days, not every night
+TELL_AGAIN_DAYS = 7
 #: how far back the last day before a split is looked for: a company is often HALTED for the two weeks before its reverse
 #: split. At 12 days AZTR (13 days), DDC (14) and ITP (13) were refused every night, "the vendor has no bar before its
 #: split", and their dailies stayed 8 to 40x too low in the store (2026-12-23). Also:
@@ -376,7 +379,12 @@ def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = Fals
         d = sorted((abs(math.log(c / f / ref)), f) for f in {float(f"{f:.10g}") for f in shr.candidates(s, events)})
         apart = d[1][0] - d[0][0]                          # (always two: these days are before a split)
         wide = d[0][0] <= WILD <= apart
-        if wide or (not wide_only and d[0][0] <= NEAR and apart >= CLEAR):
+        if odd and d[0][1] != last and not _stepped([r[2] for r in rows[i:i + odd + 1]] + [
+                rows[i + odd + 1][2] if i + odd + 1 < len(rows) else after[1]], d[0][1] / last):
+            wide = False                                   # days apart, and no day of them moved by it: one more odd one
+        elif not wide_only and d[0][0] <= NEAR and apart >= CLEAR:
+            wide = True
+        if wide:
             out[i] = last = d[0][1]
             ref, odd = c / last, 0
             continue
@@ -388,6 +396,17 @@ def older(rows: Sequence, after: tuple, events: Sequence, wide_only: bool = Fals
             break
         out[i] = last                                      # a stray one: the day after's
     return out
+
+
+def _stepped(closes: Sequence, change: float) -> bool:
+    """Whether one day of the consecutive `closes` moves by about `change`: nearer to it, in log, than to no move.
+
+    ⛔ WHY (2026-12-24). `older` measures a day against the last one it placed, and passes over up to ODD_RUN days that fit
+    nothing. BRTX fell 184, 56, 40, 24 over 2020-08-07..04: real days, the first two "odd", and 24 against 184 (days
+    apart) fitted its 1-for-20 of 2026. 148 days of a right daily were multiplied by 20 on both servers."""
+    want = math.log(change)
+    moves = [math.log(a / b) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+    return any(abs(m - want) < abs(m) for m in moves)
 
 
 def _far_apart(rows: Sequence, events: Sequence) -> bool:
@@ -1005,6 +1024,59 @@ def _put_back(rows: Sequence) -> dict:
     return out
 
 
+def _written_for(sym: str) -> Optional[tuple]:
+    """(date, ratio) of the split the newest D, W or M write of `sym` that still stands was made for, or None."""
+    from api.services import bars_sqlite
+    r = bars_sqlite._conn().execute(
+        "SELECT l.boundaries FROM split_repair_log l JOIN split_auto_log a ON a.ticker=l.ticker AND a.tf=l.tf AND "
+        "a.at_ms=l.at_ms WHERE a.ticker=? AND a.undone IS NULL AND l.reverted_at_ms IS NULL ORDER BY l.at_ms DESC LIMIT 1",
+        (sym,)).fetchone()
+    b = json.loads(r[0]) if r and r[0] else []
+    return (str(b[-1][0]), float(b[-1][1])) if b else None
+
+
+def _off_the_list(named: dict, today: date) -> list:
+    """The tickers rescaled in the last RECHECK_AGAIN days for a split that is not the one `named` gives them, and is young
+    enough to be listed still. Reads the store only."""
+    from api.services import bars_sqlite
+    ms = int((time.time() - RECHECK_AGAIN * 86400.0) * 1000)
+    try:
+        syms = [r[0] for r in bars_sqlite._conn().execute(
+            "SELECT DISTINCT ticker FROM split_auto_log WHERE undone IS NULL AND at_ms>=?", (ms,)).fetchall()]
+    except Exception:  # noqa: BLE001 - no table yet: it never wrote
+        return []
+    mine, first = {_norm(s): d for s, d in named.items()}, (today - timedelta(days=WINDOW_DAYS)).isoformat()
+    skip, names = left_alone(), only()
+    out = []
+    for s in syms:
+        if _norm(s) in skip or (names and _norm(s) not in names):
+            continue
+        w = _written_for(s)
+        if w and w[0] > first and mine.get(_norm(s)) != w[0]:
+            out.append((s, *w))
+    return sorted(out)
+
+
+def take_back_called_off(sym: str, ex: str, ratio: float, today: date) -> Optional[dict]:
+    """Put back what was written for the split of `ex` when the vendor no longer lists it, or None: it does, or the stored
+    daily is not off by exactly that split.
+
+    ⛔ WHY (2026-12-24). JZ's 1-for-15 was listed for 12-24, applied at 00:05 that morning, and called off: the vendor took
+    it out of its list. `never_made` asks only of a split that IS listed, and a ticker off the list was forgotten, so
+    15 times the price stood on every timeframe before that day and nothing would ever have looked again.
+    THE PROOF: no listed split of that date, and the stored closes before it are the vendor's over the ratio."""
+    if any(d == ex for d, _r in _events(sym, today)):
+        return None
+    day = date.fromisoformat(ex)
+    theirs = _daily(sym, (day - timedelta(days=GAP_DAYS)).isoformat(), (day - timedelta(days=1)).isoformat())
+    ours = {int(b["t"]): float(b["c"]) for b in _rows_of(sym, "D")}
+    both = [k for k in theirs if ours.get(k) and theirs[k]]
+    off = sum(1 for k in both if abs(ours[k] * ratio / theirs[k] - 1.0) <= TOL)
+    if not both or off < PROVEN_OF_HELD * len(both):
+        return None
+    return _put_back(_log_rows(sym, ex))
+
+
 # ---- the night ---------------------------------------------------------------------------------------------------
 
 def _path() -> str:
@@ -1132,7 +1204,21 @@ def run(now: Optional[datetime] = None, *, splits=None, one=None, clock=None) ->
 
     def stop() -> bool:
         return not _quiet(clock())
-    for vsym in _wanted(st, named, today, how):
+    for sym, ex, ratio in _off_the_list(named, today) if named and how == "on" else ():
+        if stop():
+            ended = "out of time"
+            break
+        try:
+            got = take_back_called_off(sym, ex, ratio, today)
+        except Exception as e:  # noqa: BLE001 - nothing is concluded: asked again
+            open_ = True
+            _log.warning("[split-auto] %s: is the split of %s still listed? not answered: %s", sym, ex, type(e).__name__)
+            continue
+        if got:
+            _log.warning("[split-auto] %s: the split of %s (x%g) is no longer listed: %d rows rescaled for it were put "
+                         "back, %d written since are as they were%s", sym, ex, ratio, got["restored"], got["kept"],
+                         f", NOT PUT BACK: {got['failed']}" if got["failed"] else "")
+    for vsym in _wanted(st, named, today, how) if ended == "done" else ():
         if stop():
             ended = "out of time"
             break
@@ -1192,18 +1278,30 @@ def summary(st: Optional[dict] = None) -> dict:
 
 def _alert(st: dict, now: datetime, ended: str) -> None:
     """One alert a night, when the pass is done or in its last hour: the tickers still wrong (in the morning a vendor
-    still waited for is not), those found wrong late, or an unreadable list. Dry mode's is a warning, which pages nobody."""
+    still waited for is not), those found wrong late, or an unreadable list. Dry mode's is a warning, which pages nobody.
+
+    A ticker still wrong for the SAME reason is no news for TELL_AGAIN_DAYS (`known`): a split stays in the window for
+    WINDOW_DAYS, and the same red names every night for four months hid the new one among them. Any news names them all."""
     hour = now.astimezone(_ET).hour
     s = summary(st)
     wrong = sorted(s["unrepaired"] + (s["waiting"] if hour >= 20 else []))
     unread = ["(the split list)"] if ended == "no split list" else []
-    news = sorted({*wrong, *s["late"], *unread} - set(st["told"]))
+
+    def why(x):
+        t = st["tickers"][x]
+        return [t.get("ex"), t["state"], sorted(t.get("refused") or {})]
+    known = st["known"] = {x: k for x, k in (st.get("known") or {}).items()
+                           if x in st["tickers"] and k["why"] == why(x)}
+    fresh = [x for x in wrong if x not in known or now.timestamp() - known[x]["at"] >= TELL_AGAIN_DAYS * 86400 - 3600]
+    news = sorted({*fresh, *s["late"], *unread} - set(st["told"]))
     if not news or not (st["done"] or hour in (23, 3)):
         return
 
     def names(xs):
         return f"{len(xs)} ({', '.join(xs[:12])}{', ...' if len(xs) > 12 else ''})"
     parts = [f"still on the old scale: {names(wrong)}"] if wrong else []
+    if fresh and len(fresh) < len(wrong):
+        parts.append(f"new or due again: {names(fresh)}")
     if wrong and s["unproven"]:
         parts.append(f"no jump on the chart but not provable: {len(s['unproven'])}")
     if s["late"]:
@@ -1216,6 +1314,7 @@ def _alert(st: dict, now: datetime, ended: str) -> None:
         from api.services import chart_health_alerts
         chart_health_alerts.emit(f"split_auto:{st['pass'][0]}", "critical" if mode() == "on" else "warning", msg, s)
         st["told"] = sorted({*st["told"], *news})
+        known.update({x: {"why": why(x), "at": now.timestamp()} for x in wrong})
     except Exception as e:  # noqa: BLE001
         _log.warning("[split-auto] the alert could not be raised: %s", type(e).__name__)
 

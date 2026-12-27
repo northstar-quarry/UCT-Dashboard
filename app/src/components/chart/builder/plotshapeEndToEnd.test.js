@@ -183,17 +183,19 @@ describe('C3A.4 — and glyphs actually land on the right bars', () => {
   })
 })
 
-describe('C3A.5 — plotchar rides the SAME model, and plotarrow is not built', () => {
-  it('`char=` becomes the marker text, through one code path', () => {
+describe('C3A.5 — plotchar and plotarrow ride the SAME model', () => {
+  // ⭐ ENGINE 152: the character is the mark itself (`marker.char`), not words beside a dot (hist-check-464).
+  it('`char=` becomes the marker\'s character, through one code path', () => {
     // ⛔ NOT A SECOND RENDERING SYSTEM. `plotchar` differs from `plotshape` in
     // one respect a reader cares about — the glyph is a CHARACTER the author
-    // typed — so it is the same marker with `text` from `char=`.
+    // typed — so it is the same marker with `char` from `char=`.
     const { outs } = documentFor(`//@version=5
 indicator("C", overlay = true)
 plotchar(close > open, title = "Up", char = "U", location = location.abovebar, color = color.green)
 `)
     const m = outs.find((o) => o.title === 'Up').presentation.marker
-    expect(m.text).toBe('U')
+    expect(m.char).toBe('U')
+    expect(m.text).toBeUndefined()
     expect(m.position).toBe('aboveBar')
     expect(m.shape).toBe('circle')
   })
@@ -203,23 +205,19 @@ plotchar(close > open, title = "Up", char = "U", location = location.abovebar, c
 indicator("C", overlay = true)
 plotchar(close > open, title = "Up")
 `)
-    expect(outs.find((o) => o.title === 'Up').presentation.marker.text).toBe('★')
+    expect(outs.find((o) => o.title === 'Up').presentation.marker.char).toBe('★')
   })
 
-  it('⛔ `plotarrow` IS DELIBERATELY NOT A MARKER — zero scripts ask for it', () => {
-    // C3A.1 census, frozen 60: `plotshape` 18/60, `plotchar` 2/60,
-    // `plotarrow` **0/60**. Building a renderer for it would be building for
-    // nobody, and its existing behaviour (the author's own numeric series,
-    // screenable, sign-carrying) is not improved by drawing a glyph on it.
-    // ⭐ THIS TEST IS THE RECORD OF THAT DECISION. If a future corpus does ask
-    // for it, this goes red and the decision gets re-made rather than inherited.
+  it('⭐ ENGINE 152: `plotarrow` is one marker row, both ways (29 real scripts ask for it; the frozen 60 had none)', () => {
+    // The decision this test recorded ("zero scripts ask for it") was re-made: arrows are drawn as TradingView draws
+    // them (hist-check-468 to 470, `pineMarks.test.js`), off the author's own numeric series, which is still screenable.
     const { outs } = documentFor(`//@version=5
 indicator("A", overlay = true)
 plotarrow(close - open, title = "Arr")
 `)
     const row = outs.find((o) => o.title === 'Arr')
     expect(row).toBeTruthy()
-    expect(row.presentation.marker).toBeUndefined()
-    expect(row.presentation.style).not.toBe('markers')
+    expect(row.presentation.marker).toEqual({ shape: 'arrowUp', position: 'belowBar', arrow: { down: '#FF0000', min: 5, max: 100 } })
+    expect(row.presentation.style).toBe('markers')
   })
 })

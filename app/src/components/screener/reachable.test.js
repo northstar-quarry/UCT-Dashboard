@@ -686,11 +686,6 @@ const AWAITING_A_DECISION = {
   'app/src/components/chart/engine/ast/censusCause.js':
     'NOT AN ORPHAN — the Pine census row\'s structured cause fields (causeOf, dropCausesOf), imported only by '
     + 'coverageMapDoorCensus.measure.test.js and its own censusCause.test.js; measurement tooling, never shipped. Tooling.',
-  'app/src/pages/optionsFlow/flowBootstrap.js':
-    'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
-    + 'its own flowBootstrap.test.js. It is reached through a build-side entry '
-    + 'rather than the App.jsx graph. Partner-owned OptionsFlow code: do not '
-    + 'touch without ack.',
   'app/src/pages/charts/widgets/DockFundamentals.jsx':
     'GENUINE ORPHAN, AWAITING A DECISION — in no WIDGET_REGISTRY entry and no '
     + 'WORKSPACE_WIDGETS binding, so no workspace can mount it. Kept: it is a '
@@ -942,8 +937,6 @@ const AWAITING_A_DECISION = {
     'NOT dead: the bundle entry of scripts/build-pine-translate-proof.mjs (stdin request, stdout answer), run by pine_translate.py.',
   'app/src/components/chart/builder/pineTranslate/pineTranslateProof.js':
     'NOT dead: the proof itself (output by output, against the engine), imported by pineTranslateProcess.js.',
-  'app/src/components/chart/builder/pineTranslate/pineSourceFacts.js':
-    'NOT dead: which outputs a peel can reach (the taint), imported by pineTranslateProof.js and pineTranslateProcess.js.',
   // ── BREADTH TODAY REDESIGN LEFTOVERS — OWNED BY BREADTH, 62d083b5f8 (2026-12-03) ──
   // 62d083b5f8 (Breadth: Today redesign) left these 7 modules with no route that reaches them. They belong to the
   // breadth session, so they are recorded here instead of deleted by a fix lane (master-red5, 2026-12-08). ⏳ The

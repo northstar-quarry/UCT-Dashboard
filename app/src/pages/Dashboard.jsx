@@ -126,9 +126,9 @@ export default function Dashboard() {
   // synchronous, read at first render, mocked by Dashboard.session.test.jsx, and
   // its four values are branched on across the codebase — the calendar arrives
   // over the wire, so teaching it closures means making the session state
-  // asynchronous. `useMarketOpen`, `marketSession.js` and `expected_wire_date`
-  // are three further holiday-blind authorities with app-wide consumers (the
-  // live-price polling cadence among them). Consolidating the four is a real
+  // asynchronous. `useMarketOpen` and `marketSession.js` are two further
+  // holiday-blind authorities with app-wide consumers (the live-price polling
+  // cadence among them). Consolidating the three is a real
   // project; this is one component composing two answers it already holds.
   //
   // ⭐ ONE CLOCK AND ONE CALENDAR, READ HERE AND HANDED DOWN. `holidayToday` is

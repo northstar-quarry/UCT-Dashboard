@@ -292,7 +292,7 @@ def kind_options(user_id: str, conn: sqlite3.Connection) -> list[dict]:
 def _unmapped(user_id: str, conn: sqlite3.Connection) -> list[tuple[str, str, bool]]:
     """The notes the mapping offer counts and its apply writes, ONE list so the two never disagree.
     ⛔ Never a sample note (sample_marker): the offer is a count shown to the member, made once, and an
-    example carrying a Research Type must not make it, size it, or be written by it."""
+    example carrying a Research type must not make it, size it, or be written by it."""
     out = []
     for r in conn.execute("SELECT id, properties_json, locked FROM j2_notes WHERE user_id = ? AND deleted_at IS NULL"
                           " AND properties_json IS NOT NULL AND " + sample_marker.not_sample_sql()
@@ -313,7 +313,7 @@ def _sector_kind(user_id: str, conn: sqlite3.Connection) -> dict | None:
 
 
 def mapping_offer(user_id: str, conn: sqlite3.Connection | None = None) -> dict | None:
-    """The one-shot offer (spec P1.2): notes that carry a Research Type and no Kind of note, by type."""
+    """The one-shot offer (spec P1.2): notes that carry a Research type and no Kind of note, by type."""
     from api.services.journal_two import note_properties as np
     owned = conn is None
     conn = conn or get_connection()
@@ -343,7 +343,7 @@ def mapping_offer(user_id: str, conn: sqlite3.Connection | None = None) -> dict 
 
 def apply_mapping(user_id: str, exclude_note_ids: Any = (), conn: sqlite3.Connection | None = None,
                   skipped_out: list | None = None) -> list[dict]:
-    """Set Kind of note from Research Type on every unmapped note not in `exclude_note_ids` (the
+    """Set Kind of note from Research type on every unmapped note not in `exclude_note_ids` (the
     client excludes notes holding unsent offline work). Each write goes through notes.update_note
     and moves that note's revision; the caller lands every returned {id, updatedAt}.
     A LOCKED note is never written to: it is appended to `skipped_out` as {id, reason: "locked"}.

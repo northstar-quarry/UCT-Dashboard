@@ -87,7 +87,9 @@ vi.mock('./HubChip', () => ({ default: () => null }))
 vi.mock('./HubScrim', () => ({ default: () => null }))
 vi.mock('./HubActionsButton', () => ({ default: () => null }))
 
-vi.mock('../components/FeedbackWidget', () => ({ default: () => <div data-testid="mock-feedback-widget" /> }))
+// Release 2 of Help (2026-12-23): the corner "?" (FeedbackWidget) is gone. The Help host answers the Help door on
+// every page and draws nothing until asked (components/help/HelpHost.jsx).
+vi.mock('../components/help/HelpHost', () => ({ default: () => <div data-testid="mock-help-host" /> }))
 
 /** Every capability HubRoot's own `useHubActive()` checks, forced ON. Mirrors
  *  `HubRoot.test.jsx`'s own `stubCapable()` — same query, same shape — so this
@@ -121,27 +123,30 @@ function unstubHubCapable() {
 }
 
 // ============================================================================
-// Part 1 — Layout: the orb/feedback-FAB mount gate (spec §2 exception (a))
+// Part 1 — Layout: HelpHost is mounted with and without the hub
+// (Until Release 2 of Help, 2026-12-23, this was the orb/feedback-FAB mount gate,
+// spec §2 exception (a): the corner "?" stepped aside for the hub on touch. The
+// "?" is gone; the host that replaced it draws nothing, so nothing is gated.)
 // ============================================================================
-describe('Layout — orb/feedback-FAB mount gate (spec exception a)', () => {
+describe('Layout — HelpHost is mounted with and without the hub', () => {
   afterEach(unstubHubCapable)
 
-  it('hub disabled (default jsdom: no CSS.supports/visualViewport): FeedbackWidget renders, the hub does not', async () => {
+  it('hub disabled (default jsdom: no CSS.supports/visualViewport): HelpHost renders, the hub does not', async () => {
     mockPrefs = {}
     const { default: Layout } = await import('../components/Layout')
     const { renderWithProviders } = await import('../test-utils')
     renderWithProviders(<Layout><div>child</div></Layout>)
-    expect(screen.getByTestId('mock-feedback-widget')).toBeInTheDocument()
+    expect(screen.getByTestId('mock-help-host')).toBeInTheDocument()
     expect(screen.queryByTestId('hub-root')).not.toBeInTheDocument()
   })
 
-  it('hub enabled on a touch viewport: FeedbackWidget does NOT render, the hub does', async () => {
+  it('hub enabled on a touch viewport: HelpHost STILL renders, and so does the hub', async () => {
     mockPrefs = { joystick_hub: JSON.stringify({ enabled: true }) }
     stubHubCapable()
     const { default: Layout } = await import('../components/Layout')
     const { renderWithProviders } = await import('../test-utils')
     renderWithProviders(<Layout><div>child</div></Layout>)
-    expect(screen.queryByTestId('mock-feedback-widget')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mock-help-host')).toBeInTheDocument()
     expect(screen.getByTestId('hub-root')).toBeInTheDocument()
   })
 
@@ -153,7 +158,7 @@ describe('Layout — orb/feedback-FAB mount gate (spec exception a)', () => {
   // scope. Asserted directly off Layout.jsx's own source (not left as a
   // comment) so the next reader gets a failing test, not stale prose, if
   // that ever changes.
-  it('FloatingOrb is not reachable from Layout.jsx — the touch gate covers FeedbackWidget only', () => {
+  it('FloatingOrb is not reachable from Layout.jsx, and HelpHost is mounted behind no gate at all', () => {
     const src = nodeFs.readFileSync(
       nodePath.resolve(process.cwd(), 'src/components/Layout.jsx'),
       'utf8',
@@ -163,14 +168,21 @@ describe('Layout — orb/feedback-FAB mount gate (spec exception a)', () => {
     // import or a render of it.
     expect(src).not.toMatch(/^\s*import\s+FloatingOrb/m)
     expect(src).not.toMatch(/<FloatingOrb[\s/>]/)
-    expect(src).toMatch(/useHubActive/)
-    // The hub gate leads the condition. Further NEGATED page flags may follow it (c8f2002c31, owner
-    // 2026-11-15: `!onCharts`, the "?" stays off /charts) — nothing else, so the gate cannot be
-    // turned into an OR or moved behind another test.
-    expect(src).toMatch(/!hubActive\s*&&\s*(?:![A-Za-z]+\s*&&\s*)*<FeedbackWidget/)
-    expect('{!hubActive && <FeedbackWidget />}').toMatch(/!hubActive\s*&&\s*(?:![A-Za-z]+\s*&&\s*)*<FeedbackWidget/)
-    expect('{!onCharts && <FeedbackWidget />}').not.toMatch(/!hubActive\s*&&\s*(?:![A-Za-z]+\s*&&\s*)*<FeedbackWidget/)
-    expect('{!hubActive || onCharts && <FeedbackWidget />}').not.toMatch(/!hubActive\s*&&\s*(?:![A-Za-z]+\s*&&\s*)*<FeedbackWidget/)
+    // Layout no longer asks `useHubActive()` at all: its one use was the gate in front of the old "?".
+    expect(src).not.toMatch(/useHubActive\(\)/)
+    // HelpHost answers the Help door on EVERY page, hub or not, charts or not: it is rendered once, on a line of
+    // its own, behind no condition (the old "?" was behind `!hubActive && !onCharts`).
+    const UNGATED = /^[ \t]*<HelpHost \/>[ \t]*$/m
+    const GATED = /(?:&&|\?|\|\|)\s*\(?\s*<HelpHost/
+    expect(src).not.toMatch(/FeedbackWidget/)
+    expect(src.match(/<HelpHost[\s/>]/g)).toHaveLength(1)
+    expect(src).toMatch(UNGATED)
+    expect(src).not.toMatch(GATED)
+    // CONTROL: the two patterns can tell a gated mount from a bare one
+    expect('            <HelpHost />').toMatch(UNGATED)
+    expect('{!hubActive && <HelpHost />}').toMatch(GATED)
+    expect('{!hubActive && <HelpHost />}').not.toMatch(UNGATED)
+    expect('{onCharts ? null : <HelpHost />}').toMatch(/:\s*<HelpHost/)
   })
 })
 

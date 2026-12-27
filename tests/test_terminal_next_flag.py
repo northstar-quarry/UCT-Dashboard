@@ -41,7 +41,7 @@ have no network, so they cannot know what Railway has set — that is
 """
 from __future__ import annotations
 
-import importlib
+import importlib.util
 import json
 from pathlib import Path
 
@@ -194,13 +194,14 @@ def test_a_reimported_module_still_reads_it_per_call(monkeypatch):
     """The stronger form: even a freshly imported module must not latch the
     value. `importlib.reload` is what a module-level capture would survive."""
     monkeypatch.setenv(rg.TERMINAL_NEXT_FLAG_ENV, "0")
-    fresh = importlib.reload(rg)
-    try:
-        assert fresh.terminal_next_enabled() is False
-        monkeypatch.setenv(rg.TERMINAL_NEXT_FLAG_ENV, "1")
-        assert fresh.terminal_next_enabled() is True
-    finally:
-        importlib.reload(rg)
+    # A second copy, never `importlib.reload(rg)`: a reload replaces the shared module's functions, and a router that
+    # already holds `require_terminal_next` keeps the old one, so a later test's override of the new one reached
+    # nothing (test_terminal_seen read 404 every nightly).
+    fresh = importlib.util.module_from_spec(rg.__spec__)
+    rg.__spec__.loader.exec_module(fresh)
+    assert fresh is not rg and fresh.terminal_next_enabled() is False
+    monkeypatch.setenv(rg.TERMINAL_NEXT_FLAG_ENV, "1")
+    assert fresh.terminal_next_enabled() is True
 
 
 def test_the_payload_field_is_read_PER_REQUEST_too(access_payload, tagged, monkeypatch):

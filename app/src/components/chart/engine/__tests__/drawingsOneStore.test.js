@@ -55,6 +55,7 @@ function drawn(file, bars, form) {
       expect(graph.ok, graph.reason).toBe(true)
       def = graph.definition
     }
+    broken.stores.length = 0          // counted from the drawing: adding a script reads its drawings once too, for their size (engine 152)
     const { reader, run } = hostObjectRun(def, bars, { tf: 'D', symbol: { ticker: 'SPY', exchange: 'AMEX' }, newestBarIsForming: false })
     expect(reader.form === 'graph').toBe(form === 'graph')
     return { reader, run, state: toRenderState(run.live, { bars, tf: 'D', pineVersion: reader.program.pineVersion }) }
@@ -87,7 +88,6 @@ describe('engine 134: one store a pass', () => {
   it.each(['trees', 'graph'])('⭐ every value of a pass is handed the same store and the same clock (%s)', (form) => {
     const bars = SPY.slice(-400)
     IND.computeClock.mockClear()
-    broken.stores.length = 0
     drawn(ARTEMIS, bars, form)
     expect(broken.stores.length).toBeGreaterThan(10)
     expect(new Set(broken.stores).size).toBe(1)

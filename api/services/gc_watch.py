@@ -18,7 +18,13 @@ Two parts:
   one every ``GC_FULL_EVERY_S`` (120) seconds and sets the survivors aside with ``gc.freeze()``, so the next one walks
   only what was made since. Nothing is freed or kept by that: an object is still released the moment nothing refers to
   it, and the young collections run as before. What is given up is finding a reference CYCLE among the objects set
-  aside; outside market hours one pass every ``GC_DEEP_EVERY_S`` (3600) seconds takes them all back and looks.
+  aside. A deep pass takes them all back and looks: outside market hours, ``GC_DEEP_EVERY_S`` (3600) seconds or more
+  after the last look, and only when there is something to win: half as many objects again as the last look left
+  (``GC_DEEP_GROWTH`` 1.5), or ``GC_DEEP_RSS_MB`` (3000) more memory in use.
+
+  ⛔ It ran every hour whatever there was to win, until 2026-12-25: 1.2 to 1.9 s held each time (05:00-12:19Z that day),
+  a freeze past the 1,000 ms that pages Discord, for a heap that had grown from 1.20 to 1.34 million objects, on a
+  server using 6 of its 32 GB.
 
   ⛔ Setting aside alone made it worse (live 2026-12-23, 17:43-17:57Z). Python starts a full collection when the objects
   that joined since the last one pass a QUARTER of those it walked then, and what is set aside no longer counts: 19 full
@@ -50,6 +56,7 @@ THRESHOLDS = (10_000, 10, 1_000_000)
 FIRST_FULL_S = 60.0                      # the boot's own objects, before they are many
 _next_full: float | None = None
 _next_deep: float | None = None
+_looked = (0, 0.0)                       # (objects set aside, MB in use) when everything was last looked through
 
 
 def _num(name: str, default: float) -> float:
@@ -88,26 +95,44 @@ def _market_hours(et: datetime | None = None) -> bool:
     return et.weekday() < 5 and (9, 25) <= (et.hour, et.minute) < (16, 5)
 
 
+def _rss_mb() -> float:
+    """Memory this process has in use; 0 where the system does not say (a workstation)."""
+    try:
+        with open("/proc/self/statm", encoding="ascii") as fh:
+            return int(fh.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+    except (OSError, ValueError, IndexError, AttributeError):
+        return 0.0
+
+
+def _worth_a_look() -> bool:
+    """Has enough been set aside, or enough memory taken, since the last look for dead cycles to matter?"""
+    count, mb = _looked
+    return (gc.get_freeze_count() >= count * _num("GC_DEEP_GROWTH", 1.5)
+            or _rss_mb() >= mb + _num("GC_DEEP_RSS_MB", 3000))
+
+
 def _full(now: float) -> list:
     """The pass that is due at `now`, if any: collect, then set the survivors aside. Runs on this module's thread."""
-    global _next_full, _next_deep
+    global _next_full, _next_deep, _looked
     if _next_full is None:
         _next_full, _next_deep = now + FIRST_FULL_S, now + _num("GC_DEEP_EVERY_S", 3600)
         return []
     if now < _next_full:
         return []
     _next_full = now + _num("GC_FULL_EVERY_S", 120)
-    deep = now >= _next_deep and not _market_hours()
+    deep = now >= _next_deep and not _market_hours() and _worth_a_look()
     if deep:
         _next_deep = now + _num("GC_DEEP_EVERY_S", 3600)
         gc.unfreeze()
-    gc.collect()
+    freed = gc.collect() or 0
     gc.freeze()
     first = not _stats["freezes"]
+    if first or deep:
+        _looked = (gc.get_freeze_count(), _rss_mb())
     _stats["freezes"] += 1
     _stats["deep"] += deep
     return [f"[gc] set {gc.get_freeze_count():,} long-lived objects aside"
-            + (" (all of them looked through again)" if deep else "")] if first or deep else []
+            + (f" (all of them looked through again, {freed:,} let go)" if deep else "")] if first or deep else []
 
 
 def _tick(now: float) -> list:

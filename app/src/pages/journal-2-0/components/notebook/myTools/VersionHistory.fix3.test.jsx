@@ -111,7 +111,9 @@ describe('the Escape handler is current the moment the question mounts (rail for
   it('a mount-time Escape sees the question\'s handler: it backs out of the question and says so', async () => {
     const { announce } = mount([['POST', '/w1/revs/2/restore', () => restored()]])
     await toQuestion()
-    expect(typeof probe.captured).toBe('function')
+    // The heading can be found a moment before the probe's own mount effect has run (seen on a busy test machine).
+    // It captures ONCE, at mount, so waiting for it hides nothing: a handler that was late stays undefined for good.
+    await waitFor(() => expect(typeof probe.captured).toBe('function'))
     let handled
     act(() => { handled = probe.captured() })
     expect(handled).toBe(true)

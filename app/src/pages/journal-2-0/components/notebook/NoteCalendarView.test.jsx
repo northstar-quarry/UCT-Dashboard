@@ -19,7 +19,7 @@ import { WRITE_FAILED_MESSAGE } from '../../lib/useOptimisticNoteProperty'
  * for most of the day and only misbehaves in the evening.
  */
 
-const REVIEW = { id: 'builtin:review_date', name: 'Review Date', type: 'date', source: 'user_set' }
+const REVIEW = { id: 'builtin:review_date', name: 'Review date', type: 'date', source: 'user_set' }
 const DUE = { id: 'p:due', name: 'Due', type: 'date', source: 'user_set' }
 
 const n = (id, title, date, prop = REVIEW.id) => ({

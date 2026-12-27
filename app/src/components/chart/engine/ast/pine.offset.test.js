@@ -104,11 +104,10 @@ describe('the offset a member may write', () => {
     }
   })
 
-  it('a computed index is refused for the same reason, and names the OFFSET rule', () => {
-    // ⚠️ The literal is the first token of `1 + 1`, so a guard that only looked at
-    // the first token would report "this line is not a shape the translator reads"
-    // and send a member hunting for a typo.
-    expect(refusal('close[1 + 1]').guard).toBe('pine:offset-literal')
+  it('a computed index is the number it works out to (`hist-check-529`: `close[1 + 1]` is `close[2]`)', () => {
+    // ⚰️ refused until engine 153: the literal is the first token of `1 + 1`, and only that token was read
+    expect(formula('close[1 + 1]').formula).toBe('close[2]')
+    expect(['pine:offset-negative', 'pine:offset-literal']).toContain(refusal('close[1 - 3]').guard)
   })
 
   it('a fractional index is refused', () => {

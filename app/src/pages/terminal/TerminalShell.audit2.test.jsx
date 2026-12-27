@@ -58,6 +58,7 @@ vi.mock('./panels', async (importOriginal) => {
 import TerminalShell from './TerminalShell'
 import { TerminalRoute } from './TerminalRoutes'
 import { saveTiming } from './useTerminalLayout'
+import { takeQuestion } from './askQueue'
 
 let nav
 function Where() {
@@ -193,6 +194,25 @@ describe('🔴 a door opened from the URL does not trap the Back button', () => 
     await act(async () => { nav(-1) })
     await settle()
     expect(where()).toBe('/home')
+  })
+
+  it('a TYPED question is answered in a panel beside the work, once, and the next one goes to the same panel', async () => {
+    store.prefs = { terminal_layout: JSON.stringify({ v: 2, count: 1, focus: 0, panels: [{ id: 'p1', code: 'GP', channel: 'A', args: [] }] }),
+      charts_workspace_groups: JSON.stringify({ A: 'AMD' }) }
+    takeQuestion()
+    renderAt(['/terminal'])
+    await type('why is AMD moving today?')
+    expect(where()).toMatch(/^\/terminal/)
+    expect([code(0), code(1)]).toEqual(['GP', 'ASK'])
+    // Linked to AMD's group it would be the one-stock ASK; the conversation is about anything.
+    expect(screen.getByTestId('stub-Ask')).toHaveTextContent('Ask:-')
+    expect(takeQuestion()).toBe('why is AMD moving today?')
+    // The question is not in the board or the address, so a reload cannot ask (and pay for) it again.
+    expect(store.prefs.terminal_layout + where()).not.toMatch(/moving/)
+    await type('ASK and what about INTC')
+    expect(screen.getAllByTestId('stub-Ask')).toHaveLength(1)
+    expect(takeQuestion()).toBe('and what about INTC')
+    expect(groups().A).toBe('AMD')
   })
 
   it('a TYPED door still pushes (Back returns to the terminal)', async () => {
