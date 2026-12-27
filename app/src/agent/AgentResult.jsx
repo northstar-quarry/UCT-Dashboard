@@ -105,7 +105,7 @@ function OpenLink({ link }) {
 export function OpenAsTable({ link }) {
   const open = useTableOpener()
   const at = open ? tableLink(link) : null
-  return at ? <button type="button" className={styles.chartAction} onClick={() => open(at)} data-testid="agent-open-table">Open as a table</button> : null
+  return at ? <button type="button" className={`${styles.chartAction} ${styles.asTable}`} onClick={() => open(at)} data-testid="agent-open-table">Open as a table</button> : null
 }
 
 function Details({ details, sources }) {
