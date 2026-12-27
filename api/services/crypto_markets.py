@@ -293,7 +293,7 @@ def ensure() -> None:
 
 def _list_key():
     from api import crypto_bars
-    return crypto_bars._list_state.get("saved_at"), len(crypto_bars._listed)
+    return crypto_bars._list_state.get("saved_at"), len(crypto_bars._listed), crypto_bars._list_state.get("version")
 
 
 def _another_coin(r: dict, act_row: Optional[dict]) -> bool:
@@ -328,7 +328,9 @@ def mapping() -> dict:
             why = "pair_taken"                     # a bigger coin with the same symbol has it
         else:
             from api.services import crypto_live
-            if not (_FIXED[pair] == r["id"] if pair in _FIXED else crypto_live.names_agree(info.get("name"), r["name"])):
+            if info.get("gecko"):                  # a coin FMP does not carry (`crypto_gecko`): by its id
+                why = None if info["gecko"] == r["id"] else "pair_taken"
+            elif not (_FIXED[pair] == r["id"] if pair in _FIXED else crypto_live.names_agree(info.get("name"), r["name"])):
                 why = "name_differs"
             elif together and _another_coin(r, act.get(pair)):
                 why = "price_differs"
@@ -336,7 +338,7 @@ def mapping() -> dict:
             unmatched.append({"rank": r["rank"], "id": r["id"], "symbol": r["symbol"],
                               "name": r["name"], "why": why})
             continue
-        by_pair[pair] = {**r, "pair": pair}
+        by_pair[pair] = {**r, "pair": pair, **({"gecko": True} if info.get("gecko") else {})}
     out = {"by_pair": by_pair, "unmatched": unmatched}
     with _lock:
         _cache["map_key"], _cache["map"] = key, out
@@ -378,8 +380,9 @@ def images() -> Dict[str, str]:
 
 def top_pairs(n: int = TOP_N) -> List[str]:
     """The `n` biggest MATCHED coins' pairs, biggest first: an unmatched coin's place is filled
-    from below (2026-12-05: before this, 150 meant "ranked inside 150", which preloaded 91)."""
-    rows = sorted(mapping()["by_pair"].values(), key=lambda r: r["rank"])
+    from below (2026-12-05: before this, 150 meant "ranked inside 150", which preloaded 91). FMP's pairs only: the coins it does
+    not carry are read and kept by `crypto_gecko`."""
+    rows = sorted((r for r in mapping()["by_pair"].values() if not r.get("gecko")), key=lambda r: r["rank"])
     return [r["pair"] for r in rows[:max(0, int(n))]]
 
 

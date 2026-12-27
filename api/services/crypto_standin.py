@@ -135,15 +135,30 @@ def start() -> None:
 
 # ── the answers ─────────────────────────────────────────────────────────────────────────
 
+def _listed() -> Optional[dict]:
+    """{symbol: row} of web's copied list of pairs, or None while there is none."""
+    listed = copy_of("pairs")
+    if not listed:
+        return None
+    if listed.get("names") is None:
+        listed["names"] = {str(r.get("symbol")): r for r in listed["body"]["pairs"]}
+    return listed["names"]
+
+
+def web_only(symbol) -> bool:
+    """A coin of CoinGecko's (`crypto_gecko`): web alone has its prices and candles. ⛔ Never answered here: FMP has none of it,
+    or another coin under the same ticker (AEROUSD)."""
+    from api import crypto_bars as cb
+    return ((_listed() or {}).get(cb.normalize(symbol)) or {}).get("source") == "CoinGecko"
+
+
 def _coin(symbol) -> Optional[str]:
-    """The pair, when web lists it (no copy yet: when this server knows it as one), else None."""
+    """The pair, when web lists it and this server can price it (no copy yet: when this server knows it as one), else None."""
     from api import crypto_bars as cb
     pair = cb.normalize(symbol)
-    listed = copy_of("pairs")
-    if listed:
-        if listed.get("names") is None:
-            listed["names"] = {str(r.get("symbol")): r for r in listed["body"]["pairs"]}
-        return pair if pair in listed["names"] and cb.is_pair(pair) else None
+    names = _listed()
+    if names is not None:
+        return pair if pair in names and cb.is_pair(pair) and not web_only(pair) else None
     return pair if cb.is_pair(pair) else None
 
 
@@ -199,7 +214,7 @@ async def board() -> Optional[dict]:
     got = copy_of("board")
     if not got:
         return None
-    pairs = [r["pair"] for r in got["body"]["rows"] if r.get("pair")]
+    pairs = [r["pair"] for r in got["body"]["rows"] if r.get("pair") and not web_only(r["pair"])]
     live.watch_list(pairs)
     await _priced(pairs)
     import anyio
@@ -208,8 +223,12 @@ async def board() -> Optional[dict]:
 
 def _priced_board(body: dict) -> dict:
     from api import crypto_bars as cb
-    rows, ages = [], []
+    rows, ages, asked = [], [], 0
     for r in body["rows"]:
+        if web_only(r.get("pair")):               # web's last price of it, and said to be no live one
+            rows.append({**r, "price_source": "coingecko_list"})
+            continue
+        asked += 1
         now_row = cb.live_now(r.get("pair"))
         q = _quote_held(r["pair"]) if now_row else {}
         if q.get("price"):
@@ -217,7 +236,7 @@ def _priced_board(body: dict) -> dict:
             r = {**r, "price": q["price"], "change_today_pct": None if pct is None else round(pct, 4), "price_source": "fmp_live"}
             ages.append(float(now_row["received_at"]))
         rows.append(r)
-    whole = bool(rows) and len(ages) == len(rows)
+    whole = bool(rows) and len(ages) == asked
     return {**body, "rows": rows, "count": len(rows), "quotes_as_of": min(ages) if whole else body.get("quotes_as_of")}
 
 
@@ -246,12 +265,14 @@ async def answer(kind: str, symbol: str = "", tickers: str = ""):
         return (200, got) if got else (503, {"detail": "no copy of the board yet"})
     if kind == "rows":
         return 200, await list_rows([t for t in tickers.split(",") if t.strip()])
+    if symbol.strip() and web_only(symbol):
+        return 503, {"detail": "web alone has this coin"}
     pair = _coin(symbol)
     if kind == "pairs" and symbol.strip():
-        listed = copy_of("pairs")
-        if pair is None and not listed:
+        listed = _listed()
+        if pair is None and listed is None:
             return 503, {"detail": "no copy of the pairs yet"}
-        row = (listed["names"].get(pair) if listed else None) if pair else None
+        row = (listed.get(pair) if listed is not None else None) if pair else None
         return 200, {"pairs": [{**row, "symbol": cb.asked(symbol)}] if row else (cb.pairs_public(symbol) if pair else []),
                      "source": cb.SOURCE}
     if kind == "quote" and pair:

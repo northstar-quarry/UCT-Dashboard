@@ -190,7 +190,7 @@ import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
-import { lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import { quoteDollarVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
@@ -617,6 +617,8 @@ const WatchRow = React.memo(function WatchRow({
   stale = false,
   // (2026-12-27) A coin that has not traded for an hour or more: "Last traded 38 days ago" (its row dims the same way).
   lastTraded = null,
+  // the credit a price's source requires (CoinGecko's, for a coin only it prices), said on hover
+  priceCredit = undefined,
   displayName = null,
   // Entity Master UC-2: "renamed from X" / "delisted" beside the current symbol. Null (the
   // default, and always while WATCHLIST_ENTITY_KEYS_ENABLED is off) renders nothing.
@@ -902,7 +904,7 @@ const WatchRow = React.memo(function WatchRow({
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
       data-stale={stale || !!lastTraded || undefined}
-      title={lastTraded || undefined}
+      title={lastTraded || priceCredit}
       data-chrome-row=""
       onClick={activateRow}
       // touch-menu: rowMenuBind (useLongPress) on the sym cell opens the row menu on touch
@@ -4079,6 +4081,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         changePct={q?.change_pct ?? null}
         stale={!!staleSymbols?.has?.(String(sym).toUpperCase())}
         lastTraded={q?.old ? lastTradedText(q.observed_at) : null}
+        priceCredit={q?.source === 'CoinGecko' ? COINGECKO_CREDIT : undefined}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
         volume={q?.volume ?? null}
         dchg={colDerived.dchg(q)}
