@@ -12,7 +12,7 @@ import ScreenerWorkspace from '../ScreenerWorkspace'
 import { AuthContext } from '../../../../context/AuthContext'
 import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
-import { installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
+import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
 import { WORKSPACE_PREF } from '../boardModel'
 import { RESULTS } from '../widgetTypes'
@@ -50,6 +50,16 @@ const head = name => screen.getAllByRole('columnheader').find(h => h.querySelect
 const bag = async () => { await waitFor(() => expect(prefPosts(WORKSPACE_PREF).length).toBeGreaterThan(0), { timeout: 3000 }); await settle(600); return prefPosts(WORKSPACE_PREF).at(-1).boards[0].widgets[0].opts }
 
 describe('a table', () => {
+  test('on a screen for one pattern the Structure column says that pattern, and the tip the row\'s own first one', async () => {
+    net.meta = { ...META, filters: [...META.filters, { key: 'base_structure', label: 'Base Structure', category: 'pattern', type: 'enum',
+      presets: [{ label: 'Flat Base', op: 'contains', value: ',flat-base,' }, { label: 'Three Weeks Tight', op: 'contains', value: ',three-weeks-tight,' }] }] }
+    net.scan = () => [{ ...ROWS[0], base_render: 'Three Weeks Tight (Flat Base)' }, { ...ROWS[1], base_render: 'Flat Base' }]
+    const row = await open({ ...kept(ONE, { filters: [{ key: 'base_structure', op: 'contains', value: ',flat-base,' }] }), cols: ['price', 'base_render'] })
+    const cell = await within(row).findByText('Flat Base')
+    expect(cell).toHaveAttribute('title', expect.stringMatching(/^Flat Base · also Three/))
+    expect(within(row).queryByText(/^Three/)).toBeNull()
+    expect(within(screen.getByTestId('focus-row-AMD')).getByText('Flat Base')).toBeInTheDocument()
+  })
   test('its columns follow the screen, are asked for, and are written as on the scanner', async () => {
     const row = await open(kept(ONE, { sort: { key: 'chg_pct_1m', dir: 'desc' } }))
     expect(heads().slice(0, 4)).toEqual(['Symbol', 'Price', 'Chg%', '1M%'])

@@ -67,6 +67,12 @@ from typing import Callable, Optional
 Series = list[Optional[float]]
 
 
+def _coin_day(compute_name: str, bars: list[dict]) -> dict:
+    """(2026-12-26) A coin's session VWAP begins at 00:00 UTC, as its chart draws it. The evaluator marks a coin's candles
+    (`utc_day`), because nothing here is told the symbol."""
+    return {"utc_day": True} if compute_name == "compute_vwap" and bars and bars[0].get("utc_day") else {}
+
+
 def _column(compute_name: str, index: Optional[int] = None,
             on_closes: bool = False, **defaults) -> Callable[[list[dict], dict], Series]:
     """Build a SERIES function for one plot of one indicator.
@@ -85,7 +91,7 @@ def _column(compute_name: str, index: Optional[int] = None,
     """
     def fn(bars: list[dict], params: dict) -> Series:
         from api.services import indicator_compute
-        kwargs = {k: type(v)(params.get(k, v)) for k, v in defaults.items()}
+        kwargs = {**{k: type(v)(params.get(k, v)) for k, v in defaults.items()}, **_coin_day(compute_name, bars)}
         series = [b["c"] for b in bars] if on_closes else bars
         out = getattr(indicator_compute, compute_name)(series, **kwargs)
         return list(out if index is None else out[index])
@@ -103,7 +109,7 @@ def _column(compute_name: str, index: Optional[int] = None,
 
     def chart(bars: list[dict], params: dict) -> Series:
         from api.services import indicator_compute
-        kwargs = {k: type(v)(params.get(k, v)) for k, v in defaults.items()}
+        kwargs = {**{k: type(v)(params.get(k, v)) for k, v in defaults.items()}, **_coin_day(compute_name, bars)}
         series = [b["c"] for b in bars] if on_closes else bars
         out = getattr(indicator_compute, raw_name)(series, **kwargs)
         return list(out if index is None else out[index])

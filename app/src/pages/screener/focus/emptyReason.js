@@ -30,15 +30,16 @@ function requiredLeaves(node, out = []) {
 }
 
 // The range-type filter keys a spec REQUIRES (flat list and all-of groups), each once, in order.
-// `liveOnly` narrows it to the live-only ones (the empty state asks only those: its scan already
-// carries a coverage receipt for everything else, so it spends no extra count on them).
-export function presenceKeys(spec, meta, { liveOnly = false } = {}) {
+// `liveOnly` narrows it to the live-only ones and to any column the scan's own receipt names as blank on EVERY stock that
+// passed the rest (the empty state asks only those: the receipt answers for everything else, so it spends no extra count).
+export function presenceKeys(spec, meta, { liveOnly = false, coverage = null } = {}) {
+  const blank = k => coverage?.not_computable > 0 && coverage.missing_keys?.[k] >= coverage.not_computable
   const defs = new Map((meta?.filters || []).map(f => [f.key, f]))
   const out = []
   for (const f of [...(spec?.filters || []), ...requiredLeaves(spec?.logic)]) {
     const k = f?.key
     if (!k || NOT_A_COLUMN.has(k) || out.includes(k)) continue
-    if (defs.get(k)?.type === 'range' && (!liveOnly || defs.get(k)?.live_only)) out.push(k)
+    if (defs.get(k)?.type === 'range' && (!liveOnly || defs.get(k)?.live_only || blank(k))) out.push(k)
   }
   return out
 }
@@ -49,7 +50,7 @@ export const presenceSpec = key => ({ filters: [{ key, op: 'gte', min: PRESENCE_
 // { kind: 'live' | 'missing', labels }.
 export function emptyReason({ spec, meta, presence = {}, coverage = null, liveOnly = false }) {
   const defs = new Map((meta?.filters || []).map(f => [f.key, f]))
-  const keys = presenceKeys(spec, meta, { liveOnly })
+  const keys = presenceKeys(spec, meta, { liveOnly, coverage })
   if (keys.some(k => presence[k] === undefined)) return undefined
   const absent = keys.filter(k => presence[k] === 0)
   const label = k => defs.get(k)?.label || k

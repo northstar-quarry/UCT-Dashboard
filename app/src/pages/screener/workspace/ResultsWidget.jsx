@@ -33,7 +33,7 @@ import useActs from './useActs'
 import useMarketNote from './marketNote'
 import { createWidgetHome, keptIn } from './widgetHome'
 import { WAITING, readPart, useBus, useScreenerBoard } from './screenBus'
-import { inkStyle, lookStyle } from './widgetLook'
+import { inkStyle, lookStyle, showsIn } from './widgetLook'
 import { nextSort } from '../../../lib/presentation/dataGrid'
 import { cleanColumns, columnsForScreen, describeColumns, sortShownAs, tableLayout } from '../focus/tableColumns'
 import ColumnChooser from './ColumnChooser'
@@ -60,7 +60,7 @@ const PastDay = lazy(() => import('./PastDay')) // the Charts scanner's past-dat
 const NO_ROWS = Object.freeze([])
 const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
 
-// "7 new · 7 dropped" stands beside the list's name where there is room for both, and among the controls where there is not: a
+// "7 new · 7 dropped" stands beside the list's name where there is room for both, and under the list where there is not: a
 // long name is never cut for it. Read before the first paint, and only that yes or no is kept, so a drag draws the list twice at most.
 const ROOM_BESIDE = 286, PER_LETTER = 7.2
 function useRoomBeside(ref, name) {
@@ -289,7 +289,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const pickCols = keys => (asLine ? asTableNow([...keys.filter(k => !LINE_NUMBERS.includes(k)), ...keys.filter(k => LINE_NUMBERS.includes(k))], true) : setCols(keys))
   const setSetup = on => (asLine ? asTableNow(LINE_NUMBERS, on) : setOpts({ setup: on || undefined }))
   const sortBy = (key, dir) => ed.setSort(dir ? { key, dir } : nextSort(s.rank ? null : s.sort, key, k => (k === 'ticker' ? 'asc' : 'desc')))
-  const shape = { logos: !!opts.logos, spark: !!opts.spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
+  const logos = showsIn('logos', opts), spark = showsIn('spark', opts)
+  const shape = { logos, spark, place: !!x.rsRowShown?.place, setup: !!opts.setup }
   const layout = tableCols && tableLayout(tableCols, opts.widths, shape)
   const table = tableCols && {
     Row: TableRow, columns: tableCols, className: tableCss.list, style: { '--tcols': layout.cols, '--tmin': layout.min },
@@ -300,9 +301,9 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const rows = opts.rows || 'line', marks = useStockMarks()
   const list = {
     table, marks, setup: !!opts.setup, style: asLine ? lineStyle(opts.lineWidths) : undefined,
-    cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
+    cols: asLine && !phone ? <LineHead sort={s.rank ? null : sortShownAs(s.sort)} widths={opts.lineWidths} shape={shape} fact={paneProps.structures?.fact} onSort={sortBy} onWidths={w => setOpts({ lineWidths: Object.keys(w).length ? w : undefined })}
       onChoose={() => setChoosing(v => !v)} choosing={choosing} addRef={chooseBtn} /> : null,
-    rows, head: false, logos: !!opts.logos, spark: !!opts.spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
+    rows, head: false, logos, spark, group: !!opts.group, seen: !!opts.seen, hints: !!opts.hints, roomy: !!opts.roomy,
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (
@@ -323,8 +324,13 @@ function OpenScreen({ id, color, opts, setOpts }) {
         {phone && <><MenuDivider /><MenuItem onSelect={() => phone.widget(id)}>Move, copy or remove</MenuItem></>}
       </Menu>
   )
-  const counts = !past && x.listShowing && x.newLineShows && (!narrowed || x.newOnlyOn)
+  // A live screen has no count to show until the overnight build; the data note under the list says so, and the name keeps its room.
+  const counts = !past && x.listShowing && x.newLineShows && !x.newWaits && (!narrowed || x.newOnlyOn)
   const beside = counts && !!row && room && !touch && !phone
+  // With no room beside the name they stand under the list, where they never push the controls onto a second line. A list
+  // that asks "Why isn't a stock here?" there, the charts, and a finger keep them among the controls.
+  const under = counts && !beside && !touch && !phone && !asCharts && !x.rsRow?.list
+  const among = counts && !beside && !under
   const bar = (
     <div className={css.bar}>
       <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
@@ -334,8 +340,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
       {x.listShowing && x.sortMenu}
       {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={pickCols}
         btn={chooseBtn} drawn={!!tableCols} setup={asLine || !!opts.setup} onSetup={setSetup} />}
-      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={counts && !beside ? css.beforeCounts : ''} />}
-      {counts && !beside && x.newLine}
+      {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={among ? css.beforeCounts : ''} />}
+      {among && x.newLine}
       <span className={css.ends}>
       {main && <FlaggedActions />}
       <SaveMenu triggerClassName={`${focus.linkBtn} ${css.quiet}`} canSaveScreen={x.savedLoaded && !x.savedError} canFrozenList={!past && x.doors.promote && x.hasResult && !pending && x.total > 0}
@@ -348,14 +354,14 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const receipt = <>
     {market.small && main && !past && <button type="button" className={css.market} aria-label="Market note" title={x.marketLine.text} onClick={market.open}><UIcon name="warning" size={13} gold={false} /></button>}
     <DataReceipt snapshotDate={x.listed?.snapshot_date} live={x.listed?.snapshot?.live} premarket={x.listed?.snapshot?.premarket} coverage={x.listed?.coverage}
-      notes={[x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, checked.run.unsure, ...x.drops].filter(Boolean)} />
+      notes={[x.newWaits && 'New and dropped names are counted after the overnight build.', x.rsAsOf && `${x.rsAsOf}.`, x.rsShare && `${x.rsShare}.`, checked.run.unsure, ...x.drops].filter(Boolean)} />
   </>
   let body
   if (past) {
     body = (
       <Suspense fallback={<ListSkeleton />}>
         <PastDay id={id} color={color} day={past} name={current?.name || 'Custom screen'} spec={s.baseSpec} sort={s.sort} metaFilters={x.meta?.filters} earliest={earliest}
-          settings={opts.settings || null} logos={!!opts.logos} onDay={setDay} onCount={countPast} onUse={() => bus.use(id)} onPress={phone?.stock} />
+          settings={opts.settings || null} logos={logos} onDay={setDay} onCount={countPast} onUse={() => bus.use(id)} onPress={phone?.stock} />
       </Suspense>
     )
   } else if (x.error) {
@@ -387,6 +393,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
         showCompany={!!opts.company} pending={pending} structures={x.structures} newSet={x.newSet} rsRow={x.rsRowShown} themes={x.rsRow ? x.themeData : null}
         board={list} title={current?.name || 'Custom screen'}
         headBelow={<>
+          {under && <span className={css.under}>{x.newLine}</span>}
           {x.rsRow?.list && (
             <WhyNotHere screenKey={rowsKey} filters={x.shown.filters} logic={x.shown.logic} rank={x.shown.rank}
               filterList={x.shown.baseSpec?.filters || s.baseSpec.filters} metaFilters={x.meta?.filters}

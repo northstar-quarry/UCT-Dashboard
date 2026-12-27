@@ -15,6 +15,9 @@
 // ⛔ A NAME THE SCRIPT DECLARES IS ITS OWN, whatever it is spelled like.
 // ⛔ `max(a, b)` and `round(x)` were read already and keep their tree: only the arity that was refused is spelled anew.
 
+import { ownNamesForShadows } from './pineShadows.js'
+import { canonicalZone } from '../runtime/clockFns.js'
+
 const isP = (t, v) => !!t && t.kind === 'punct' && t.value === v
 const isI = (t, v) => !!t && t.kind === 'ident' && t.value === v
 const ASSIGNS = new Set(['=', ':=', '+=', '-=', '*=', '/=', '%='])
@@ -43,7 +46,7 @@ const QUOTES = new Set(['bid', 'ask'])
 const BEFORE_VALUE = new Set(['and', 'or', 'not', 'if', 'while', 'in', 'to', 'by', 'switch'])
 
 /** The arguments of the call whose `(` is at `at`: `{close, args: [[from, to), …]}`, or null when it does not close. */
-function argsOf(toks, at) {
+export function argsOf(toks, at) {
   let depth = 0
   let from = at + 1
   const args = []
@@ -119,7 +122,7 @@ function overloadsByCount(tokens) {
     if (!counts) return t
     const n = argsOf(tokens, k + 1)
     const at = n ? counts.indexOf(n.args.length) : -1
-    return at > 0 ? { ...t, value: `${t.value}__${n.args.length}` } : t
+    return at > 0 ? { ...t, value: `${t.value}__${n.args.length}`, overloadOf: t.value } : t
   })
 }
 
@@ -207,9 +210,25 @@ function linesBeforeFill(tokens) {
 /** `tokens` with the spellings above in the form the lanes read; the same array when there is none. A new array keeps the one it
  *  was read from as `written`: the script's identity (`scriptKey`, where a member's saved settings are) is what was typed. */
 export function pineSpellingTokens(written, version, v1Declared = false) {
-  const tokens = respelled(written, version, v1Declared)
+  const tokens = ownNamesForShadows(zoneForSession(respelled(written, version, v1Declared)), version)
   if (tokens !== written) Object.defineProperty(tokens, 'written', { value: written, enumerable: false })
   return tokens
+}
+
+/** ⭐⭐ (engine 157) A ZONE WRITTEN WHERE THE SESSION GOES (`time("D", "America/New_York")`) IS NOT READ: the answer is `time("D")`, on every chart
+ *  (`hist-check-685` p1 to p4 and p11, `-687`). The argument is left out, and the zone that may follow it. */
+const isZone = (s) => typeof s === 'string' && s.includes('/') && canonicalZone(s) !== null
+function zoneForSession(tokens) {
+  const drop = new Set()
+  tokens.forEach((t, k) => {
+    if (t.kind !== 'ident' || (t.value !== 'time' && t.value !== 'time_close') || !isP(tokens[k + 1], '(')) return
+    const call = argsOf(tokens, k + 1)
+    if (!call || call.args.length < 2 || call.args.length > 3 || isP(tokens[call.close + 1], '=>')) return
+    const text = (a) => a && (a[1] - a[0] === 1 && tokens[a[0]].kind === 'string' ? tokens[a[0]].value : null)
+    if (!isZone(text(call.args[1])) || (call.args[2] && text(call.args[2]) === null)) return
+    for (let j = call.args[0][1]; j < call.close; j += 1) drop.add(j)
+  })
+  return drop.size ? tokens.filter((_, k) => !drop.has(k)) : tokens
 }
 
 /** ⭐⭐ (engine 155) AN ARM OF A `switch` FOR A CHART OF TICKS IS NOT THERE: no bar of ours is made of ticks, so `timeframe.isticks => …` is never the arm taken,

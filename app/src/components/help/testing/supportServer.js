@@ -1,15 +1,18 @@
 // Test helper (imported by the help tests only): a stand-in for the member's side of the support routes, as a fetch
 // that keeps state. What a test posts changes what the next read returns, the way the server's does.
-//   const s = supportServer({ tickets: [...], threads: { t1: { ticket, messages } }, atts: { t1: [...] } })
+//   const s = supportServer({ tickets: [...], threads: { t1: { ticket, messages } }, atts: { t1: [...] },
+//                             recordings: { t1: { id, url, seconds, amounts_hidden, message_id } } })
 //   s.calls                       every request: { method, url, body }
 //   s.fail['POST /api/...'] = { status: 500, body: {...} }   that request is refused until the entry is deleted
 //   s.hold('GET /api/auth/tickets')   that request waits; the function returned lets it go
+//   s.uploads                     every picture posted under a message: { ticket, message, name }
+//   s.replyTime = { median_minutes, sample }   what the reply-time route answers (null: no figure yet)
 import { vi } from 'vitest'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-export function supportServer({ tickets = [], threads = {}, atts = {} } = {}) {
-  const s = { tickets, threads, atts, calls: [], fail: {}, held: {} }
+export function supportServer({ tickets = [], threads = {}, atts = {}, recordings = {} } = {}) {
+  const s = { tickets, threads, atts, recordings, calls: [], fail: {}, held: {}, uploads: [], replyTime: null }
   s.hold = (key) => {
     let go
     s.held[key] = new Promise((resolve) => { go = resolve })
@@ -27,8 +30,21 @@ export function supportServer({ tickets = [], threads = {}, atts = {} } = {}) {
     if (url === '/api/auth/tickets' && method === 'GET') return json(s.tickets)
     let m = url.match(/^\/api\/auth\/tickets\/([^/]+)$/)
     if (m && method === 'GET') return s.threads[m[1]] ? json(s.threads[m[1]]) : json({ detail: 'Not found' }, 404)
+    if (url === '/api/auth/support/response-time' && method === 'GET') return json(s.replyTime || { median_minutes: null, sample: 0 })
     m = url.match(/^\/api\/auth\/tickets\/([^/]+)\/attachments$/)
     if (m) return json({ attachments: s.atts[m[1]] || [] })
+    // a picture under a message: kept, and shown by the next read of the conversation's pictures
+    m = url.match(/^\/api\/auth\/tickets\/([^/]+)\/messages\/([^/]+)\/attachments$/)
+    if (m && method === 'POST') {
+      const file = body && typeof body.get === 'function' ? body.get('file') : null
+      const name = file?.name || 'picture.png'
+      const id = `a${s.uploads.length + 1}`
+      s.uploads.push({ ticket: m[1], message: m[2], name })
+      ;(s.atts[m[1]] ||= []).push({ id, message_id: m[2], url: `/api/auth/attachments/${id}`, filename: name })
+      return json({ id, filename: name })
+    }
+    m = url.match(/^\/api\/auth\/tickets\/([^/]+)\/recording$/)
+    if (m && method === 'GET') return json({ recording: s.recordings[m[1]] || null })
     m = url.match(/^\/api\/auth\/tickets\/([^/]+)\/messages$/)
     if (m && method === 'POST') {
       const t = s.threads[m[1]]

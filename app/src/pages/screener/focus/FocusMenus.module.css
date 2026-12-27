@@ -64,7 +64,7 @@
 
 /* The screen picker's group rail (spec "Settings window" rail): the groups down the left, the
    open one bright with the 2px gold bar; a grey count of each group's screens. */
-.smRail { flex: 0 0 176px; display: flex; flex-direction: column; gap: 1px; padding: 5px; border-right: 1px solid var(--scr-line); overflow-y: auto; scrollbar-width: thin; }
+.smRail { flex: 0 0 196px; display: flex; flex-direction: column; gap: 1px; padding: 5px; border-right: 1px solid var(--scr-line); overflow-y: auto; scrollbar-width: thin; }
 .smRailBtn { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; background: transparent; border: 0; border-radius: 6px; padding: 7px 10px; min-height: 32px; font: inherit; font-family: var(--font-sans); font-size: 13px; font-weight: 500; color: var(--scr-rest); cursor: pointer; white-space: nowrap; }
 .smRailBtn:hover { background: var(--scr-card); color: var(--scr-bright); }
 .smRailBtn[aria-pressed='true'] { color: var(--scr-bright); font-weight: 600; background: var(--scr-card); box-shadow: inset 2px 0 0 var(--ut-gold); }

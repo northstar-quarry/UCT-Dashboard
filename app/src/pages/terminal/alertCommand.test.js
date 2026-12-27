@@ -41,7 +41,8 @@ describe('ALRT — the command parse', () => {
     expect(parseAlertPrice('>1,000')).toBeNull()        // a comma splits tokens before this
     expect(parseAlertPrice('0')).toBeNull()
     expect(parseAlertPrice('-5')).toBeNull()
-    expect(parseAlertPrice('9.12345')).toBeNull()
+    expect(parseAlertPrice('0.0000036')).toEqual({ price: 0.0000036, direction: null })   // a small coin
+    expect(parseAlertPrice('9.1234567890123')).toBeNull()
     expect(planAlert({ sym: 'NVDA', args: [] })).toEqual({ ok: true, create: false })
     expect(planAlert({ sym: 'NVDA', args: ['950', '960'] }).error).toMatch(/one price at a time/)
     expect(planAlert({ sym: 'NVDA', args: ['<950'] })).toEqual({ ok: true, create: true, sym: 'NVDA', price: 950, direction: 'below' })

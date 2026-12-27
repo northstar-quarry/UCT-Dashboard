@@ -49,6 +49,11 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
              is the pairs' own spread and a gain on it is printed, never counted, so it can make NO-ARM or MORE, never an ARM;
            * a tolerance floor of FLOOR (3 ms of p50 and p90, 2 points of <=60), so a 1-2 ms rounding move can neither veto
              nor gain (the same floor holds the core three whenever their tolerance is the pairs' own spread, no A/A on file);
+             THE SHARE FLOOR (2026-12-27): the core three's <=60 tolerance under an A/A is at least share_floor, the binomial noise
+             of the pooled share difference (both sides' share, clamped by a rule of three), never above FLOOR's 2 points. A share
+             near 0% gives an A/A whose pairs all differ by 0 (slow/all@6 typed: 0 of 209 vs 0 of 205, sd_d 0.0), i.e. no
+             information, and a zero tolerance let ONE switch decide, both ways: a WORSE (#6571 slow: typed 3 of 219 vs 2 of 218)
+             and a GAIN, which is enough for an ARM (#6571 normal counted typed <=60 better at +1 point against 0.59);
            * a trigger the run ASKED for (pair.json `triggers`, which pair.py writes from the mix) that cannot be graded, or
              whose p50 / <=60 tolerance is wider than the goal (too coarse to rule a loss out), is UNRESOLVED: never an ARM.
              Cannot be graded = too few switches, or (date, range) a side whose run.json says its dated rows are unreliable
@@ -121,7 +126,17 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          turn facts (settleSec, settleCapped, waitSec); THE TRIPWIRES' BUDGET line names the split and what tripped.
          `--pseudo-ab N [--seed S]` (an A/A folder): N pseudo-A/Bs of the A/A's pairs, each pair's two sides swapped by a coin
          flip, each read as an A/B (the noise of the folder's device, mix and design on file); prints the false-MORE rate overall
-         and per tripwire. On a real A/A every MORE is a false one.
+         and per tripwire, and (2026-12-27) the grade's own p50 / <=60 readings (grade_reads). On a real A/A every MORE is a false one.
+  THE TYPED GAP (design 6, 2026-12-26; printed at design 5): a matched typed ticker (typed and scored on both sides of a pair)
+         whose two switches were under TYPED_CLOSE_S apart was timed with the other build's request warming the server for the
+         side that typed it second (design 5: the second typist painted faster within 4 s of the first, median ln -0.41 / -0.69 /
+         -0.21 under 1 / 1-2 / 2-4 s on normal, -0.21 / -0.16 / -0.05 on slow; nothing past 4 s), and which side was second was
+         whichever ran behind, not the slot. Design 6 spaces them in the rig (lib.mjs typedGap: 8 s from the peer's stamp) and the
+         /charts stage takes its tickers by its window's length (the same tickers on both sides while both run every stage; the
+         matched typed / typed rows share is printed beside the gap); past TYPED_CLOSE_MAX (and at least TYPED_CLOSE_MIN) of the matched typed steps still under
+         TYPED_CLOSE_S apart, typed is UNRESOLVED (MORE, never an ARM). Design 6 reads only its own A/A (`<device>/all@6`).
+         An --aa of design 6 prints the gap too, with each side's typed p50 of the rows that waited against the rest, and when
+         the gap did not hold its WHOLE noise entry is REFUSED (exit 2, --write-noise writes nothing): the pair's sync failed.
   ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
@@ -157,11 +172,22 @@ MIN_EXTRA = 8
 SIDES = ("base", "cand")
 #: the smallest tolerance (ms of p50 and p90, points of <=60) of an other trigger, and of a core trigger read on the pairs' own
 #: spread: below it a 1-2 ms rounding move would decide (c-r3n's tf p50 tolerance was 0.73 ms). A real move of 4-5 ms is past it.
+#: FLOOR['le60'] also caps THE SHARE FLOOR (share_floor) of the core three's <=60 under an A/A (an A/A of a ~0% share measures sd_d 0)
 FLOOR = {"p50": 3.0, "p90": 3.0, "le60": 2.0}
 #: valid pairs a mix-all A/B needs (plan_ab.py refuses fewer asked)
 MIN_PAIRS_ALL = 8
 #: the rig design of each mix (pair.py MIX_DESIGN, held to this by the self-check): THE RIG DESIGN above
-DESIGN = {"core": 2, "all": 5}
+DESIGN = {"core": 2, "all": 6}
+#: (design >= 6) THE TYPED GAP (lib.mjs typedGap, DESIGN 6): a matched typed step (one ticker typed, scored, on both sides of a pair)
+#: whose two switches are under TYPED_CLOSE_S apart was timed with the peer's request warming the server for the side that typed it
+#: second (design 5: second over first median ln -0.41 / -0.69 / -0.21 under 1 / 1-2 / 2-4 s on normal, nothing past 4 s). Past
+#: TYPED_CLOSE_MAX of a run's matched typed steps so close, typed is UNRESOLVED (never an ARM). Design 5 printed: c-d5w 44%, c-d5n 66%
+TYPED_CLOSE_S = 4.0
+TYPED_CLOSE_MAX = 0.05
+#: (review F5) and at least this many close steps: one close step of a few matched ones is a race, not the gap failing
+TYPED_CLOSE_MIN = 2
+#: (design >= 6, review F2) an --aa readout: a typed row whose gap waited more than this (ms) sat idle before its switch
+TYPED_WAITED_MS = 500
 #: (design >= 2) the share of a side's date jumps that may be ALONE (no turn with the other side) before its dates are not graded
 TURN_ALONE_MAX = 0.25
 #: THE TRIPWIRES' ONE BUDGET (design >= 2, round 4): the chance a same-build A/B comes out MORE from any of them, at most ALPHA_TOTAL,
@@ -655,10 +681,15 @@ def hl1(xs):
     return (w[n // 2] if n % 2 else (w[n // 2 - 1] + w[n // 2]) / 2.0) if n else None
 
 
-def phl_steps(p):
+def wrong_bar(r):
+    """a switch whose drawn candles are unlike the server's (lib.mjs compareBars: `checks.c` false)"""
+    return (r.get("checks") or {}).get("c") is False
+
+
+def phl_steps(p, drop_wrong=False):
     """(design >= 5) a pair's MATCHED date steps: a base row and a cand row with equal (plan, sym, date), both scored (quiet),
     shown, with ms; the first row of a key on each side. [(x = ln cand - ln base, who went first: 'cand' | 'base')]; a step both or
-    neither side stamped first is dropped"""
+    neither side stamped first is dropped. `drop_wrong` (round 9, review guard a): also a step where EITHER side drew wrong bars"""
     def first_rows(s):
         out = {}
         for r in p[s]:
@@ -670,7 +701,7 @@ def phl_steps(p):
     steps = []
     for key, c in C.items():
         b = B.get(key)
-        if b is None:
+        if b is None or (drop_wrong and (wrong_bar(b) or wrong_bar(c))):
             continue
         cf, bf = bool((c.get("turn") or {}).get("first")), bool((b.get("turn") or {}).get("first"))
         if cf == bf:
@@ -679,9 +710,9 @@ def phl_steps(p):
     return steps
 
 
-def phl_strata(p):
+def phl_strata(p, drop_wrong=False):
     """(design >= 5) a pair's two strata of matched steps: (HL(cand first), HL(base first)), or None under PHL_MIN_STRATUM in one"""
-    st = phl_steps(p)
+    st = phl_steps(p, drop_wrong)
     C = [x for x, f in st if f == "cand"]
     Bf = [x for x, f in st if f == "base"]
     if len(C) < PHL_MIN_STRATUM or len(Bf) < PHL_MIN_STRATUM:
@@ -689,10 +720,10 @@ def phl_strata(p):
     return hl1(C), hl1(Bf)
 
 
-def phl_pair(p):
+def phl_pair(p, drop_wrong=False):
     """(design >= 5) e_p = (HL(cand first) + HL(base first)) / 2, or None under PHL_MIN_STRATUM steps in a stratum. The mean of the
     two strata cancels any additive position effect (a warm server, a settled CPU, the order)"""
-    h = phl_strata(p)
+    h = phl_strata(p, drop_wrong)
     return None if h is None else (h[0] + h[1]) / 2.0
 
 
@@ -706,7 +737,7 @@ def pos_pair(p):
     return None if h is None else (h[1] - h[0]) / 2.0
 
 
-def phl_reading(pairs, noise, base_median=None):
+def phl_reading(pairs, noise, base_median=None, drop_wrong=False):
     """(design >= 5) THE PAIRED DATE ESTIMATOR across the pairs (review R5-4): E = the mean of e_p over the pairs read; tolerance
     t(PHL_Q, df) * s / sqrt(k), s the A/A's `date|phl` (df n_e - 1: the A/A pairs that YIELDED an e_p, round 7 R6-4a) else sd(e_p)
     (df k - 1), at least PHL_FLOOR. WORSE above, GAIN below its negative (veto-only until an A/A of `date|phl` is on file). Prints E
@@ -718,7 +749,7 @@ def phl_reading(pairs, noise, base_median=None):
     for p in pairs:
         if design_of_pair(p) < 5:
             continue
-        e = phl_pair(p)
+        e = phl_pair(p, drop_wrong)
         if e is None:
             continue
         es.append(e)
@@ -784,6 +815,151 @@ def pos_reading(pairs, noise):
            f"tolerance {f0(rd['tolPct'])}%, two-sided {ALPHA['order']}): one side's second jumps are billed differently, so the paired estimate carries half of it") \
         if abs(m - aa["mean"]) > tol else None
     return rd, why
+
+
+#: (round 9, review guard a) the triggers whose matched-step tail is read with and without the wrong-bar steps
+WRONG_BAR_GUARD = ("date", "range")
+
+
+def matched_tail(pairs, t, drop_wrong=False):
+    """(design >= 5) trigger t's MATCHED steps over the pairs: the first scored, shown row of a key on each side, the key (plan, sym,
+    date) for date and (plan, sym, range) for range. (p90 cand - p90 base in ms, n matched), or (None, 0) with none. `drop_wrong`:
+    without a step where either side drew wrong bars (checks.c false)"""
+    key = (lambda r: (r.get("plan"), r.get("sym"), r.get("date"))) if t == "date" else (lambda r: (r.get("plan"), r.get("sym"), r.get("range")))
+    cs, bs = [], []
+    for p in pairs:
+        firsts = []
+        for s in SIDES:
+            out = {}
+            for r in p[s]:
+                if r.get("trigger") == t and scored(r) and r.get("status") == "shown" and r.get("ms") is not None:
+                    out.setdefault(key(r), r)
+            firsts.append(out)
+        B, C = firsts
+        for k, c in C.items():
+            b = B.get(k)
+            if b is None or (drop_wrong and (wrong_bar(b) or wrong_bar(c))):
+                continue
+            cs.append(c["ms"])
+            bs.append(b["ms"])
+    return (pct(cs, 90) - pct(bs, 90), len(cs)) if cs else (None, 0)
+
+
+#: (round 10, review G1) the classes of a reading, from the candidate's best to its worst: the guard fires only UP this order
+GUARD_RANK = {"better": 0, "within noise": 1, "within": 1, "worse": 2}
+
+
+#: (round 11, the design-5 A/A) a pair's clean tail counts toward the clean tolerance with at least this many clean matched steps
+GUARD_MIN_STEPS = 8
+#: (round 11) the fewest pairs a clean reading stands on (the paired estimate: clean e_p's; a tail: pairs with GUARD_MIN_STEPS clean
+#: matched steps); with fewer, guard (a) is NOT READ (clean strata too thin), printed, never MORE
+GUARD_MIN_PAIRS = 4
+#: (round 11) THE GUARD'S OWN SLICE: its (up to) three clean readings share GUARD_ALPHA one-sided, Bonferroni: each clean class is
+#: read at 1 - GUARD_ALPHA / 3 instead of the grade's 95% (three tests at 5% each made about 12% same-build MORE on their own)
+GUARD_ALPHA = 0.04
+GUARD_TESTS = 3
+
+
+#: (round 12, review H2) THE CLEAN SPREAD COMES FROM THE A/A: the noise entries of the clean readings, (trigger, name) in `paired`
+CLEAN_AA = {"phl": ("date", "phl_clean"), "date": ("date", "p90clean"), "range": ("range", "p90clean")}
+
+
+def clean_aa_entries(pairs):
+    """(round 12, review H2) the A/A's clean spreads, the same build: the rms over the pairs of the clean e_p (date|phl_clean) and of
+    each tail's clean matched-step p90 difference (date|p90clean, range|p90clean: pairs with GUARD_MIN_STEPS clean matched steps).
+    {(trigger, name): {"sd", "n"}} with at least 2 pairs each"""
+    out = {}
+    es = [e for e in (phl_pair(p, True) for p in pairs if design_of_pair(p) >= 5) if e is not None]
+    if len(es) >= 2:
+        out[CLEAN_AA["phl"]] = {"sd": round(rms(es), 4), "n": len(es)}
+    for t in ("date", "range"):
+        ds = [x for x, m in (matched_tail([p], t, drop_wrong=True) for p in pairs) if m >= GUARD_MIN_STEPS and x is not None]
+        if len(ds) >= 2:
+            out[CLEAN_AA[t]] = {"sd": round(rms(ds), 3), "n": len(ds)}
+    return out
+
+
+def aa_clean(noise, which):
+    """(round 12) the A/A's clean spread `which` (phl / date / range): (sd, n) or (None, None)"""
+    e = ((noise or {}).get("paired") or {}).get(CLEAN_AA[which]) or {}
+    return (float(e["sd"]), int(e["n"])) if e.get("sd") is not None and e.get("n") and int(e["n"]) >= 2 else (None, None)
+
+
+def _tol_finite(*xs):
+    v = [x for x in xs if x is not None and not math.isinf(x)]
+    return max(v) if v else float("inf")
+
+
+def wrong_bar_guard(pairs, noise, phl, T, ext, base_median=None):
+    """(design >= 5, round 9, review guard a; round 10, G1 ONE-DIRECTIONAL; round 11, THE CLEAN STRATUM'S OWN TOLERANCE) WRONG BARS
+    MUST NOT HIDE A LOSS. The paired date estimate and the date / range p90 on matched steps are read again without the steps where
+    either side drew wrong bars (checks.c false). Only where the CLEAN reading is worse for the candidate than the one with them (date
+    paired: better or within -> within or worse; a tail: within -> worse) do the wrong bars carry a gain or hide a loss: MORE.
+    ⛔ (round 11) THE CLEAN READING IS JUDGED ON ITS OWN SPREAD. On the design-5 A/A (c-d5n / c-d5w, 8 pairs each) 43-48% of range
+    steps and ~10% of date steps drew wrong bars, the SAME step on both sides (a property of the ticker and date, not of the build)
+    slower at the median than the clean ones but with a lighter tail (the clean steps hold the p90). Without them a tail stands on
+    about half its steps, and the full reading's tolerance made it flip to worse in a quarter of same-build runs (--pseudo-ab 500:
+    24.2% normal, 26.8% slow; not correlated with the slot: 41-48% of range steps wrong on either slot, either side). The clean
+    class is read against the larger of the grade's
+    tolerance and the clean per-pair spread (the pairs with GUARD_MIN_STEPS clean matched steps; the paired estimate: its clean
+    e_p's), both at the guard's own quantile 1 - GUARD_ALPHA / GUARD_TESTS; with fewer than GUARD_MIN_PAIRS such pairs: "guard (a)
+    not read (clean strata too thin)", printed, never MORE. Where the clean reading is better the class with them stands.
+    (lines, unresolved)"""
+    lines, unresolved = [], []
+    up = lambda a, b: a in GUARD_RANK and b in GUARD_RANK and GUARD_RANK[b] > GUARD_RANK[a]  # noqa: E731  (clean b worse than a)
+    q_g = 1 - GUARD_ALPHA / GUARD_TESTS
+    widen = lambda df: t_q(q_g, max(1, df)) / t_q(0.95, max(1, df))  # noqa: E731  (a 95% tolerance to the guard's quantile)
+    if "date" in ext:
+        clean = phl_reading(pairs, noise, base_median, drop_wrong=True)
+        a = (phl or {}).get("reading", "not read")
+        if clean is None or len(clean["perPair"]) < GUARD_MIN_PAIRS:
+            if phl is not None:
+                lines.append(f"- date paired: guard (a) not read (clean strata too thin: {len((clean or {}).get('perPair') or [])} pair(s) with "
+                             f"{PHL_MIN_STRATUM} clean steps in each stratum, {GUARD_MIN_PAIRS} needed)")
+        else:
+            es = clean["perPair"]
+            sc, nc = aa_clean(noise, "phl")
+            if sc is not None:
+                # (round 12, H2) THE A/A's CLEAN SPREAD is the clean reading's one authority (df n - 1 of the A/A, floor PHL_FLOOR):
+                # never the A/B's own, which a loss varying across pairs would widen; nor the full reading's
+                tol0, src0 = max(PHL_FLOOR, t_q(q_g, nc - 1) * sc / math.sqrt(len(es))), "the A/A's clean spread"
+                tol_b = max(PHL_FLOOR, t_q(PHL_Q, nc - 1) * sc / math.sqrt(len(es)))
+            else:   # (no clean A/A on file: round 11's rule, the larger of the full tolerance and the A/B's own clean spread)
+                own0, src0 = (t_q(q_g, len(es) - 1) * sd(es) / math.sqrt(len(es)) if len(es) >= 2 and sd(es) is not None else None), "its own spread"
+                tol0 = _tol_finite(None if clean["tol"] is None else clean["tol"] * t_q(q_g, clean["df"]) / t_q(PHL_Q, clean["df"]), own0)
+                tol_b = clean["tol"] if clean["tol"] is not None else tol0
+            # (a gain is LOST without the wrong bars only if the clean estimate is not better at its own 95% tolerance: a wider
+            # tolerance alone, less resolution, never moves "better" to "within noise")
+            b = "worse" if clean["E"] > tol0 else "better" if clean["E"] < -tol_b else "within noise"
+            lines.append(f"- date paired, without the wrong-bar steps: {clean['E']:+.4f} against {'-' if math.isinf(tol0) else '%.4f' % tol0} ({src0}), {b} "
+                         f"(with them: {a})" + (": MORE" if phl is not None and up(a, b) else f": the class with them stands ({a})" if a != b else ""))
+            if phl is not None and up(a, b):
+                unresolved.append(f"date paired estimate reads {a} with the wrong-bar steps and {b} without them: the wrong bars carry the reading")
+    for t in WRONG_BAR_GUARD:
+        if t not in ext:
+            continue
+        tol = T.get((t, "p90"), float("inf"))
+        d, n = matched_tail(pairs, t)
+        if not n:
+            continue
+        d0, n0 = matched_tail(pairs, t, drop_wrong=True)
+        ds0 = [x for x, m in (matched_tail([p], t, drop_wrong=True) for p in pairs) if m >= GUARD_MIN_STEPS]
+        cls = lambda x, tl: "not read" if x is None else "worse" if x > tl else "within"  # noqa: E731
+        if len(ds0) < GUARD_MIN_PAIRS or d0 is None:
+            lines.append(f"- {t} p90 on matched steps: {d:+.0f} ms over {n} ({cls(d, tol)}); guard (a) not read (clean strata too thin: "
+                         f"{len(ds0)} pair(s) with {GUARD_MIN_STEPS} clean matched steps, {GUARD_MIN_PAIRS} needed)")
+            continue
+        sc, nc = aa_clean(noise, t)
+        if sc is not None:   # (round 12, H2) the A/A's clean spread alone (floor FLOOR p90): a loss varying across pairs cannot widen it
+            tol0, src0 = max(FLOOR["p90"], t_q(q_g, nc - 1) * sc / math.sqrt(len(ds0))), "the A/A's clean"
+        else:   # (no clean A/A on file: round 11's rule)
+            own0, src0 = t_q(q_g, len(ds0) - 1) * (sd(ds0) or 0.0) / math.sqrt(len(ds0)), "its own"
+            tol0 = _tol_finite(None if math.isinf(tol) else tol * widen(len(pairs) - 1), own0)
+        lines.append(f"- {t} p90 on matched steps: {d:+.0f} ms over {n} ({cls(d, tol)}" + ("" if math.isinf(tol) else f", tolerance {tol:.0f} ms")
+                     + f"); without the wrong-bar steps {d0:+.0f} ms over {n0} ({cls(d0, tol0)}" + ("" if math.isinf(tol0) else f", {src0} tolerance {tol0:.0f} ms") + ")")
+        if up(cls(d, tol), cls(d0, tol0)):
+            unresolved.append(f"{t} p90 on matched steps reads {cls(d, tol)} with the wrong-bar steps and {cls(d0, tol0)} without them ({n - n0} removed): the wrong bars carry the reading")
+    return lines, unresolved
 
 
 def paired_decision(phl, aa_missing=()):
@@ -1430,7 +1606,26 @@ def pair_facts_line(p):
             + ", ".join(f"{s} {iso[s].get('accountState') or 'none'} {iso[s].get('snapshotHash') or ''} ({(iso[s].get('dropped') or {}).get('n', '?')} keys dropped, "
                         f"answered {iso[s].get('answered', '?')}, passed writes {iso[s].get('passedWrites', '?')})" for s in SIDES)
             + "; plan misses " + ", ".join(f"{s} {rp[s].get('miss', '?')} {rp[s].get('missWhy') or ''}" for s in SIDES)
-            + "; boot check " + ", ".join(f"{s} {boot(side_meta(p, s).get('bootCheck'))}" for s in SIDES))
+            + "; boot check " + ", ".join(f"{s} {boot(side_meta(p, s).get('bootCheck'))}" for s in SIDES)
+            + "; packs wait " + ", ".join(f"{s} {packs_fact(side_meta(p, s))}" for s in SIDES))
+
+
+def packs_fact(m):
+    """(round 9) one side's wait for the required packs: its seconds and what was still missing (rig-meta packsWaitSec, packsMissing,
+    packReopens, packStall; a record from before them: the missing list read from its stop reason)"""
+    w, miss = m.get("packsWaitSec"), m.get("packsMissing")
+    if miss is None:
+        x = re.search(r"after (\d+) s the device still lacks the required packs ([^;]+)", str(m.get("stopWhy") or ""))
+        if x:
+            w, miss = int(x.group(1)), x.group(2).split()
+    if w is None and miss is None:
+        return "not read"
+    out = f"{'-' if w is None else w} s, " + (f"still missing {' '.join(miss)}" if miss else "all held")
+    if m.get("packReopens"):
+        out += f", {m['packReopens']} reopen(s)"
+    if miss and m.get("packStall"):
+        out += f" ({str(m['packStall'])[:160]})"
+    return out
 
 
 #: (round 7) THE SMOKE (rig-ab.yml `smoke`, plan_ab.py): pair.py stamps `smoke` into every pair.json. A folder holding ANY smoke pair
@@ -1468,11 +1663,13 @@ def run_smoke(pairs, device):
     d5 = [p for p in pairs if design_of_pair(p) >= 5]
     bw = boot_why(pairs) if d5 else None
     sw = strata_why(pairs) if d5 else None
-    for lab, why in (("the boot and plan gate (R6-1)", bw), ("the strata gate (B1)", sw)):
-        lines.append(f"- {lab}: " + (why or f"clear (evaluated on {len(d5)} pair(s))") if d5 else f"- {lab}: NOT EVALUATED (no design-5 pair)")
+    # (round 9) the strata gate with NO matched step read nothing: "not read", never "clear"
+    stepped = sum(1 for p in d5 if sum(strata_counts(p)))
+    for lab, why, read in (("the boot and plan gate (R6-1)", bw, len(d5)), ("the strata gate (B1)", sw, stepped)):
+        lines.append((f"- {lab}: " + (why or (f"clear (evaluated on {read} pair(s))" if read else "not read: 0 matched steps"))) if d5 else f"- {lab}: NOT EVALUATED (no design-5 pair)")
     lines += turn_lines(pairs)
     return SMOKE_EXIT, lines, {"verdict": "SMOKE", "why": "a diagnostic smoke: never graded, never noise", "smokePairs": smoke_pairs(pairs), "valid": len(good),
-                               "bootGate": bw, "strataGate": sw, "gatesEvaluatedOn": len(d5)}
+                               "bootGate": bw, "strataGate": sw if (sw or stepped) else "not read: 0 matched steps", "gatesEvaluatedOn": len(d5)}
 
 
 def run_aa(pairs, device, minutes):
@@ -1510,6 +1707,8 @@ def run_aa(pairs, device, minutes):
     ds = [d for d in (pos_pair(p) for p in good if design_of_pair(p) >= 5) if d is not None] if "date" in ext else []
     if len(ds) >= 2:   # (round 7, R6-3: THE POSITION RULE's A/A, d_p's MEAN (the same build's second-jump penalty is real) and its sd)
         paired["date|pos"] = {"mean": round(sum(ds) / len(ds), 4), "sd": round(sd(ds), 4), "n": len(ds)}
+    if design_of(good) >= 5:   # (round 12, review H2) guard (a)'s clean spreads, the same build
+        paired.update({f"{t}|{k}": v for (t, k), v in clean_aa_entries(good).items() if t in ext})
     SD = settle_diffs(good)   # (design >= 3: THE SETTLE's noise, cand - base of settle-done p50 / p90 and the capped share)
     for m, v in SD.items():
         if len(v) >= 2:
@@ -1560,10 +1759,165 @@ def run_aa(pairs, device, minutes):
         lines += [f"DATE POSITION (design 5; d_p per pair: {' '.join('%+.4f' % v for v in ds)}): mean {x['mean']:+.4f} log (the same build's second-jump penalty), "
                   f"sd {x['sd']:.4f}, over {x['n']} pairs: an A/B is MORE when its mean moves off it (two-sided {ALPHA['order']})"]
     lines += turn_lines(good)
-    out = {"verdict": "NOISE", "valid": len(good), "pairsNeeded": kmax,
+    # (design >= 6, review F1) THE TYPED GAP in the A/A too: a run whose gap did not hold measured a cross-warmed typed spread, and that
+    # would be every later A/B's typed tolerance. The WHOLE entry is refused (not typed alone): a gap that failed means the pair's sync
+    # did not work as designed, so nothing else of the run is the design's noise either
+    tg, tg_why = typed_gap_reading(good) if design_of(good) and design_of(good) >= 5 else (None, None)
+    if tg and tg["matched"]:
+        lines += ["", typed_gap_line(tg, design_of(good))]
+    refused = tg_why if design_of(good) and design_of(good) >= 6 else None
+    if design_of(good) and design_of(good) >= 6:   # (review F2) does the follower's idle before its switch move its typed time
+        wc = typed_wait_cells(good)
+        lines += ["THE TYPED GAP's waits (per side, typed p50 of the rows that waited more than "
+                  f"{TYPED_WAITED_MS} ms before their switch, against the rest): " + "; ".join(
+                      f"{s} waited n {w[0]} p50 {f0(w[1])} ms, not n {w[2]} p50 {f0(w[3])} ms" for s, w in wc.items())]
+    if refused:
+        lines += ["", f"NOISE REFUSED (not written by --write-noise): {refused}"]
+    out = {"verdict": "NOISE-REFUSED" if refused else "NOISE", "valid": len(good), "pairsNeeded": kmax, "noiseRefused": refused, "typedGap": tg,
            "noise": {"pairs": len(good), "minutes": minutes, "mix": mix, "design": design_of(pairs) or 1, "sd": {f"{t}|{k}": round(v, 3) for (t, k), v in sd_d.items()}, **({"paired": paired} if paired else {}), "slot2MinusSlot1": {f"{t}|{k}": round(v, 3) for (t, k), v in bias.items()}},
            "load": load_facts(pairs)}
-    return 0, lines, out
+    return (2 if refused else 0), lines, out
+
+
+def share_floor(b, c):
+    """THE SHARE FLOOR of a trigger's <=60 tolerance (points), from its pooled metrics on the two sides (None without switches):
+    min(FLOOR['le60'], Z95 * 100 * sqrt(p (1 - p) (1/n_base + 1/n_cand))), p the POOLED share of both sides (so a worse candidate
+    cannot widen its own tolerance) clamped to [3/(2n), 1 - 3/(2n)] (n the smaller side: a rule of three, never p = 0 or 1).
+    The one-sided 95% noise of the pooled difference were the switches independent; the A/A's paired spread is the authority above
+    it, this only keeps an A/A that saw no event (sd_d 0) from making one switch decide. It tightens near 0% and 100% (99% at
+    300 a side: 1.34 points) where a flat 2 points would hide a 99.5 -> 97.5% loss half the time"""
+    if not b or not c or not b.get("n") or not c.get("n"):
+        return None
+    nb, nc = b["n"], c["n"]
+    n = min(nb, nc)
+    p = (b["le60"] * nb + c["le60"] * nc) / 100.0 / (nb + nc)
+    p = min(max(p, 1.5 / n), 1 - 1.5 / n)
+    return min(FLOOR["le60"], Z95 * 100 * math.sqrt(p * (1 - p) * (1 / nb + 1 / nc)))
+
+
+def compare_metric(m, b, c, tol):
+    """ONE comparison of a pooled metric (run_ab and grade_reads): "worse" when the candidate is worse than base by more than tol
+    (p50 / p90 higher, <=60 share lower), "better" when better by more than tol, else None"""
+    d = (b[m] - c[m]) if m == "le60" else (c[m] - b[m])
+    return "worse" if d > tol else "better" if -d > tol else None
+
+
+def tolerance_table(good, ext, other, noise, k, mix, design):
+    """THE GRADE'S TOLERANCES (one authority: run_ab and guard_run read them): {(trigger, metric): one-sided 95% tolerance}, from the
+    A/A noise when one is on file for this device, mix and design, else the pairs' own spread, floored (FLOOR) for the other
+    triggers and, without an A/A, the core three. (T, src, own_ext, floored)"""
+    D = diffs_of(good, ext, other)
+    own = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] in COUNTS else 1) for key, v in D.items()}
+    if noise:
+        T = tol_of(noise["sd"], k)
+
+
+        src = f"the A/A of {noise.get('at') or '?'} ({noise.get('pairs')} same-build pairs, run {noise.get('run') or '?'}, {mix} mix, rig design {design})"
+
+        own_ext = [t for t in ext if not any((t, m) in T for m in METRICS)]
+
+        T.update({key: v for key, v in own.items() if key[0] in own_ext})  # a trigger the A/A did not time: the pairs' own spread
+
+        T.update({key: v for key, v in own.items() if key[0] == "other" and key not in T})
+
+        if own_ext:
+
+            src += f"; {', '.join(own_ext)}: this run's own pair-to-pair spread (not in that A/A)"
+
+    else:
+
+        T = dict(own)
+
+        own_ext = list(ext)
+
+        src = f"THIS run's own pair-to-pair spread (no A/A noise on file for this device class, the {mix} mix and rig design {design})"
+
+    # a floor under every tolerance of the other triggers, and of the core three when no A/A gave theirs; the other triggers are
+
+    # veto-only while no A/A of this device and mix measured them
+
+    floored = [*ext, *(TRIGGERS if not noise else ())]
+
+    for t in floored:
+
+        for m in METRICS:
+
+            T[(t, m)] = max(FLOOR[m], T.get((t, m), float("inf")))
+
+    if own_ext:
+
+        src += f"; {', '.join(own_ext)} VETO-ONLY (no A/A of them for this device and mix)"
+
+    # (2026-12-27) THE SHARE FLOOR: the core three's <=60 tolerance under an A/A is never under share_floor (the binomial noise of
+    # the pooled share difference, at most FLOOR['le60']). A share near 0% gives an A/A whose pairs all differ by 0 (slow/all@6
+    # typed: 0 of 209 vs 0 of 205, sd_d 0.0), and a zero tolerance made ONE switch a WORSE or a GAIN (#6571 slow read typed <=60
+    # worse at 3 of 219 vs 2 of 218; #6571 normal counted typed <=60 better at +1 point against 0.59: a one-switch ARM path)
+    B0, C0 = pooled_diff(good, ext, other)
+    share_floored = []
+    for t in (*TRIGGERS, *ext):
+        f = share_floor((B0 or {}).get(t), (C0 or {}).get(t))
+        if t not in floored and f is not None and T.get((t, "le60"), float("inf")) < f:
+            T[(t, "le60")] = f
+            share_floored.append(f"{t} {f:.1f}")
+    if floored:
+
+        src += f"; {', '.join(floored)}: tolerance at least {FLOOR['p50']:.0f} ms p50 and p90, {FLOOR['le60']:.0f} points <=60"
+    if share_floored:
+        src += f"; <=60 tolerance raised to the share floor (binomial of the pooled share, at most {FLOOR['le60']:.0f} points; the A/A's was under it): {', '.join(share_floored)}"
+
+    return T, src, own_ext, floored
+
+
+def typed_close(p):
+    """(design >= 5) (close, matched) of a pair's typed steps: a ticker typed and scored on both sides (each side's first row of it,
+    with its switch time), close = its two switches under TYPED_CLOSE_S apart (THE TYPED GAP)"""
+    def first(s):
+        out = {}
+        for r in p[s]:
+            if r.get("trigger") == "typed" and scored(r) and isinstance(r.get("switchAt"), (int, float)):
+                out.setdefault(r.get("sym"), r)
+        return out
+    B, C = first("base"), first("cand")
+    keys = [k for k in C if k in B]
+    return sum(1 for k in keys if abs(C[k]["switchAt"] - B[k]["switchAt"]) < TYPED_CLOSE_S), len(keys), len(B) + len(C)
+
+
+def typed_gap_reading(pairs):
+    """(design >= 5) THE TYPED GAP over the pairs: ({close, matched, share, cells}, why or None). The why (a gate at design >= 6):
+    more than TYPED_CLOSE_MAX of the matched typed steps typed under TYPED_CLOSE_S apart on the two sides"""
+    close = matched = rows = 0
+    cells = []
+    for p in pairs:
+        c, n, t = typed_close(p)
+        close, matched, rows = close + c, matched + n, rows + t
+        cells.append(f"{p['n']} {c}/{n}")
+    share = close / matched if matched else 0.0
+    # (review F3) the share of the typed rows that are matched (2 rows a matched step): a re-split of the two sides' sequences shows here
+    rd = {"close": close, "matched": matched, "share": round(share, 4), "cells": cells, "typedRows": rows, "matchedShare": round(2 * matched / rows, 4) if rows else None}
+    why = (f"typed: {close} of {matched} matched typed steps ({100 * share:.0f}%, more than {100 * TYPED_CLOSE_MAX:.0f}% and at least {TYPED_CLOSE_MIN}) were typed under "
+           f"{TYPED_CLOSE_S:.0f} s apart on the two sides (pair close/matched: {'; '.join(cells)}): the side typing second met the server warmed "
+           "by the other build's request (THE TYPED GAP did not hold)") if matched and close >= TYPED_CLOSE_MIN and share > TYPED_CLOSE_MAX else None
+    return rd, why
+
+
+def typed_gap_line(tg, design):
+    """the printed line of THE TYPED GAP (A/B and A/A)"""
+    ms = "-" if tg.get("matchedShare") is None else f"{100 * tg['matchedShare']:.0f}%"
+    return (f"THE TYPED GAP (design {design}: {'a gate' if design >= 6 else 'printed, not a gate (design 6 spaces them)'}): {tg['close']} of {tg['matched']} matched typed "
+            f"steps typed under {TYPED_CLOSE_S:.0f} s apart on the two sides ({100 * tg['share']:.0f}%; from design 6 at most {100 * TYPED_CLOSE_MAX:.0f}% or fewer than "
+            f"{TYPED_CLOSE_MIN}); matched typed / typed rows {ms} ({2 * tg['matched']} of {tg['typedRows']}); pair close/matched: {'; '.join(tg['cells'])}")
+
+
+def typed_wait_cells(pairs):
+    """(design >= 6, review F2) per side, typed p50 of the rows whose gap waited more than TYPED_WAITED_MS against the rest:
+    {side: (n waited, p50 waited, n not, p50 not)}. Only the follower ever idles before its switch: this says whether it pays"""
+    out = {}
+    for s in SIDES:
+        rows = [r for p in pairs for r in p[s] if r.get("trigger") == "typed" and scored(r)]
+        w = [r["ms"] for r in rows if ((r.get("typedGap") or {}).get("waitedMs") or 0) > TYPED_WAITED_MS]
+        n = [r["ms"] for r in rows if ((r.get("typedGap") or {}).get("waitedMs") or 0) <= TYPED_WAITED_MS]
+        out[s] = (len(w), pct(w, 50) if w else None, len(n), pct(n, 50) if n else None)
+    return out
 
 
 def run_ab(pairs, device, noise, min_pairs):
@@ -1591,29 +1945,7 @@ def run_ab(pairs, device, noise, min_pairs):
         noise = None  # (main reads the entry of this mix and design; a caller's noise of another mix or rig design is never used)
     B, C = pooled_diff(good, ext, other)
     D = diffs_of(good, ext, other)
-    own = {key: t95(k - 1) * (sd(v) or float('inf')) / math.sqrt(k) * (k if key[1] in COUNTS else 1) for key, v in D.items()}
-    if noise:
-        T = tol_of(noise["sd"], k)
-        src = f"the A/A of {noise.get('at') or '?'} ({noise.get('pairs')} same-build pairs, run {noise.get('run') or '?'}, {mix} mix, rig design {design})"
-        own_ext = [t for t in ext if not any((t, m) in T for m in METRICS)]
-        T.update({key: v for key, v in own.items() if key[0] in own_ext})  # a trigger the A/A did not time: the pairs' own spread
-        T.update({key: v for key, v in own.items() if key[0] == "other" and key not in T})
-        if own_ext:
-            src += f"; {', '.join(own_ext)}: this run's own pair-to-pair spread (not in that A/A)"
-    else:
-        T = dict(own)
-        own_ext = list(ext)
-        src = f"THIS run's own pair-to-pair spread (no A/A noise on file for this device class, the {mix} mix and rig design {design})"
-    # a floor under every tolerance of the other triggers, and of the core three when no A/A gave theirs; the other triggers are
-    # veto-only while no A/A of this device and mix measured them
-    floored = [*ext, *(TRIGGERS if not noise else ())]
-    for t in floored:
-        for m in METRICS:
-            T[(t, m)] = max(FLOOR[m], T.get((t, m), float("inf")))
-    if own_ext:
-        src += f"; {', '.join(own_ext)} VETO-ONLY (no A/A of them for this device and mix)"
-    if floored:
-        src += f"; {', '.join(floored)}: tolerance at least {FLOOR['p50']:.0f} ms p50 and p90, {FLOOR['le60']:.0f} points <=60"
+    T, src, own_ext, floored = tolerance_table(good, ext, other, noise, k, mix, design)
     ci = bootstrap(good, extra=ext) if k >= 2 else {}
     lines += [f"tolerance: one-sided 95%, from {src}; k = {k}", "",
               "| trigger | cand n / p50 / p90 / <=60 | base n / p50 / p90 / <=60 | d p50 / p90 / <=60 | tol p50 / p90 / <=60 | 90% interval of d (p50; <=60) | reading |", "|---|---|---|---|---|---|---|"]
@@ -1631,7 +1963,7 @@ def run_ab(pairs, device, noise, min_pairs):
             unresolved += pd["unresolved"]
             if phl is not None:   # its tolerance in ms of base's quiet-date median stands for the p50's in the coarseness rule
                 tp50 = (math.exp(phl["tol"]) - 1) * b["p50"] if phl["tol"] is not None and b.get("n") else float("inf")
-        elif c["p50"] - b["p50"] > tp50:
+        elif compare_metric("p50", b, c, tp50) == "worse":
             r.append("p50 worse")
         sw = swap_test(good, t) if k >= 2 else None
         tail = {"d": c["p90"] - b["p90"], "tol": None if math.isinf(tp90) else tp90, "swap": sw, "reading": "within noise", "decidedBy": "tolerance"}
@@ -1647,13 +1979,13 @@ def run_ab(pairs, device, noise, min_pairs):
                 unresolved.append(f"{t} p90 {c['p90'] - b['p90']:+.0f} ms past its tolerance {tp90:.0f} but not across pairs (swap p {sw['p']:.2f}; chance reaches {sw['null95']:+.0f} ms in this run)")
                 tail.update(reading="unresolved", decidedBy="swap test")
         tails[t] = tail
-        if b["le60"] - c["le60"] > tle:
+        if compare_metric("le60", b, c, tle) == "worse":
             r.append("<=60 worse")
         if paired:
             g += pd["gain"]
-        elif b["p50"] - c["p50"] > tp50:
+        elif compare_metric("p50", b, c, tp50) == "better":
             g.append("p50 better")
-        if c["le60"] - b["le60"] > tle:
+        if compare_metric("le60", b, c, tle) == "better":
             g.append("<=60 better")
         if r:
             worse.append(f"{t} {'+'.join(r)}")
@@ -1686,6 +2018,17 @@ def run_ab(pairs, device, noise, min_pairs):
                   f"  (the unpaired date p50, printed for one release as a cross-check, not in the grade: cand {f0(C['date']['p50'])} vs base {f0(B['date']['p50'])} ms)"]
     elif design >= 5 and "date" in ext:
         lines += ["", "DATE, PAIRED: not read (fewer than 2 pairs with matched quiet steps in each stratum)"]
+    if design >= 5:   # (round 9, review guard a) the wrong bars must not decide date or range
+        gl, gu = wrong_bar_guard(good, noise, phl, T, ext, B["date"]["p50"] if "date" in B and B["date"].get("n") else None)
+        if gl:
+            lines += ["", "WRONG BARS (guard a): date and range read again without the steps where either side drew wrong bars; a class that changes is MORE", *gl]
+        unresolved.extend(gu)
+    # (design >= 5) THE TYPED GAP: printed at design 5, a gate from design 6 (outside the tripwires' budget, like the plan's gates)
+    tg, tg_why = typed_gap_reading(good) if design >= 5 else (None, None)
+    if tg and tg["matched"]:
+        lines += ["", typed_gap_line(tg, design)]
+    if design >= 6 and tg_why:
+        unresolved.append(tg_why)
     tw = tripwires(good, noise, design, ext, asked)   # (the date turns' tripwires, one budget)
     unresolved.extend(tw["unresolved"])
     lines += tw["lines"]
@@ -1791,7 +2134,7 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
                      + ("the swap test decided)" if v != v_tol else "the same verdict)"))
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
-           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "datePaired": phl, "datePos": tw["pos"], "dateOrder": order, "settle": settle, "crossWarm": tw["warm"], "tripped": tw["tripped"], "vetoOnly": list(own_ext),
+           "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "datePaired": phl, "datePos": tw["pos"], "dateOrder": order, "settle": settle, "crossWarm": tw["warm"], "typedGap": tg, "tripped": tw["tripped"], "vetoOnly": list(own_ext),
            "otherCounts": {key: {kk: x[kk] for kk in ("cand", "base", "d", "perPair", "reading", "decidedBy")} for key, x in xcounts.items()}, "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
            "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
@@ -1861,28 +2204,89 @@ def tripwire_run(pairs, noise):
     return tw["tripped"] + (["gate"] if "date" in asked and gr.get("date") and gr["date"] != "no scored switch" and "turns" in gr["date"] else [])
 
 
+def guard_run(pairs, noise):
+    """(round 10, review G1) guard (a) of one run read as an A/B, with the grade's own tolerances (tolerance_table) and the paired
+    date reading: its unresolved [why, ...]. Outside THE TRIPWIRES' BUDGET: its same-build MORE rate is printed beside it"""
+    good = [p for p in pairs if p["ok"]]
+    mark_quiet(good)
+    design = design_of(good) or 1
+    if design < 5 or not good:
+        return []
+    ext = tuple(t for t in EXTRA if gradable(good).get(t) is None)
+    mix = mix_of(good)
+    if noise and (noise.get("mix", "core") != mix or int(noise.get("design") or 1) != design):
+        noise = None
+    T = tolerance_table(good, ext, mix == "all", noise, len(good), mix, design)[0]
+    B = pooled_diff(good, ext, mix == "all")[0] or {}
+    bm = B["date"]["p50"] if "date" in B and B["date"].get("n") else None
+    phl = phl_reading(good, noise, bm) if "date" in ext else None
+    return wrong_bar_guard(good, noise, phl, T, ext, bm)[1]
+
+
+def grade_reads(pairs, noise):
+    """(2026-12-27) the tolerance-decided readings of one run read as an A/B, with the grade's own tolerances (tolerance_table):
+    ["<trigger> <metric> worse|better", ...] for p50 and the <=60 share (the date p50 at design >= 5 is the paired reading's, apart).
+    --pseudo-ab counts them: on an A/A every one is a false WORSE or GAIN (one-sided 95% each)"""
+    good = [p for p in pairs if p["ok"]]
+    if not good:
+        return []
+    mark_quiet(good)
+    design = design_of(good) or 1
+    ext = tuple(t for t in EXTRA if gradable(good).get(t) is None)
+    mix = mix_of(good)
+    if noise and (noise.get("mix", "core") != mix or int(noise.get("design") or 1) != design):
+        noise = None
+    T = tolerance_table(good, ext, mix == "all", noise, len(good), mix, design)[0]
+    B, C = pooled_diff(good, ext, mix == "all")
+    out = []
+    for t in (*TRIGGERS, *ext):
+        b, c = (B or {}).get(t) or {}, (C or {}).get(t) or {}
+        if not b.get("n") or not c.get("n"):
+            continue
+        for m in ("p50", "le60"):
+            if m == "p50" and t == "date" and design >= 5:
+                continue
+            rd = compare_metric(m, b, c, T.get((t, m), float("inf")))
+            if rd:
+                out.append(f"{t} {m} {rd}")
+    return out
+
+
 def pseudo_ab(pairs, noise, n=200, seed=1):
     """`--pseudo-ab N`: N pseudo-A/Bs of an A/A's pairs (each pair's sides swapped by a coin flip), their tripwires read; every MORE
-    from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget"}"""
+    from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget", "grade" {"<trigger> <metric> worse|better":
+    rate} (grade_reads: the p50 / <=60 readings, outside the tripwires' budget, one-sided 95% each)}"""
     rnd = random.Random(seed)
-    hit, per, ph = 0, {}, {"worse": 0, "better": 0, "read": 0}
+    hit, per, ph, gh, both = 0, {}, {"worse": 0, "better": 0, "read": 0}, 0, 0
+    gr = {}
     for _ in range(n):
         run = [swap_pair(p) if rnd.random() < 0.5 else p for p in pairs]
         got = tripwire_run(run, noise)
         hit += bool(got)
         for r in set(got):
             per[r] = per.get(r, 0) + 1
+        for r in grade_reads(run, noise):
+            gr[r] = gr.get(r, 0) + 1
+        g = guard_run(run, noise)
+        gh += bool(g)
+        both += bool(g or got)
         rd = phl_reading([q for q in run if q["ok"]], noise) if (design_of(run) or 1) >= 5 else None   # (design 5: the date's grade, read apart)
         if rd:
             ph["read"] += 1
             if rd["reading"] in ("worse", "better"):
                 ph[rd["reading"]] += 1
     return {"runs": n, "falseMore": hit / n if n else None, "perRule": {r: c / n for r, c in sorted(per.items())}, "budget": ALPHA_TOTAL, "split": dict(ALPHA),
-            "datePaired": {"read": ph["read"], "falseWorse": ph["worse"] / n if n else None, "falseBetter": ph["better"] / n if n else None, "level": 1 - PHL_Q}}
+            "datePaired": {"read": ph["read"], "falseWorse": ph["worse"] / n if n else None, "falseBetter": ph["better"] / n if n else None, "level": 1 - PHL_Q},
+            "guardA": gh / n if n else None, "falseMoreWithGuard": both / n if n else None,
+            "grade": {r: c / n for r, c in sorted(gr.items())}}
+
+
+RANGES_SIM = ("3M", "1Y", "6M", "5Y", "YTD")
 
 
 def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0, cand_done=0.0, cand_slow_turns=0, ms_sd=0.35, design=5, w_rate=0.6, cand_warm=0.0,
-              second_all=1.0, cand_mult=1.0, side_sd=0.15):
+              second_all=1.0, cand_mult=1.0, side_sd=0.15, wrong_rate=0.0, cand_wrong=1.0, cand_clean=1.0,
+              wrong_steps=0.0, range_n=0, range_wrong=0.0, wrong_cost=1.0, discord=0.025, spike=0.1, wrong_spike=0.3):
     """(self-check) k synthetic design-3 pairs of one build with realistic event rates: per side a browser factor, heavy-tailed
     date jumps, settles capped at c_rate, overlaps (both sides at one step) and alone jumps (one side) at q_rate, timeouts at t_rate
     (one side waits out the other: both rows overlapped), a coin-flip stopped side at each of 2 window ends (rig-meta). Effects:
@@ -1897,7 +2301,15 @@ def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0,
         step_ms = [150 * math.exp(rnd.gauss(0, 0.6)) for _ in range(n)]   # (design 5: one plan, so a step's ticker and date cost the same on both sides)
         sf = {s: math.exp(rnd.gauss(0, 0.2)) for s in SIDES}
         slow = set(rnd.sample(range(n), min(n, cand_slow_turns)))
+        # (round 11) THE REAL WRONG-BAR PATTERN (c-d5n / c-d5w): a STEP draws wrong bars on both sides (its ticker and date), at
+        # wrong_steps for date and range_wrong for range, each side differing at `discord`, such a step costing wrong_cost more; and
+        # the real A/A's heavy side-to-side tail: a row 4x slower on one side at `spike` (c-d5n / c-d5w: 6-16% of matched steps
+        # differ over 3x, a robust log sd of 0.2-0.6), a wrong-bar step's at spike * wrong_spike (their p90 / p50 was 2.2-3.5 where
+        # the clean steps' was 2.8-5.4: THE CLEAN STEPS HOLD THE TAIL). Drawn only when asked: every other simulation draws as before
+        real = wrong_steps > 0 or range_n > 0
         for j in range(n):
+            sw = wrong_steps > 0 and rnd.random() < wrong_steps
+            wr = {s: (sw != (rnd.random() < discord)) if wrong_steps > 0 else False for s in SIDES}
             ev = rnd.random()
             overlap = ev < q_rate / 2
             alone_side = rnd.choice(SIDES) if q_rate / 2 <= ev < q_rate else None
@@ -1911,6 +2323,15 @@ def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0,
                     ms *= second_all
                 if s == "cand":
                     ms *= cand_mult
+                # (round 10, G1) wrong bars at wrong_rate a row, drawn only when asked (every other simulation draws as before);
+                # the candidate's wrong-bar rows times cand_wrong, its clean ones times cand_clean
+                wrong = (wrong_rate > 0 and rnd.random() < wrong_rate) or wr[s]
+                if sw:
+                    ms *= wrong_cost
+                if real and rnd.random() < spike * (wrong_spike if sw else 1.0):
+                    ms *= 4
+                if s == "cand" and (wrong_rate > 0 or wrong_steps > 0):
+                    ms *= cand_wrong if wrong else cand_clean
                 st = {"arrive": round(min(SETTLE_CAP_MS, 1000 * sf[s] * math.exp(rnd.gauss(0, 0.4)))), "done": round(min(SETTLE_CAP_MS, 1500 * sf[s] * math.exp(rnd.gauss(0, 0.4)) + (cand_done if s == "cand" else 0)))}
                 for key in ("arrive", "done"):
                     if rnd.random() < c_rate:
@@ -1919,12 +2340,23 @@ def sim_pairs(rnd, k, n, q_rate=0.035, t_rate=0.02, c_rate=0.1, base_second=1.0,
                 t = {"design": design, "first": first, "quiet": quiet, "alone": alone_side == s, "overlapMs": 0 if quiet else 300, "settleMs": st, "waitedMs": 45000 if waiter == s else 900}
                 if waiter == s:
                     t["why"] = "the other side did not answer in 45 s"
-                row = {"surface": "charts", "trigger": "date", "board": "range", "ms": round(ms), "status": "shown", "charts": [], "turn": t}
+                row = {"surface": "charts", "trigger": "date", "board": "range", "ms": round(ms), "status": "shown", "charts": [], "turn": t,
+                       **({"checks": {"c": not wrong}} if wrong_rate > 0 or real else {})}
                 if design >= 4:
                     warm = (not first) and rnd.random() < w_rate + (cand_warm if s == "cand" else 0.0)
                     t["windows"] = {"asked": 2, "peerFirst": 1 if warm else 0}
                     row.update({"plan": j, "sym": f"S{j}", "date": f"2020-01-{j % 28 + 1:02d}"})
                 rows[s].append(row)
+        for j in range(range_n):   # (round 11) the range board's rows: one plan, each step's own cost, the real wrong-bar pattern
+            cost = 60 * math.exp(rnd.gauss(0, 0.5))
+            sw = rnd.random() < range_wrong
+            for s in SIDES:
+                wrong = sw != (rnd.random() < discord)
+                ms = cost * bf[s] * math.exp(rnd.gauss(0, 0.2)) * (wrong_cost if sw else 1.0) * (4 if rnd.random() < spike * (wrong_spike if sw else 1.0) else 1)
+                if s == "cand":
+                    ms *= cand_mult * (cand_wrong if wrong else cand_clean)
+                rows[s].append({"surface": "charts", "trigger": "range", "board": "range", "plan": n + j, "sym": f"R{j}", "range": RANGES_SIM[j % len(RANGES_SIM)],
+                                "ms": round(ms), "status": "shown", "charts": [], "checks": {"c": not wrong}})
         stopped = {s: 0 for s in SIDES}
         for _end in range(2):
             u = rnd.random()
@@ -2038,7 +2470,26 @@ def sim_noise(pairs):
     ds = [d for d in (pos_pair(p) for p in pairs) if d is not None]
     if len(ds) >= 2:
         paired[("date", "pos")] = {"mean": sum(ds) / len(ds), "sd": sd(ds), "n": len(ds)}
+    paired.update(clean_aa_entries(pairs))   # (round 12, H2) guard (a)'s clean spreads
+    # (round 11) the date / range tails' sd_d, as run_aa keeps them (the per-pair cand - base p90 of the scored rows): the grade's
+    # tail tolerance, which guard (a)'s tails read. Without it a simulated run had no tail tolerance and the tail guard never fired
+    for t in ("date", "range"):
+        tails = []
+        for p in pairs:
+            b, c = ([r["ms"] for r in p[s_] if scored(r) and r.get("trigger") == t] for s_ in ("base", "cand"))
+            if b and c:
+                tails.append(pct(c, 90) - pct(b, 90))
+        if len(tails) >= 2:
+            sdd[(t, "p90")] = rms(tails)
     return {"pairs": len(pairs), "mix": "all", "design": design_of(pairs) or 5, "sd": sdd, "paired": paired}
+
+
+#: (round 10, review G1) guard (a)'s budget self-check: the same-build runs it reads, and the most of them it may call MORE
+GUARD_SEEDS = 600
+GUARD_MAX = 0.08
+#: (round 12, review H1) the tripwires and the guard together, at most, over GUARD_SEEDS (about 1.2 points SE at 600): under the
+#: 10% budget by a margin the rail can see, so it can fail
+GUARD_EITHER_MAX = 0.09
 
 
 def budget_self_check(seeds=300) -> int:
@@ -2077,6 +2528,55 @@ def budget_self_check(seeds=300) -> int:
         power[name] = got / 60
         if got / 60 < want:
             fails.append(f"power: {name}: {rule} tripped in {got / 60:.0%} of 60 runs, wanted >= {want:.0%}")
+    # (round 10, review G1) GUARD (a), outside the budget: its same-build MORE rate with wrong bars unrelated to timing (15-45% of the
+    # rows, as c-d5t / c-d5u: 37-43% of range, ~20% of all), and its power on wrong bars that HIDE a loss (the candidate's clean
+    # steps 50% slower, its wrong-bar steps 50% faster: every run whose clean reading sees it is MORE)
+    # ⛔ (round 11) ON THE REAL PATTERN, WITH ITS A/A: wrong bars on the same STEP on both sides (date 6-15%, range 35-50% of 50 range
+    # steps a pair, as c-d5n / c-d5w), 8-12 pairs, read with an 8-pair A/A of the same pattern holding the tails' sd_d (design 5 is
+    # never an ARM without its A/A). The round-10 model (independent wrong bars, no tail tolerance) read 3.5% while the real A/A
+    # read 24-27%; this one reads the round-10 guard at 17% (the null loop below) and must hold the guard to GUARD_MAX
+    gh = either = 0
+    for i in range(GUARD_SEEDS):
+        r = random.Random(i)
+        real = {"wrong_steps": r.uniform(0.06, 0.15), "range_n": 50, "range_wrong": r.uniform(0.35, 0.5)}
+        k_g, n_g = r.choice((8, 10, 12)), r.choice((16, 20, 24))   # (as the tripwires' budget draws them)
+        aa_g = sim_noise(sim_pairs(random.Random(r.random()), 8, n_g, **real))
+        ps = sim_pairs(random.Random(70000 + i), k_g, n_g, **real)
+        g, t_ = bool(guard_run(ps, aa_g)), bool(tripwire_run(ps, aa_g))
+        gh += g
+        either += g or t_
+    gh, either = gh / GUARD_SEEDS, either / GUARD_SEEDS
+    gp, missed = 0, 0
+    # (every run whose CLEAN paired reading is a CLEAR loss, worse past 1.5x its 95% tolerance, while the one with the wrong bars is
+    # not worse, must be MORE; a clean reading just past its 95% tolerance may stand, the guard reads at its own quantile)
+    for i in range(40):
+        # (round 11) on the real pattern: wrong bars on a third of the date steps, both sides, the candidate's 2x faster, its clean 1.5x slower
+        ps = sim_pairs(random.Random(71000 + i), 10, 20, wrong_steps=0.35, cand_wrong=0.5, cand_clean=1.5)
+        fired = bool(guard_run(ps, None))
+        gp += fired
+        good_ = [q for q in ps if q["ok"]]
+        mark_quiet(good_)
+        c_ = phl_reading(good_, None, drop_wrong=True) or {}
+        hidden = (c_.get("reading") == "worse" and len(c_.get("perPair") or []) >= GUARD_MIN_PAIRS and c_["E"] > 1.5 * (c_.get("tol") or 0)
+                  and (phl_reading(good_, None) or {}).get("reading") != "worse")
+        missed += hidden and not fired
+    gp /= 40
+    # (round 12, H2) the same hidden loss read with an A/A of the same pattern (the clean spreads from it, not from the A/B), k 8:
+    # it must still be caught more often than not
+    ga = sum(bool(guard_run(sim_pairs(random.Random(71000 + i), 8, 20, wrong_steps=0.35, cand_wrong=0.5, cand_clean=1.5),
+                            sim_noise(sim_pairs(random.Random(900 + i), 8, 20, wrong_steps=0.35)))) for i in range(40)) / 40
+    gr = sum(bool(guard_run(sim_pairs(random.Random(72000 + i), 10, 20, wrong_steps=0.35, cand_wrong=1.6), None)) for i in range(40)) / 40
+    rates["guard (a), outside the budget"] = (gh, {"tripwires or guard": either, "hidden loss caught": gp, "hidden loss caught (an A/A's clean spread)": ga, "slow wrong bars (no MORE)": gr})
+    if gh > GUARD_MAX:
+        fails.append(f"guard (a): same-build MORE {gh:.1%} over {GUARD_MAX:.0%}")
+    if either > GUARD_EITHER_MAX:
+        fails.append(f"guard (a) with the tripwires: same-build MORE {either:.1%} over {GUARD_EITHER_MAX:.0%} (the budget {ALPHA_TOTAL:.0%}, its margin)")
+    if missed or gp < 0.75:
+        fails.append(f"guard (a): {missed} of 40 runs hid a clear loss behind fast wrong-bar steps and were not MORE (fired in {gp:.0%}, 75% needed)")
+    if ga < 0.5:
+        fails.append(f"guard (a): with an A/A's clean spreads the hidden loss was MORE in only {ga:.0%} of 40 runs (50% needed)")
+    if gr > GUARD_MAX:
+        fails.append(f"guard (a): slow wrong-bar steps (the clean reading BETTER) read MORE in {gr:.0%} of 40 runs: the class with them must stand")
     for f in fails:
         print("self-check FAILED:", f)
     print(f"verdict self-check (the tripwires' budget {ALPHA_TOTAL:.0%}): same-build false MORE "
@@ -2129,6 +2629,40 @@ def self_check() -> int:
     _c, _l, o = run_ab(every, "slow", noise, 4)
     if o["tail"]["click"]["reading"] != "worse" or o["verdict"] != "NO-ARM":
         fails.append(f"slow switches in every pair: tail {o['tail']['click']['reading']}, {o['verdict']}, wanted worse, NO-ARM")
+    # THE SHARE FLOOR (2026-12-27): a typed <=60 share near 0% whose A/A spread is 0 (slow/all@6: 0 of 209 vs 0 of 205 in every
+    # pair, sd_d 0.0) must not let ONE switch read "<=60 worse" (#6571 slow: 3 of 219 vs 2 of 218); a real loss still vetoes, and near
+    # 100% the floor is the binomial noise, tighter than 2 points. Typed medians stay put (70 ms): only <=60 can carry these cases
+    def typed_ms(p, side, fast):   # the typed rows of a pair's side: `fast` of them at 50 ms (<=60), the rest at 70 ms
+        rows = [r for r in p[side] if r["trigger"] == "typed"]
+        for i, r in enumerate(rows):
+            r["ms"] = 50 if i < fast else 70
+    for (bs, cs, n), want in (((0.0, 0.0, 207), 1.37), ((99.5, 99.5, 300), 0.95), ((100.0, 98.0, 300), 1.34), ((50.0, 50.0, 300), 2.0)):
+        got = round(share_floor({"n": n, "le60": bs}, {"n": n, "le60": cs}), 2)   # (0%: the rule of three; 100 vs 98: the POOLED 99%)
+        if got != want:
+            fails.append(f"the share floor of {bs}% vs {cs}% at {n} a side: {got}, wanted {want}")
+    nz = {**noise, "sd": {**noise["sd"], ("typed", "le60"): 0.0}}
+    near0 = mk(0.0)   # same build, typed share 0-2%: base one fast switch more in two pairs (-0.4 points pooled)
+    for i, p in enumerate(near0):
+        typed_ms(p, "base", 1 if i in (0, 4) else 0)
+        typed_ms(p, "cand", 0)
+    _c, _l, o = run_ab(near0, "slow", nz, 4)
+    B0, C0 = pooled_diff(near0)
+    want_f = round(share_floor(B0["typed"], C0["typed"]), 2)
+    if any(w.startswith("typed ") and "<=60" in w for w in o["worse"]) or o["tol"].get("typed|le60") != want_f or not 0 < want_f < FLOOR["le60"]:
+        fails.append(f"the share floor: a 1-switch move of a near-0% typed share read {o['worse']} (tol {o['tol'].get('typed|le60')}), wanted no <=60 worse at the binomial floor {want_f}")
+    tight = {**noise, "sd": {**noise["sd"], ("typed", "le60"): 0.5}}   # an A/A tolerance of 0.29 points: floored
+    for base_fast, lost, want in ((20, 2, True), (20, 1, False), (60, 1, True)):
+        # 20 of 60 fast on base (33%: floor 2): the candidate 2 fewer a pair (3.3 points) vetoes, 1 fewer (1.7) is under the floor;
+        # 60 of 60 on base, 59 on the candidate (100% vs 98.3%: floor ~1.2): 1.7 points vetoes, where a flat 2 points would not
+        loss = mk(0.0)
+        for p in loss:
+            typed_ms(p, "base", base_fast)
+            typed_ms(p, "cand", base_fast - lost)
+        _c, _l, o = run_ab(loss, "slow", tight, 4)
+        tw = [w for w in o["worse"] if w.startswith("typed ")]
+        if (tw == ["typed <=60 worse"]) != want or (want and o["verdict"] != "NO-ARM") or (not want and tw):
+            fails.append(f"the share floor: a {100 * lost / 60:.1f}-point loss of a {100 * base_fast / 60:.0f}% typed share read {o['verdict']} {o['worse']} (tol {o['tol'].get('typed|le60')}), "
+                         f"wanted {'typed <=60 worse alone, NO-ARM' if want else 'no typed worse (under the floor)'}")
     wb = mk(-30.0)  # a faster build that paints ONE more wrong bar in EVERY pair: the swap test confirms it => NO-ARM
     for p in wb:
         p["cand"][0]["checks"] = {"c": False}
@@ -2156,7 +2690,7 @@ def self_check() -> int:
         fails.append("a pair that is not valid was counted")
     for f in fails:
         print("self-check FAILED:", f)
-    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
+    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, the share floor (a ~0% share moved by one switch, a 3.3-point loss vetoes, 100% -> 98.3% vetoes), no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
@@ -2458,7 +2992,7 @@ def extra_self_check() -> int:
     aa5 = mk(0.0, k=10, u=U1, edit=turns5(aa_settle=True))
     _c, _l, aa5o = run_aa(aa5, "slow", 12)
     n_all5 = noise_of(aa5)
-    if aa5o["noise"].get("design") != 5 or "date|phl" not in aa5o["noise"]["sd"] or set((aa5o["noise"].get("paired") or {})) != {"date|phl", "date|pos"} \
+    if aa5o["noise"].get("design") != 5 or "date|phl" not in aa5o["noise"]["sd"] or not {"date|phl", "date|pos"} <= set((aa5o["noise"].get("paired") or {})) \
             or aa5o["noise"]["paired"]["date|phl"].get("n") != 10 or "mean" not in aa5o["noise"]["paired"]["date|pos"]:
         fails.append(f"an A/A of design 5 did not keep date|phl with its n_e and date|pos with its mean: {aa5o['noise'].get('design')} {aa5o['noise'].get('paired')}")
     n_all5_phl_only = {**n_all5, "paired": {k: v for k, v in n_all5["paired"].items() if k != ("date", "pos")}}
@@ -2481,6 +3015,46 @@ def extra_self_check() -> int:
         _c, L, o = run_ab(pairs, "slow", noise, 4)
         if o["verdict"] not in want or not check(o, L):
             fails.append(f"{name}: {o['verdict']} ({o.get('why')}; paired {o.get('datePaired')}; not graded {o.get('notGraded')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
+    # DESIGN 6: THE TYPED GAP, a gate (design 5: printed). Each typed row gets a switch time: base at 20 s steps, the candidate `off` s
+    # after it (a matched typed ticker's two switches `off` s apart; design 5's median was 1.3 s on normal)
+    def turns6(off=10.0, close_pairs=None, design=6, **kw):
+        def edit(p):
+            turns5(**kw)(p)
+            p["meta"]["design"] = design
+            for side in SIDES:
+                for r in p[side]:
+                    if r["trigger"] == "date":
+                        r["turn"]["design"] = design
+                for j, r in enumerate(x for x in p[side] if x["trigger"] == "typed"):
+                    near = close_pairs is None or p["n"] in close_pairs
+                    r["switchAt"] = 1798290000.0 + 20.0 * j + ((off if near else 10.0) if side == "cand" else 0.0)
+        return edit
+    aa6 = mk(0.0, k=10, u=U1, edit=turns6(aa_settle=True))
+    _c, _l, aa6o = run_aa(aa6, "slow", 12)
+    n_all6 = noise_of(aa6)
+    if aa6o["noise"].get("design") != 6 or "date|phl" not in aa6o["noise"]["sd"] or aa6o.get("noiseRefused") or _c != 0:
+        fails.append(f"an A/A of design 6 kept no date|phl of design 6 (or was refused): {aa6o['noise'].get('design')} {sorted(aa6o['noise']['sd'])[:4]} {aa6o.get('noiseRefused')}")
+    # (review F1) an A/A whose typed gap did not hold: its noise is REFUSED (exit 2, never written)
+    _c, _l, aa6c = run_aa(mk(0.0, k=10, u=U1, edit=turns6(off=1.0, aa_settle=True)), "slow", 12)
+    if _c != 2 or aa6c.get("verdict") != "NOISE-REFUSED" or not aa6c.get("noiseRefused") or not any(x.startswith("NOISE REFUSED") for x in _l):
+        fails.append(f"an A/A of design 6 whose typed gap did not hold was not refused: exit {_c}, {aa6c.get('verdict')}, {aa6c.get('noiseRefused')}")
+    for name, pairs, noise, want, check in (
+        ("design 6, its own A/A, every typed ticker 10 s apart on the two sides: ARM", mk(edit=turns6()), n_all6, ("ARM",),
+         lambda o, L: o["design"] == 6 and o["typedGap"]["close"] == 0 and o["typedGap"]["matched"] > 0 and not any("TYPED GAP" in u for u in o["unresolved"])),
+        ("design 6, every typed ticker 1 s apart: the typed gap did not hold, MORE", mk(edit=turns6(off=1.0)), n_all6, ("MORE",),
+         lambda o, L: any("THE TYPED GAP did not hold" in u for u in o["unresolved"]) and o["typedGap"]["share"] == 1.0),
+        ("design 6, base 1 s AFTER the candidate (either order counts): MORE", mk(edit=turns6(off=-1.0)), n_all6, ("MORE",),
+         lambda o, L: any("THE TYPED GAP did not hold" in u for u in o["unresolved"])),
+        ("design 6, 1 s apart in one pair of 8 (13%, past 5%): MORE", mk(edit=turns6(off=1.0, close_pairs={"1"})), n_all6, ("MORE",),
+         lambda o, L: any("THE TYPED GAP did not hold" in u for u in o["unresolved"]) and 0.1 < o["typedGap"]["share"] < 0.15),
+        ("design 6, 4.5 s apart (past TYPED_CLOSE_S): ARM", mk(edit=turns6(off=4.5)), n_all6, ("ARM",), lambda o, L: o["typedGap"]["close"] == 0),
+        ("design 6, the candidate 10 s BEFORE base (|gap|, not cand - base): ARM", mk(edit=turns6(off=-10.0)), n_all6, ("ARM",),
+         lambda o, L: o["typedGap"]["close"] == 0 and o["typedGap"]["matchedShare"] == 1.0),
+        ("design 5, every typed ticker 1 s apart: printed, not a gate (ARM)", mk(edit=turns6(off=1.0, design=5)), n_all5, ("ARM",),
+         lambda o, L: o["typedGap"]["share"] == 1.0 and not any("TYPED GAP" in u for u in o["unresolved"]) and any(x.startswith("THE TYPED GAP (design 5") for x in L))):
+        _c, L, o = run_ab(pairs, "slow", noise, 4)
+        if o["verdict"] not in want or not check(o, L):
+            fails.append(f"{name}: {o['verdict']} ({o.get('why')}; typed gap {o.get('typedGap')}; unresolved {o.get('unresolved')}), wanted {' or '.join(want)} and its rows")
     # noise.json per rig design: an entry is read by an A/B of its own design alone, its key AND its field; a folder of two designs
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "noise.json")
@@ -2540,7 +3114,12 @@ def main() -> int:
         res = pseudo_ab(pairs, noise, int(opt("--pseudo-ab", "200")), int(opt("--seed", "1")))
         print(f"pseudo-A/Bs of {root} ({device}, rig design {design}, noise {'from ' + nf if noise else 'the pairs own spread'}): {res['runs']} runs, "
               f"false MORE from the tripwires {res['falseMore']:.1%} (budget {ALPHA_TOTAL:.0%}); per rule: "
-              + (", ".join(f"{r} {v:.1%}" for r, v in res["perRule"].items()) or "none") + f"; split {res['split']}")
+              + (", ".join(f"{r} {v:.1%}" for r, v in res["perRule"].items()) or "none") + f"; split {res['split']}; "
+              f"guard (a) (wrong bars, outside the budget) same-build MORE {res['guardA']:.1%}, tripwires or guard {res['falseMoreWithGuard']:.1%}"
+              + ("" if not (res.get("datePaired") or {}).get("read") else f"; date paired (its own level {res['datePaired']['level']:.0%}) false worse "
+                 f"{res['datePaired']['falseWorse']:.1%}, false better {res['datePaired']['falseBetter']:.1%} of {res['datePaired']['read']} read")
+              + "; the grade's own readings (p50 and <=60, one-sided 95% each, every one false): "
+              + (", ".join(f"{r} {v:.1%}" for r, v in res["grade"].items()) or "none"))
         if opt("--json"):
             with open(opt("--json"), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(res, f, indent=1)
@@ -2552,7 +3131,9 @@ def main() -> int:
         code, lines, out = run_ab(pairs, device, noise, int(opt("--min-pairs", "4")))
     out["device"] = device
     out["minutes"] = minutes
-    if "--aa" in a and opt("--write-noise") and out.get("noise"):
+    if "--aa" in a and opt("--write-noise") and out.get("noise") and out.get("noiseRefused"):
+        lines.append(f"(asked for --write-noise {opt('--write-noise')}: REFUSED, the A/A's typed gap did not hold; nothing written)")
+    if "--aa" in a and opt("--write-noise") and out.get("noise") and not out.get("noiseRefused"):
         path = opt("--write-noise")
         try:
             with open(path, encoding="utf-8") as f:

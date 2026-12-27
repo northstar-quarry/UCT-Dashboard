@@ -52,15 +52,14 @@ describe('1 — S&R multi time frame: every plot MATCHES, the newest finished ba
   }
 })
 
-describe('2 — McClellan: the bare breadth reads are refused by name, never an all-na line', () => {
+// ⭐ (owner 2026-12-26) FLIPPED: a bare `ADVN` is drawn from UCT's own counts; a capture holds none of ours, so it is not graded, by name
+describe('2 — McClellan: the breadth reads are UCT\'s own counts, and a capture that recorded none is not graded', () => {
   for (const f of ['mcclellan-indicators-rddt-1d-2026-09-28.json', 'mcclellan-indicators-spy-1d-2026-10-03.json']) {
     it(f, () => {
       const { verdict, ours } = grade(f)
       expect(verdict.verdict, verdict.reason).toBe('INCONCLUSIVE')
-      const text = [ours.refusal || '', ...(ours.plots || []).map((p) => p.missingReason || '')].join(' | ')
-      expect(text).toContain('pine:request')
-      expect(text).toContain('other-symbol:bare — ')
-      expect(text).toContain('this breadth symbol is not available yet')
+      expect(ours.refusal).toContain('other symbol ADVN: UCT breadth rows (USI~ADVN.NY) were not recorded beside this capture')
+      expect(ours.refusal).toContain('other symbol DECN: UCT breadth rows (USI~DECL.NY) were not recorded beside this capture')
       expect((verdict.plots || []).some((p) => p.verdict === 'DIVERGE')).toBe(false)
     }, 120000)
   }

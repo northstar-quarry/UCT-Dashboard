@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 886")
+int m = input.int(-1, "Below nothing")
+int z = input.int(0, "Nothing")
+int kind = input.int(9, "Kind")
+f(int t, float s, int len) =>
+    switch t
+        1 => ta.rising(s, len) ? 1.0 : 0.0
+        2 => ta.falling(s, len) ? 1.0 : 0.0
+        3 => ta.highest(s, len)
+        4 => ta.lowest(s, len)
+        5 => ta.sma(s, len)
+        6 => ta.ema(s, len)
+        7 => ta.rma(s, len)
+        8 => ta.stdev(s, len)
+        => s
+plot(f(kind, close, m), "A1")
+plot(f(kind, close, z), "A2")
+plot(f(kind, close, 5), "A3")

@@ -1487,13 +1487,15 @@ def breadth_open_to_members() -> bool:
 
 
 def breadth_spellings_served(path=None) -> List[str]:
-    """The `USI:` spellings the engine serves: the breadth witness rows whose capture is in (`witness` + `captured`)."""
+    """The `USI:` spellings the engine serves: the breadth witness rows whose capture is in (`witness` + `captured`), and
+    those the owner ruled UCT's own series stands in for (`ruled`, 2026-12-26; `otherSymbols.js::witnessRowServes`)."""
     try:
         rows = json.loads((path or WITNESSES_PATH).read_text(encoding="utf-8")).get("rows") or {}
     except (OSError, ValueError):
         return []
     return sorted(k for k, v in rows.items() if isinstance(v, Mapping) and v.get("kind") == "breadth"
-                  and str(v.get("witness") or "").strip() and str(v.get("captured") or "").strip())
+                  and (str(v.get("ruled") or "").strip()
+                       or (str(v.get("witness") or "").strip() and str(v.get("captured") or "").strip())))
 
 
 def breadth_handed(path=None) -> List[str]:

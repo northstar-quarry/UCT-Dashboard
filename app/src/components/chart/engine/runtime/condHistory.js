@@ -104,8 +104,18 @@ function runCciStep(st, off, bar, value, n) {
   const cur = ringPush(st, off, bar, value, n)
   const mean = runsTotal(st, off, value, n) / n
   const dev = sumBarsBack(st, off, cur, bar, n, n, (v) => Math.abs(v - mean)) / n
-  return dev === 0 ? NaN : (value - mean) / (0.015 * dev)
+  // ⭐ ENGINE 157 — a window whose values are all the same is 0/0, and TradingView keeps the last answer (`hist-check-680` p2, p13). ⛔ Asked of the
+  // values and not of `dev`: where the mean rounds, `dev` is a trace above 0 and the quotient a made-up 66.67.
+  const at = off + SUM_CELLS(n)
+  // ⚰️ Asked of the n BARS alone: in a block those can all hold one run's value while the n RUNS the mean is over differ, and 66.67 is then TradingView's
+  // own answer (`vw-cond-builtins-v6` spy, `cci` in a block, two bars). Flat is both: the mean is the value too, to its rounding.
+  if (Math.abs(mean - value) <= 1e-13 * Math.abs(value) && sumBarsBack(st, off, cur, bar, n, n, (v) => (v === value ? 0 : 1)) === 0) return st[at]
+  const answer = (value - mean) / (0.015 * dev)
+  if (!Number.isNaN(answer)) st[at] = answer
+  return answer
 }
+const CCI_CELLS = (n) => SUM_CELLS(n) + 1
+function cciInit(st, off, n) { sumInit(st, off, n); st[off + SUM_CELLS(n)] = NaN }
 
 // ─── CAPTURED 2026-12-22, `hist-check-8` (v6, NYSE:RDDT 1D from its first bar), 0 misses each ───
 /** `ta.dev`: the mean of the last n RUNS, the deviation over the last n BARS, a skipped one holding the last run's value. */
@@ -446,7 +456,7 @@ export const COND_KERNELS = Object.freeze({
   runWma: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runWmaStep }),
   runSwma: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runSwmaStep }),
   runPercentRank: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runPercentRankStep }),
-  runCci: Object.freeze({ cells: SUM_CELLS, init: sumInit, step: runCciStep }),
+  runCci: Object.freeze({ cells: CCI_CELLS, init: cciInit, step: runCciStep }),
   runDev: Object.freeze({ cells: SUM_CELLS, init: sumInit, step: runDevStep }),
   runCog: Object.freeze({ cells: SUM_CELLS, init: sumInit, step: runCogStep }),
   runAlma: Object.freeze({ cells: RING_CELLS, init: ringInit, step: runAlmaStep }),

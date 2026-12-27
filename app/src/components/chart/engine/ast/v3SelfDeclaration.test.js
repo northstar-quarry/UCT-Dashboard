@@ -72,6 +72,26 @@ const SPELLINGS = {
   reassigned: () => ['x = nz(x[1]) + 1', 'x := x * 2', 'plot(x)'],
 }
 
+// ⭐⭐ (engine 157, `pineShadows.js`) FROM VERSION 5 A LINE THAT DECLARES ITS OWN `x` AND READS THE SCRIPT'S reads the script's (`hist-check-682`, `-683`), so
+// these shadows are no accumulator there. (Version 4 and below keep the path they had: TradingView does not compile the line in 4.) Where a function
+// shares the variable's name the page names that, and the run draws.
+const FROM_5 = {
+  shadowFn: ['OK', 'OK', 'OK', 'OK'],
+  blockShadow: ['OK', 'OK', 'OK', 'OK'],
+  ifStmtShadow: ['OK', 'OK', 'OK', 'OK'],
+  varThenFnShadow: ['pine:function-def', 'pine:function-def', 'OK', 'pine:function-def'],
+  varThenFnShadowBlock: ['pine:function-def', 'pine:function-def', 'OK', 'pine:function-def'],
+  varThenFnBodyShadow: ['pine:function-def', 'pine:function-def', 'OK', 'pine:function-def'],
+  fnThenVarShadow: ['pine:function', 'pine:function', 'OK', 'pine:function'],
+}
+// ⭐ ENGINE 159 — IN VERSIONS 1 AND 2 (and with no version line) a count that reads its own past before it has one is missing on the first bar and
+// held by the bar-by-bar run, so the page's formula hands it over by name and the run draws it. ⚰️ The page drew these blank.
+const THE_RUNS = ['pine:state', 'pine:state', 'OK', 'pine:state']
+const OLD_COUNTS = new Set(['statedSeed', 'nzTest', 'plusZero', 'reassigned', 'param', 'builtinName', 'blockShadow', 'ifStmtShadow', 'fnName', 'fnNameBlockFn'])
+// (…and one given a value above it first, `x = close` then `x = nz(x[1]) + 1`, by neither: drawn blank before)
+const oldWant = (shape, v, want) => ((v === null || v < 3) && shape === 'sameScope' ? ['pine:state', 'pine:state', 'pine:state', 'pine:state'] : (v === null || v < 3) && OLD_COUNTS.has(shape) ? THE_RUNS : want)
+const shadowWant = (shape, v, want) => (v >= 5 && FROM_5[shape]) || want
+
 // The path each control had before engine 49, per door (screen / pane / runtime / door), in every
 // pragma: none, 2, 3, 4, 5, 6 alike. Measured on the engine-48 head (8f775b6ce4) and unchanged.
 const CONTROLS = {
@@ -163,7 +183,7 @@ describe('⭐⭐ engine 49 — v1/v2 and no pragma compile these spellings: thei
   for (const [shape, lines] of Object.entries(SPELLINGS)) for (const v of V12) cases.push([shape, v === null ? 'none' : `v${v}`, v, lines])
   it.each(cases)('%s, pragma %s keeps its path', (shape, _label, v, lines) => {
     const src = pineAt(v, lines(v))
-    expect(guards(src)).toEqual(BEFORE[shape])
+    expect(guards(src)).toEqual(oldWant(shape, v, BEFORE[shape]))
     // and no door says the v3+ sentence
     for (const r of [hostRefusal(src), hostRefusal(src, { strict: true }), runtimeRefusal(src)]) {
       if (r && r.message) expect(r.message).not.toContain('does not compile in Pine v3+')
@@ -177,7 +197,7 @@ describe('⭐⭐ engine 49 — controls keep their path in every pragma (the che
     for (const v of [...V12, ...V3]) cases.push([shape, v === null ? 'none' : `v${v}`, v, lines, want])
   }
   it.each(cases)('%s, pragma %s', (shape, _label, v, lines, want) => {
-    expect(guards(pineAt(v, lines))).toEqual(doorWant(shape, v, want))
+    expect(guards(pineAt(v, lines))).toEqual(doorWant(shape, v, oldWant(shape, v, shadowWant(shape, v, want))))
   })
 })
 
@@ -198,12 +218,16 @@ describe('⭐ engine 49 review note 2 — EVERY name in the built-in exclusion s
     for (const n of FLOOR) expect(PINE_BUILTIN_VARIABLE_NAMES.has(n), n).toBe(true)
   })
   const rhs = (text) => parseWholeExpression(lexPine(text).tokens)
-  it.each([...PINE_BUILTIN_VARIABLE_NAMES].map((n) => [n]))('`%s = nz(%s[1]) + 1`: not asked; v5 equals v2 at all four doors, none `pine:cycle`', (n) => {
+  it.each([...PINE_BUILTIN_VARIABLE_NAMES].map((n) => [n]))('`%s = nz(%s[1]) + 1`: not asked; v5 equals v2 in the run, none `pine:cycle`', (n) => {
     expect(selfReferencingDeclaration(rhs(`nz(${n}[1]) + 1`), n, false)).toBe(false)
     const lines = [`${n} = nz(${n}[1]) + 1`, `plot(${n})`]
     const v5 = guards(pineAt(5, lines))
     expect(v5).not.toContain('pine:cycle')
-    expect(v5).toEqual(guards(pineAt(2, lines)))
+    // (engine 159: the page hands version 2's to the run, which answers as version 5's does)
+    const v2 = guards(pineAt(2, lines))
+    expect(v2[2]).toBe(v5[2])
+    if (v5[1] === 'OK' && n !== 'na') expect(v2).toEqual([...THE_RUNS.slice(0, 2), v5[2], THE_RUNS[3]])
+    else expect(v2).toEqual(v5)
   })
 })
 
@@ -313,7 +337,7 @@ describe('⭐⭐ engine 50 — v1/v2 and no pragma: the same shapes keep their e
   for (const [shape, lines] of Object.entries(DOORS_AGREE)) for (const v of V12) cases.push([shape, v === null ? 'none' : `v${v}`, v, lines])
   it.each(cases)('%s, pragma %s', (shape, _label, v, lines) => {
     const src = pineAt(v, lines(v))
-    expect(guards(src)).toEqual(DOORS_AGREE_V12[shape])
+    expect(guards(src)).toEqual(oldWant(shape, v, DOORS_AGREE_V12[shape]))
     for (const r of [hostRefusal(src), hostRefusal(src, { strict: true }), runtimeRefusal(src)]) {
       if (r && r.message) expect(r.message).not.toContain('does not compile in Pine v3+')
     }
@@ -353,7 +377,7 @@ describe('⭐⭐ engine 50 — controls: nothing here reads an undeclared variab
     for (const v of [...V12, ...V3]) cases.push([shape, v === null ? 'none' : `v${v}`, v, lines, want])
   }
   it.each(cases)('%s, pragma %s', (shape, _label, v, lines, want) => {
-    expect(guards(pineAt(v, lines(v)))).toEqual(doorWant(shape, v, want))
+    expect(guards(pineAt(v, lines(v)))).toEqual(doorWant(shape, v, oldWant(shape, v, shadowWant(shape, v, want))))
   })
 })
 
@@ -386,7 +410,7 @@ describe('⭐⭐ engine 50 (review PR #1141 finding 1) — a variable stays decl
   it.each(cases)('%s, v%i: every door keeps its engine-49 path, none says `pine:cycle`', (shape, v, lines, want) => {
     const got = guards(pineAt(v, lines))
     expect(got).not.toContain('pine:cycle')
-    if (want) expect(got).toEqual(want)
+    if (want) expect(got).toEqual(shadowWant(shape, v, want))
   })
   it('the variable-only record: a function binding carries the variable it covered, through overloads and copies', () => {
     const variable = { kind: 'expr' }

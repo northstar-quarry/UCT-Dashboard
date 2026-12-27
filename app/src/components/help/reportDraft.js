@@ -12,6 +12,7 @@
 //    A report waiting to be sent and a picture still uploading go with them (reportOutbox.js clearOutbox), and so
 //    does the picture an open panel holds, with its boxes (pictureKeeper.js dropPictures).
 import { dropPictures } from './pictureKeeper'
+import { dropRecordings } from './recording/recordingKeeper'
 import { clearOutbox } from './reportOutbox'
 
 const drafts = new Map()    // kind -> { text, sent: Map(words -> their token), line: why the last send of it failed,
@@ -230,7 +231,8 @@ export function setReplyDraft(id, text) {
 }
 
 /** Another member is on the page, or nobody is: every draft, every receipt and every send still out is dropped,
- *  and with them a report waiting to be sent, a picture still uploading, and the picture an open panel holds. */
+ *  and with them a report waiting to be sent, a picture or a recording still uploading, and the picture and the
+ *  recording an open panel holds (a tab that is being recorded stops being recorded). */
 export function resetDrafts() {
   drafts.clear()
   flights.clear()
@@ -239,6 +241,7 @@ export function resetDrafts() {
   epoch += 1
   clearOutbox()
   dropPictures()
+  dropRecordings()
 }
 
 if (typeof window !== 'undefined') window.addEventListener(SIGNED_OUT_EVENT, resetDrafts)

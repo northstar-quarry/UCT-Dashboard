@@ -31,10 +31,10 @@
    "id": "RV3",
    "mutant": "B-MARGIN-CALL-ALL off: a size above the trade is not capped",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "    if (units > t.qty) { rule('B-MARGIN-CALL-ALL'); units = t.qty }",
-   "to": "    if (false) { rule('B-MARGIN-CALL-ALL'); units = t.qty }",
-   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/vendorHarness/strategyGrading.test.js -t \"w9-q-s1b-defaults-v6\"",
-   "expectRed": "w9-q-s1b-defaults-v6"
+   "from": "closingWith(row, () => (units > t.qty ? reduceFifo(",
+   "to": "closingWith(row, () => (false ? reduceFifo(",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine158Strategy.test.js",
+   "expectRed": "hist-check-743, every plot on every bar"
   },
   {
    "id": "RV4",
@@ -58,8 +58,8 @@
    "id": "RV6",
    "mutant": "a lazily sized order that WOULD fill is filled with no size check (the stop at its fill removed)",
    "file": "app/src/components/chart/engine/runtime/broker.js",
-   "from": "    if (o.lazySize && !(o.kind === 'entry' && allow === null && open.length >= maxEntries && open[0].dir === o.dir)) {",
-   "to": "    if (false) {",
+   "from": "if (o.lazySize && !(o.kind",
+   "to": "if (false && o.lazySize && !(o.kind",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/w9Reversal.test.js"
   }
  ]

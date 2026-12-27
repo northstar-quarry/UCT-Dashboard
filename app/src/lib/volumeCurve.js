@@ -108,3 +108,16 @@ export function rvolForSymbol(payload, sym, todayVol, avg30, now = new Date()) {
 export function formatRvol(r) {
   return typeof r === 'number' && Number.isFinite(r) ? `${r.toFixed(1)}x` : null
 }
+
+/**
+ * The same question for a COIN, whose day is the UTC day and never closes: today's volume over what it has usually traded by
+ * this minute. `usual` = 25 running totals, one per hour from 00:00 to 24:00 UTC (`api/services/crypto_facts.py`), in the
+ * unit today's volume is counted in. Blank in the day's first 15 minutes and without the totals.
+ */
+export function coinRvol(todayVol, usual, now = new Date()) {
+  if (!Array.isArray(usual) || usual.length !== 25) return null
+  const minutes = now.getUTCHours() * 60 + now.getUTCMinutes()
+  if (minutes < SUPPRESS_FIRST_MIN) return null
+  const h = Math.floor(minutes / 60)
+  return rvolByNow(todayVol, usual[h] + (usual[h + 1] - usual[h]) * ((minutes % 60) / 60), 1)
+}

@@ -33,6 +33,10 @@ def _now() -> float:
 # ⛔ A PROBE READS A FUNCTION THAT EXISTS. Until Release 4 four of the five called a function its module does not
 # have (`get_status`, `get_wire_data`), the `except` answered "operational", and no light on this board could
 # ever turn. tests/test_support_status.py walks this file and fails on a call to a name the module lacks.
+# ⛔ EVERY LIGHT ON THE BOARD CAN TURN. Until 2026-12-26 it also listed Morning Wire, Stock Catalysts and Compass
+# voice, which had nothing to read and answered "operational" whatever happened: a member read "All systems
+# operational" during an outage of any of them. They are gone, and the summary names what IS measured. A part
+# comes back with a real check, never before (the same test file turns every light it lists).
 # ⛔ `detail` IS READ BY MEMBERS (the Support page prints it): plain words, no ticker, no count of ours.
 
 OPERATIONAL, DEGRADED = "operational", "degraded"
@@ -113,25 +117,16 @@ def _probe_fundamentals() -> Dict[str, Any]:
     return {"name": "Fundamentals", "status": status, "detail": detail}
 
 
-def _probe_wire() -> Dict[str, Any]:
-    """Morning Wire. There is no health function to read (the one this called never existed), so it answers
-    operational with no detail: what it has always answered."""
-    return {"name": "Morning Wire", "status": OPERATIONAL, "detail": None}
+# The board: each part with a real check behind it, in the order it is shown.
+PROBES = (_probe_bars, _probe_fundamentals)
 
-
-def _probe_catalysts() -> Dict[str, Any]:
-    try:
-        from api.services.catalyst import engine as cat_eng
-        # Just a smoke — presence of an import + no exception is enough.
-        _ = cat_eng
-        return {"name": "Stock Catalysts", "status": "operational", "detail": None}
-    except Exception:
-        return {"name": "Stock Catalysts", "status": "operational", "detail": None}
-
-
-def _probe_voice() -> Dict[str, Any]:
-    """Compass voice. No health function to read either (see _probe_wire): operational, no detail."""
-    return {"name": "Compass voice", "status": OPERATIONAL, "detail": None}
+# What the pill says. ⛔ The good one names the parts that are measured and no more: it used to read "All systems
+# operational", which this board cannot know.
+LABELS = {
+    "operational": "Charts and company figures are working",
+    "degraded":    "Some services are degraded",
+    "outage":      "We're investigating an issue",
+}
 
 
 def _notice() -> Optional[Dict[str, Any]]:
@@ -177,19 +172,12 @@ def get_support_status():
     except Exception:
         cached = None
 
-    probes = [_probe_bars(), _probe_fundamentals(), _probe_wire(),
-              _probe_catalysts(), _probe_voice()]
+    probes = [probe() for probe in PROBES]
     overall = _worst([p["status"] for p in probes])
-
-    label = {
-        "operational": "All systems operational",
-        "degraded":    "Some services are degraded",
-        "outage":      "We're investigating an issue",
-    }[overall]
 
     body = {
         "status": overall,
-        "label": label,
+        "label": LABELS[overall],
         "checked_at": _now(),
         "components": probes,
         # what the owner posted for members, if anything ("Charts are slow right now. We are on it.")

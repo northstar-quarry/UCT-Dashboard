@@ -86,7 +86,7 @@ IV_METHOD = ("IV percentile = the share of the symbol's own prior logged session
 
 _VOL_KEY_RE = re.compile(
     r"options_log/\d{4}/(\d{4}-\d{2}-\d{2})\."
-    r"(manifest\.json|underlyings\.csv\.gz|volume\.csv\.gz|screen\.sqlite\.gz)$")
+    r"(manifest\.json|(?:readings|underlyings)\.csv\.gz|volume\.csv\.gz|screen\.sqlite\.gz)$")
 _TAPE_KEY_RE = re.compile(r"options_log/tape_volume/\d{4}/\d{4}-\d{2}-\d{2}\.csv\.gz$")
 
 VOLUME_FIELDS = ("underlying", "volume", "call_volume", "put_volume", "contracts",
@@ -542,7 +542,7 @@ class R2Store(LocalStore):
             if self._listed_at and time.monotonic() - self._listed_at < self.LIST_TTL_S:
                 return
             client, bucket = self._client()
-            screens = {}
+            screens, small = {}, {}
             for page in client.get_paginator("list_objects_v2").paginate(
                     Bucket=bucket, Prefix="options_log/"):
                 for o in page.get("Contents") or []:
@@ -555,7 +555,9 @@ class R2Store(LocalStore):
                     if m.group(2) == "screen.sqlite.gz":
                         screens[m.group(1)] = (o["Key"], o.get("ETag", ""))
                     else:
-                        self._fetch(client, bucket, o["Key"], o.get("ETag", ""))
+                        small[o["Key"]] = o.get("ETag", "")
+            for key, etag in iv_history.without_replaced(small).items():
+                self._fetch(client, bucket, key, etag)
             self._screen_keys = screens
             self._listed_at = time.monotonic()
 
@@ -670,6 +672,17 @@ class BadQuery(ValueError):
     """A screen parameter that cannot be read; the route answers 422 with the words."""
 
 
+def _symbols(said: str) -> list[str]:
+    """A comma list of tickers, each once. Anything that is not one is refused by name."""
+    syms = sorted({s.strip().upper() for s in str(said).split(",") if s.strip()})
+    bad = [s for s in syms if not _SYM.match(s)]
+    if bad:
+        raise BadQuery(f"not a ticker symbol: {', '.join(bad[:5])}")
+    if len(syms) > MAX_UNDERLYINGS:
+        raise BadQuery(f"at most {MAX_UNDERLYINGS} underlyings per screen")
+    return syms
+
+
 def normalize_query(raw: dict) -> dict:
     """Validate and canonicalise. Unknown keys are refused, not ignored."""
     raw = dict(raw or {})
@@ -694,12 +707,7 @@ def normalize_query(raw: dict) -> dict:
             if v != "any":
                 q[k] = v
         elif k == "underlyings":
-            syms = sorted({s.strip().upper() for s in str(v).split(",") if s.strip()})
-            bad = [s for s in syms if not _SYM.match(s)]
-            if bad:
-                raise BadQuery(f"not a ticker symbol: {', '.join(bad[:5])}")
-            if len(syms) > MAX_UNDERLYINGS:
-                raise BadQuery(f"at most {MAX_UNDERLYINGS} underlyings per screen")
+            syms = _symbols(v)
             if syms:
                 q[k] = syms
         elif k == "sort":
@@ -857,7 +865,9 @@ def _read_csv(path: str) -> list:
         return hit[1]
     with gzip.open(path, "rt", newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
-        legacy = "atm_dte" not in (reader.fieldnames or []) and "atm_iv" in (reader.fieldnames or [])
+        # a day's file read under an older rule never ranks (`iv_history.summary_rule`, the one place the rule lives)
+        legacy = ("atm_iv" in (reader.fieldnames or [])
+                  and iv_history.summary_rule(reader.fieldnames) != iv_history.CURRENT_RULE)
         rows = list(reader)
     for r in rows:
         r["_legacy"] = legacy
@@ -1019,7 +1029,7 @@ def iv_percentile(*, store: Optional[LocalStore] = None, now=None, limit: int = 
                 f"read; the percentile needs {IV_MIN_SESSIONS}.")
         if legacy_days:
             note += (f" {', '.join(legacy_days)} {'were' if len(legacy_days) > 1 else 'was'} read "
-                     "under the first run's 20-45 day rule and is not counted.")
+                     f"under an older rule and {'are' if len(legacy_days) > 1 else 'is'} not counted.")
     buckets = {}
     for r in ranked:
         buckets[r["bucket"]] = buckets.get(r["bucket"], 0) + 1
@@ -1050,3 +1060,69 @@ def cached(name: str, fn: Callable[..., dict], *, store: Optional[LocalStore] = 
         out = fn(store=store)
         _RANK_CACHE[name] = (sig, out)
         return out
+
+
+# ── the rankings, narrowed (the Screener's option boards, 2026-12-26) ──
+# The whole ranking is worked out once a session and kept; a request takes a part of it. Asked nothing, a route answers
+# what it always has: the first MAX_ROWS.
+_WHOLE = 1_000_000
+VOLUME_SORTS = ("ratio", "volume", "call_volume", "put_volume", "call_share", "average", "underlying")
+
+
+def _call_share(r: dict) -> Optional[float]:
+    both = r["call_volume"] + r["put_volume"]
+    return r["call_volume"] / both if both else None
+
+
+def _by_share(rows: list[dict], down: bool) -> list[dict]:
+    """By how much of the volume was calls. One without any volume has no share, and goes last either way."""
+    some = [r for r in rows if _call_share(r) is not None]
+    return sorted(some, key=_call_share, reverse=down) + [r for r in rows if _call_share(r) is None]
+
+
+def _narrowed(whole: dict, rows: list) -> dict:
+    """The answer with only `rows` of its ranking: how many passed, and how many of them are here."""
+    return {**whole, "ranked": rows[:MAX_ROWS], "matched": len(rows)}
+
+
+def _known(raw: dict, allowed: tuple) -> dict:
+    asked = {k: v for k, v in (raw or {}).items() if v not in (None, "")}
+    for k in asked:
+        if k not in allowed:
+            raise BadQuery(f"unknown parameter {k!r}")
+    return asked
+
+
+def volume_list(raw: dict, *, store: Optional[LocalStore] = None) -> dict:
+    """`unusual_volume`, narrowed: `min_volume` (contracts this session), `symbols` (a comma list), `sort` and `order`.
+    The ratio of a fund that usually trades three contracts leads every day; a floor is how a member gets past it."""
+    asked = _known(raw, ("min_volume", "symbols", "sort", "order"))
+    whole = cached("unusual_volume:whole", lambda **kw: unusual_volume(limit=_WHOLE, **kw), store=store)
+    whole = {**whole, "not_ranked": whole["not_ranked"][:MAX_ROWS]}
+    if not asked:
+        return {**whole, "ranked": whole["ranked"][:MAX_ROWS]}
+    try:
+        floor = max(0, int(float(asked.get("min_volume", 0))))
+    except (TypeError, ValueError, OverflowError):
+        raise BadQuery("min_volume must be a number") from None
+    by, order = asked.get("sort", "ratio"), asked.get("order", "desc")
+    if by not in VOLUME_SORTS:
+        raise BadQuery(f"sort must be one of {', '.join(VOLUME_SORTS)}")
+    if order not in ("asc", "desc"):
+        raise BadQuery("order must be asc or desc")
+    syms = _symbols(asked.get("symbols", ""))
+    rows = [r for r in whole["ranked"] if r["volume"] >= floor and (not syms or r["underlying"] in syms)]
+    if (by, order) != ("ratio", "desc"):                # the ranking's own order, ties and all
+        down = order == "desc"
+        rows = _by_share(rows, down) if by == "call_share" else sorted(rows, key=lambda r: r[by], reverse=down)
+    return _narrowed(whole, rows)
+
+
+def iv_list(raw: dict, *, store: Optional[LocalStore] = None) -> dict:
+    """`iv_percentile`, or only the stocks in `symbols` (a comma list) of it."""
+    asked = _known(raw, ("symbols",))
+    whole = cached("iv_percentile:whole", lambda **kw: iv_percentile(limit=_WHOLE, **kw), store=store)
+    if not asked:
+        return {**whole, "ranked": whole["ranked"][:MAX_ROWS]}
+    syms = set(_symbols(asked["symbols"]))
+    return _narrowed(whole, [r for r in whole["ranked"] if r["underlying"] in syms])

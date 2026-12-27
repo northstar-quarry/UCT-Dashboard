@@ -105,8 +105,8 @@
    "id": "SB12",
    "mutant": "a parameter left out may not name `timeframe.period`",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "|alert|syminfo|timeframe|chart|",
-   "to": "|alert|syminfo|chart|",
+   "from": "|alert|syminfo|timeframe|session|chart|",
+   "to": "|alert|syminfo|session|chart|",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallBuiltins.test.js",
    "expectRed": "a parameter left out"
   },
@@ -231,7 +231,7 @@
    "id": "SB43",
    "mutant": "three weeks are counted as two",
    "file": "app/src/components/chart/engine/requestPeriods.js",
-   "from": "(Number(code[0]) * 7 * DAY)",
+   "from": "(Number(code.slice(0, -1)) * 7 * DAY)",
    "to": "(14 * DAY)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
    "expectRed": "hist-check-63"
@@ -249,8 +249,8 @@
    "id": "SB45",
    "mutant": "two months are counted as three",
    "file": "app/src/components/chart/engine/requestPeriods.js",
-   "from": "Math.floor(month / 2) + 1",
-   "to": "Math.floor(month / 3) + 1",
+   "from": "Math.floor(month / Number(code.slice(0, -1)))",
+   "to": "Math.floor(month / (Number(code.slice(0, -1)) + 1))",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestPeriodCaptures.test.js",
    "expectRed": "hist-check-63"
   },

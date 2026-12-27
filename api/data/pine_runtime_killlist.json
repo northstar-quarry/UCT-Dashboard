@@ -342,9 +342,9 @@
       "reason": "its number-pattern table draws in our default text colour (#d1d4dc) where TradingView's unset cell text is #363a45, and by the v1 grade two object families differ in count or text",
       "evidence": {
         "capture": "vw-tf-format-number-patterns-spy-1d-2026-11-20",
-        "verdict": "INCONCLUSIVE",
+        "verdict": "DIVERGE",
         "production": "DIVERGE",
-        "lanes": "host lane DIVERGE (tableCells text_color of cell (0,0), and v1 count/text); member's runtime lane INCONCLUSIVE (the member door refuses it by name, pine:known-divergence)",
+        "lanes": "host lane DIVERGE (tableCells text_color of cell (0,0), and v1 count/text); since engine 159 the runtime lane is graded too and DIVERGEs on one text, cell (1,10): this capture reads 0.0005 as 0, a later one (hist-check-39, 2026-12-22) as 0.001, as ours does",
         "session": "vendor harness snapshots regenerated at engine 92 (the engine-92 follow-up to train e92; docs/pine/vendor-harness/{runtime-on,production}/verdicts.json)"
       },
       "liftWhen": "the e93 table-colour unit (NUMBER PENDING: TradingView's unset cell text colour is color.black #363A45 in v4, v5 and v6; ours is witnessed for v5 only) and an engine fix to the table text the v1 grade names, then a re-grade to MATCH on vw-tf-format-number-patterns-spy-1d-2026-11-20 on the production lane",

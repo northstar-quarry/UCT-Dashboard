@@ -6,7 +6,7 @@
 //
 // ⛔ A REASON IS NEVER GUESSED. A stock whose row could not be read gets no reason, and a
 // request that fails gives none to anybody: the popover then shows the names as it always did.
-import { whyColumns } from './whyItsHere'
+import { checkColumns } from './whyItsHere'
 import { evaluateRules, rulesWithout } from './whyNot'
 
 // The server's own cap on one row request (query.MAX_ROW_TICKERS).
@@ -34,7 +34,7 @@ export function reasonFor(hit, { filters = {}, metaFilters = [], steady = null }
 export async function droppedReasons(tickers, { filters = {}, metaFilters = [], steady = null } = {}) {
   const names = [...new Set((tickers || []).filter(t => typeof t === 'string' && t))].slice(0, MAX_REASON_TICKERS)
   if (!names.length) return {}
-  const columns = whyColumns(rulesWithout(filters, steady?.key))
+  const columns = checkColumns(rulesWithout(filters, steady?.key))
   try {
     const r = await fetch(`/api/screener/rows?tickers=${encodeURIComponent(names.join(','))}&columns=${encodeURIComponent(columns.join(','))}`)
     if (!r.ok) return {}

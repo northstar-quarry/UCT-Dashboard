@@ -1,0 +1,36 @@
+//@version=6
+strategy("Hist Check 855", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 7, commission_type = strategy.commission.cash_per_contract, commission_value = 0.62, slippage = 1, process_orders_on_close = true, margin_long = 5, margin_short = 5)
+k = bar_index % 11
+var float a = na
+if k == 0 or k == 6
+    a := ta.atr(5)
+c = close
+var float e = na
+if k == 0
+    e := close
+    strategy.entry("L", strategy.long)
+if k == 0
+    strategy.exit("T1", "L", qty_percent = 40, limit = e + a, stop = e - a)
+    strategy.exit("T2", "L", qty_percent = 50, limit = e + 1.5 * a, stop = e - a)
+    strategy.exit("T3", "L", limit = e + 2 * a, stop = e - a)
+if k == 6
+    e := close
+    strategy.entry("S", strategy.short)
+    strategy.exit("T1s", "S", qty_percent = 40, limit = e - a, stop = e + a)
+    strategy.exit("T2s", "S", qty_percent = 50, limit = e - 1.5 * a, stop = e + a)
+    strategy.exit("T3s", "S", limit = e - 2 * a, stop = e + a)
+if k == 4 or k == 10
+    strategy.close_all()
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.netprofit, "net")
+plot(strategy.openprofit, "open")
+plot(strategy.equity, "eq")
+plot(strategy.opentrades, "ot")
+plot(strategy.closedtrades, "ct")
+n1 = strategy.closedtrades - 1
+plot(n1 >= 0 ? strategy.closedtrades.entry_bar_index(n1) : na, "eb")
+plot(n1 >= 0 ? strategy.closedtrades.exit_bar_index(n1) : na, "xb")
+plot(n1 >= 0 ? strategy.closedtrades.entry_price(n1) : na, "ep")
+plot(n1 >= 0 ? strategy.closedtrades.exit_price(n1) : na, "xp")
+plot(n1 >= 0 ? strategy.closedtrades.size(n1) : na, "sz")

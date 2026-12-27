@@ -3,6 +3,9 @@
 //   R2 the range press that follows hands the library NOTHING (no series re-set): it only moves the view, and lands
 //      exactly where asked
 //   R3 control: without the preparation the same press re-sets every series (the cost the preparation moves)
+//   R4 (2026-12-26) ORIGIN IS PREPARED THE SAME WAY: StockChart prepareOriginRange's extension (ensureFrom(-W/2, W), the view's
+//      width W) makes Origin's press (centerFirstBar: the first bar at the centre, setVisibleLogicalRange(-W/2, W/2)) hand
+//      the library nothing, and it lands where asked. R5 control: the same Origin press unprepared re-sets every series.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 import { createWindowedChart, rawOf, renderWindowRows, RENDER_WINDOW_OFF_KEY } from './windowedChart'
@@ -93,6 +96,38 @@ describe('a range prepared before its press', () => {
     await frame()
     const h1 = b.held()
     b.ts.setVisibleLogicalRange({ from: FROM, to: N + 20 })
+    await frame()
+    const h2 = b.held()
+    for (let i = 0; i < 3; i++) expect(h2[i]).toBeGreaterThan(h1[i])
+  })
+
+  // Origin on a view W bars wide at the present: what prepareOriginRange widens to, and what centerFirstBar then frames
+  const originView = async (b) => {
+    b.ts.setVisibleLogicalRange({ from: N - 150, to: N })
+    await frame()
+    const cur = b.ts.getVisibleLogicalRange()
+    return cur.to - cur.from
+  }
+  it('R4 Origin prepared on the pointer: its press hands the library nothing and frames the first bar at the centre', async () => {
+    const b = board()
+    const W = await originView(b)
+    b.chart.window.ensureFrom(-W / 2, W)   // prepareOriginRange
+    await frame()
+    expect(b.chart.window.windowStart()).toBe(0)
+    const h1 = b.held()
+    b.ts.setVisibleLogicalRange({ from: -W / 2, to: W / 2 })   // centerFirstBar, in the click
+    await frame()
+    expect(b.held()).toEqual(h1)
+    const r = b.ts.getVisibleLogicalRange()
+    expect(Math.round(r.from)).toBe(Math.round(-W / 2))
+    expect(Math.round(r.to)).toBe(Math.round(W / 2))
+  })
+
+  it('R5 control: the same Origin press unprepared re-sets every series in the click', async () => {
+    const b = board()
+    const W = await originView(b)
+    const h1 = b.held()
+    b.ts.setVisibleLogicalRange({ from: -W / 2, to: W / 2 })
     await frame()
     const h2 = b.held()
     for (let i = 0; i < 3; i++) expect(h2[i]).toBeGreaterThan(h1[i])

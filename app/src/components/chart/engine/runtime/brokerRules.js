@@ -56,7 +56,7 @@ export const BROKER_RULES = Object.freeze({
   'B-POC': Object.freeze({ capture: 'W9-P1', what: 'process_orders_on_close: a market order (entry, close, close_all) placed on bar t fills at t\'s close, after the script ran on t; the script reads that fill from bar t+1' }),
   'B-POC-PRICE': Object.freeze({ capture: 'W9-P1', what: 'process_orders_on_close: a price order placed on bar t gets one attempt at t\'s close and fills there only if the close meets its level; otherwise it is live from the next open' }),
   'B-POC-PYR': Object.freeze({ capture: 'W9-P1', what: 'process_orders_on_close with pyramiding: a close fill that adds to an open position in the same direction' }),
-  'B-POC-FILLS': Object.freeze({ capture: 'W9-P1b', what: 'process_orders_on_close with calc_on_order_fills: a fill on the closing tick re-runs the script on that bar, from the bar\'s start state' }),
+  'B-POC-FILLS': Object.freeze({ capture: 'W9-P1b', what: 'process_orders_on_close with calc_on_order_fills: a fill at the bar\'s own close does not run the script again on that bar' }),
   'B-FILLS': Object.freeze({ capture: 'W9-P2', what: 'calc_on_order_fills on history: one extra execution on each tick (the open, a level on the path, an extreme) where an order fills; OHLC hold the bar\'s final values; the extra execution is rolled back; orders it places fill from the next tick' }),
   'B-TICK-HIST': Object.freeze({ capture: 'W9-P3', what: 'calc_on_every_tick on history: a historical bar executes once, on its close, as the default does' }),
   // ── W9-T7: the exit family and the other order kinds (`broker.js`; design section 4 T7) ──
@@ -78,17 +78,24 @@ export const BROKER_RULES = Object.freeze({
   'B-COMM-PCT': Object.freeze({ capture: 'W9-K1', what: 'commission_type = strategy.commission.percent: each fill pays commission_value percent of its cash volume (size x fill price x pointvalue); a trade profit is net of its entry and exit fees' }),
   'B-COMM-CONTRACT': Object.freeze({ capture: 'W9-K2', what: 'commission_type = strategy.commission.cash_per_contract: each fill pays commission_value per contract filled; a trade profit is net of its entry and exit fees' }),
   'B-COMM-ORDER': Object.freeze({ capture: 'W9-K3', what: 'commission_type = strategy.commission.cash_per_order: each filled order pays commission_value; a trade profit is net of its entry and exit fees' }),
+  'B-LIMIT-TICKS': Object.freeze({ capture: 'Q-S1c', what: 'backtest_fill_limits_assumption: a limit order waits until the price is that many ticks past it, then fills at its own level' }),
+  'B-EXIT-PLACED': Object.freeze({ capture: 'Q-S1d', what: 'one exit over several trades met at one level: the trades in order, one that lost units to a partial close since then last' }),
+  'B-EXIT-OWN': Object.freeze({ capture: 'Q-S1d', what: 'several exits, each of its own trade, past at one open or met at one level: the nearest level first, then the order of their trades' }),
+  'B-TRAIL-CHANGED': Object.freeze({ capture: 'W9-X1', what: 'a trailing stop called again with another distance or activation starts anew at that price' }),
+  'B-CLOSE-ANY': Object.freeze({ capture: 'Q-S1h', what: 'close_entries_rule = "ANY": a close or an exit closes the trades of its own entry, whatever older trades are open' }),
   'B-SLIPPAGE': Object.freeze({ capture: 'W9-K4', what: 'slippage (ticks): a market order fills that many ticks less favorably than its price (higher for a buy, lower for a sell)' }),
   'B-POC-COST': Object.freeze({ capture: 'W9-P1', what: 'process_orders_on_close with costs: a fill at the bar close pays its commission and takes its slippage there, from the close price' }),
   // ── W9-T8: strategy.risk.* (`broker.js` `riskAllow` / `riskTick` / `riskFill`; design section 4 T8, capture rows
   // W9-R1 and W9-R1i). One rule per probe that witnesses it: `w9-r1-risk-allow.pine` (allow_entry_in),
-  // `w9-r1-risk-ddown.pine` (max_drawdown), `w9-r1-risk-intraday.pine` (max_intraday_filled_orders). A HALT (the limit
-  // reached: cancel, close, stop trading) is NOT a rule: no queued capture is known to reach one, so a run that may
-  // reach a limit stops by name (`runtime:strategy-unsettled`). max_intraday_loss, max_cons_loss_days and
-  // max_position_size have no probe that calls them: they are refused at build (`ast/strategyBroker.js`), not named here.
-  'B-RISK-ALLOW': Object.freeze({ capture: 'W9-R1', what: 'strategy.risk.allow_entry_in: a strategy.entry market order in the other direction closes the open position at its fill (and opens nothing); with no position it fills nothing; an entry in the allowed direction is unchanged' }),
+  // `w9-r1-risk-ddown.pine` (max_drawdown). ⭐⭐ ENGINE 158: a limit REACHED is measured too, and so are the other three
+  // commands (`hist-check-692` to `-708`, NYSE:RDDT 1D): one rule each, below.
+  'B-RISK-ALLOW': Object.freeze({ capture: 'W9-R1', what: 'strategy.risk.allow_entry_in: a strategy.entry market order in the other direction closes the open position at its fill (and opens nothing); with no position it fills nothing; an entry in the allowed direction is unchanged. A stop or limit entry it forbids is, from its call on, an order for the position then open against it, filled whatever is held by then; called flat it is not placed' }),
   'B-RISK-DDOWN': Object.freeze({ capture: 'W9-R1', what: 'strategy.risk.max_drawdown below its limit: the run is exactly the run without the call (the limit reached is a refusal, not this rule)' }),
-  'B-RISK-INTRADAY-ORDERS': Object.freeze({ capture: 'W9-R1i', what: 'strategy.risk.max_intraday_filled_orders below its limit on every trading day: the run is exactly the run without the call (the limit reached is a refusal, not this rule)' }),
+  'B-RISK-DDOWN-HALT': Object.freeze({ capture: 'W9-R1', what: 'strategy.risk.max_drawdown reached: the net profit of CLOSED trades has fallen by the limit from its highest (a percent is of the initial capital plus that highest). Asked at each point of the bar after its fills; the position closes at that point, every waiting order is dropped and no order is taken again' }),
+  'B-RISK-DAY-LOSS': Object.freeze({ capture: 'W9-R1i', what: 'strategy.risk.max_intraday_loss: the equity, open trades included, has fallen by the limit from what it was at the day\'s opening price before any fill (a percent is of that equity). Asked at each point of the bar after its fills; the position closes at that point, every waiting order is dropped, and orders are taken again on the next day\'s bar' }),
+  'B-RISK-LOSS-DAYS': Object.freeze({ capture: 'W9-R1i', what: 'strategy.risk.max_cons_loss_days: that many days in a row closed with less equity than the day before (an equal one starts the count again). The market orders placed on the last day\'s close still fill at the next open, then the position held at that close is sold (or bought back) at its whole size, whatever those orders left of it, and no order is taken again' }),
+  'B-RISK-MAX-SIZE': Object.freeze({ capture: 'W9-R1', what: 'strategy.risk.max_position_size: a strategy.entry is cut to what still fits under the limit, a reversal to the limit itself; one with no room left does not fill; strategy.order is not limited' }),
+  'B-RISK-DAY-ORDERS': Object.freeze({ capture: 'W9-R1i', what: 'strategy.risk.max_intraday_filled_orders reached: that many orders have filled on the day (a reversal is one). Asked at each point of the bar after its fills; the position closes at that point, every waiting order is dropped, and orders are taken again on the next day\'s bar' }),
   // ── value read-backs (2026-11-15): what the 33 committed strategy captures WITNESS and no text states ──
   // (`broker.js` `roundedOpenFill` / `markPx`, `strategyRecord.js` `witnessedExitIdOf`). Each is a rule of its
   // own so that each is pinned by its own witnesses: the evidence table, capture by capture, is
@@ -118,7 +125,6 @@ export const BROKER_RULES = Object.freeze({
   // ── 2026-11-16, the strategy coverage unit: Q-S1g, witnessed by VALUES (vw-s1-q-s1g-blocked-stop-entry, the
   // report not requested), so pinned only by a re-take with the Strategy Tester report. APPENDED, never inserted:
   // rails read S1's 22 rules as the first 22 of this table.
-  'B-PYR-PRICE': Object.freeze({ capture: 'Q-S1g', what: 'a price (stop / limit) entry whose level is reached while the position is at the pyramiding limit does not execute, then or later: it is not kept waiting' }),
   // ── 2026-11-16, Q-S1i answered by a committed report capture (w9-q-s1a-size-v6). APPENDED, never inserted.
   'B-FUNDS': Object.freeze({ capture: 'Q-S1i', what: 'with no position open, a long market strategy.entry sized by the percent-of-equity default at 100, at a long margin of 100%, that would need more than the equity at its fill price is rejected: no trade, no smaller size, not kept waiting' }),
   // ── 2026-11-17, Q-S1i's SHORT answered by a committed report capture (w9-q-s1i-short-v6). APPENDED, never inserted.
@@ -161,6 +167,18 @@ export const BROKER_RULES = Object.freeze({
   // ── 2026-12-24, ENGINE 153: what a strategy reads of its own results. APPENDED, never inserted.
   'B-PAST-MID-BAR': Object.freeze({ capture: 'Q-S1e', what: 'an exit whose level an entry filled inside the bar is already past fills at once, at the entry price' }),
   'B-EXIT-FIFO': Object.freeze({ capture: 'Q-S1h', what: 'an exit bound to a trade that is not the oldest takes its units from the oldest trades first' }),
+  'B-GAP-EXIT-ENTRY': Object.freeze({ capture: 'Q-S1d', what: 'an opening tick past an exit\'s level and past a waiting entry the other way: the level nearest the open first, each with the size it was called with; entry first, a stop exit still fills as an order of its own and a limit exit goes with its trade' }),
+  'B-FUNDS-CALL': Object.freeze({ capture: 'Q-S1i', what: 'a stop or a limit entry whose size at the close of the bar that calls it is past the equity (times the margin) is not placed; against an open position it stays and only closes that position' }),
+  'B-MARGIN-CALL-CLOSE': Object.freeze({ capture: 'Q-S1i', what: 'a margin call due at the close of a bar, and at no earlier point of its path, is made after the script has run on that bar' }),
+  'B-EXIT-NA-CANCEL': Object.freeze({ capture: 'Q-S1k', what: 'a `strategy.exit` called again with every level na cancels the orders it left waiting' }),
+  'B-STOP-TRAIL': Object.freeze({ capture: 'W9-X1', what: 'a `strategy.exit` with a stop-loss and a trailing stop places only the one the price meets first' }),
+  'B-MARGIN-CALL-MANY': Object.freeze({ capture: 'Q-S1i', what: 'a margin call on a position of several trades: the size of the manual over the whole position, taken from the oldest' }),
+  'B-QTY-FEE': Object.freeze({ capture: 'W9-K1', what: 'a percent-of-equity size leaves room for a fee per contract (added to the price) and per order (taken off the money); a cash size leaves room for none' }),
+  'B-COMM-ORDER-SHARE': Object.freeze({ capture: 'W9-K3', what: 'a per-order commission is one fee an order, shared by units among the trades it closes and opens' }),
+  'B-EXIT-REVERSAL': Object.freeze({ capture: 'Q-S1f', what: 'a `strategy.exit` with no `from_entry` ends with the position it was called on: a reversal is not covered by it until it is called again' }),
+  'B-PYR-CALL': Object.freeze({ capture: 'Q-S1g', what: 'the pyramiding limit is asked of a stop or a limit entry when it is called, counting the market orders called before it, and not when it fills: orders called below the limit all fill, and a call at the limit places nothing and cancels the waiting order of that id' }),
+  'B-CARRIED': Object.freeze({ capture: 'Q-S1a', what: 'a stop or limit entry carries the size it had when it was called: its own quantity plus the position then open against it, counting the market orders called before it. At its fill it closes the oldest trades with that size first and opens only what is left' }),
+  'B-GAP-AFTER-MARKET': Object.freeze({ capture: 'Q-S1d', what: 'a waiting limit entry the open gaps through fills after the market orders and closes of that open, at the open' }),
   'B-GAP-BESIDE-ENTRY': Object.freeze({ capture: 'Q-S1d', what: 'an exit gapped through at the open that fills a market entry of another name: each fills its own size there' }),
   'B-LIQUIDATION': Object.freeze({ capture: 'W9-V1', what: 'the price a position would be liquidated at, by the manual’s formula, a short’s on the tick above, a long’s on the tick below; none for a long at a margin of 100' }),
   'B-NO-COMMENT': Object.freeze({ capture: 'W9-V1', what: 'the comment of an order placed without one is its id' }),
@@ -172,6 +190,30 @@ export const BROKER_RULES = Object.freeze({
   'B-LIMIT-LEVEL': Object.freeze({ capture: 'Q-S1e', what: 'a limit entry whose level falls between two ticks fills on the tick beyond it, a buy below and a sell above; one the open is past fills at that open on the nearest tick' }),
   // ── 2026-12-25, ENGINE 155
   'B-ENTRY-NAME': Object.freeze({ capture: 'W9-V1', what: 'the position\'s entry name: the id of the order that opened the oldest trade still open, the empty text when flat' }),
+  // ── 2026-12-26, ENGINE 158 (`hist-check-771` to `-788`)
+  'B-LEVEL-EXIT-ENTRY': Object.freeze({ capture: 'Q-S1d', what: 'a stop entry or order and the stop-losses of every trade it turns against, all on one level: all fill, the entry first with the size it was called with, then each exit, which opens a trade of its own name' }),
+  'B-GAP-EXIT-TURN': Object.freeze({ capture: 'Q-S1d', what: 'a market entry the other way at an open that is also past an exit\'s level of the trade it closes: the entry fills, the exit goes with that trade' }),
+  'B-CLOSE-GAP-EXIT': Object.freeze({ capture: 'Q-S1d', what: 'a strategy.close_all at an open that is also past an exit\'s level: the close fills, the exit goes with the position' }),
+  'B-EXIT-SAME-ID': Object.freeze({ capture: 'Q-S1k', what: 'one strategy.exit id called for two entries is two exits, each with its own levels' }),
+  'B-EXIT-PART-TICKS': Object.freeze({ capture: 'Q-S1k', what: 'a profit or loss that is not a whole number of ticks is kept as it is; the price it gives goes to the tick as any level between two does' }),
+  'B-TRAIL-PART-TICKS': Object.freeze({ capture: 'W9-X1', what: 'a trail_offset that is not a whole number of ticks loses the part' }),
+  'B-TRAIL-HALF': Object.freeze({ capture: 'W9-X1', what: 'a trailing stop with an activation and no offset (or one of 0) leaves at the activation price itself; an offset with no activation places nothing' }),
+  'B-FILLS-SIZE': Object.freeze({ capture: 'W9-P2', what: 'a market entry an extra execution calls is sized at the path\'s next point, where it fills: the equity and the price are both of that point' }),
+  'B-FILLS-REENTER': Object.freeze({ capture: 'W9-P2', what: 'a position closed at the open and a market entry the script calls on that fill: the entry fills at that same open' }),
+  // ── 2026-12-26, ENGINE 158 (`hist-check-789` to `-822`)
+  'B-QTY-NONE': Object.freeze({ capture: 'Q-S1a', what: 'a size of 0, or of less than one whole unit, opens nothing: called flat no order is placed, called against a position it only closes it' }),
+  'B-FEE-ANY-ORDER': Object.freeze({ capture: 'W9-K1', what: 'a percent commission is charged on every order alike: strategy.order, a trailing stop, a fill inside the bar under calc_on_order_fills' }),
+  'B-PART-EACH': Object.freeze({ capture: 'W9-X2', what: 'a strategy.exit percent over several trades is a percent of each trade by itself; the parts fill by the nearest level first' }),
+  'B-TRAIL-AT-ENTRY': Object.freeze({ capture: 'W9-X1', what: 'a trailing stop whose activation the entry is already at or past follows the price from the entry on' }),
+  'B-GAP-AGAIN': Object.freeze({ capture: 'Q-S1d', what: 'an entry called again on the side already held, at an open past the exits of what is held: the entry first (dropped at the pyramiding limit), then the exits; a short past its stop is bought back first, that stop is used up, and the entry then sells' }),
+  'B-REVERSE-DROPS-EXITS': Object.freeze({ capture: 'Q-S1i', what: 'a market reversal the funds refuse puts the exits of the held trade to sleep until the script calls them again or a margin call wakes them, and cancels a strategy.close called after it' }),
+  'B-SAME-LIMIT': Object.freeze({ capture: 'Q-S1d', what: 'limit entries of one side waiting at one price fill there in the order of their calls' }),
+  'B-FILLS-LEVELS': Object.freeze({ capture: 'W9-P2', what: 'under calc_on_order_fills an exit already waiting on a trade and called again on a fill between two points of the path takes its new levels at the next point' }),
+  'B-QTY-MARGIN0': Object.freeze({ capture: 'Q-S1a', what: 'a percent-of-equity default size above 100 where the side margin is 0 is 100' }),
+  'B-FILLS-CALL': Object.freeze({ capture: 'W9-P2', what: 'under calc_on_order_fills a margin call is a fill: the script runs again on it' }),
+  'B-FILLS-LAST': Object.freeze({ capture: 'W9-P2', what: 'under calc_on_order_fills an order called at the bar\'s last extreme fills at the next open, never at the close' }),
+  'B-MARGIN-CALL-PARTS': Object.freeze({ capture: 'Q-S1i', what: 'a margin call takes its units out of the share of the exit called last' }),
+  'B-ENTRIES-EXITS': Object.freeze({ capture: 'Q-S1d', what: 'two market entries of opposite sides on one open, with exits: each has the size of its call, the buy fills before the sell, then their exits whose level the open is past, stops before limits; a stop sells the whole size its trade opened with and opens a trade of its own name with the rest' }),
 })
 
 export const BROKER_RULE_IDS = Object.freeze(Object.keys(BROKER_RULES))
@@ -221,7 +263,11 @@ export const COMMISSION_NET_VALUES = Object.freeze([
 export const RISK_RULES = Object.freeze({
   allow: 'B-RISK-ALLOW',
   maxDrawdown: 'B-RISK-DDOWN',
-  intradayOrders: 'B-RISK-INTRADAY-ORDERS',
+  drawdownHalt: 'B-RISK-DDOWN-HALT',
+  intradayLoss: 'B-RISK-DAY-LOSS',
+  lossDays: 'B-RISK-LOSS-DAYS',
+  maxPosition: 'B-RISK-MAX-SIZE',
+  intradayOrders: 'B-RISK-DAY-ORDERS',
 })
 
 /** The capture row that pins `ruleId`; throws for a rule this table does not name. */

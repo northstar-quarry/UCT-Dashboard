@@ -7,6 +7,8 @@ FastAPI parsed the whole upload -- spooled to a temp file -- before the session
 check ran, and measured it (when it measured it at all) after:
 
   * POST /api/auth/tickets/{t}/messages/{m}/attachments   5 MB  (support_attachments)
+  * POST /api/auth/tickets/{t}/messages/{m}/recording     15 MB (support_recordings; new 2026-12-26, capped
+                                                                 from its first day)
   * POST /api/auth/avatar                                 2 MB
   * POST /api/community/images                            5 MB
   * POST /api/desk/team/{id}/photo                        4 MB  (admin)
@@ -98,6 +100,30 @@ def _build_ticket(monkeypatch, tmp_path, authed):
         return {"id": "x", "filename": "x.webp", "width": 8, "height": 8}
 
     monkeypatch.setattr(att, "save_attachment", save)
+    fa = FastAPI()
+    fa.include_router(auth_router.router)
+    if authed:
+        fa.dependency_overrides[authmw.get_current_user] = lambda: dict(USER)
+    return fa, tmp_path / "none", calls
+
+
+def _build_recording(monkeypatch, tmp_path, authed):
+    from api.routers import auth as auth_router
+    from api.services import support_recordings as rec
+    calls = _calls()
+    # The report's first message, written by the caller, on a report that has no recording yet.
+    monkeypatch.setattr(auth_router, "get_ticket_thread",
+                        lambda tid, user_id=None: {"messages": [{"id": "m1", "sender_id": user_id}]})
+    monkeypatch.setattr(auth_router, "_report_recording_slot", lambda tid: (True, None))
+    monkeypatch.delenv(rec.RECORDING_MODE_ENV, raising=False)
+
+    def save(user_id, ticket_id, message_id, raw, seconds=0, hidden=False):
+        calls["n"] += 1
+        calls["sizes"].append(len(raw))
+        return {"id": "x", "filename": "x.webm", "bytes": len(raw), "seconds": 0, "mime": "video/webm",
+                "amounts_hidden": 0, "message_id": message_id}, True
+
+    monkeypatch.setattr(rec, "save_recording", save)
     fa = FastAPI()
     fa.include_router(auth_router.router)
     if authed:
@@ -229,6 +255,9 @@ DOORS = [
     Door("ticket", "/api/auth/tickets/t1/messages/m1/attachments", "file", "s.png", "image/png",
          _lazy("api.services.support_attachments", "MAX_SOURCE_BYTES"),
          _lazy("api.services.support_attachments", "TOO_BIG_SENTENCE"), _build_ticket, head=PNG),
+    Door("recording", "/api/auth/tickets/t1/messages/m1/recording", "file", "r.webm", "video/webm",
+         _lazy("api.services.support_recordings", "MAX_RECORDING_BYTES"),
+         _lazy("api.services.support_recordings", "TOO_BIG_SENTENCE"), _build_recording),
     Door("avatar", "/api/auth/avatar", "file", "a.png", "image/png",
          _lazy("api.routers.avatar", "MAX_SIZE"), _lazy("api.routers.avatar", "TOO_BIG_SENTENCE"),
          _build_avatar, head=PNG),

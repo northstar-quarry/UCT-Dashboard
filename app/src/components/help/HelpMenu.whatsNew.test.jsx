@@ -128,7 +128,7 @@ describe('the row', () => {
       expect(rows.at(-2).getAttribute('data-help-item')).toBe('reports')
       expect(newsRow().getAttribute('role')).toBe('menuitem')
       expect(newsRow().textContent).toBe('What’s new')
-      expect(newsRow().querySelector('svg')).toBeTruthy()            // the sparkle
+      expect(newsRow().querySelector('svg')).toBeNull()              // words only: no icon in an action menu
       cleanup()
     }
   })

@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   FIX_ASK, FIX_NO, FIX_YES, FIX_YES_HEARD, RATING_OPTIONS, STILL_WRONG_MESSAGE, asksIfFixed, closedLine, confirmFixed,
-  extractDiagnostics, hasNewReply, isClosed, markSeen, reportNote, restAfterSend, splitUrgent, uploadAll,
+  extractDiagnostics, fetchRecording, hasNewReply, isClosed, markSeen, recordingHolder, recordingOf, reportNote,
+  restAfterSend, splitUrgent, uploadAll,
 } from './supportThread'
 
 const fixed = (more = {}) => ({ id: 't1', status: 'resolved', status_word: 'Fixed', ...more })
@@ -146,5 +147,65 @@ describe('screenshots with a message', () => {
   it('a request that never arrives counts as failed', async () => {
     globalThis.fetch = vi.fn(async () => { throw new Error('offline') })
     expect(await uploadAll('t1', 'm7', [{ file: new Blob(['a']) }])).toBe(1)
+  })
+})
+
+describe('a report’s recording (2026-12-26)', () => {
+  const said = (more = {}) => ({
+    id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', bytes: 204800, seconds: 7, mime: 'video/webm',
+    amounts_hidden: true, message_id: 'm1', ...more,
+  })
+
+  it('what the server said becomes what a conversation shows', () => {
+    expect(recordingOf(said())).toEqual({ id: 'v1', url: '/api/auth/tickets/t1/recordings/one.webm', seconds: 7, hidden: true, messageId: 'm1' })
+    expect(recordingOf(said({ amounts_hidden: false })).hidden).toBe(false)
+  })
+
+  it('amounts are said to be hidden only when the server says so', () => {
+    for (const amounts_hidden of [undefined, null, 1, 'true', 'yes']) expect(recordingOf(said({ amounts_hidden })).hidden).toBe(false)
+  })
+
+  it('a length that is missing or is not a number is no length', () => {
+    for (const seconds of [undefined, null, '', 'soon', -3, NaN, Infinity]) expect(recordingOf(said({ seconds })).seconds).toBe(0)
+    expect(recordingOf(said({ seconds: '12' })).seconds).toBe(12)
+  })
+
+  it('⛔ an address that is not the server’s own route for a report’s file is no recording', () => {
+    for (const url of [
+      'https://elsewhere.example/one.webm', '//elsewhere.example/api/auth/tickets/t1/recordings/one.webm',
+      'javascript:alert(1)', 'data:video/webm;base64,AAAA', '/api/other/one.webm', 'api/auth/tickets/t1/recordings/one.webm',
+      '', null, undefined, 7, {},
+    ]) expect(recordingOf(said({ url })), String(url)).toBeNull()
+  })
+
+  it('none, one that expired, and an answer that is not an object are no recording', () => {
+    for (const answer of [null, undefined, '', 'recording', 7, [], { expired: true, amounts_hidden: true }]) expect(recordingOf(answer)).toBeNull()
+  })
+
+  it('it sits under the message the server names, or under the first when that one is not in the conversation', () => {
+    const messages = [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }]
+    expect(recordingHolder(messages, recordingOf(said({ message_id: 'm2' })))).toBe('m2')
+    expect(recordingHolder(messages, recordingOf(said({ message_id: 'gone' })))).toBe('m1')
+    expect(recordingHolder(messages, recordingOf(said({ message_id: undefined })))).toBe('m1')
+    expect(recordingHolder(messages, null)).toBe('')
+    expect(recordingHolder([], recordingOf(said()))).toBe('')
+    expect(recordingHolder(undefined, recordingOf(said()))).toBe('')
+  })
+
+  it('asking for it reads the report’s own route, and never fails the conversation', async () => {
+    const answers = []
+    globalThis.fetch = vi.fn(async () => answers.shift()())
+    const json = (body, status = 200) => () => new Response(JSON.stringify(body), { status })
+    answers.push(json({ recording: said() }))
+    expect(await fetchRecording('t 1')).toMatchObject({ id: 'v1', hidden: true })
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/auth/tickets/t%201/recording')
+    answers.push(json({ recording: null }))
+    expect(await fetchRecording('t1')).toBeNull()
+    answers.push(json({ detail: 'Not found' }, 404))
+    expect(await fetchRecording('t1')).toBeNull()
+    answers.push(() => { throw new TypeError('offline') })
+    expect(await fetchRecording('t1')).toBeNull()
+    answers.push(() => new Response('not json', { status: 200 }))
+    expect(await fetchRecording('t1')).toBeNull()
   })
 })

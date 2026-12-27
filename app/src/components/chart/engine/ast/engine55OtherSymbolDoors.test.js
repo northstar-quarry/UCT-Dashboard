@@ -58,7 +58,7 @@ afterEach(() => { vi.restoreAllMocks() })
 const HOPELESS = [
   ['bare XAUUSD (not a US listing shape)', '"XAUUSD"', R.BARE, 'XAUUSD'],
   ['bare EURUSD (a pair)', '"EURUSD"', R.BARE, 'EURUSD'],
-  ['bare ADVN (also an index: BARE_AMBIGUOUS, breadth)', '"ADVN"', R.BARE, 'ADVN'],
+  ['bare TICK (also an index: BARE_AMBIGUOUS, breadth)', '"TICK"', R.BARE, 'TICK'],
   ['bare SPX (also an index)', '"SPX"', R.BARE, 'SPX'],
   ['bare VIX (also an index)', '"VIX"', R.BARE, 'VIX'],
   ['bare DXY (also an index)', '"DXY"', R.BARE, 'DXY'],
@@ -104,7 +104,7 @@ describe('⭐⭐ L1 / review M1 — a spelling no binding serves refuses ONLY th
   })
 
   it('the breadth sentence says "not available yet", never "never"', () => {
-    const why = staticallyUnservable('ADVN', '')
+    const why = staticallyUnservable('TICK', '')
     expect(why.reason).toMatch(/this breadth symbol is not available yet/)
     expect(why.reason).not.toMatch(/\bnever\b/)
     expect(staticallyUnservable('XAUUSD', '').reason).not.toMatch(/breadth/)
@@ -201,12 +201,12 @@ describe('⭐⭐ review L5 — a spelling the host cannot turn into a listing: O
 })
 
 describe('⭐ review L6 — only a real breadth spelling gets the breadth sentence', () => {
-  it('ADVN, TICK.NY and USI:ADDQ are breadth; DECKXX, ADDYYX and TSX:ADDYY are not', () => {
-    expect(staticallyUnservable('ADVN', '').reason).toMatch(/breadth/)
+  it('TICK, TICK.NY and USI:UPVOL.AM are breadth; DECKXX, ADDYYX and TSX:ADDYY are not', () => {
+    // (owner 2026-12-26: ADVN and USI:ADDQ are served from UCT's own counts, `requestBreadth.test.js`)
+    expect(staticallyUnservable('TICK', '').reason).toMatch(/breadth/)
     expect(staticallyUnservable('TICK.NY', '').reason).toMatch(/breadth/)
-    // (B2 W-B1, 2026-11-22: USI:ADD is witnessed and served, so it is refused by no sentence; USI:ADDQ, not in the
-    // probe, still refuses with the breadth sentence)
-    expect(spellingUnservable('USI:ADDQ').reason).toMatch(/breadth/)
+    // (B2 W-B1, 2026-11-22: USI:ADD is witnessed and served, so it is refused by no sentence; the volume does)
+    expect(spellingUnservable('USI:UPVOL.AM').reason).toMatch(/breadth/)
     expect(spellingUnservable('USI:ADD')).toBeFalsy()
     for (const [t, v] of [['DECKXX', ''], ['ADDYYX', '']]) {
       const why = staticallyUnservable(t, v)
@@ -364,11 +364,11 @@ describe('⭐⭐ review F1 — a plot whose colour reads a refused symbol is ref
 })
 
 describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY NAME, never an all-na column', () => {
-  // `ADVQ` is shaped like a US listing (so the translator lets it through) and our store holds no
+  // `ZQZQ` is shaped like a US listing (so the translator lets it through) and our store holds no
   // such listing: the bind refuses it (`other-symbol:bare`), settled — not a fetch still pending.
-  const d = door(pine(['plot(close, "own")', 'plot(request.security("ADVQ", timeframe.period, close), "q")']))
+  const d = door(pine(['plot(close, "own")', 'plot(request.security("ZQZQ", timeframe.period, close), "q")']))
   const ctx = { tf: 'D', symbol: { ticker: 'RDDT', exchange: 'NYSE' }, newestBarIsForming: false,
-    secondary: new Map([['ADVQ', { bars: [], status: 'no_data' }]]), exchangeOf: () => null }
+    secondary: new Map([['ZQZQ', { bars: [], status: 'no_data' }]]), exchangeOf: () => null }
 
   it('the door attaches; the bind refuses the reading plot in columnErrors and draws the other', () => {
     expect(d.ok).toBe(true)
@@ -378,7 +378,7 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
     const refusedKeys = Object.keys(errs)
     expect(refusedKeys.length).toBe(1)
     expect(errs[refusedKeys[0]].guard).toBe(R.BARE)
-    expect(errs[refusedKeys[0]].message).toContain('ADVQ')
+    expect(errs[refusedKeys[0]].message).toContain('ZQZQ')
     expect(cols[refusedKeys[0]]).toBeUndefined()
     const other = keys.find((k) => k !== refusedKeys[0])
     expect(Array.from(cols[other]).some(Number.isFinite)).toBe(true)
@@ -388,7 +388,7 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
     const cols = computeFor(d.definition, BARS, undefined, ctx)
     const notes = externalReadNotices(d.definition, cols)
     expect(notes.map((n) => n.code)).toContain(R.BARE)
-    expect(notes.find((n) => n.code === R.BARE).reason.startsWith('This indicator reads `ADVQ`')).toBe(true)
+    expect(notes.find((n) => n.code === R.BARE).reason.startsWith('This indicator reads `ZQZQ`')).toBe(true)
   })
 
   it('a read still WAITING for its bars is not refused yet (pending is not a settled no); once answered "no data", it is', () => {
@@ -406,18 +406,18 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
 
   it('a SINGLE-tree Pine document reading a refused ticker is refused by name too', () => {
     const single = { id: 'u_e55one', version: 1, plots: [{ key: 'v', style: 'line' }],
-      compute: { kind: 'ast', fn: 'u_e55one', source: 'x', ast: { type: 'sym', value: 'ADVQ', args: [{ type: 'series', name: 'close' }] } },
-      meta: { recurrenceOrigin: 'pine', otherSymbols: [{ ticker: 'ADVQ', spellings: [''] }] } }
+      compute: { kind: 'ast', fn: 'u_e55one', source: 'x', ast: { type: 'sym', value: 'ZQZQ', args: [{ type: 'series', name: 'close' }] } },
+      meta: { recurrenceOrigin: 'pine', otherSymbols: [{ ticker: 'ZQZQ', spellings: [''] }] } }
     const cols = computeFor(single, BARS, undefined, ctx)
     const errs = columnErrors(cols)
     expect(Object.keys(errs)).toEqual(['v'])
     expect(errs.v.guard).toBe(R.BARE)
-    expect(errs.v.message.startsWith('This indicator reads `ADVQ`')).toBe(true)
+    expect(errs.v.message.startsWith('This indicator reads `ZQZQ`')).toBe(true)
   })
 
   it('an OBJECT tree reading the refused ticker is refused by name in the object lane', () => {
     const od = door(pine([
-      'x = request.security("ADVQ", timeframe.period, close)',
+      'x = request.security("ZQZQ", timeframe.period, close)',
       'if barstate.islast',
       '    label.new(bar_index, high, str.tostring(x))',
       'plot(close)',
@@ -427,6 +427,6 @@ describe('⭐⭐ L2 — a plot reading a ticker the bind refused is refused BY N
     expect(reader).toBeTruthy()
     const named = (reader.refusals || []).filter((r) => r.guard === R.BARE)
     expect(named.length).toBeGreaterThan(0)
-    expect(named[0].message).toContain('ADVQ')
+    expect(named[0].message).toContain('ZQZQ')
   })
 })

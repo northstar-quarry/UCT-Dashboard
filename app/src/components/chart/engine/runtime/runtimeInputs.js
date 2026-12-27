@@ -253,7 +253,7 @@ const TEXT_KIND_OF_CALL = Object.freeze({
 const TEXT_KIND_OF_LEGACY_TYPE = Object.freeze({
   'input.string': 'string', 'input.resolution': 'timeframe', 'input.timeframe': 'timeframe',
   'input.session': 'session', 'input.symbol': 'symbol',
-  string: 'string', resolution: 'timeframe', session: 'session',
+  string: 'string', resolution: 'timeframe', session: 'session', symbol: 'symbol',
 })
 
 /** Which TEXT input this call is (`string`, `text_area`, `session`, `timeframe`, `symbol`),
@@ -369,16 +369,16 @@ export function timeInputDefaultOf(node, lookup, opts = {}) {
 const RFC_DATE = '\\d{1,2} [A-Z][a-z]{2} \\d{4}'
 const MONTH_WORD = '[A-Za-z]{3,9}'
 export const WITNESSED_TIME_DEFAULTS = Object.freeze([
-  new RegExp(`^${RFC_DATE}$`),
-  // (with seconds too: `1 Jan 2017 00:00:00` is 1483228800000 and `15 Aug 2025 09:30:15` 1755250215000, `hist-check-619` c1, c2)
-  new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})?$`),
+  // the day first, no zone: GMT+0, with seconds too (`1 Jan 2017 00:00:00` is 1483228800000 and `15 Aug 2025 09:30:15` 1755250215000, `hist-check-619` c1, c2)
+  // ⭐ ENGINE 158 (`hist-check-865`): the month in full or short, in any case, an hour of one digit, a weekday before it
+  new RegExp(`^(?:[A-Z][a-z]{2}, )?\\d{1,2} ${MONTH_WORD} \\d{4}(?: \\d{1,2}:\\d{2}(?::\\d{2})?)?$`),
   // a numeric offset, either sign (`+0000`, `+0530`, `+530`; `-0400`, `-400`, `-0530`: the spellings capture)
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? [+-]\\d{3,4}$`),
   new RegExp(`^${RFC_DATE} \\d{2}:\\d{2}(?::\\d{2})? GMT[+-]\\d{1,2}$`),
   // the month first, two digits of a day, the time to the second and no zone: GMT+0 (`Jan 01 2023 00:00:00` is 1672531200000 and
   // `Jun 24 2023 00:00:00` 1687564800000, `atr-god-strategy-by-tradesmart-{rddt,spy}-1d-2026-11-15`, the inputs as listed)
-  // ⭐ ENGINE 148 (`hist-check-307`) — and a day of one digit, a month in full, no seconds, no time at all: each GMT+0
-  new RegExp(`^${MONTH_WORD} \\d{1,2} \\d{4}(?: \\d{2}:\\d{2}(?::\\d{2})?)?$`),
+  // ⭐ ENGINE 148 (`hist-check-307`) — and a day of one digit, a month in full, no seconds, no time at all: each GMT+0; an hour of one digit too (`hist-check-865`)
+  new RegExp(`^${MONTH_WORD} \\d{1,2} \\d{4}(?: \\d{1,2}:\\d{2}(?::\\d{2})?)?$`),
   /^\d{4}-\d{2}-\d{2}$/,
   // ISO with no zone (GMT+0): `T` or a space, with or without seconds (r3; the spellings capture)
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?$/,

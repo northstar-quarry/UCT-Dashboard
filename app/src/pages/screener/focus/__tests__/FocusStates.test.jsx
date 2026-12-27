@@ -86,7 +86,7 @@ test('each filter is a pill with "remove → N matches", counted in ONE batch re
   expect(specs.every(s => s.sort?.key === 'rs_rank' && s.view === 'overview')).toBe(true)
   // The universe is the pool being searched, not a filter: no pill for it.
   expect(screen.queryByRole('button', { name: /^Remove UCT Universe/ })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Remove Dollar Volume (30d): ≥ $20M, 300 matches' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Remove Trades $20M+ a day, 300 matches' })).toBeInTheDocument()
 })
 test('clicking a pill removes that filter', async () => {
   fetch.mockResolvedValue({ ok: true, json: async () => ({ counts: [{ count: 4 }, { count: 5 }, { count: 6 }] }) })
@@ -132,6 +132,12 @@ test('custom criteria gets a pill only when it can be removed', async () => {
   const { specs } = JSON.parse(fetch.mock.calls[0][1].body)
   expect(specs[1].logic).toBeUndefined()
 })
+test('the volume rule is offered by its name', async () => {
+  fetch.mockImplementation(async (url, init) => ({ ok: true, json: async () => ({ counts: JSON.parse(init.body).specs.map(() => ({ count: 7 })) }) }))
+  const volume = { ...specOf([{ key: 'rs_rank', op: 'gte', min: 90 }]), logic: { any: [{ key: 'rvol_live', op: 'gte', min: 1.5 }, { all: [{ none: [{ key: 'rvol_live', op: 'gte', min: 0 }] }, { key: 'vol_ratio', op: 'gte', min: 1.5 }] }] } }
+  render(<EmptyState filterCount={2} lastChange={null} onUndo={vi.fn()} onOpenFilters={vi.fn()} spec={volume} meta={META} onRemoveFilter={vi.fn()} onRemoveLogic={vi.fn()} />)
+  expect(await screen.findByRole('button', { name: 'Remove Volume 1.5×+ its usual, 7 matches' })).toBeInTheDocument()
+})
 test('without a remover there are no pills and no request', () => {
   render(<EmptyState filterCount={3} lastChange={null} onUndo={vi.fn()} onOpenFilters={vi.fn()} spec={SPEC} meta={META} />)
   expect(screen.queryByText(/remove →/)).toBeNull()
@@ -164,11 +170,11 @@ test('after the screen changes, the remaining pills read "counting…" until the
   const gain = name => screen.getByRole('button', { name: new RegExp(`^Remove ${name}`) }).lastChild.textContent
   expect(gain('RS Rank')).toBe('remove → 300 matches')
   expect(gain('Price')).toBe('remove → counting…')
-  expect(gain('Dollar Volume')).toBe('remove → counting…')
+  expect(gain('Trades')).toBe('remove → counting…')
   await waitFor(() => expect(pending).toHaveLength(1))
   pending.shift()(12)
   await waitFor(() => expect(gain('Price')).toBe('remove → 12 matches'))
-  expect(gain('Dollar Volume')).toBe('remove → 12 matches')
+  expect(gain('Trades')).toBe('remove → 12 matches')
 })
 test('a ranked screen caps each pill at its top_n', async () => {
   fetch.mockImplementation(async (url, init) => ({ ok: true, json: async () => ({ counts: JSON.parse(init.body).specs.map(() => ({ count: 1240, top_n: 50 })) }) }))

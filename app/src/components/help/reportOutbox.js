@@ -2,6 +2,8 @@
 //   sendReport      one POST of the words. Never throws.
 //   the picture     uploaded AFTER the words have answered, under the report's first message. It outlives the panel:
 //                   an upload still running when the panel closes keeps going, and the receipt shows how it went.
+//   the recording   the same road as the picture, beside it (2026-12-26): a short recording of the tab, with how far
+//                   along its upload is.
 //   the queue       a report sent while the browser is offline waits here, in memory, and goes when it is back.
 //   the options     what the server lets the panel do about pictures, asked once for the page session.
 //
@@ -15,7 +17,8 @@
 //    it back after each wait and BEFORE anything more leaves the page: a picture is never uploaded, and a report
 //    is never put in the queue, for a member who has gone (Release 3 fix, finding 6).
 import { TOO_MANY_LINE, refusalLine } from '../../lib/supportLimits'
-import { PICTURES_OFF, SEND_FAILED, receiptWords } from './reportCopy'
+import { SIGNED_OUT_SEND, isSignedOut } from '../../lib/supportWords'
+import { PICTURES_OFF, RECORDINGS_OFF, SEND_FAILED, receiptWords } from './reportCopy'
 
 export const REPORTS_URL = '/api/auth/reports'
 export const OPTIONS_URL = '/api/auth/reports/options'
@@ -28,6 +31,13 @@ const part = (v) => encodeURIComponent(String(v))
  *  it. `source`: 'page' (a picture of the page) or 'chosen' (a file the member chose). */
 export const pictureUrl = (ticketId, messageId, { hidden = false, source = 'page' } = {}) =>
   `/api/auth/tickets/${part(ticketId)}/messages/${part(messageId)}/attachments?report=1&hidden=${hidden ? 1 : 0}&source=${source === 'chosen' ? 'chosen' : 'page'}`
+
+/** Where a report's recording goes: under the report's first message, like its picture. `hidden`: the member's
+ *  amounts were hidden while it recorded. `seconds`: how long it is. */
+export const recordingUrl = (ticketId, messageId, { hidden = true, seconds = 0 } = {}) =>
+  `/api/auth/tickets/${part(ticketId)}/messages/${part(messageId)}/recording?hidden=${hidden ? 1 : 0}&seconds=${Math.max(0, Math.round(Number(seconds) || 0))}`
+/** The key a report's recording is followed by (its picture is followed by the report's token itself). */
+export const clipKey = (token) => `${token}:recording`
 
 /** Goes up when everything is dropped (clearOutbox). What was started in an earlier era belongs to nobody here. */
 let era = 0
@@ -59,13 +69,18 @@ export async function sendReport({ kind, message, token, context }) {
     return { receipt: { kind, no: body?.public_no, words: receiptWords(message), id: body?.id ?? null, messageId: body?.message_id ?? null } }
   }
   if (!res || res.status >= 500) return { line: SEND_FAILED, again: true }
+  // The session ended (401): trying again by itself cannot work, and "It didn't send" would send the member to check
+  // their connection. The line says to sign in again; the words stay in the box, as after any refusal.
+  if (isSignedOut(res.status)) return { line: SIGNED_OUT_SEND }
   const line = res.status === 429 ? TOO_MANY_LINE : await refusalLine(res)
   return { line: line || SEND_FAILED }
 }
 
 // ── the picture's upload ────────────────────────────────────────────────────────────────────────────────────────
-// key -> { state: 'sending' | 'sent' | 'failed', extra, picture, id, messageId, listeners, ctrl, attended }
+// key -> { state: 'sending' | 'sent' | 'failed', extra, picture, clip, progress, id, messageId, listeners, ctrl, attended }
 // The key is the report's own token; a receipt whose report went with a picture carries it as `upload`.
+// A recording is one more entry, under clipKey(token), with `clip` where a picture has `picture`; the receipt
+// carries that key as `clip`. `progress`: how much of a recording has left, in whole percent.
 // `attended`: a panel is there to show how it went and to offer another try. True from the start when a panel is
 // open as the upload starts (it has not had the time to follow it yet, and a picture can fail at once), true while
 // one follows it (watchUpload), false once the panel has closed on it (releaseUpload).
@@ -75,9 +90,22 @@ const panelOpen = () => watchers.size > 0
 
 const tell = (listeners, event) => { for (const fn of [...listeners]) { try { fn(event) } catch { /* a listener's own trouble */ } } }
 
+// A conversation that is open while its report's recording is still on its way asks to be told when it has arrived
+// (Conversations.jsx shows it then). ⛔ It is not a panel following the upload: it keeps nothing and offers no
+// second try, so it is not a watcher of the upload and changes nothing about what is kept.
+const arrivals = new Set()
+/** `fn(reportId)` each time a recording has arrived at the server. Returns the function that stops it. */
+export function onRecordingArrived(fn) {
+  arrivals.add(fn)
+  return () => { arrivals.delete(fn) }
+}
+
 /** What a panel is told about an upload: a new object only when something changed (a panel reads it as a snapshot). */
 function changed(rec) {
-  rec.snap = Object.freeze({ state: rec.state, extra: rec.extra, canRetry: rec.state === 'failed' && !!rec.picture })
+  const snap = { state: rec.state, extra: rec.extra, canRetry: rec.state === 'failed' && !!(rec.picture || rec.clip) }
+  // a recording also says how much of it has left, in whole percent (a picture is too small to need it)
+  if (rec.recording) snap.progress = rec.progress || 0
+  rec.snap = Object.freeze(snap)
   tell(rec.listeners)
 }
 
@@ -125,8 +153,93 @@ export function startUpload(key, receipt, picture) {
   runUpload(key, rec)
 }
 
+/**
+ * One POST that can say how far along it is (fetch cannot). Resolves what a fetch answer would give, as far as
+ * this file reads one ({ ok, status, json() }), or null when there was no answer. Never rejects.
+ */
+function postWithProgress(url, body, rec, onProgress) {
+  return new Promise((resolve) => {
+    let xhr = null
+    try { xhr = new XMLHttpRequest() } catch { resolve(null); return }
+    rec.ctrl = { abort: () => { try { xhr.abort() } catch { /* already done */ } } }
+    const none = () => resolve(null)
+    xhr.onload = () => resolve({
+      status: xhr.status,
+      ok: xhr.status >= 200 && xhr.status < 300,
+      json: async () => JSON.parse(xhr.responseText),
+    })
+    xhr.onerror = none
+    xhr.onabort = none
+    xhr.ontimeout = none
+    if (xhr.upload) xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total) }
+    try {
+      xhr.open('POST', url)
+      xhr.send(body)
+    } catch { none() }
+  })
+}
+
+// A recording is a few megabytes: a desktop browser asks before the tab is left while one is still on its way.
+let leaving = 0
+function guardLeaving(by) {
+  if (typeof window === 'undefined') return
+  const was = leaving
+  leaving = Math.max(0, leaving + by)
+  if (!was && leaving) window.addEventListener('beforeunload', askBeforeLeaving)
+  else if (was && !leaving && !queue.size) window.removeEventListener('beforeunload', askBeforeLeaving)
+}
+
+async function runClip(key, rec) {
+  const mine = era
+  rec.state = 'sending'
+  rec.extra = ''
+  rec.progress = 0
+  changed(rec)
+  let ok = false
+  let extra = ''
+  let off = false                                    // the server's switch is off: another try would be refused too
+  guardLeaving(1)
+  try {
+    const clip = rec.clip
+    if (clip?.blob && rec.id && rec.messageId) {
+      const body = new FormData()
+      body.append('file', clip.blob, clip.blob.type === 'video/mp4' ? 'recording.mp4' : 'recording.webm')
+      const res = await postWithProgress(recordingUrl(rec.id, rec.messageId, clip), body, rec, (part) => {
+        const percent = Math.min(99, Math.floor(part * 100))
+        if (mine !== era || uploads.get(key) !== rec || rec.state !== 'sending' || percent === rec.progress) return
+        rec.progress = percent
+        changed(rec)
+      })
+      ok = !!res && res.ok
+      off = !ok && !!res && res.status === 403
+      if (off) extra = RECORDINGS_OFF
+      else if (!ok && res) extra = res.status === 429 ? TOO_MANY_LINE : await refusalLine(res)
+    }
+  } catch { ok = false }
+  guardLeaving(-1)
+  if (mine !== era || uploads.get(key) !== rec) return   // dropped meanwhile (another member, or the panel let it go)
+  rec.state = ok ? 'sent' : 'failed'
+  rec.extra = extra
+  rec.progress = ok ? 100 : 0
+  // sent, or failed with no panel there to offer another try: the recording is dropped (it lives in memory only)
+  if (ok || off || !rec.attended) rec.clip = null
+  changed(rec)
+  if (ok) tell(arrivals, rec.id)
+}
+
+/** The words have answered: the recording goes under the report's first message. `clip`: { blob, seconds, hidden }. */
+export function startClipUpload(key, receipt, clip) {
+  if (!key || !clip?.blob) return
+  const rec = {
+    recording: true, state: 'sending', extra: '', picture: null, clip, progress: 0, id: receipt?.id, messageId: receipt?.messageId,
+    listeners: new Set(), ctrl: null, snap: null, attended: panelOpen(),
+  }
+  uploads.set(key, rec)
+  runClip(key, rec)
+}
+
 /** How a report's picture is doing: { state, extra, canRetry }, or null when it had none (or it has been let go).
- *  `extra` is what the server said when it refused it ('' otherwise). */
+ *  `extra` is what the server said when it refused it ('' otherwise). A recording's is the same, with `progress`. */
 export function uploadState(key) {
   const rec = key ? uploads.get(key) : null
   return rec ? rec.snap : null
@@ -145,7 +258,9 @@ export function watchUpload(key, fn) {
  *  report never carries two; the words are never sent again by it. */
 export function retryUpload(key) {
   const rec = key ? uploads.get(key) : null
-  if (rec && rec.state === 'failed' && rec.picture) runUpload(key, rec)
+  if (!rec || rec.state !== 'failed') return
+  if (rec.clip) runClip(key, rec)
+  else if (rec.picture) runUpload(key, rec)
 }
 
 /**
@@ -160,11 +275,12 @@ export function releaseUpload(key, keep) {
     if (rec.state === 'sending') { rec.attended = false; keep?.(); return }
     uploads.delete(key)
     rec.picture = null
+    rec.clip = null
   }, 0)
 }
 
 // ── the offline queue ───────────────────────────────────────────────────────────────────────────────────────────
-// kind -> { kind, message, token, context, picture, tries, flying, settle }
+// kind -> { kind, message, token, context, picture, recording, tries, flying, settle }
 const queue = new Map()
 const watchers = new Set()
 let timer = 0
@@ -186,26 +302,32 @@ function disarm() {
   clearInterval(timer)
   timer = 0
   window.removeEventListener('online', tryAll)
-  window.removeEventListener('beforeunload', askBeforeLeaving)
+  if (!leaving) window.removeEventListener('beforeunload', askBeforeLeaving)
 }
 
 /**
- * The words, then (once they have answered) the picture. Never throws.
+ * The words, then (once they have answered) the picture and the recording. Never throws.
  * `waitWith`: the settler made when the member pressed Send (reportDraft.js sendSettler). With it, a send that
  * failed because the connection went is put in the queue on the same token and the answer is { queued: true }.
  * ⛔ A change of member while the words were out ends it there: { gone: true }, and nothing more leaves the page:
- * no picture is uploaded and nothing is queued. (The settler is made on the press for the same reason: one made
+ * no picture and no recording is uploaded and nothing is queued. (The settler is made on the press for the same reason: one made
  * after the wait would belong to whoever is on the page by then.)
  */
-export async function deliver({ kind, message, token, context, picture = null }, { waitWith = null } = {}) {
+export async function deliver({ kind, message, token, context, picture = null, recording = null }, { waitWith = null } = {}) {
   const mine = era
   const result = await sendReport({ kind, message, token, context })
   if (mine !== era) return { gone: true }
-  if (result.receipt && picture) {
-    result.receipt.upload = token
-    startUpload(token, result.receipt, picture)
-  } else if (!result.receipt && result.again && waitWith && isOffline()) {
-    queueReport({ kind, message, token, context, picture }, waitWith)
+  if (result.receipt) {
+    if (picture) {
+      result.receipt.upload = token
+      startUpload(token, result.receipt, picture)
+    }
+    if (recording?.blob) {
+      result.receipt.clip = clipKey(token)
+      startClipUpload(result.receipt.clip, result.receipt, recording)
+    }
+  } else if (result.again && waitWith && isOffline()) {
+    queueReport({ kind, message, token, context, picture, recording }, waitWith)
     return { queued: true }
   }
   return result
@@ -239,7 +361,7 @@ function tryAll() {
 }
 
 /**
- * This report waits until the browser is online again: { kind, message, token, context, picture }.
+ * This report waits until the browser is online again: { kind, message, token, context, picture, recording }.
  * `settle(result)` is called once, when it has gone ({ receipt }) or when it is given up ({ line }).
  */
 export function queueReport(entry, settle) {
@@ -272,24 +394,30 @@ export function onOutbox(fn) {
  *  resetDrafts calls this). */
 export function clearOutbox() {
   era += 1
-  for (const entry of queue.values()) entry.picture = null    // a panel may still hold the entry: not its picture
+  // a panel may still hold the entry: not its picture, and not its recording
+  for (const entry of queue.values()) { entry.picture = null; entry.recording = null }
   queue.clear()
   disarm()
   for (const rec of uploads.values()) {
     try { rec.ctrl?.abort() } catch { /* already done */ }
     rec.picture = null
+    rec.clip = null
   }
   uploads.clear()
   tell(watchers)
 }
 
-// ── what the server lets the panel do about pictures (ruling R3-3) ──────────────────────────────────────────────
+// ── what the server lets the panel do about pictures (ruling R3-3) and recordings ───────────────────────────────
 let setting = ''      // 'auto' | 'button' | 'off' once the server has answered
+let recording = ''    // 'on' | 'off' once the server has answered
 let asking = null
 
 /** The server's answer, or '' while there is none (not asked yet, not answered yet, or it failed): the panel then
  *  offers the button and never takes a picture by itself. */
 export const pictureSetting = () => setting
+/** The server's answer about recordings: 'on' or 'off', or '' while there is none. The panel offers a recording
+ *  only on 'on'. */
+export const recordingSetting = () => recording
 
 /**
  * Asks the server once and keeps the answer for the page session. Resolves the answer ('' when it failed: the next
@@ -306,6 +434,8 @@ export function askOptions() {
         const value = body?.picture
         // a word this build does not know reads as the careful one
         setting = value === 'auto' || value === 'off' ? value : 'button'
+        // a server that says nothing about recordings (an older one), or a word this build does not know: off
+        recording = body?.recording === 'on' ? 'on' : 'off'
         return setting
       } catch { return '' } finally { asking = null }
     })()
@@ -316,5 +446,6 @@ export function askOptions() {
 /** Tests only: forget the server's answer. */
 export function resetOptions() {
   setting = ''
+  recording = ''
   asking = null
 }

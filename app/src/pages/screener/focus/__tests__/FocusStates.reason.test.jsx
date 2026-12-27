@@ -40,6 +40,28 @@ test('in the session the same zero is the market answering', async () => {
   await waitFor(() => expect(screen.getByText('No stocks match all 2 filters')).toBeInTheDocument())
   expect(screen.queryByText(/Not available yet/)).toBeNull()
 })
+test('a filter no stock has a value for yet is named, and one that only the last few lack is not', async () => {
+  // the receipt: every stock that passed the rest was blank on Price
+  const coverage = { evaluated: 5787, answered: 5518, not_computable: 269, dropped: 0, missing_keys: { price: 269 } }
+  const two = { filters: [{ key: 'price', op: 'gte', min: 5 }, { key: 'gap', op: 'gte', min: 5 }] }
+  const held = n => { globalThis.fetch = vi.fn(async (url, init) => ({ ok: true, status: 200, json: async () => ({ counts: JSON.parse(init.body).specs.map(s => ({ count: s.filters?.[0]?.min === PRESENCE_MIN ? n : 7 })) }) })) }
+  held(0)
+  const { unmount } = show({ spec: two, coverage })
+  expect(await screen.findByText(/No stock has a value for Price yet/)).toBeInTheDocument()
+  unmount(); __resetCountCache()
+  held(5000)
+  show({ spec: two, coverage })
+  await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled())
+  expect(await screen.findByText('No stocks match all 2 filters')).toBeInTheDocument()
+  unmount(); __resetCountCache()
+})
+test('a filter that only some of the unchecked stocks lack is not asked about', async () => {
+  answer(2400)
+  show({ spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] }, coverage: { evaluated: 5787, answered: 5518, not_computable: 269, dropped: 0, missing_keys: { price: 100 } } })
+  await new Promise(r => setTimeout(r, 400))
+  expect(globalThis.fetch).not.toHaveBeenCalled()
+  expect(screen.getByText('No stocks match all 2 filters')).toBeInTheDocument()
+})
 test('a scan where no row could be checked says "not available yet" with the count', async () => {
   answer(2400)
   show({ spec: { filters: [{ key: 'price', op: 'gte', min: 5 }] }, coverage: { evaluated: 5787, answered: 0, not_computable: 5787, dropped: 0 } })

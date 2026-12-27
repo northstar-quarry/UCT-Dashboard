@@ -17,6 +17,7 @@ import Input from '../../../components/ui/Input'
 import { chartsLinkPath } from '../../../lib/chartDeepLink'
 import { PopList } from './MetricMenu'
 import CardCapture from './CardCapture'
+import { shortTotal } from '../customColumns'
 import CustomMetricBuilder from './CustomMetricBuilder'
 import useCustomMetrics, { askBreadth, useCustomSources, sourceParts } from './useCustomMetrics'
 import { UNIVERSE_CHOICES, universeShort } from './intradayPanels'
@@ -32,12 +33,14 @@ const fmtValue = (v, measure) => {
   if (measure === 'pct') return `${Number(v).toFixed(1)}%`
   if (measure === 'net') return `${v > 0 ? '+' : ''}${Number(v).toLocaleString()}`
   if (measure === 'ratio') return Number(v).toFixed(2)
+  if (measure === 'sum') return shortTotal(Number(v))
   if (measure === 'median' || measure === 'mean') return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Number(v)).toFixed(2)}`
   return Number(v).toLocaleString()
 }
 const fmtChange = (d, measure) => {
   if (d == null || !Number.isFinite(d)) return null
   const n = measure === 'pct' ? Math.abs(d).toFixed(1)
+    : measure === 'sum' ? shortTotal(Math.abs(d))
     : measure === 'ratio' || measure === 'median' || measure === 'mean' ? Math.abs(d).toFixed(2)
       : Math.round(Math.abs(d)).toLocaleString()
   return `${d > 0 ? '+' : d < 0 ? '−' : ''}${n}`
@@ -256,7 +259,7 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
                 <b className={styles.answerValue}>{fmtValue(answer.now?.value, measure)}</b>
                 <span className={styles.answerSub}>
                   {measure === 'pct' ? `of ${answerWho}` : measure === 'net' ? 'net' : measure === 'ratio' ? 'ratio'
-                    : measure === 'median' || measure === 'mean' ? `${measure} across ${answerWho}` : answerWho}
+                    : measure === 'median' || measure === 'mean' || measure === 'sum' ? `${measure === 'sum' ? 'total' : measure} across ${answerWho}` : answerWho}
                   {d30 != null && <> · <b data-tone={toneOf(d30)}>{fmtChange(d30, measure)}</b> in the last 30 min</>}
                 </span>
                 {kept ? (

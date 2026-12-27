@@ -56,7 +56,7 @@ import os from 'node:os'
 import { BASE, browserVersion, chromeBinary, sleep, startApp } from '../speed-rig/launch.mjs'
 import { chromeFileVersion, chromeUserAgent, chromeVersionOf, headlessArgs, installNet, makeScrub, rigToken } from './isolate.mjs'
 import { paceLine, paceOf, typeAt } from './pace.mjs'
-import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, bootRows, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted, serverLacks, serverLacksWhy } from './lib.mjs'
+import { probeLine, probeStretches, bodyLine, bodyTimes, clockError, clockLine, answerFacts, answersOf, markUnreliable, tickersLine, unreliableWhy, packsFile, LONG_WATCH_MS, STAGED_RULES, asksThePast, deepLine, drawPlan, atDate, atPresent, boxPlan, boxWindow, meetPeers, goneFromSync, dateTurn, typedGap, skipTurn, turnSteps, leaveTurns, rejoinTurns, TURN_DESIGN, RANGE_BLOCK, bootRows, rangePlan, planBlock, planAt, planKey, planHash, planSeed, failLines, freshLedger, invisibleLines, judge, loadLedger, netOf, noteLedger, packOf, rng, roundingLines, shuffle, splitLines, summaryText, wantsNet, lostOrShifted, serverLacks, serverLacksWhy, packReopen, packStallFacts, packGrew } from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // ── THE SCRUB: every line printed and every file written passes through it
@@ -419,11 +419,16 @@ const typeOut = (text, pace = PACE) => typeAt(text, pace, { send: sendKey, enter
 const enter = () => key('Enter', 'Enter', 13, String.fromCharCode(13))
 
 const typedSwitch = async (ctx, sym, held, { extra, at = ctx.typeAt, ids = ctx.ids } = {}) => {
+  // (design 6) THE TYPED GAP (lib.mjs typedGap): in a pair on one clock (--sync, the time box), a ticker the peer stamped first is
+  // typed TYPED_GAP_MS after the peer's stamp at the soonest, so the server's answer to the peer never warms this side's switch. The
+  // wait is before anything is armed: never timed. A stage that ends during it types nothing more.
+  let gap = null
+  if (SYNC && BOX) { gap = await typedGap({ dir: SYNC, slot: SLOT, sym, now: Date.now, sleep, stop: ending }); if (ending()) return null }
   const charts = await chartsNow(ctx, ids)
   const box = at === 'terminal' ? await centre('[data-testid="terminal-command"]') : await centre(ctx.sel(at))
   if (!box) throw new Error('nothing to type into')
   await clickAt(box.x, box.y, 120, 60); await sleep(250)
-  const x = { ...extra }
+  const x = { ...extra, ...(gap ? { typedGap: gap } : {}) }
   return doSwitch({ ctx, sym, held, trigger: 'typed', kind: 'typed', charts, extra: x, fire: async () => { x.typing = await typeOut(at === 'terminal' ? `${sym} GP` : sym) } })
 }
 let tfAt = 0
@@ -865,6 +870,10 @@ async function seedBoard() {
   await app.charts()
   say('   required packs: a board with every timeframe on screen is up (a new device first-seeds only what is on screen)')
 }
+/** the device's own diagnostics (client.js `window.__uctDeviceInfo()`: the worker's `info`), or null */
+async function deviceInfo() { try { return JSON.parse(await ask(`(async()=>{try{return JSON.stringify(window.__uctDeviceInfo?await window.__uctDeviceInfo():{none:'no __uctDeviceInfo on this page'})}catch(e){return JSON.stringify({err:String(e&&e.message)})}})()`, 20000)) } catch { return null } }
+/** the downloads in progress (page-probe packProgress), or {} */
+async function packProgress() { try { return JSON.parse(await ask('__sweep.packProgress()', 30000)) || {} } catch { return {} } }
 async function waitForPacks() {
   const t0 = Date.now(), want = JSON.parse(await ask('__sweep.manifests()', 60000)).main
   // (2026-12-25) W / M the server's manifest does not name can never be held: stop now, and say it is the server's
@@ -872,22 +881,32 @@ async function waitForPacks() {
   if (lacks.length) { meta.packsWaitSec = 0; meta.serverLacks = { tfs: lacks, build: want.build ?? null }; say(`   required packs: ${serverLacksWhy(lacks, want)}`); throw new Error(serverLacksWhy(lacks, want)) }
   const MAIN = new Set(['1', '5', '15', '30', '60', 'D', 'x1', 'x5', 'x15', 'x30', 'x60', 'xD'])
   const miss = (b) => REQUIRE.filter((k) => !b[k] || (MAIN.has(k) && want.build && b[k] !== want.build))
-  let left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000))), moved = Date.now()
-  if (!left.length) { meta.packsWaitSec = 0; say(`   required packs: all held (${REQUIRE.join(' ')}; main build ${want.build})`); return }
+  let left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000))), moved = Date.now(), quietSaid = false, prog = {}
+  if (!left.length) { meta.packsWaitSec = 0; meta.packsMissing = []; say(`   required packs: all held (${REQUIRE.join(' ')}; main build ${want.build})`); return }
   say(`   required packs: waiting for ${left.join(' ')} (the server's main build ${want.build})`)
   await seedBoard()
   for (;;) {
     const was = left.length
     left = miss(JSON.parse(await ask('__sweep.packBuilds()', 30000)))
+    // (2026-12-26) bytes still arriving are not a quiet wait (a slow D is never reopened: a reopen would only resume it)
+    const pg = await packProgress()
+    if (left.length === was && packGrew(prog, pg)) moved = Date.now()
+    prog = pg
     if (left.length !== was) { moved = Date.now(); say(`   required packs: ${left.length ? `still ${left.join(' ')}` : 'all held'} after ${Math.round((Date.now() - t0) / 1000)} s`) }
     // (a first seed that stalls: 1 browser of 56 never got D in 15 minutes, 2026-12-22. A page opened again resumes the
-    // download from the bytes on disk and names the timeframes on screen again.)
-    else if (left.length && Date.now() - moved > 3 * 60000) { say(`   required packs: nothing new in 3 minutes (still ${left.join(' ')}), the page is opened again`); await app.charts(); moved = Date.now() }
+    // download from the bytes on disk and names the timeframes on screen again.) ⭐ (2026-12-26, lib packReopen) but never while
+    // the device waits out its start jitter: a reopen draws it again (c-d5t: 60 / x60, named by no chart under extended hours)
+    else if (left.length && Date.now() - moved >= 3 * 60000) {
+      const info = await deviceInfo(), rule = packReopen(info, Date.now() - moved), facts = packStallFacts(info, prog)
+      if (rule.reopen) { say(`   required packs: ${rule.why} (still ${left.join(' ')}; ${facts}), the page is opened again`); meta.packReopens = (meta.packReopens || 0) + 1; await app.charts(); moved = Date.now(); quietSaid = false }
+      else if (rule.why && !quietSaid) { say(`   required packs: still ${left.join(' ')}; ${rule.why} (${facts})`); quietSaid = true }
+    }
     if (!left.length || existsSync(STOPFILE) || Date.now() - t0 > num('main-wait', 25) * 60000) break
     await sleep(5000)
   }
   const waited = Math.round((Date.now() - t0) / 1000); T_END += Date.now() - t0
-  if (left.length) throw new Error(`after ${waited} s the device still lacks the required packs ${left.join(' ')}`)
+  meta.packsMissing = left
+  if (left.length) { meta.packsWaitSec = waited; const facts = packStallFacts(await deviceInfo(), prog); say(`   required packs: the device's own record at the stop: ${facts}`); meta.packStall = facts.slice(0, 400); throw new Error(`after ${waited} s the device still lacks the required packs ${left.join(' ')}`) }
   meta.packsWaitSec = waited
   say(`   required packs: all held after ${waited} s`)
 }
@@ -1064,6 +1083,11 @@ async function main() {
 // ── (--timebox) the boards by the clock: rounds of BOX_SEC s from one epoch (both sides of a pair hold it, --sync), each surface
 // its window of each round. A stage takes about as many tickers as its window can use (BOX_TICKER_SEC: the fastest seen, a
 // range-board ticker every ~10 s, a /charts switch every ~2.4 s) and gives back the rest; its walk stops at its window's end.
+// (design 6) Counted on the WINDOW's length (to the run's end at most), never the time left when the stage began: two sides that
+// both run the stage take the same tickers (design 5 took ceil(left / 2), and a stage begun a second later on one side took one
+// fewer, so every later round of the pair drove different tickers on its two sides). Not a guarantee of one sequence: a side that
+// skips a stage (under BOX_MIN_WINDOW_MS left, or 3 failures) reads another part of the queue from then on, the follower's
+// unused tickers go back to the queue's tail, and its clicks draw rnd() out of step. verdict.py prints the matched typed share.
 const BOX_TICKER_SEC = { charts: 2, range: 6 }, BOX_MIN_WINDOW_MS = 45000
 async function boxedRounds() {
   holding = true   // (the wait for the other side is a wait for its packs: the hard stop gives it --main-wait)
@@ -1086,7 +1110,7 @@ async function boxedRounds() {
     if (left < BOX_MIN_WINDOW_MS || (failed[w.s] || 0) >= 3) { await waitTill(end); continue }
     const before = recs.length
     STAGE_END = end
-    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; windowNow = w.start; await STAGE[w.s](Math.min(320, Math.ceil(left / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
+    try { say(`── ${w.s} (box round ${w.k + 1}, ${Math.round(left / 1000)} s of its window left, ${queue.length} tickers left)`); stageNow = w.s; roundNow = w.k + 1; windowNow = w.start; await STAGE[w.s](Math.min(320, Math.ceil((end - w.start) / 1000 / BOX_TICKER_SEC[w.s]))); failed[w.s] = 0; notRun.delete(w.s) } catch (e) {
       failed[w.s] = (failed[w.s] || 0) + 1; say(`   SURFACE ${w.s} stopped: ${e.message}`); notRun.set(w.s, e.message)
     } finally { STAGE_END = Infinity }
     meta.box.stages.push({ s: w.s, round: w.k + 1, from: Math.round((now - met.epoch) / 1000), to: Math.round((Date.now() - met.epoch) / 1000), rows: recs.length - before, failed: !!failed[w.s] })
@@ -1129,7 +1153,7 @@ try { await main() } catch (e) { exitCode = 1; stopWhy = stopWhy || `error: ${St
   }
   if (app && lsWas && !opt['ls-keep']) { try { await ask(`(()=>{const w=${J(lsWas)};for(const k in w){if(w[k]==null)localStorage.removeItem(k);else localStorage.setItem(k,w[k])}return 1})()`, 8000); say('   page keys put back as found') } catch (e) { say(`   page keys not put back: ${e.message}`) } }
   // what this run was and what it asked of production (counts and names only), then the browser: close() SIGNS OUT first
-  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, rangePlan: meta.rangePlan ?? null, bootCheck: meta.bootCheck ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
+  try { writeFileSync(join(OUT, 'rig-meta.json'), J({ run: stamp, tag: TAG, slot: SLOT, seed: SEED, minutes: MINUTES, build: DIST === 'live' ? 'live' : 'dist', tier: { cpuThrottle: CPU, deviceMemory: DEVMEM, cores: CORES }, headless: HEADLESS, chrome: meta.chrome ?? null, runner: { github: !!process.env.GITHUB_ACTIONS, cores: os.cpus().length, cpu: os.cpus()[0]?.model ?? null, memGB: Math.round(os.totalmem() / 1e9) }, packsWaitSec: meta.packsWaitSec, packsMissing: meta.packsMissing ?? null, packReopens: meta.packReopens ?? 0, packStall: meta.packStall ?? null, mainWaitSec: meta.mainWaitSec, calib, rows: recs.length, box: meta.box ?? null, turns: meta.turns ?? null, rangePlan: meta.rangePlan ?? null, bootCheck: meta.bootCheck ?? null, stopWhy, exitCode, served: net?.info.dist ?? null, isolation: net ? net.isoFacts() : null, load: net ? net.load() : null })) } catch (e) { say(`   rig-meta.json not written: ${e.message}`) }
   if (app) await app.close({ graceful: !!lsWas }).catch(() => {})
   say(writeSummary())
   say(`results ${resFile}\nfails   ${failFile}\ndeep    ${deepFile}`)

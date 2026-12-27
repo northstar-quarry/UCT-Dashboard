@@ -35,6 +35,41 @@ export function extractDiagnostics(text) {
   return { body: m[1].trim(), diag: m[2].trim() }
 }
 
+// ── A report's recording (2026-12-26) ───────────────────────────────────────────────────────────────────────────
+//
+// A report can carry one short recording of the tab. The server says where its file is; a conversation shows it under
+// the report's first message (components/help/recording/ClipChip.jsx).
+const RECORDING_ROUTE = '/api/auth/tickets/'
+
+/** What the server said about a report's recording, as a conversation shows it: { id, url, seconds, hidden,
+ *  messageId }, or null for none. ⛔ The address must be the server's own route for a report's file: anything else
+ *  (another site, a page) is treated as no recording, so a strange answer never makes the page load it. */
+export function recordingOf(said) {
+  if (!said || typeof said !== 'object' || typeof said.url !== 'string' || !said.url.startsWith(RECORDING_ROUTE)) return null
+  const seconds = Number(said.seconds)
+  return {
+    id: String(said.id || ''), url: said.url, seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : 0,
+    hidden: said.amounts_hidden === true, messageId: String(said.message_id || ''),
+  }
+}
+
+/** Asks for a report's recording. null for none, and for an answer that did not come: the conversation shows
+ *  without it, and never fails because of it. */
+export function fetchRecording(ticketId) {
+  return fetch(`${RECORDING_ROUTE}${encodeURIComponent(ticketId)}/recording`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => recordingOf(d?.recording))
+    // no answer is "no recording" (the two-argument form: lib/swallowedFetch.census.test.js keeps the other idiom out)
+    .then((clip) => clip, () => null)
+}
+
+/** The id of the message a recording is shown under: the one the server names when it is in the conversation,
+ *  else the first (a report's recording always went with its first message). '' when there is nothing to place. */
+export function recordingHolder(messages, recording) {
+  if (!recording || !Array.isArray(messages) || messages.length === 0) return ''
+  return messages.some((m) => m.id === recording.messageId) ? recording.messageId : messages[0].id
+}
+
 // Enter sends a reply only where there is a real keyboard; on a phone or tablet Enter is a new line.
 export function hasFinePointer() {
   try { return window.matchMedia?.('(pointer: fine)')?.matches !== false } catch { return true }
@@ -45,21 +80,30 @@ export function hasFinePointer() {
 // Files live in local state until the message they belong to exists, then upload one by one. The server re-checks
 // type, size and count (api/services/support_attachments.py).
 export const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
+/** Is this a picture the server stores? A dropped or pasted file is not held to the file picker's own list, so it is
+ *  asked here: one of another kind (HEIC, SVG, BMP) would be sent with the message and then refused for good. */
+export const isAcceptedPicture = (f) => ACCEPTED_IMAGE_TYPES.split(',').includes(String(f?.type || '').toLowerCase())
 export const MAX_ATTACHMENTS = 5
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
-/** Upload picked files ([{ file }]) against one message, one by one. Resolves to how many failed. */
-export async function uploadAll(ticketId, messageId, files) {
-  let failed = 0
+/** Upload picked files ([{ file }]) against one message, one by one. Resolves to the ones that did NOT go (the same
+ *  entries it was handed), so a caller can keep them and try them again under the same message. */
+export async function uploadEach(ticketId, messageId, files) {
+  const failed = []
   for (const p of files) {
     const fd = new FormData()
     fd.append('file', p.file)
     try {
       const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
-      if (!r.ok) failed += 1
-    } catch { failed += 1 }
+      if (!r.ok) failed.push(p)
+    } catch { failed.push(p) }
   }
   return failed
+}
+
+/** The same, for a caller that only counts: resolves to how many failed. */
+export async function uploadAll(ticketId, messageId, files) {
+  return (await uploadEach(ticketId, messageId, files)).length
 }
 
 export function releaseAll(files) {

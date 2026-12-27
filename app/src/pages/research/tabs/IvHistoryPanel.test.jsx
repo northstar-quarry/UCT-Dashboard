@@ -9,8 +9,8 @@ const BASE = {
   covers_to: '2026-10-02', n: 2, partial: true, missing_sessions: ['2026-10-01'],
   partial_reasons: ['1 trading session since 2026-09-30 was not logged (2026-10-01).'],
   points: [
-    { date: '2026-09-30', atm_iv: 0.2656, atm_dte: 30, rule: 'closest-30' },
-    { date: '2026-10-02', atm_iv: 0.2711, atm_dte: 28, rule: 'closest-30' },
+    { date: '2026-09-30', atm_iv: 0.2656, atm_dte: 30, rule: 'fair-pair-30' },
+    { date: '2026-10-02', atm_iv: 0.2711, atm_dte: 28, rule: 'fair-pair-30' },
   ],
   rank: null, rank_note: '2 sessions logged, rank needs 20.',
   method: 'ATM IV is the mean of the call and put IV.', source: 'UCT options log',

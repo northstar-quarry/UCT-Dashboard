@@ -34,6 +34,9 @@
 /* The card can hold focus itself (ReportFrame.jsx: a press on its padding must not drop focus to the page's body).
    It is not a control and no key reaches it by Tab, so it shows no ring. */
 .card:focus { outline: none; }
+/* A file is being dragged over the panel and would be taken as its picture (pictureDrop.js): a quiet edge, on the
+   card and on the sheet alike. Still: nothing here moves. */
+.card[data-report-drop], .sheet.sheet[data-report-drop] { outline: 2px solid var(--signature-dim); outline-offset: -2px; }
 
 .cardHead {
   flex: none;
@@ -68,8 +71,10 @@
   background: transparent;
   color: var(--signature-dim);
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 .close:hover { background: var(--signature-card); color: var(--signature-bright); }
+.close:active { background: var(--signature-raised); color: var(--signature-bright); }
 
 .cardBody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 
@@ -96,9 +101,11 @@
 }
 /* the card's inner width: its 400 less the 1 px edge and the 20 px padding on each side (two classes, so it wins
    over the text box's own width: 100%, which is for the sheets) */
-.scroll > .text, .scroll > .fold, .scroll > .picture { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+.scroll > .text, .scroll > .fold, .scroll > .attach { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 /* the reported bar (Release 4) keeps the same width, for the same reason */
 .scroll > .bar { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+/* and so do the notes drawn over the foot of the text box */
+.scroll > .boxNotes { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 .foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 18px; }
 
 /* A sheet's body is the Sheet's own scroller: one column, the same gaps. */
@@ -135,6 +142,13 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 116px;
+  /* It grows with the words, from its four lines to a cap, then scrolls inside itself. The cap is a share of the
+     window's height, so Send is never pushed off a short one. (Where a browser has no field-sizing, useGrowingBox.js
+     sets the height and these two bounds still hold.) */
+  max-height: min(276px, 38vh);
+  max-height: min(276px, 38dvh);
+  field-sizing: content;
+  scrollbar-width: thin;
   margin: 0;
   padding: 11px 13px;
   resize: none;
@@ -156,6 +170,47 @@
 }
 .text::placeholder { color: var(--signature-faint); opacity: 1; }
 .text:read-only { color: var(--signature-rest); }
+/* the counter stands in the box's corner: the last line of the words stays clear of it. The box is at its cap by
+   then, so its own size does not change. */
+.text[data-counting] { padding-bottom: 30px; }
+
+/* What is drawn over the foot of the text box: the counter for the last 200 characters, or the line for a file
+   being dragged over the panel. The element itself has no height and takes back the column's 12 px gap, so it sits
+   on the box's bottom edge and nothing in the panel moves when a note shows or goes. */
+.boxNotes { position: relative; flex: none; height: 0; margin-top: -12px; pointer-events: none; }
+.count, .dropLine {
+  position: absolute;
+  bottom: 8px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  font: 600 11.5px/1 var(--font-sans);
+  white-space: nowrap;
+}
+/* The words scroll under the counter, so it is a piece of the box itself: the box's own colour down to its bottom
+   edge, with a soft edge on its left and above it where a line fades out. A line is never cut through by the number. */
+.count {
+  right: 12px;
+  bottom: 2px;
+  padding: 5px 2px 8px 6px;
+  border-radius: 0;
+  background: var(--signature-well);
+  color: var(--signature-dim);
+  font-variant-numeric: tabular-nums;
+}
+.count::before,
+.count::after { content: ''; position: absolute; pointer-events: none; }
+.count::before { top: 0; bottom: 0; right: 100%; width: 18px; background: linear-gradient(to right, transparent, var(--signature-well)); }
+.count::after { left: -18px; right: 0; bottom: 100%; height: 5px; background: linear-gradient(to bottom, transparent, var(--signature-well)); }
+.count[data-full] { color: var(--signature-bright); }
+.dropLine {
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 10px;
+  background: var(--signature-raised);
+  box-shadow: inset 0 0 0 1px var(--signature-outline);
+  font-size: 12.5px;
+  color: var(--signature-bright);
+}
 
 /* ── "What we send": a real disclosure. The row keeps its height and its title's place open or closed. ─────────
    In the document the button comes first and the region it opens second, always. Where the panel is anchored to the
@@ -182,6 +237,8 @@
   cursor: pointer;
 }
 .foldSummary:hover { background: var(--signature-raised); }
+/* pressed: one step past the hover (on glass nothing hovers, so this is what a tap is answered with) */
+.foldSummary:active { background: var(--signature-sel); }
 .fold[data-open] .foldSummary { border-radius: 9px 9px 0 0; }
 .fold[data-opens="up"][data-open] .foldSummary { border-radius: 0 0 9px 9px; }
 .foldChevron { flex: none; color: var(--signature-dim); transition: transform 120ms var(--ease-out); }
@@ -227,6 +284,17 @@
 
 /* ── The picture row (Release 3, PictureRow.jsx): its own stylesheet draws it; here is only where it sits ──────── */
 .picture { min-width: 0; }
+/* The picture row and the recording row (recording/RecordingRow.jsx) share one place. While each is one quiet
+   button they stand side by side; as soon as either has more to show it takes the whole width and the other goes
+   under it. */
+.attach { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+.attach > * { flex: 1 1 100%; min-width: 0; }
+.attach > [data-state="button"] { flex: 0 1 auto; max-width: 100%; }
+/* Until the server has said whether a recording may be sent, its row shows nothing. It takes a line of its own only
+   where the picture row is the tall one (a picture is being taken there, so the button could never stand beside it):
+   then nothing moves when the answer comes. */
+.attach > .record[data-state="waiting"], .attach > .record[data-state="off"] { display: none; }
+.attach[data-tall] > .record[data-state="waiting"], .attach[data-tall] > .record[data-state="off"] { display: flex; }
 /* what the panel puts inside the app's Sheet, marked so a picture of the page leaves the panel out (ReportFrame.jsx):
    the wrapper has no box of its own, so the Sheet's body lays the panel out exactly as before */
 .skip { display: contents; }
@@ -256,6 +324,7 @@
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 .send { flex: 1 1 auto; }
 /* the primary: a soft button one step brighter, soft white words (Signature: never a solid white pill) */
@@ -263,6 +332,12 @@
 .send:hover:not([aria-disabled="true"]), .btnBright:hover { background: var(--signature-sel); }
 .btn { background: var(--signature-card); color: var(--signature-text); }
 .btn:hover { background: var(--signature-raised); color: var(--signature-bright); }
+/* Pressed: one step past the hover. On glass nothing hovers, so this is the only answer a tap gets before the
+   screen changes. */
+.send:active:not([aria-disabled="true"]), .btnBright:active:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--signature-sel) 88%, var(--signature-bright));
+}
+.btn:active:not([aria-disabled="true"]) { background: var(--signature-sel); color: var(--signature-bright); }
 /* Send with nothing to send yet, or sending: dim, and still focusable (never `disabled`: ReportPanel.jsx) */
 .send[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 /* "Edit" while a try is on its way: dim, and still there (the focus it holds is never dropped) */
@@ -277,7 +352,11 @@
 }
 
 /* ── The receipt: takes the form's place at the form's height, and stays until closed ───────────────────────── */
-.receipt { box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; }
+/* It arrives: the words settle in, the mark a touch after them. Once, and never for a member who asked for less
+   motion (the block below). */
+.receipt { box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; animation: receiptIn 180ms var(--ease-out) 1; }
+@keyframes receiptIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes markIn { from { opacity: 0; transform: scale(0.84); } to { opacity: 1; transform: scale(1); } }
 .cardBody .receipt { padding: 16px 20px 20px; }
 .sentMark {
   align-self: flex-start;
@@ -289,6 +368,7 @@
   background: var(--signature-raised);
   border: 1px solid var(--signature-outline);
   color: var(--signature-bright);
+  animation: markIn 260ms var(--ease-out) 1;
 }
 .receiptHeading {
   margin: 14px 0 0;
@@ -331,7 +411,19 @@
 .pictureState { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
 .pictureLine { margin: 0; font: 500 13px/1.4 var(--font-sans); color: var(--signature-dim); }
 .pictureLine:empty { display: none; }
-.receiptActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+/* how much of the recording has left: a hairline, like the one on the bar that recorded it */
+.progress { display: block; width: 100%; height: 2px; border-radius: 1px; background: var(--signature-card); overflow: hidden; }
+.progressFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--signature-rest);
+  transform-origin: left center;
+  transition: transform 200ms linear;
+}
+/* The two ways on sit at the foot, where Send was: the receipt is as tall as the form it replaced (ReportPanel.jsx),
+   and room left over goes above them, not under them. */
+.receiptActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; padding-top: 16px; }
 
 /* ── Focus: every control shows a ring to the keyboard ────────────────────────────────────────────────────────── */
 .close:focus-visible, .foldSummary:focus-visible, .send:focus-visible, .btn:focus-visible, .btnBright:focus-visible {
@@ -360,8 +452,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .card { animation: none; }
+  .receipt, .sentMark { animation: none; }
+  .send, .btn, .btnBright, .close { transition: none; }
   .foldRegion { animation: none; }
   .foldChevron { transition: none; }
+  .progressFill { transition: none; }
 }
 
 /* A touch screen wider than 1024 (a large tablet on its side, a touch laptop) gets the card: its controls are still a
@@ -379,6 +474,11 @@
     margin-bottom: var(--vv-inset, 0px);
   }
   .text { font-size: 16px; }
+  /* four lines of 16 px words, and a cap that leaves Send above a soft keyboard: the box may take what the visible
+     screen has left once the sheet's head, the kind switch and Send have theirs (--vvh: useKeyboardInset.js) */
+  .text { min-height: 120px; max-height: clamp(120px, calc(var(--vvh, 100dvh) - 250px), 240px); }
+  .count { font-size: 12.5px; }
+  .dropLine { font-size: 13.5px; }
   .send, .btn, .btnBright, .foldSummary, .close { min-height: var(--tap-min); }
   .close { min-width: var(--tap-min); }
   .send, .btn, .btnBright { font-size: 15px; }
@@ -409,8 +509,10 @@
   background: transparent;
   color: var(--signature-dim);
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 .back:hover { background: var(--signature-card); color: var(--signature-bright); }
+.back:active { background: var(--signature-raised); color: var(--signature-bright); }
 .back:focus-visible { outline: 2px solid rgba(248, 247, 243, 0.45); outline-offset: 1px; }
 .sheetHead { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .sheetHead > .back { margin-left: -6px; }
@@ -437,8 +539,11 @@
   font: 500 13px/1 var(--font-sans);
   color: var(--signature-dim);
   cursor: pointer;
+  transition: color 120ms var(--ease-out);
 }
 .kind:hover { color: var(--signature-text); }
+/* pressed: the word brightens (words only here, so no ground appears under it) */
+.kind:active:not([aria-disabled="true"]) { color: var(--signature-bright); }
 .kind[aria-checked="true"] { font-weight: 600; color: var(--signature-bright); cursor: default; }
 .kind[aria-disabled="true"] { cursor: default; }
 .kind[aria-disabled="true"]:not([aria-checked="true"]) { opacity: 0.45; }
@@ -478,6 +583,7 @@
   font: 600 12px/1.3 var(--font-sans); color: var(--signature-dim);
 }
 .suggestToggle:hover { color: var(--signature-bright); }
+.suggestToggle:active { background: var(--signature-raised); color: var(--signature-bright); }
 .suggestToggle .suggestChevron { margin-top: 0; }
 .suggest[data-open] .suggestToggle .suggestChevron { transform: rotate(90deg); }
 .suggestTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -499,6 +605,7 @@
   cursor: pointer;
 }
 .suggestHide:hover { background: var(--signature-raised); color: var(--signature-bright); }
+.suggestHide:active { background: var(--signature-sel); color: var(--signature-bright); }
 .suggestItem { border-top: 1px solid var(--signature-line); }
 .suggestQ {
   box-sizing: border-box;
@@ -516,6 +623,7 @@
   cursor: pointer;
 }
 .suggestQ:hover { color: var(--signature-bright); }
+.suggestQ:active { background: var(--signature-raised); color: var(--signature-bright); }
 .suggestItem:last-child .suggestQ { border-radius: 0 0 9px 9px; }
 .suggestChevron { flex: none; margin-top: 2px; color: var(--signature-dim); transition: transform 120ms var(--ease-out); }
 .suggestItem[data-open] .suggestChevron { transform: rotate(90deg); }
@@ -529,6 +637,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .suggestChevron { transition: none; }
+  .back, .kind { transition: none; }
 }
 @media (pointer: coarse) {
   .back, .kind, .suggestHide, .suggestQ, .suggestToggle { min-height: var(--tap-min); }

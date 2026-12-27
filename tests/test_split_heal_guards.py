@@ -291,3 +291,58 @@ def test_unknown_volume_excuses_nothing(v):
     if v == 0:
         bars[4]["v"] = 0                                   # the split's own day did not trade: the step is across it
     assert [d.isoformat() for d, _r in S.unadjusted_splits(bars, [(DAYS[4], 1 / 3)])] == [DAYS[5]]
+
+
+# ── F3e (2026-12-26): the stock's own move on the split's own day, told by where that day OPENED ──
+#: GCTK as stored on production: (date, open, high, low, close, volume). The 1-for-2 of 10-26 is in it already.
+GCTK = [("2026-10-21", 1.3244, 1.3492, 1.2548, 1.278, 37126), ("2026-10-22", 1.218, 1.3096, 1.1208, 1.1978, 72568),
+        ("2026-10-23", 1.18, 1.2398, 0.7458, 0.8064, 361414), ("2026-10-26", 0.84, 1.76, 0.777, 1.61, 34499304),
+        ("2026-10-27", 1.53, 1.76, 1.2901, 1.71, 4718189), ("2026-10-28", 2.0, 2.5, 1.8, 2.05, 28294209)]
+
+
+def _gctk(**day):
+    bars = [dict(zip("tohlcv", b)) for b in GCTK]
+    bars[3].update(day)
+    return bars
+
+
+def _found(bars, r=0.5):
+    return [d.isoformat() for d, _r in S.unadjusted_splits(bars, [("2026-10-26", r)])]
+
+
+def test_a_doubling_during_the_splits_own_day_is_not_the_split():
+    assert _found(_gctk()) == []
+
+
+def test_the_served_daily_before_that_day_is_the_stored_one(monkeypatch):
+    monkeypatch.setattr(S, "_meta_cached", lambda t: {"splits": [("2026-10-26", 0.5)]})
+    monkeypatch.setattr(S, "_schedule_store_repair", lambda *a: pytest.fail("a right series was handed for repair"))
+    assert [b["c"] for b in S.sanitize_daily_bars("ZZGCTK", _gctk(), "D")] == [b[4] for b in GCTK]
+
+
+@pytest.mark.parametrize("day", [
+    {"o": 1.6},                                      # it OPENED at twice the price: the split, whatever the volume
+    {"o": 0.8064 * 2 ** 0.26},                       # just past a quarter of the split's size
+    {"v": 361414 * 50 - 1},                          # opened level, and no rush of volume: a bar on two scales
+    {"o": None}, {"v": None},                        # unknown proves nothing
+])
+def test_without_the_level_open_and_the_volume_it_is_still_the_split(day):
+    assert _found(_gctk(**day)) == ["2026-10-26"]
+
+
+def test_the_two_edges_are_inside():
+    assert _found(_gctk(o=0.8064 * 2 ** 0.24)) == [] and _found(_gctk(v=361414 * 50)) == []
+
+
+def test_a_day_without_an_open_is_judged_as_before():
+    bars = _gctk()
+    bars[3].pop("o")
+    assert _found(bars) == ["2026-10-26"]
+
+
+def test_a_forward_split_never_applied_is_still_healed():
+    """2-for-1, not in the series: it opens at half on many times the volume."""
+    bars = [{"t": t, "o": o, "h": max(o, c), "l": min(o, c), "c": c, "v": v} for t, o, c, v in
+            [("2026-10-22", 100.0, 101.0, 1000), ("2026-10-23", 101.0, 100.0, 1000), ("2026-10-26", 50.0, 50.5, 90000),
+             ("2026-10-27", 50.4, 50.0, 3000)]]
+    assert _found(bars, 2.0) == ["2026-10-26"]

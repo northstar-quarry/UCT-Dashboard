@@ -194,6 +194,31 @@ def test_the_insider_reader_is_blank_until_the_store_reaches_back_over_the_windo
     assert receipt["state"] == "served" and receipt["complete"] is True and receipt["lag_sessions"] == 0
 
 
+def test_the_insider_window_counts_back_from_the_build_day_as_the_store_does(insider_store):
+    # Saturday 2026-12-26: the store keeps the 30 days back from its own day (first one November 26) while the newest
+    # session was Thursday December 24. Counted back from the session the window began on November 25, and every
+    # stock's two columns were blank. The same happens on every Sunday and Monday build.
+    session, today = date(2026, 12, 24), date(2026, 12, 26)
+    kept = [{"date": (today - timedelta(days=n)).isoformat(), "state": "complete", "listed": 1, "read": 1}
+            for n in range(30, 1, -1) if (today - timedelta(days=n)).weekday() < 5]
+    insider_store.update(how="held", answer={"coverage": {"days": kept}, "purchases": [
+        _purchase("ZZQA", "2026-12-01"), _purchase("ZZQA", "2026-12-26")]})       # the second: after the session
+    receipt = {}
+    assert BIF.read_insider_fields(["ZZQA"], session=session, receipt=receipt) == {}
+    assert receipt["state"] == "window_not_held" and receipt["window_from"] == "2026-11-25"
+    got = BIF.read_insider_fields(["ZZQA"], session=session, today=today, receipt=receipt)
+    assert got["ZZQA"]["insider_buys_30d"] == 1
+    assert receipt["state"] == "served" and receipt["window_from"] == "2026-11-27" and receipt["complete"] is True
+
+
+def test_the_window_end_is_the_build_day_and_never_passes_the_next_session():
+    thu, sat, mon = date(2026, 12, 24), date(2026, 12, 26), date(2026, 12, 28)
+    assert BIF._window_end(thu, None) == thu and BIF._window_end(thu, thu) == thu
+    assert BIF._window_end(thu, sat) == sat and BIF._window_end(thu, mon) == mon
+    assert BIF._window_end(thu, date(2027, 6, 1)) == mon, "a clock far past the session cannot move the window"
+    assert BIF._window_end(thu, date(2026, 12, 1)) == thu
+
+
 def test_the_insider_reader_is_blank_when_the_store_has_stopped_reading(insider_store):
     insider_store.update(how="held", answer={"purchases": [], "coverage": {"days": _days(newest=SESSION - timedelta(
         days=14), back=60)}})
@@ -295,13 +320,15 @@ def test_the_build_reads_each_store_once_and_writes_the_five_columns(tmp_path, m
     insider_store.update(how="held", answer={"purchases": [_purchase("ZZQB", "2026-11-18", 52000.0),
                                                            _purchase("ZZQB", "2026-11-10", None, unpriced=1)],
                                              "coverage": {"days": _days(back=35)}})
-    real_insider = BIF.read_insider_fields
+    real_insider, insider_days = BIF.read_insider_fields, []
     monkeypatch.setattr(BIF, "read_insider_fields",
-                        lambda *a, **k: calls.__setitem__("insider", calls["insider"] + 1) or real_insider(*a, **k))
+                        lambda *a, **k: calls.__setitem__("insider", calls["insider"] + 1)
+                        or insider_days.append(k.get("today")) or real_insider(*a, **k))
     monkeypatch.setattr(GP, "read_nport", lambda symbols: calls.__setitem__("funds", calls["funds"] + 1) or {
         "state": "ok", "meta": {}, "rows": {"ZZQC": _summary(added=7, cut=2)}})
 
     out = sb.run_build(max_tickers=3)
+    assert insider_days == [sb.datetime.date.today()], "the insider window is counted back from the build's own day"
     assert out["built"] == 3 and calls == {"earnings": 1, "insider": 1, "funds": 1}, \
         "one read of each store per build, never one per ticker"
     rec = out["beats_insiders_funds"]
@@ -347,10 +374,11 @@ def test_each_column_is_a_bare_member_control_in_its_own_family_with_a_seat_in_i
     from api.services.screener import filters, snapshot_db
     assert {"key": "beats_insiders_funds", "label": "Beats, Insiders & Funds"} in filters.CATEGORIES
     family = {k for k, f in filters.FILTERS.items() if f["category"] == "beats_insiders_funds"}
-    assert family == set(BIF.COLUMNS)
+    ours = [c for c in BIF.COLUMNS if c not in BIF.GROWTH_COLUMNS]     # those have their own family (test_screener_earnings_growth)
+    assert family == set(ours)
     view = filters.VIEWS["beats_insiders_funds"]["columns"]
     catalog = {f["key"]: f for f in filters.field_catalog()}
-    for c in BIF.COLUMNS:
+    for c in ours:
         f = filters.FILTERS[c]
         assert f["column"] == c and f["type"] == "range" and f["allow_custom"] is True
         assert [p["label"] for p in f["presets"]] == ["Any"] and f["presets_deferred"] is True

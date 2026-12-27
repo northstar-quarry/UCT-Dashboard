@@ -92,11 +92,11 @@ def _age(*paths, s: float = 3600.0) -> None:
         os.utime(p, (old, old))
 
 
-def _write_day(root, session, rows, *, fields=oplog.UNDERLYING_FIELDS, complete=True, order="sorted", age=True):
+def _write_day(root, session, rows, *, fields=oplog.READING_FIELDS, complete=True, order="sorted", age=True):
     """One day of the log in the logger's layout. `order`: 'sorted' (the logger's), or 'as_given'."""
     ydir = os.path.join(str(root), "options_log", session[:4])
     os.makedirs(ydir, exist_ok=True)
-    path = os.path.join(ydir, f"{session}.underlyings.csv.gz")
+    path = os.path.join(ydir, f"{session}.{'readings' if 'atm_spread' in fields else 'underlyings'}.csv.gz")
     with gzip.open(path, "wt", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         w.writeheader()

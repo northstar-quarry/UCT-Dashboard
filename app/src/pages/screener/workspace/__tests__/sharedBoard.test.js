@@ -6,7 +6,7 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import * as old from '../../focus/board/boardModel'
 import { boardFromPreset, cleanWidgets, inOrder } from '../boardModel'
-import { PHONE_PRESETS, PRESETS, TABLET_PRESETS, presetsFor } from '../presets'
+import { OPTION_PRESETS, PHONE_PRESETS, PRESETS, TABLET_PRESETS, presetsFor } from '../presets'
 import { fromShared, toShared } from '../sharedBoard'
 import { HEAT, NUMBERS, PHONE_TYPES, RESULTS, SCREENS, TYPES, WHY } from '../widgetTypes'
 
@@ -36,7 +36,7 @@ describe('the ready-made boards', () => {
     }
   })
   it('are what the server is tested with (UPDATE_SHARED_BOARDS=1 writes the file)', () => {
-    const boards = Object.fromEntries([...PRESETS, ...TABLET_PRESETS].map(p => [p.id, toShared(boardFromPreset(p, 'b-1', TYPES))])
+    const boards = Object.fromEntries([...PRESETS, ...TABLET_PRESETS, ...OPTION_PRESETS].map(p => [p.id, toShared(boardFromPreset(p, 'b-1', TYPES))])
       .concat(PHONE_PRESETS.map(p => [p.id, toShared(boardFromPreset(p, 'b-1', PHONE_TYPES), { phone: true })])))
     if (process.env.UPDATE_SHARED_BOARDS === '1') writeFileSync(FIXTURE, `${JSON.stringify(boards, null, 1)}\n`)
     expect(JSON.parse(readFileSync(FIXTURE, 'utf8'))).toEqual(boards)

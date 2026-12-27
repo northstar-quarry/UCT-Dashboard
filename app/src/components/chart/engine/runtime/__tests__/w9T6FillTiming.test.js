@@ -1,6 +1,6 @@
 // W9-T6 rails: fill timing (process_orders_on_close, calc_on_order_fills, calc_on_every_tick on history) and the
 // VM step order that carries them. r1 rulings: the July-2026 defaults (W9-J1) are a precondition on Q-S1-core's
-// fixtures in the pin resolver, not a rule; backtest_fill_limits_assumption other than 0 refuses at build.
+// fixtures in the pin resolver, not a rule; backtest_fill_limits_assumption is [B-LIMIT-TICKS] since engine 158 (hist-check-830).
 //
 // Every expected number below is HAND-COMPUTED from the bars written here (the trace is in each case's
 // comment), and every case also runs its default-timing CONTROL, so a rail cannot pass by the setting
@@ -74,16 +74,15 @@ describe('W9-T6 the rules are named, captured by their rows, and unpinned in the
       'B-FILLS': 'W9-P2', 'B-TICK-HIST': 'W9-P3',
     })
   })
-  it('r1: W9-J1 and backtest_fill_limits_assumption are not rules', () => {
+  it('r1: W9-J1 is not a rule; backtest_fill_limits_assumption is one since engine 158', () => {
     expect(BROKER_RULES['B-J1']).toBeUndefined()
-    expect(BROKER_RULES['B-FILL-LIMITS']).toBeUndefined()
+    expect(BROKER_RULES['B-LIMIT-TICKS'].capture).toBe('Q-S1c')
   })
-  it('the committed ledger pins B-TICK-HIST, B-POC and B-POC-PYR, and leaves the other T6 rules unpinned', () => {
-    const PINNED = ['B-TICK-HIST', 'B-POC', 'B-POC-PYR']
-    for (const r of T6_RULES) expect(Object.keys(RESOLVED.rules).includes(r), r).toBe(PINNED.includes(r))
+  it('the committed ledger pins every T6 rule (B-FILLS since engine 158)', () => {
+    for (const r of T6_RULES) expect(Object.keys(RESOLVED.rules), r).toContain(r)
   })
   it('the declaration reads the timing settings instead of refusing them; history-tick stays refused', () => {
-    for (const decl of ['process_orders_on_close = true', 'calc_on_order_fills = true', 'backtest_fill_limits_assumption = 0',
+    for (const decl of ['process_orders_on_close = true', 'calc_on_order_fills = true', 'backtest_fill_limits_assumption = 0', 'backtest_fill_limits_assumption = 2',
       'process_orders_on_close = false', 'calc_on_every_history_tick = false']) {
       const { refused } = attempt(`//@version=5${NL}strategy("t", ${decl})${NL}plot(strategy.position_size)${NL}`)
       expect(refused, decl).toBeUndefined()
@@ -91,10 +90,10 @@ describe('W9-T6 the rules are named, captured by their rows, and unpinned in the
     const { refused } = attempt(`//@version=5${NL}strategy("t", calc_on_every_history_tick = true)${NL}plot(strategy.position_size)${NL}`)
     expect(refused.guard).toBe('runtime:strategy-option')
     expect(refused.message).toContain('calc_on_every_history_tick')
-    // r1: master's build refusal, named, with its reason
-    const lim = attempt(`//@version=5${NL}strategy("t", backtest_fill_limits_assumption = 2)${NL}plot(strategy.position_size)${NL}`).refused
+    // a number of ticks is a whole number, never below 0
+    const lim = attempt(`//@version=5${NL}strategy("t", backtest_fill_limits_assumption = 2.5)${NL}plot(strategy.position_size)${NL}`).refused
     expect(lim.guard).toBe('runtime:strategy-option')
-    expect(lim.message).toMatch(/backtest_fill_limits_assumption.*other than 0 is not served.*no TradingView capture is queued/)
+    expect(lim.message).toMatch(/backtest_fill_limits_assumption.*whole-number literal/)
   })
 })
 
@@ -181,21 +180,19 @@ describe('W9-T6 [B-FILLS] calc_on_order_fills on history: extra executions, roll
     // L2 is placed on bar 4's close and fills on bar 5's fall to 104.
     expect(trades(served(SRC('')))).toEqual([['L', 3, 103, 'B-MARKET', 4, 104.5, 'B-PATH'], ['L2', 5, 104, 'B-PATH', null, null, null]])
   })
-  it('a market order an extra execution places fills on the next tick: the next path vertex', () => {
-    // L fills at the open 103; extra #1 calls strategy.close("L"); the next tick is the low, 102.
+  it('a market order an extra execution places fills on the next tick, which after a fill at the open is the open again (w9-p2-order-fills: 23 of 23)', () => {
+    // L fills at the open 103; extra #1 calls strategy.close("L"); the next tick is the open's second, 103
     const src = ['//@version=5', 'strategy("t", calc_on_order_fills = true)', 'if bar_index == 2', '    strategy.entry("L", strategy.long)',
       'if strategy.position_size > 0', '    strategy.close("L")', 'plot(strategy.position_size)', ''].join(NL)
-    expect(trades(served(src))).toEqual([['L', 3, 103, 'B-MARKET', 3, 102, 'B-FILLS']])
+    expect(trades(served(src))).toEqual([['L', 3, 103, 'B-MARKET', 3, 103, 'B-FILLS']])
     // CONTROL: the close is placed on bar 3's close and fills at O[4] = 104
     expect(trades(served(src.replace(', calc_on_order_fills = true', '')))).toEqual([['L', 3, 103, 'B-MARKET', 4, 104, 'B-CLOSE']])
   })
-  it('a price order an extra execution places already past its level at that tick is refused by name (Q-S1e)', () => {
+  it('an exit an extra execution places already past its level fills at that same open (engine 158, hist-check-850)', () => {
     // L fills at the open 103; extra #1 places a stop-loss at 103.2, which a long's fall has already passed at 103
     const src = ['//@version=5', 'strategy("t", calc_on_order_fills = true)', 'if bar_index == 2', '    strategy.entry("L", strategy.long)',
       'if strategy.position_size > 0', '    strategy.exit("x", "L", stop = 103.2)', 'plot(strategy.position_size)', ''].join(NL)
-    const { err } = attempt(src)
-    expect(err.guard).toBe('runtime:strategy-unsettled')
-    expect(err.message).toMatch(/already past its level 103\.2.*Q-S1e/)
+    expect(trades(served(src))[0].slice(0, 6)).toEqual(['L', 3, 103, 'B-MARKET', 3, 103])
     // CONTROL: default timing places it on bar 3's close (103.5); bar 4 falls 104 -> 103 through it
     expect(trades(served(src.replace(', calc_on_order_fills = true', '')))).toEqual([['L', 3, 103, 'B-MARKET', 4, 103.2, 'B-PATH']])
   })
@@ -218,18 +215,17 @@ describe('W9-T6 [B-FILLS] calc_on_order_fills on history: extra executions, roll
     expect(err.guard).toBe('runtime:strategy-unsettled')
     expect(err.message).toMatch(/closing tick.*W9-P2/)
   })
-  it('[B-POC-FILLS] with process_orders_on_close, a close fill re-runs the bar from its start state', () => {
-    // Entry on bar 3 fills at C[3] = 103.5; the re-run of bar 3 reads position 1 and plots it; the `var` is
-    // rolled back (n = 4 on bar 3). The re-run places L again, and the pyramiding limit (1) rejects it: no third run.
+  it('[B-POC-FILLS] with process_orders_on_close, a close fill does not run the bar again (engine 158, hist-check-829)', () => {
+    // Entry on bar 3 fills at C[3] = 103.5; bar 3 keeps what its one execution plotted, a position of 0: 228 of 228 closes of TradingView's own
     const src = ['//@version=5', 'strategy("t", process_orders_on_close = true, calc_on_order_fills = true)', 'var int n = 0', 'n += 1',
       'if bar_index == 3', '    strategy.entry("L", strategy.long)', 'plot(strategy.position_size)', 'plot(n)', ''].join(NL)
     const res = served(src)
     expect(trades(res)).toEqual([['L', 3, 103.5, 'B-POC', null, null, null]])
-    expect(col(res, 0).slice(2, 6)).toEqual([0, 1, 1, 1])
+    expect(col(res, 0).slice(2, 6)).toEqual([0, 0, 1, 1])
     expect(col(res, 1)).toEqual(BARS.map((_, i) => i + 1))
     expect(eachRuleStops(src)).toContain('B-POC-FILLS')
     expect(attempt(src, { pins: (id) => id !== 'B-POC-FILLS' }).err.message).toMatch(/W9-P1b/)
-    // CONTROL, POC alone: no re-run, so bar 3 still reads 0
+    // CONTROL, POC alone: the same
     expect(col(served(src.replace(', calc_on_order_fills = true', '')), 0).slice(2, 6)).toEqual([0, 0, 1, 1])
   })
 })
@@ -273,15 +269,16 @@ describe('W9-T6 X7 the calc_on_order_fills + realtime-state refusal (defensive: 
   })
 })
 
-describe('W9-T4 x W9-T6: a price-sized default order in an extra execution is refused by name (Q-S1a)', () => {
+describe('W9-T4 x W9-T6: a price-sized default order in an extra execution', () => {
   const SRC = (decl) => ['//@version=5', `strategy("t"${decl}, pyramiding = 2, default_qty_type = strategy.cash, default_qty_value = 1000)`,
     'if bar_index == 2', '    strategy.entry("L", strategy.long, qty = 1)', 'if strategy.opentrades == 1 and bar_index == 3',
     '    strategy.entry("L2", strategy.long)', 'plot(strategy.position_size)', ''].join(NL)
-  it('placed at the fill tick 103 (extra execution), the cash size would read the tick or the close: refused', () => {
+  it('placed at the fill tick 103 (extra execution), the cash size is taken at the path\'s next point, where it fills (engine 158, [B-FILLS-SIZE], `hist-check-770`)', () => {
     // L fills at bar 3's open 103; the extra execution there places L2 with a cash default size
-    const { err } = attempt(SRC(', calc_on_order_fills = true'))
-    expect(err && err.guard).toBe('runtime:strategy-unsettled')
-    expect(err.message).toMatch(/L2.*cash default size in an extra execution at 103.*Q-S1a/)
+    // bar 3: the open's second tick, 103, where 1,000 of cash is floor(9.71) = 9
+    const res = served(SRC(', calc_on_order_fills = true'))
+    expect(trades(res)).toEqual([['L', 3, 103, 'B-MARKET', null, null, null], ['L2', 3, 103, 'B-FILLS', null, null, null]])
+    expect(col(res, 0).slice(3, 5)).toEqual([10, 10])
   })
   it('CONTROL: placed on the close of bar 3, it is sized there (1000 / 103.5 -> 9 units) and fills at O[4] = 104', () => {
     const res = served(SRC(''))
@@ -290,7 +287,7 @@ describe('W9-T4 x W9-T6: a price-sized default order in an extra execution is re
   })
   it('a FIXED default reads no price, so an extra execution may place it', () => {
     const src = SRC(', calc_on_order_fills = true').replace('default_qty_type = strategy.cash, default_qty_value = 1000', 'default_qty_value = 3')
-    expect(trades(served(src))).toEqual([['L', 3, 103, 'B-MARKET', null, null, null], ['L2', 3, 102, 'B-FILLS', null, null, null]])
+    expect(trades(served(src))).toEqual([['L', 3, 103, 'B-MARKET', null, null, null], ['L2', 3, 103, 'B-FILLS', null, null, null]])
   })
 })
 
@@ -318,13 +315,12 @@ describe('W9-T6 the member door', () => {
     compute: { kind: 'runtime', fn: `runtime:w9t6-${seq}`, outputs: { p: 0 }, source } })
   const CTX = { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: SYMBOL, historyWindowBars: 12 }
   const run = (source) => { try { return { cols: computeRuntimeColumns(doc(source), BARS, CTX) } } catch (err) { return { err } } }
-  it('with the committed ledger orders on the close are served, and an extra execution on a fill is refused by name', () => {
+  it('with the committed ledger orders on the close are served, and so is an extra execution on a fill', () => {
     registerStrategyBrokerGate(() => true)
     expect(run(POC).err).toBeUndefined()
     const { err, cols } = run(POC.replace('process_orders_on_close', 'calc_on_order_fills'))
-    expect(cols).toBeUndefined()
-    expect(err.guard).toBe('runtime:strategy-unpinned')
-    expect(err.rule).toBeTruthy()
+    expect(err, err && err.message).toBeUndefined()
+    expect(cols).toBeTruthy()
   })
   it('with every rule but the T6 ones pinned, the door names the T6 rule the run reached', () => {
     registerStrategyBrokerGate(() => true)
@@ -343,7 +339,7 @@ describe('W9-T6 the member door', () => {
     expect(strategyRecordShapeErrors(rec)).toEqual([])
     expect(rec.settings.process_orders_on_close).toBe(true)
     expect(rec.settings.calc_on_order_fills).toBe(false)
-    expect('backtest_fill_limits_assumption' in rec.settings).toBe(false)
+    expect('backtest_fill_limits_assumption' in rec.settings).toBe(false) // (stated only where the script sets it)
     expect(STRATEGY_RECORD_UNSERVED['settings.process_orders_on_close']).toBeUndefined()
     expect(rec.trades.map((t) => [t.entryRule, t.exitRule, t.entryPrice, t.exitPrice])).toEqual([['B-POC', 'B-POC', 103.5, 106.5]])
     expect(Array.from(cols.p).slice(2, 9)).toEqual([0, 0, 1, 1, 1, 0, 0])

@@ -28,6 +28,7 @@ import { MAX_BOARDS, MAX_NAME, WORKSPACE_PREF, asColumn, inOrder, roomInColumn, 
 import { createPlan } from '../createApi'
 import { screenItem } from '../createPlan'
 import { presetsFor } from '../presets'
+import { STOCKS, onSide } from '../sides'
 import ScanBuilder from '../ScanBuilder'
 import { ScreenerBoardContext, useBus } from '../screenBus'
 import useActs from '../useActs'
@@ -142,7 +143,7 @@ export default function PhoneWorkspace({ modeTabs = null }) {
     onRename: () => name('Rename this board', board.name, 'Rename', n => api.renameBoard(board.id, n)),
     onNew: () => name('A blank board', 'New board', 'Make it', n => { visit.leave(); if (api.addBoard(n)) setSheet({ of: 'add' }) }),
     onStart: p => { visit.leave(); api.addPresetBoard(p) }, community,
-    others: (computer?.boards || []).flatMap(b => { const col = asColumn(b, PHONE_TYPES); return col ? [{ id: b.id, name: b.name, copy: () => { visit.leave(); api.addPresetBoard(col) } }] : [] }),
+    others: onSide(computer?.boards || [], STOCKS).flatMap(b => { const col = asColumn(b, PHONE_TYPES); return col ? [{ id: b.id, name: b.name, copy: () => { visit.leave(); api.addPresetBoard(col) } }] : [] }),
   })
   const adding = () => [{ label: '', rows: TYPES.map(type => ({ key: type, icon: typeMeta(type).icon, label: typeName(type), hint: typeMeta(type).blurb, run: () => add(type) })) }]
   const ofWidget = () => {

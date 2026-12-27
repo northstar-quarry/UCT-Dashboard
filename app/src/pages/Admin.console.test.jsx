@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import Admin, { ADMIN_ACTIONS, ADMIN_SECTIONS, ADMIN_TOOLS, actionLabel } from './Admin'
 
@@ -76,7 +76,7 @@ describe('Admin console sections', () => {
       return { ok: true, status: 200, json: async () => body }
     }))
     open('/admin')
-    const row = await screen.findByRole('button', { name: /1 ticket waiting for a reply/ })
+    const row = await screen.findByRole('button', { name: /1 conversation waiting for a reply/ })
     expect(row).toHaveTextContent('oldest has waited 30h')
     expect(row.className).toMatch(/attentionLate/)
   })
@@ -143,6 +143,64 @@ describe('Admin console sections', () => {
     await new Promise(r => setTimeout(r, 50))
     fireEvent.click(screen.getByRole('button', { name: 'Admin section: Overview' }))
     expect(screen.getByRole('option', { name: 'Support inbox' })).toBeInTheDocument()
+  })
+
+  // The count was read once, when the page opened, and then sat still (2026-12-26). It is read again every minute
+  // while the page is looked at, and at once when the tab is looked at again.
+  describe('the Support badge keeps itself current', () => {
+    const statsReads = () => calls.filter(c => c.url.includes('/admin/tickets/stats')).length
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      delete document.visibilityState
+    })
+
+    it('reads the count again every minute', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const stats = { open: 5, in_progress: 0, resolved: 0, waiting: 2, oldest_waiting_at: '2026-12-09 10:00:00' }
+      withTicketStats(stats)
+      open('/admin')
+      const nav = screen.getByRole('navigation', { name: 'Admin sections' })
+      await within(nav).findByLabelText('2 waiting on us')
+      const before = statsReads()
+      stats.waiting = 3                                         // a member wrote while the page sat open
+      await act(async () => { vi.advanceTimersByTime(60000) })
+      expect(statsReads()).toBe(before + 1)
+      expect(await within(nav).findByLabelText('3 waiting on us')).toHaveTextContent(/^3$/)
+    })
+
+    it('reads it at once when the tab is looked at again, and not while it is hidden', async () => {
+      const real = Date.now.bind(Date)
+      let skew = 0
+      let tab = 'visible'
+      vi.spyOn(Date, 'now').mockImplementation(() => real() + skew)
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => tab })
+      const show = (state) => { tab = state; act(() => { document.dispatchEvent(new Event('visibilitychange')) }) }
+      const stats = { open: 5, in_progress: 0, resolved: 0, waiting: 2, oldest_waiting_at: '2026-12-09 10:00:00' }
+      withTicketStats(stats)
+      open('/admin')
+      const nav = screen.getByRole('navigation', { name: 'Admin sections' })
+      await within(nav).findByLabelText('2 waiting on us')
+      const before = statsReads()
+      show('hidden')
+      skew += 10 * 60000
+      stats.waiting = 0
+      expect(statsReads()).toBe(before)
+      show('visible')
+      await waitFor(() => expect(statsReads()).toBe(before + 1))
+      await waitFor(() => expect(within(nav).queryByLabelText(/waiting on us/)).toBeNull())
+    })
+
+    it('on the Support section the inbox asks for the count as it reads its list: one read a minute, not two', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      withTicketStats({ open: 1, in_progress: 0, resolved: 0, waiting: 1, oldest_waiting_at: '2026-12-10 10:00:00' })
+      open('/admin?section=support')
+      await waitFor(() => expect(statsReads()).toBeGreaterThan(0))
+      await act(async () => { vi.advanceTimersByTime(1000) })
+      const before = statsReads()
+      await act(async () => { vi.advanceTimersByTime(60000) })
+      expect(statsReads()).toBe(before + 1)
+    })
   })
 
   // /admin?section=support&t=<id> is the link the digest and the Discord notices carry.

@@ -1,0 +1,13 @@
+//@version=3
+strategy("Hist Check 698", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 10, commission_type = "percent", commission_value = 0.05)
+strategy.risk.allow_entry_in(strategy.direction.long)
+k = n % 9
+strategy.entry("L", strategy.long, when = k == 0)
+strategy.entry("S", strategy.short, when = k == 4)
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.netprofit, "net")
+plot(strategy.openprofit, "open")
+plot(strategy.equity, "eq")
+plot(strategy.opentrades, "ot")
+plot(strategy.closedtrades, "ct")
