@@ -1690,5 +1690,7 @@ export function useLegacyChartBars({
     // (the BarStore source's press painted short of its view past the hold, follow-up of #3380; the legacy source never)
     _historyPartial: false,   // (the BarStore source's 'press' | 'first' | false)
     _historyUnavailable: 0,
+    // (the BarStore source's next older window for a range press, StockChart holdRangeForWindow: the legacy source holds no press)
+    _olderNow: null,
   }
 }

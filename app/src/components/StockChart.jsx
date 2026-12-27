@@ -2122,7 +2122,7 @@ import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
 import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -10147,7 +10147,7 @@ function StockChartBody({
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
     _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
-    _histPrependOn: _srcPrependOn, _loadOlder: _srcLoadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
+    _histPrependOn: _srcPrependOn, _loadOlder: _srcLoadOlder, _olderNow: _srcOlderNow, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight, isIntraday, dedupMs, breadthSeries, replayCutoff,
     // (2026-12-04) a currency pair: its D/W/M bars follow the server's live cadence (useLegacyChartBars `_pairDailyLive`)
@@ -10177,6 +10177,8 @@ function StockChartBody({
   const retryBars = _ratioId ? ratioPrimary.retry : _srcRetry
   const _histPrependOn = _ratioId ? (isIntraday && !replayCutoff) : _srcPrependOn
   const _loadOlder = _ratioId ? ratioPrimary.loadOlder : _srcLoadOlder
+  // (a range press's older window: the bar store hook's backfill window, in flight or begun now; none on a ratio or the legacy source)
+  const _olderNow = !_ratioId && typeof _srcOlderNow === 'function' ? _srcOlderNow : null
   if (_ratioId) _storeDevRef.current = ratioPrimary.devNow()
   // (a ratio's rows are ordinary contiguous candles: drawn through the render window like any symbol's, never "whole")
   const _pinnedOverride = _hasOverride && !_ratioId
@@ -22091,6 +22093,13 @@ function StockChartBody({
       if (applyPendingNav()) dropPendingNav()
       return
     }
+    if (nav.window) {
+      // a range press held for its window (holdRangeForWindow): framed once the rows it frames are drawn
+      const rows = __heavy.filteredBars
+      if (!(rows?.length > 1) || !rangeWindowReady(_rangeWindowRows(nav, rows))) return
+      if (applyPendingNav()) dropPendingNav()
+      return
+    }
     // (a fetch in flight: wait. Not on an intraday bar store chart, whose fetch is its tail's poll: its history is the lake's)
     if (isValidating) { originSawFetchRef.current = true; if (!(BARSTORE && isIntraday)) return }
     if (barCount !== _fullTarget) return
@@ -22153,6 +22162,38 @@ function StockChartBody({
   const cancelRangePress = () => { if (rangePressRef.current) { rangePressRef.current(); rangePressRef.current = null } }
   const prepareRangeOnPress = (val) => { cancelRangeRest(); cancelRangePress(); rangePressRef.current = afterPaint(() => { rangePressRef.current = null; prepareRange(val) }) }
   useEffect(() => () => { cancelRangeRest(); cancelRangePress() }, [])
+  /**
+   * ⭐⭐ (2026-12-27, the cloud A/B's design-6 rows: a 3M press on a 5m chart drew the ~1,050 rows held with ~5,000 empty
+   * slots left of them, then "filled ->4000 visible bars" 200-420 ms later as the backfill's 6,000-row window was drawn)
+   * A RANGE PRESS ON AN INTRADAY BAR STORE CHART WHOSE FRAME REACHES PAST THE ROWS DRAWN HOLDS ITS FRAME UNTIL THOSE ROWS ARE
+   * DRAWN: the store's rows the chart has not drawn yet, and the hook's next older window, asked now (`_olderNow`: the
+   * backfill's read, in flight or begun at the press). At most RANGE_WINDOW_HOLD_MS, then framed on what is drawn, as
+   * before. The decision and the readiness are rangeNav.rangeWindowHold / rangeWindowReady, pure. true: held.
+   */
+  const _rangeWindowRows = (nav, rows) => {
+    const held = _originRows()
+    return { need: nav.need, settled: nav.settled,
+      drawnRows: rows?.length || 0, drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
+      storeRows: held.length, storeFirstMs: held.length ? _dateToMs(held[0].t ?? held[0].time) : NaN }
+  }
+  const holdRangeForWindow = (val, { from, lastIdx }) => {
+    if (!BARSTORE || !isIntraday || replayCutoffRef.current || anchorCfgRef.current?.anchorWidth > 0) return false
+    const rows = __heavy.committed.filteredBars
+    const nav = { kind: 'range', target: val, window: true, need: lastIdx - from, settled: true }
+    let plan = null
+    try {
+      plan = rangeWindowHold({ ..._rangeWindowRows(nav, rows), from, whole: _storeWholeNow(), canAsk: !!_histPrependOn && !!_olderNow })
+    } catch { plan = null }
+    if (!plan) return false
+    pendingNavRef.current = nav
+    if (plan.ask) {
+      nav.settled = false
+      const settle = () => { if (!stallStillOurs(pendingNavRef.current, nav)) return; nav.settled = true; setOriginReady((n) => n + 1) }
+      Promise.resolve().then(() => _olderNow()).then(settle, settle)
+    }
+    setTimeout(() => { if (stallStillOurs(pendingNavRef.current, nav)) { applyPendingNav(); dropPendingNav() } }, RANGE_WINDOW_HOLD_MS)
+    return true
+  }
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
@@ -22290,6 +22331,8 @@ function StockChartBody({
       // ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
       const { from, to } = rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
         gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
+      // (2026-12-27) a frame reaching past the rows drawn waits for the rows coming (holdRangeForWindow): ONE paint
+      if (!fromPending && holdRangeForWindow(val, { from, lastIdx })) return
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true
