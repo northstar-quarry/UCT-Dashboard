@@ -149,16 +149,17 @@ async function mount() {
   R.series.length = 0
   const M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default }))
   // (every commit of the chart's tree, counted: T4 / T5 read that none lands inside the press)
-  render(
+  const tree = (settings) => (
     <Profiler id="chart" onRender={() => { R.commits++ }}>
-      <M.StockChart sym="AAA" tf="D" backgroundWarm={false} volumeLastValue settingsOverride={{ showMaLabels: true }} onSettingsPersist={() => {}} />
-    </Profiler>,
+      <M.StockChart sym="AAA" tf="D" backgroundWarm={false} volumeLastValue settingsOverride={settings} onSettingsPersist={() => {}} />
+    </Profiler>
   )
+  const view = render(tree({ showMaLabels: true }))
   await wait(900)
   // the library's frames: whatever the chart asked for while it loaded, applied and reported
   for (let i = 0; i < 4; i++) { act(() => { R.ts.paint() }); await wait(40) }
   const candles = R.series.find((s) => s.type === 'Candlestick') || R.series[0]
-  return { n: candles.rows.length }
+  return { n: candles.rows.length, candles, rerender: (settings) => view.rerender(tree(settings)) }
 }
 
 describe('a view the app moves is drawn once with its final axis tags', () => {
@@ -235,6 +236,53 @@ describe('a view the app moves is drawn once with its final axis tags', () => {
     }, 0))
     for (let i = 0; i < 10; i++) await Promise.resolve()
   }
+
+  // (review R4 F1) THE OWED WINDOW, A REPORT THAT DISAGREES: an asked view whose state is owed until after the frame, and
+  // the library then draws and reports a different view (a clamp, a set-then-correct move landing back at the present)
+  // before that state lands. The reported path must put every tag where the reported view needs it: setting the state
+  // alone is a no-op there (it still holds the old value), so the candle's tag would stay at the asked value.
+  it('P1: an asked view the library then draws differently, reported before the owed state lands', async () => {
+    const { n } = await mount()
+    const ts = R.facade.timeScale()
+    act(() => { ts.setVisibleLogicalRange({ from: n - 64, to: n + 3 }) })
+    act(() => { R.ts.paint() })
+    await wait(60)
+    const on = onCount()
+    expect(on).toBeGreaterThan(0)
+    await press(ts, { from: -33.5, to: 33.5 }, 'timer')
+    expect(onCount()).toBe(0)
+    R.ts.pending = { from: n - 64, to: n + 3 }; R.ts.paint()      // the library reports the present before the owed timer
+    await wait(720)
+    expect(onCount()).toBe(on)
+    cleanup()
+    vi.unstubAllGlobals()
+  }, 90000)
+
+  // (review R4 F3) THE REF IS THE CANDLE TAG'S AUTHORITY: a render inside the owed window (the state still says the view is
+  // off, the ref says it is back) re-runs the candle-tag effect, which must not put the asked view's tag back the old way.
+  it('P2: a render inside the owed window keeps the candle tag the ref says', async () => {
+    const { n, candles, rerender } = await mount()
+    const ts = R.facade.timeScale()
+    act(() => { ts.setVisibleLogicalRange({ from: n - 64, to: n + 3 }) })
+    act(() => { R.ts.paint() })
+    await wait(60)
+    expect(candles.tag).toBe(true)
+    await press(ts, { from: -33.5, to: 33.5 }, 'timer')
+    act(() => { R.ts.paint() })
+    await wait(60)                                                 // (the state lands: off)
+    expect(candles.tag).toBe(false)
+    expect(document.querySelector('[aria-label="Scroll to present day"]')).not.toBe(null)
+    await press(ts, { from: n - 64, to: n + 3 }, 'timer')          // back, asked: the ref false, the state (true) owed
+    expect(candles.tag).toBe(true)
+    act(() => { rerender({ showMaLabels: true, chartType: 'hollow' }) })   // a render in the window: the candle-tag effect re-runs
+    expect(document.querySelector('[aria-label="Scroll to present day"]')).not.toBe(null)   // (non-vacuity: the state still owed)
+    expect(candles.tag).toBe(true)
+    act(() => { R.ts.paint() })
+    await wait(60)
+    expect(candles.tag).toBe(true)
+    cleanup()
+    vi.unstubAllGlobals()
+  }, 90000)
 
   for (const [name, kind] of [['T4', 'timer'], ['T5', 'event']]) {
     it(`${name}: a press from ${kind === 'timer' ? 'a timer' : 'an input event'} renders nothing before the library draws the moved view, every tag already final`, async () => {
