@@ -131,7 +131,7 @@ export function registerTerminalBoardCapabilities() {
     surfaces: SURFACES,
     target: 'terminalBoard',
     summary: 'Open a Terminal code in one panel of the board, exactly as typing it on the command line does (a ticker and a code, like NVDA GEX, or a market code like MOST). Use it for "put NVDA GEX in panel 2", "show the dark pool prints for AMD here". Undo puts the panel back.',
-    hints: 'target = the ref of the Terminal board entry. command = the Terminal command as typed (TICKER CODE ARGS, e.g. "NVDA GEX", "AMD DP", "MOST"); never invent a code. panel = the panel number on the board (1 is top left); null only when the board shows ONE panel (on a board of several, a request that names no panel is asked back, never put in the focused one).',
+    hints: 'target = the ref of the Terminal board entry. command = the Terminal command as typed (TICKER CODE ARGS, e.g. "NVDA GEX", "AMD DP", "MOST"); never invent a code. panel = the panel number on the board (1 is top left); null when they name no panel: it opens in a new panel beside the others when the board has room, else it is asked back; never ask which panel yourself.',
     args: { type: 'object', properties: { command: { type: 'string' }, panel: { type: ['integer', 'null'] } }, required: ['command', 'panel'], additionalProperties: false },
     check: checkStep('command'),
     apply: applyStep('command'),

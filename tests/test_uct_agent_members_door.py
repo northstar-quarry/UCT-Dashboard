@@ -28,6 +28,7 @@ rx = importlib.import_module("api.routers.uct_agent")
 auth = importlib.import_module("api.routers.auth")
 
 ENV = "UCT_AGENT_MEMBERS_ENABLED"
+GROUPS = "UCT_AGENT_MEMBER_GROUPS"
 ADMIN = {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a01", "plan": "pro", "role": "admin"}
 MEMBER = {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a02", "plan": "pro", "role": "user"}
 
@@ -35,6 +36,7 @@ MEMBER = {"id": "5d1f0a9e-7b2c-4e11-9a3d-0c7e2f4b1a02", "plan": "pro", "role": "
 @pytest.fixture(autouse=True)
 def _door_unset(monkeypatch):
     monkeypatch.delenv(ENV, raising=False)
+    monkeypatch.delenv(GROUPS, raising=False)
     yield
 
 
@@ -212,3 +214,78 @@ def test_auth_payload_reads_the_same_predicate_as_the_routes(monkeypatch):
     monkeypatch.setenv(ENV, "true")                                    # not `1`: the routes stay admin-only
     p = auth._access_payload({"id": None, "role": "user", "created_at": None}, "pro")
     assert p["uct_agent_members_enabled"] is False and rx.members_enabled() is False
+
+
+# ── which paid accounts (UCT_AGENT_MEMBER_GROUPS): only ever narrows the open door ────────────────────
+
+def _subs(monkeypatch, status):
+    monkeypatch.setattr(rx, "get_subscription", lambda uid: {"status": status, "plan": "pro"} if status else None)
+
+
+def _let_in(user) -> bool:
+    """The route's answer, held equal to the auth payload's: the browser and the server must agree."""
+    try:
+        rx.require_admin_dark(dict(user))
+        route = True
+    except HTTPException as e:
+        assert e.status_code == 403
+        route = False
+    assert auth._uct_agent_members_flag(True, dict(user)) == {"uct_agent_members_enabled": route}
+    return route
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_groups_unset_lets_every_paid_account_in_and_reads_no_subscription(monkeypatch, value):
+    monkeypatch.setenv(ENV, "1")
+    if value is not None:
+        monkeypatch.setenv(GROUPS, value)
+
+    def boom(uid):
+        raise AssertionError("no subscription read while the setting is unset")
+    monkeypatch.setattr(rx, "get_subscription", boom)
+    assert _let_in(MEMBER)
+
+
+@pytest.mark.parametrize("value,status,ok", [
+    ("paying", "active", True), ("paying", "trialing", False), ("paying", "comped", False),
+    ("trial", "trialing", True), ("trial", "active", False),
+    ("comped", "comped", True), ("comped", "active", False),
+    (" Paying , comped ", "active", True), (" Paying , comped ", "comped", True), (" Paying , comped ", "trialing", False),
+    ("paying,trial,comped", "canceled", False), ("paying,trial,comped", None, False),
+    ("pro", "active", False), (",", "active", False),
+])
+def test_groups_admit_exactly_the_named_accounts(monkeypatch, value, status, ok):
+    monkeypatch.setenv(ENV, "1")
+    monkeypatch.setenv(GROUPS, value)
+    _subs(monkeypatch, status)
+    assert _let_in(MEMBER) is ok
+
+
+def test_groups_never_open_a_closed_door_and_never_narrow_an_admin(monkeypatch):
+    monkeypatch.setenv(GROUPS, "paying")
+    _subs(monkeypatch, "active")
+    with pytest.raises(HTTPException):
+        rx.require_admin_dark(dict(MEMBER))
+    monkeypatch.setenv(ENV, "1")
+    _subs(monkeypatch, None)
+    assert _let_in(ADMIN)
+
+
+def test_a_card_free_trial_with_no_subscription_is_in_the_trial_group(monkeypatch):
+    monkeypatch.setenv(ENV, "1")
+    _subs(monkeypatch, None)
+    monkeypatch.setattr(rx, "is_account_in_trial", lambda u: True)
+    monkeypatch.setenv(GROUPS, "trial")
+    assert _let_in(MEMBER)
+    monkeypatch.setenv(GROUPS, "paying")
+    assert not _let_in(MEMBER)
+
+
+def test_a_failed_subscription_read_refuses(monkeypatch):
+    monkeypatch.setenv(ENV, "1")
+    monkeypatch.setenv(GROUPS, "paying")
+
+    def boom(uid):
+        raise RuntimeError("db")
+    monkeypatch.setattr(rx, "get_subscription", boom)
+    assert not _let_in(MEMBER)

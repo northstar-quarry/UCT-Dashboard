@@ -1641,7 +1641,14 @@ def member_status_word(status, outcome, seen_at, last_sender, has_admin_reply) -
 MEMBER_LIST_FIELDS = ("id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at",
                       "unread", "last_sender", "last_message", "fix_confirmed")
 MEMBER_TICKET_FIELDS = ("id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note",
-                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed")
+                        "created_at", "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed",
+                        # 2026-12-27: how many pictures the conversation holds. The open conversation looks for
+                        # something new every few seconds by message count and status; a picture we attach to a
+                        # reply arrives a moment AFTER the reply, and changed neither. The count is what tells
+                        # the page to read the pictures again. (Named for the route the page reads them from,
+                        # /attachments: a member's thread never says "picture", the name of what the team is
+                        # told about a report's own picture. tests/test_support_pictures.py holds that.)
+                        "attachment_count")
 MEMBER_MESSAGE_FIELDS = ("id", "message", "sender_role", "display_name", "created_at")
 
 
@@ -1718,7 +1725,8 @@ def get_ticket_thread(ticket_id: str, user_id: str = None) -> dict | None:
     conn = get_connection()
     try:
         ticket = conn.execute(
-            "SELECT t.*, u.email, u.display_name as user_display_name "
+            "SELECT t.*, u.email, u.display_name as user_display_name, "
+            "(SELECT COUNT(*) FROM ticket_attachments pa WHERE pa.ticket_id = t.id) AS attachment_count "
             "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id WHERE t.id = ?",
             (ticket_id,),
         ).fetchone()
@@ -1913,7 +1921,11 @@ def _parse_ts(v):
 
 def response_time_summary(days: int = 30, now: datetime | None = None) -> dict:
     """Median time from a member writing in to our first reply, over conversations opened in the last `days` days that
-    we have answered. This is what a member is told to expect, so it is measured, never typed."""
+    we have answered. This is what a member is told to expect, so it is measured, never typed.
+
+    Left out, as answered_within_business_day below leaves them out (2026-12-27: the owner's own test conversation,
+    answered by himself in a minute, was the inbox's "Typical first reply"): a conversation an admin account
+    opened, and one our reply to feedback opened (it is born answered: its first reply is seconds after it)."""
     now = now or datetime.now(timezone.utc)
     since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
@@ -1921,7 +1933,11 @@ def response_time_summary(days: int = 30, now: datetime | None = None) -> dict:
         rows = conn.execute(
             "SELECT t.created_at, (SELECT MIN(a.created_at) FROM ticket_messages a"
             "  WHERE a.ticket_id = t.id AND a.sender_role = 'admin') AS first_reply "
-            "FROM support_tickets t WHERE t.created_at >= ?",
+            "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id "
+            "WHERE t.created_at >= ? AND COALESCE(u.role, '') != 'admin' "
+            # (the list is read once for the whole question: feedback has no index on ticket_id, and this runs
+            # on every load of a member's Support page)
+            "AND t.id NOT IN (SELECT f.ticket_id FROM feedback f WHERE f.ticket_id IS NOT NULL)",
             (since,),
         ).fetchall()
     finally:
@@ -2081,6 +2097,49 @@ def add_ticket_message(ticket_id: str, sender_id: str, message: str, sender_role
         conn.close()
 
 
+# What happened to the email one of our replies was to send (ticket_messages.email_state): it went out, the
+# provider refused it or was not there, or it was held back because the member had been emailed within the last
+# ten minutes. "pending": the send has started and has not ended, so it is neither yet. It is written the moment
+# the reply is stored (api/routers/auth.py, _reply_email_on_its_way: the owner's screen reads the conversation
+# at once, and says the email is on its way), and it stays while a send outlives the wait for the provider; the
+# true result replaces it when the send ends (_send_reply_email_owed, _late_reply_email). NULL: nothing was
+# owed (an internal note, a member's message, a member with no address).
+# ⛔ For the team only: a member's JSON is a whitelist and never carries it.
+EMAIL_STATES = ("sent", "failed", "quiet", "pending")
+
+
+def set_message_email_state(message_id: str, state: str | None) -> None:
+    """Write what happened to one reply's email. `updated_at` stays put: it is not news to the member."""
+    if state is not None and state not in EMAIL_STATES:
+        raise ValueError("email state must be sent, failed, quiet, pending or None")
+    from api.services.auth_db import ensure_support_ready
+    ensure_support_ready()            # email_state is a later column: see create_ticket
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE ticket_messages SET email_state = ? WHERE id = ?", (state, message_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def set_message_closed_as(message_id: str, outcome: str) -> None:
+    """Write that one of our replies closed its conversation, and as what (ticket_messages.closed_as, one of
+    OUTCOMES). Written once, when the reply is stored, and never moved: the conversation's own outcome says how
+    it stands NOW, and this says which reply said so. It is how "Send the email again" tells the reply that
+    closed a report as fixed from one that is merely the newest in a report closed later with an empty box.
+    `updated_at` stays put."""
+    if outcome not in OUTCOMES:
+        raise ValueError("a reply closes a conversation as one of OUTCOMES")
+    from api.services.auth_db import ensure_support_ready
+    ensure_support_ready()            # closed_as is a later column: see create_ticket
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE ticket_messages SET closed_as = ? WHERE id = ?", (outcome, message_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def update_ticket_status(ticket_id: str, status: str, priority: str = None, resolved_by: str = "admin", *,
                          outcome: str | None = None, outcome_reason: str | None = None) -> dict:
     """Update ticket status and optionally priority. `resolved_by` records who closed it ('admin' or 'member').
@@ -2158,40 +2217,92 @@ def _with_handoff_marks(tickets: list[dict]) -> list[dict]:
     return tickets
 
 
-def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int | None = None) -> list[dict]:
+TICKET_SEARCH_MAX = 100               # characters of a search the admin list reads
+
+# The admin list's `new_from_member`: the newest thing said (the team's notes aside) is the member's, and the
+# team has not opened the conversation since it arrived. Times are kept to the second, and a look in the same
+# second as the message does not count as having read it (>=): the list would rather say "new" once too often
+# than miss a message, and an open conversation stamps again a few seconds later (mark_ticket_seen). A
+# conversation we answered last is not new (one born from a reply to feedback, for one). An admin's own report
+# is never new to the team (_NOT_AN_ADMINS_OWN).
+_NEW_FROM_MEMBER_SQL = (
+    "CASE WHEN " + _NOT_AN_ADMINS_OWN + " THEN COALESCE(("
+    "  SELECT n.sender_role = 'user' AND n.created_at >= COALESCE(t.admin_seen_at, '')"
+    "  FROM ticket_messages n WHERE n.ticket_id = t.id AND n.sender_role != 'note'"
+    "  ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1), 0) ELSE 0 END"
+)
+# What a search looks through: the subject, the member's name and address, and every message of the
+# conversation (the team's notes included: the list is the team's). One bound pattern, four times.
+_TICKET_SEARCH_SQL = (
+    "(t.subject LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\'"
+    " OR EXISTS (SELECT 1 FROM ticket_messages s WHERE s.ticket_id = t.id AND s.message LIKE ? ESCAPE '\\'))"
+)
+
+
+def ticket_search_term(q) -> str:
+    """What the admin list searches for: `q` trimmed and cut to TICKET_SEARCH_MAX characters. "" for nothing."""
+    return q.strip()[:TICKET_SEARCH_MAX].strip() if isinstance(q, str) else ""
+
+
+def _contains_pattern(term: str) -> str:
+    """`term` as a LIKE pattern that finds it anywhere, its own %, _ and backslash read as themselves."""
+    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def get_all_tickets(status_filter: str = None, limit: int = 200, public_no: int | None = None,
+                    q: str | None = None) -> list[dict]:
     """Admin: get all tickets with user info.
 
     `public_no`: the ONE conversation with that member-facing number, in the same row shape, or nothing. It looks
     at every conversation, whatever its status and however old: a number a member quotes must find it, and the
-    list's newest `limit` is the first thing to have dropped it. `status_filter` and `limit` are not applied."""
+    list's newest `limit` is the first thing to have dropped it. `status_filter`, `q` and `limit` are not applied.
+
+    `q`: only the conversations that hold these words (ticket_search_term, _TICKET_SEARCH_SQL), in any letter
+    case, with the same order and `limit` as the list and inside `status_filter` when both are given. ⛔ The
+    words are bound, never written into the statement.
+
+    Each row says `new_from_member` (_NEW_FROM_MEMBER_SQL), as a bool: the member wrote last and the team has
+    not opened the conversation since. And `picture_count`: how many pictures the conversation holds (the
+    member's, the team's, a report's own), counted in the same statement by the index on ticket_id."""
     if public_no is not None and not (isinstance(public_no, int) and not isinstance(public_no, bool)
                                       and 0 < public_no < 2 ** 53):
         return []                     # no conversation has it (and SQLite cannot take an integer past 64 bits)
+    term = ticket_search_term(q)
     conn = get_connection()
     try:
         query = (
             "SELECT t.*, u.email, u.display_name, "
             "(SELECT COUNT(*) FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note') as message_count, "
             "(SELECT sender_role FROM ticket_messages WHERE ticket_id = t.id AND sender_role != 'note' ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_sender, "
-            "CASE WHEN t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN + " THEN " + _WAITING_SINCE_SQL + " END as waiting_since "
+            "CASE WHEN t.status != 'resolved' AND " + _NOT_AN_ADMINS_OWN + " THEN " + _WAITING_SINCE_SQL + " END as waiting_since, "
+            + _NEW_FROM_MEMBER_SQL + " as new_from_member, "
+            "(SELECT COUNT(*) FROM ticket_attachments pa WHERE pa.ticket_id = t.id) as picture_count "
             # LEFT JOIN (not INNER) so a ticket whose user row is missing — e.g. a
             # deleted account that left an orphaned row — still surfaces in the admin
             # list instead of silently vanishing. Matches get_ticket_thread/get_user_tickets.
             "FROM support_tickets t LEFT JOIN users u ON t.user_id = u.id "
         )
-        params = []
+        where, params = [], []
         if public_no is not None:
-            query += " WHERE t.public_no = ? "
+            where.append("t.public_no = ?")
             params.append(public_no)
-        elif status_filter:
-            query += " WHERE t.status = ? "
-            params.append(status_filter)
+        else:
+            if status_filter:
+                where.append("t.status = ?")
+                params.append(status_filter)
+            if term:
+                where.append(_TICKET_SEARCH_SQL)
+                params.extend([_contains_pattern(term)] * 4)
+        if where:
+            query += " WHERE " + " AND ".join(where) + " "
         query += " ORDER BY t.updated_at DESC LIMIT ?"
         params.append(1 if public_no is not None else limit)
         rows = conn.execute(query, params).fetchall()
         tickets = [dict(r) for r in rows]
     finally:
         conn.close()
+    for ticket in tickets:
+        ticket["new_from_member"] = bool(ticket.get("new_from_member"))
     return _with_handoff_marks(tickets)
 
 

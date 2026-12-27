@@ -257,6 +257,28 @@ def test_the_near_universal_detectors_are_dropped_from_the_display_list():
     assert pid_symbols[rare] < floor, "fixture: the rare id must not"
 
 
+def test_the_confidence_is_the_named_patterns_not_a_signal_nearly_every_stock_has(monkeypatch, tmp_path):
+    """⛔ IT SAID 100 FOR 3,706 OF 3,713 SYMBOLS. `swing_pivots` always scores 100 and fires on nearly all of them,
+    and the column was the highest score over every detection: the filter kept everyone and the sort was
+    alphabetical. The confidence is of a pattern `pattern_engine_ids` can name; with none, it is blank.
+    """
+    _fresh(monkeypatch, tmp_path)
+    from api.services.pattern_engine import memory
+    from api.services.screener import pattern_join as pj
+
+    syms = [f"T{i}" for i in range(pj.MIN_POPULATION_FOR_EXCLUSION + 5)]
+    for s in syms:
+        memory.store_detection(_detection(id=f"u-{s}", sym=s, pattern_id="swing_pivots", confidence=100.0))
+    memory.store_detection(_detection(id="v0", sym="T0", pattern_id="vcp", confidence=72.0))
+    memory.store_detection(_detection(id="f0", sym="T0", pattern_id="flat_base", confidence=64.0))
+
+    out = pj.read_pattern_fields(syms)
+    assert out["T0"]["pattern_engine_conf"] == 72.0
+    assert out["T0"]["pattern_engine_ids"] == ",vcp,flat_base,"
+    assert out["T1"]["pattern_engine_conf"] is None and out["T1"]["pattern_engine_ids"] is None
+    assert out["T1"]["pattern_engine_vcp"] == 0, "the engine did look at it"
+
+
 def test_the_exclusion_refuses_to_act_on_a_population_too_small_to_measure():
     """⛔ A SHARE IS NOT ESTIMABLE ON A HANDFUL OF SYMBOLS. With one covered
     ticker, 0.95 x 1 = 0.95 and EVERY detector clears the bar — which would

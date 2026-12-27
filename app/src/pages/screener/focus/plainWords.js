@@ -22,6 +22,7 @@ export const PLAIN_COLUMN_LABELS = {
   // The live overlay's columns (live_tier.LIVE_COLUMNS), named for the receipt's "Live: ..." line.
   chg_pct_ytd: 'Change YTD',
   chg_from_open_pct: 'Change from open',
+  ema20_rising: '20-day exp. avg rising',
   gap_pct: 'Gap',
   above_50sma: 'Above 50-day avg',
   ma_stack: 'MA stack',
@@ -43,6 +44,7 @@ export const PLAIN_COLUMN_LABELS = {
   pattern_entry_dist_pct: 'To pattern entry',
   pattern_stop_dist_pct: 'To pattern stop',
   pt_upside_pct: 'To price target',
+  base_pivot_dist_pct: 'From the buy point',
   body_pct: 'Candle body',
   upper_wick_pct: 'Upper wick',
   lower_wick_pct: 'Lower wick',
@@ -112,10 +114,10 @@ export const PLAIN_COLUMN_LABELS = {
   rs_leaders_days: 'Sessions on the UCT RS Leaders list',
   // Fundamental trends (2026-11-21): from SEC filings, quarter by quarter.
   rev_accel_q: 'Quarters of rising revenue growth',
-  eps_streak_25: 'Quarters of 25%+ EPS growth',
-  eps_growth_min_2q: 'Weakest EPS growth, last 2 quarters',
-  eps_growth_min_3q: 'Weakest EPS growth, last 3 quarters',
-  eps_growth_min_4q: 'Weakest EPS growth, last 4 quarters',
+  eps_streak_25: 'Quarters of 25%+ GAAP EPS growth',
+  eps_growth_min_2q: 'Weakest GAAP EPS growth, last 2 quarters',
+  eps_growth_min_3q: 'Weakest GAAP EPS growth, last 3 quarters',
+  eps_growth_min_4q: 'Weakest GAAP EPS growth, last 4 quarters',
   net_margin_chg_1y: 'Net margin change vs a year ago',
   gross_margin_chg_1y: 'Gross margin change vs a year ago',
   shares_chg_1y: 'Share count change vs a year ago',
@@ -134,6 +136,22 @@ export const PLAIN_COLUMN_LABELS = {
   eps_growth_next_q: 'EPS growth expected, next quarter',
   sales_growth_next_q: 'Sales growth expected, next quarter',
   guide_eps_vs_est: 'Company EPS guidance vs estimates',
+  eps_yoy_last: 'EPS growth, last report',
+  eps_yoy_prior: 'EPS growth, report before last',
+  eps_yoy_low_3: 'EPS growth, weakest of last 3 reports',
+  eps_accel_reports: 'Reports in a row with EPS growth rising',
+  sales_yoy_last: 'Sales growth, last report',
+  sales_yoy_low_3: 'Sales growth, weakest of last 3 reports',
+  sales_accel_reports: 'Reports in a row with sales growth rising',
+  turned_profit_last: 'Turned profitable, last report',
+  pct_vs_10wk: 'vs 10-week line',
+  pct_vs_30wk: 'vs 30-week line',
+  pct_vs_40wk: 'vs 40-week line',
+  rsi14_weekly: 'Weekly RSI',
+  weeks_up: 'Up weeks in a row',
+  weekly_tight_pct: 'Last 3 weekly closes, spread',
+  weekly_vol_ratio: 'Weekly volume vs the 10 weeks before',
+  weekly_close_pos: 'Weekly close in its range',
   insider_buys_30d: 'Insider buy filings, last 30 days',
   insider_buy_value_30d: 'Insider buying in dollars, last 30 days',
   fund_net_adds: 'Funds adding minus funds cutting',
@@ -172,11 +190,108 @@ export const plainColumnLabel = key => PLAIN_COLUMN_LABELS[key] || null
 const OPERATOR_WORDS = /^(Over|Under|Above|Below|At least|At most|More than|Less than|Between|Within|Up|Down|Near|Rising|Falling|Positive|Negative)\b/
 export const lowerOperator = s => String(s ?? '').replace(/^(.*?:\s*)(.*)$/, (m, head, rest) => head + rest.replace(OPERATOR_WORDS, w => w.toLowerCase()))
 
+// A rule that compares two columns ("this week's range below the 30-day one"), said whole. The shared chip has only the
+// first column's name for it, so it read "Matches Change today".
+const SIDE = { gt_col: 'above', gte_col: 'at or above', lt_col: 'below', lte_col: 'at or below' }
+// A yes/no rule is its name; wanted the other way it is "Not …". Mid-sentence a word drops its capital ("Not above 50-day
+// avg"); an acronym keeps it ("Not HVC").
+export const requiresFalse = v => v === 0 || v === false || v === '0'
+export const yesNoWords = (label, spec) => (requiresFalse(spec.value) ? `Not ${/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label}` : label)
+
+// A comparison that means something a trader has a sentence for: today's change is at least the distance past the buy
+// point exactly when the close before today was at or under it.
+const SAID = { 'chg_pct_1d gte_col base_pivot_dist_pct': 'Closed at or under the buy point the day before' }
+const midSentence = s => String(s).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
+/** The sentence for a column-against-column rule, or null for any other. `labelOf`: a column's name when it has no plain one. */
+export function relationWords(key, label, spec, labelOf = k => k) {
+  const side = SIDE[spec?.op]
+  if (!side || !spec.other) return null
+  return SAID[`${key} ${spec.op} ${spec.other}`] || `${label} ${side} ${midSentence(plainColumnLabel(spec.other) || labelOf(spec.other))}`
+}
+
+// Compact only at |v| >= 10000. The unit is chosen AFTER rounding to one
+// decimal, so 999999 steps up to 1M instead of reading 1000K.
+export function compact(n) {
+  if (Math.abs(n) < 10000) return null
+  for (const [d, s] of [[1e3, 'K'], [1e6, 'M'], [1e9, 'B']]) {
+    const x = Number((n / d).toFixed(1))
+    if (Math.abs(x) < 1000 || d === 1e9) return `${x}${s}`
+  }
+  return null
+}
+
+// Labels from the shared chipLabel carry raw numbers; any run of 5+ digits reads compactly.
+export const compactDigits = s => String(s).replace(/\d{5,}(?:\.\d+)?/g, m => compact(Number(m)) ?? m)
+
+// A rule said the way a trader says it: "Above the 40-week line", "Within 10% of the 52-week high", "EPS up 25%+ in the last
+// report", never "vs 40-week line > 0%". null for a rule these sentences do not fit (the chip label says it).
+const LINES = {
+  pct_vs_sma20: '20-day avg', pct_vs_sma50: '50-day avg', pct_vs_sma200: '200-day avg', pct_vs_ema20: '20-day exp. avg',
+  pct_vs_10wk: '10-week line', pct_vs_30wk: '30-week line', pct_vs_40wk: '40-week line', base_pivot_dist_pct: 'buy point',
+}
+const HIGHS = { dist_20d_high_pct: '20-day high', dist_52w_high_pct: '52-week high' }
+const GROWTH = {
+  eps_yoy_last: ['EPS', 'in the last report'], eps_yoy_prior: ['EPS', 'in the report before last'], eps_yoy_low_3: ['EPS', 'in each of the last 3 reports'],
+  sales_yoy_last: ['Sales', 'in the last report'], sales_yoy_low_3: ['Sales', 'in each of the last 3 reports'],
+}
+const RISING = { eps_accel_reports: 'EPS', sales_accel_reports: 'Sales' }
+const THREE_DAYS = { min_volume_3d_prior: 'shares on each of the 3 days before' }
+export function wholeWords(key, spec) {
+  const { op, min, max, values } = spec || {}
+  const least = op === 'gt' || op === 'gte'
+  const line = LINES[key]
+  if (line) {
+    if (least && min === 0) return `Above the ${line}`
+    if ((op === 'lt' || op === 'lte') && max === 0) return `Below the ${line}`
+    if (op === 'between' && min === 0 && max > 0) return `Up to ${max}% above the ${line}`
+    if (op === 'between' && max === 0 && min < 0) return `Up to ${-min}% below the ${line}`
+    if (op === 'between' && min < 0 && max > 0) return `${-min}% below to ${max}% above the ${line}`
+    return null
+  }
+  if (key === 'security_type') return op === 'not_in' && values?.length === 1 && values[0] === 'ETF' ? 'Not an ETF' : null
+  if (key === 'chg_from_open_pct') return op === 'gt' && min === 0 ? 'Up from the open' : op === 'lt' && max === 0 ? 'Down from the open' : null
+  if (key === 'days_to_earnings') return op === 'between' && min === 0 && max > 0 ? `Earnings within ${max} day${max === 1 ? '' : 's'}` : null
+  if (key === 'close_cv_pct') return op === 'lte' && max > 0 ? `Closes vary ${max}% or less over 10 days` : null
+  if (key === 'market_cap' && least && min > 0) return `Market cap ${op === 'gt' ? 'over ' : ''}$${compact(min) ?? min}${op === 'gt' ? '' : '+'}`
+  if (THREE_DAYS[key] && least && min > 0) return `${op === 'gt' ? 'Over ' : ''}${compact(min) ?? min}${op === 'gt' ? '' : '+'} ${THREE_DAYS[key]}`
+  if (op !== 'gte' || !Number.isFinite(min)) return null
+  if (HIGHS[key]) return min < 0 ? `Within ${-min}% of the ${HIGHS[key]}` : null
+  if (key === 'dist_52w_low_pct') return min > 0 ? `${min}%+ above the 52-week low` : null
+  if (key === 'dollar_vol_30d') return min > 0 ? `Trades $${compact(min) ?? min}+ a day` : null
+  if (key === 'gap_pct') return min > 0 ? `Gapped up ${min}%+` : null
+  if (GROWTH[key]) return min > 0 ? `${GROWTH[key][0]} up ${min}%+ ${GROWTH[key][1]}` : null
+  if (RISING[key]) return min > 1 ? `${RISING[key]} growth rising ${min}+ reports in a row` : null
+  if (key === 'weeks_up') return min === 1 ? 'Closed up last week' : min > 1 ? `Closed up ${min}+ weeks in a row` : null
+  if (key === 'weekly_vol_ratio') return `Weekly volume ${min}×+ its 10-week average`
+  if (key === 'weekly_close_pos' && min > 0 && min < 100) return `Closed in the top ${100 - min}% of the week's range`
+  return null
+}
+
+// The volume rule the ready-made screens share: the live pace while the session has one, else the finished day's volume
+// against its average, both at the same multiple. { min }, or null for any other set of criteria.
+export function volumeRule(logic) {
+  const [live, day, ...more] = logic?.any || []
+  const [none, avg, ...rest] = day?.all || []
+  const same = !more.length && !rest.length && live?.key === 'rvol_live' && live.op === 'gte' && none?.none?.length === 1 && none.none[0].key === 'rvol_live'
+    && avg?.key === 'vol_ratio' && avg.op === 'gte' && avg.min === live.min
+  return same && Number.isFinite(live.min) ? { min: live.min } : null
+}
+/** What a screen's own criteria ask for, in a few words. */
+export const logicWords = logic => {
+  const volume = volumeRule(logic)
+  return volume ? `Volume ${volume.min}×+ its usual` : 'Custom criteria'
+}
+
 // The Focus layout's label for an active filter: the shared chip label (the old page's, unchanged)
 // with the plain column name and the operator word lowercased. "Avg daily range: over 4%".
 export function focusChipLabel(def, spec) {
   if (!def) return ''
   const plain = plainColumnLabel(def.key) || plainColumnLabel(def.column) || def.label
+  const relation = relationWords(def.key, plain, spec)
+  if (relation) return relation
+  const whole = wholeWords(def.key, spec)
+  if (whole) return whole
+  if (def.type === 'bool' && spec?.op === 'eq') return yesNoWords(plain, spec)
   return lowerOperator(chipLabel({ ...def, label: plain }, spec))
 }
 

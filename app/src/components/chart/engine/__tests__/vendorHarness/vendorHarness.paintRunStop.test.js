@@ -51,6 +51,17 @@ describe('e98 — a paint our run did not draw because it stopped', () => {
     expect(v.reason).toContain('our run was withheld by name (runtime:history-start)')
   })
 
+  // (2026-12-27) the capture holds no bars of another symbol the script reads, so the run never started
+  it('a run waiting on another symbol\'s bars the capture does not hold is INCONCLUSIVE; any other refused request is not read so', () => {
+    const none = { a: { guard: 'runtime:request', message: 'This indicator reads `ETHUSD`: other-symbol:no-bars — not in hand (no_data)' } }
+    expect(runStopOf(none)).toMatchObject({ code: 'runtime:request' })
+    expect(runStopOf({ a: { guard: 'runtime:request', message: 'other-symbol:class-share' } })).toBe(null)
+    expect(runStopOf({ a: { guard: 'runtime:request', message: '' } })).toBe(null)
+    const v = comparePaints(gradePaints(capture(), ours({ paintRunStop: runStopOf(none) })))
+    expect(v.verdict).toBe('INCONCLUSIVE')
+    expect(v.reason).toContain('withheld by name (runtime:request)')
+  })
+
   it('CONTROL: a paint missing with NO run stop is still DIVERGE', () => {
     const v = comparePaints(gradePaints(capture(), ours()))
     expect(v.verdict).toBe('DIVERGE')

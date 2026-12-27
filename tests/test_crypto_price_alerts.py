@@ -93,16 +93,27 @@ def test_a_coin_that_stopped_trading_is_refused(client):
     assert r.status_code == 400 and "has not traded" in r.json()["detail"]
 
 
+def test_a_coin_quiet_for_some_hours_is_accepted_and_only_a_new_trade_fires_it(client, told):
+    """(2026-12-27) An old price never fires; the coin's next trade does."""
+    price("BTCUSD", 51000.0, traded_ago=5 * 3600)
+    assert _set(client).status_code == 200
+    assert look()["fetched"] == 0 and told == []
+    price("BTCUSD", 51000.0, traded_ago=2.0)
+    assert look()["triggered"] == 1
+
+
 def test_with_the_check_switched_off_it_is_not_saved(client, monkeypatch):
     monkeypatch.setenv(ev.FLAG, "0")
     price("BTCUSD", 49000.0)
     assert _set(client).status_code == 503
 
 
-def test_an_indicator_alert_on_a_coin_points_to_the_price_alert(client):
+def test_an_indicator_alert_on_a_coin_waits_for_its_candles(client, monkeypatch):
+    """(`test_crypto_indicator_alerts`: with candles held it is accepted)"""
+    monkeypatch.setattr(cb, "held_candles", lambda *a: [])
     r = client.post("/api/indicator-alerts", json={"sym": "BTCUSD", "indicator": "close", "condition": "above", "threshold": 1.0,
                                                    "tf": "D"})
-    assert r.status_code == 400 and "You can set a price alert on it" in r.json()["detail"]
+    assert r.status_code == 503 and "still loading BTCUSD's candles" in r.json()["detail"]
 
 
 # ── the check ───────────────────────────────────────────────────────────────

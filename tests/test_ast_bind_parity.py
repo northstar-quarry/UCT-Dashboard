@@ -98,6 +98,11 @@ def test_the_python_lane_folds_to_the_PINNED_literal(case):
         assert ai.max_lookback(out) == case["maxLookback"]
 
 
+@pytest.mark.parametrize("case", [c for c in CASES if "foldsTree" in c], ids=lambda c: c["id"])
+def test_the_python_lane_folds_the_whole_PINNED_tree(case):
+    assert B.fold_bound(case["tree"], _consts(case)) == case["foldsTree"]
+
+
 @pytest.mark.parametrize("case", [c for c in CASES if "refusalContains" in c],
                          ids=lambda c: c["id"])
 def test_the_python_lane_refuses_with_the_PINNED_sentence(case):

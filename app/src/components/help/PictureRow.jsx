@@ -26,6 +26,10 @@
 // every state after it. On the button path it is 44 px and grows to 64 px once, on the member's own press.
 // ⛔ FOCUS. The automatic picture never moves focus (the member is typing). When the member's own press removes the
 // control they were on, focus goes to the row's control for the new state, never to the page's body.
+// ⛔ A PICTURE PASTED INTO THE PANEL OR DROPPED ON IT IS A CHOSEN PICTURE (2026-12-26). The panel hands the file to
+// `addFile` on the row's handle, which is the road "Choose a picture" takes (takeFile): the same checks, the same
+// words when it is not a picture, the same keeper, and no picture is ever taken by itself afterwards. Focus stays
+// where the member was (the text box), so the row says the picture is there to a screen reader.
 import { Suspense, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { DoorBody, DoorBoundary, lazyDoor } from '../lazyDoor'
 import Switch from '../ui/Switch'
@@ -33,10 +37,10 @@ import UIcon from '../ui/UIcon'
 import { emptyBoxes } from './pictureBoxes'
 import { createPictureKeeper } from './pictureKeeper'
 import {
-  ADD_CHOOSE, ADD_HINT, ADD_PICTURE, ADD_THIS_PAGE, CHOSEN_BAD, CHOSEN_UNOPENED, HIDE_AMOUNTS, HIDE_AMOUNTS_LOCKED,
-  PICTURE_ADDED, PICTURE_CANCEL, PICTURE_CHOSEN_LABEL, PICTURE_LABEL, PICTURE_NOT_TAKEN, PICTURE_REMOVE,
-  PICTURE_REMOVE_NAME, PICTURE_RETAKEN, PICTURE_SLOW, PICTURE_TAKING, PICTURE_UNAVAILABLE, PICTURE_VIEW,
-  PICTURE_VIEW_NAME,
+  ADD_CHOOSE, ADD_HINT, ADD_PICTURE, ADD_PICTURE_TITLE, ADD_THIS_PAGE, CHOSEN_BAD, CHOSEN_UNOPENED, HIDE_AMOUNTS,
+  HIDE_AMOUNTS_LOCKED, PICTURE_ADDED, PICTURE_CANCEL, PICTURE_CHOSEN_LABEL, PICTURE_LABEL, PICTURE_NOT_TAKEN,
+  PICTURE_REMOVE, PICTURE_REMOVE_NAME, PICTURE_RETAKEN, PICTURE_SLOW, PICTURE_TAKING, PICTURE_UNAVAILABLE,
+  PICTURE_VIEW, PICTURE_VIEW_NAME, PICTURE_YOURS_ADDED,
 } from './reportCopy'
 import { noteShot } from './shot/shotPolicy'
 import useHeldPlace from './useHeldPlace'
@@ -121,6 +125,8 @@ const usePrivacyOn = () => useSyncExternalStore(watchPrivacy, privacyIsOn, () =>
  *   onRemoved the member removed a picture: remembered with the draft (reportDraft.js setPictureRemoved)
  * The handle: forSend() stops a capture that is not done and answers { shot, picture } for the report that is
  * going: `shot` is the one word the report carries, `picture` is null or { flat, hidden, source, width, height }.
+ * canAdd() says whether a picture may be handed over right now, and addFile(file, keep) takes one that was pasted
+ * or dropped (`keep`: the element under the member's hands, whose place is held as the row grows).
  */
 const PictureRow = forwardRef(function PictureRow(
   { mode = 'button', pending = false, tall = false, removed = false, locked = false, seed = null, keeper: given = null, className, typedAt, onChange, onRemoved }, ref,
@@ -158,6 +164,8 @@ const PictureRow = forwardRef(function PictureRow(
   const alive = useRef(true)
   const typedRef = useRef(typedAt)
   useLayoutEffect(() => { typedRef.current = typedAt }, [typedAt])
+  // what the handle reaches for a pasted or dropped file: this render's own takeFile, and whether the row is taking
+  const hand = useRef({ take: null, open: false })
 
   useEffect(() => {
     alive.current = true
@@ -354,6 +362,9 @@ const PictureRow = forwardRef(function PictureRow(
         picture: { flat: flatten(pic, boxes.boxes), hidden: hiddenNow, source: pic.source, width: pic.width, height: pic.height },
       }
     },
+    // Not while the report is going or waits, and not before the server has said pictures are on (ruling R3-3).
+    canAdd: () => hand.current.open === true,
+    addFile: (file, keep = null) => (hand.current.take ? hand.current.take(file, keep) : Promise.resolve(false)),
   }), [pic, boxes, why, shot, hiddenNow, off, flatten, keeper])
 
   // ── the member's presses ──────────────────────────────────────────────────────────────────────────────────────
@@ -429,10 +440,15 @@ const PictureRow = forwardRef(function PictureRow(
     setByButton(false)
   }
 
-  const onFile = async (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file || locked) return
+  /**
+   * A file the member handed over, by any road: "Choose a picture", a paste into the panel, a drop on it. One road
+   * for all three, so the checks, the words and the keeper are the same, and no picture is taken by itself after it.
+   * `keep`: set for a paste or a drop. No control of the row was pressed and focus is still in the text box, so the
+   * box's place is held as the row grows, and a screen reader is told the picture is there. Resolves true when the
+   * row now shows the picture.
+   */
+  const takeFile = async (file, keep = null) => {
+    if (!file || locked || state === 'waiting' || state === 'off') return false
     keeper.touched = true
     keeper.stop()
     const ctrl = new AbortController()
@@ -447,18 +463,30 @@ const PictureRow = forwardRef(function PictureRow(
       out = await mod.normalizeChosen(file)       // redrawn through a canvas: the file is never sent as it came
     } catch { opened = false }
     // (the row may have been mounted again meanwhile: the file belongs to the panel, and lands in its keeper)
-    if (keeper.run !== flight || ctrl.signal.aborted) return
+    if (keeper.run !== flight || ctrl.signal.aborted) return false
     keeper.run = null
+    if (keep) hold(keep)
     setPhase('idle')
     setByButton(false)
     setAdded('')
     // not a picture this build can use, or one that could not be read: each says so in its own words
-    if (!out) { keeper.set({ line: opened && !rightKind ? CHOSEN_BAD : CHOSEN_UNOPENED }); return }
+    if (!out) { keeper.set({ line: opened && !rightKind ? CHOSEN_BAD : CHOSEN_UNOPENED }); return false }
     keeper.flat = null
     keeper.set({
       pic: { blob: out.blob, width: out.width, height: out.height, source: 'chosen', hidden: false, auto: false },
       boxes: emptyBoxes(), grown: true, line: '',
     })
+    if (keep) setAdded(PICTURE_YOURS_ADDED)
+    return true
+  }
+  useLayoutEffect(() => {
+    hand.current = { take: takeFile, open: !locked && state !== 'waiting' && state !== 'off' }
+  })
+
+  const onFile = (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    takeFile(file)
   }
 
   const remove = () => {
@@ -575,7 +603,7 @@ const PictureRow = forwardRef(function PictureRow(
   } else if (state === 'button') {
     content = (
       <button ref={addRef} type="button" className={css.add} aria-disabled={locked ? 'true' : undefined}
-        onClick={openAdd} onPointerEnter={warm} onFocus={warm}>
+        title={ADD_PICTURE_TITLE} onClick={openAdd} onPointerEnter={warm} onFocus={warm}>
         <UIcon name="camera" size={16} gold={false} />
         <span>{ADD_PICTURE}</span>
       </button>

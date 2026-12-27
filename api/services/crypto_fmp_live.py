@@ -45,12 +45,15 @@ logger = logging.getLogger(__name__)
 SOURCE = "FMP"
 #: Seconds between two reads of the chart pairs. (2026-12-23) 1 s, from 2: FMP's price moved on 8-14 of 16 coins between
 #: two reads a second apart, so the two seconds were ours and not FMP's.
-TICK_S = 1.0
+#: (2026-12-26) 0.5 s: FMP writes a new price about once a second, and reading it once a second missed nearly every third
+#: one (46 different prices in 80 s on the page, 65 at FMP). The day's bytes hold about 25 viewed pairs at this pace around
+#: the clock; with more, `interval_s` stretches it.
+TICK_S = 0.5
 #: The list pairs (watchlist and board rows) ride every this-many-th tick.
-LIST_EVERY = 6
+LIST_EVERY = 10
 #: Every this-many-th tick reads the full rows (the day's open, high and low); the ticks between read the short ones
 #: (price and volume, a fifth of the bytes), which is what a second a tick is paid with.
-FULL_EVERY = 6
+FULL_EVERY = 10
 #: A short row carries no time: a price that moved is about this old when it lands (measured on full rows: 1-3 s).
 SHORT_LAG_S = 2.0
 #: The slowest the tick ever gets (back-off after failures, or the day's bytes nearly spent).
@@ -326,6 +329,8 @@ def record(pair: str, price, ts=None, change_pct=None, received: Optional[float]
     p = _num(price)
     if not pair or p is None or p <= 0:
         return False
+    from api import crypto_bars
+    source = crypto_bars.source_of(pair)
     rcv = _now() if received is None else received
     t = _num(ts)
     if t is None or t <= 0 or t > rcv + 5:
@@ -347,7 +352,7 @@ def record(pair: str, price, ts=None, change_pct=None, received: Optional[float]
                 del times[:drop]
                 del prices[:drop]
         _latest[pair] = {"price": p, "as_of": t, "received_at": rcv, "change_pct": _num(change_pct),
-                         "source": SOURCE}
+                         "source": source}
     return True
 
 
@@ -362,14 +367,38 @@ def _change_pct(row: dict) -> Optional[float]:
     return 100.0 * change / (price - change)
 
 
+def settle_row(pair: str, row: dict, received: float) -> None:
+    """Put the price to take in `row` (`crypto_prints.settle`), its day's move with it."""
+    from api.services import crypto_prints
+    said = _num(row.get("price"))
+    if not pair or said is None or said <= 0:
+        return
+    price = crypto_prints.settle(pair, said, _num(row.get("volume")), received)
+    if price == said:
+        return
+    row["price"] = price
+    change = _num(row.get("change"))
+    if change is None:
+        return
+    row["change"] = change = change + price - said
+    if row.get("changePercentage") is not None and price > change:
+        row["changePercentage"] = 100.0 * change / (price - change)
+
+
 def accept_row(row, received: float, full: bool = True) -> Optional[tuple]:
     """One quote row -> its tick and its volume sample. (pair, time, price, volume) when it carried a usable price,
     else None. A SHORT row has no time of its own: when its price or volume moved since the last row it is `SHORT_LAG_S`
     old (FMP's own times say 1-3 s), and when neither moved the pair did not trade and keeps its last time, so
-    `STALE_TRADE_S` still finds a pair that stopped trading."""
+    `STALE_TRADE_S` still finds a pair that stopped trading.
+    ⭐ (2026-12-26) A price that is no trade of the coin (`crypto_prints`: FMP answers one every half minute) is replaced in
+    `row` itself by the last one taken, so whoever reads the row next (the held quote) reads the same price."""
     if not isinstance(row, dict) or not isinstance(row.get("symbol"), str):
         return None
     pair = row["symbol"].strip().upper()
+    from api import crypto_bars
+    if crypto_bars.gecko_id(pair):                # FMP's coin of that ticker is another one (an answer under way as it was taken)
+        return None
+    settle_row(pair, row, received)
     price, vol = row.get("price"), row.get("volume")
     ts = row.get("timestamp")
     if not full:
@@ -483,11 +512,28 @@ def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
     `STALE_TRADE_S` of that, else None. Never starts anything."""
     with _lock:
         row = _latest.get(pair)
+    if row and row["source"] != SOURCE:           # a coin of CoinGecko's (`crypto_gecko`) is read at its own, slower pace
+        from api.services import crypto_gecko
+        max_age_s = max(max_age_s, crypto_gecko.FRESH_S)
     if not row or _now() - row["received_at"] > max_age_s:
         return None
     if row["received_at"] - row["as_of"] > STALE_TRADE_S:
         return None
     return dict(row)
+
+
+def last_read(pair: str) -> Optional[dict]:
+    """The newest price read of `pair` whatever its age (`latest` answers only a price that is current), or None."""
+    with _lock:
+        row = _latest.get(pair)
+    return dict(row) if row else None
+
+
+def forget(pair: str) -> None:
+    """Drop every price held of `pair`: the ticker is another coin's from now on (`crypto_gecko`)."""
+    with _lock:
+        for held in (_t, _p, _latest, _vt, _vv, _vraw, _vrun):
+            held.pop(pair, None)
 
 
 def ticks(pair: str, since: float) -> List[Tuple[float, float]]:
@@ -575,6 +621,9 @@ def _poll(pairs: List[str], now: float, short: bool = False) -> bool:
     got nothing."""
     from api import crypto_bars
     from api.services import fmp_client
+    pairs = [p for p in pairs if not crypto_bars.gecko_id(p)]       # FMP's coin of that ticker is another one
+    if not pairs:
+        return True
     try:
         rows = fmp_client.get_crypto_quotes(pairs, short=short, timeout=FMP_TIMEOUT_S).value
     except Exception as e:                        # noqa: BLE001 - type only, never the text

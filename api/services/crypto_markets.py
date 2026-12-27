@@ -75,7 +75,11 @@ TRADED_USD = 10_000.0
 #: "USDC", FMP "UNUS SED LEO" / CoinGecko "LEO Token"), checked against both vendors' lists. Kept equal
 #: to the other module's table (test_crypto_matching).
 _FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana",
-          "USDCUSD": "usd-coin", "LEOUSD": "leo-token"}
+          "USDCUSD": "usd-coin", "LEOUSD": "leo-token",
+          # (2026-12-27) coins that changed their name or their ticker: each checked by coin id and by price that day
+          "POLUSD": "polygon-ecosystem-token", "FETUSD": "fetch-ai", "SUNUSD": "sun-token", "GTUSD": "gatechain-token",
+          "RNDRUSD": "render-token", "TONUSD": "the-open-network", "FTMUSD": "sonic-3"}
+_PAIR_OF = {cid: pair for pair, cid in _FIXED.items()}
 
 _now = time.time
 _lock = threading.Lock()
@@ -289,7 +293,7 @@ def ensure() -> None:
 
 def _list_key():
     from api import crypto_bars
-    return crypto_bars._list_state.get("saved_at"), len(crypto_bars._listed)
+    return crypto_bars._list_state.get("saved_at"), len(crypto_bars._listed), crypto_bars._list_state.get("version")
 
 
 def _another_coin(r: dict, act_row: Optional[dict]) -> bool:
@@ -315,19 +319,18 @@ def mapping() -> dict:
     by_pair: Dict[str, dict] = {}
     unmatched: List[dict] = []
     for r in rows or []:
-        pair = r["symbol"] + "USD"
+        pair = _PAIR_OF.get(r["id"]) or r["symbol"] + "USD"       # a renamed coin keeps the pair FMP lists it under
         info = crypto_bars.pair_info(pair)       # None: not listed, or a site ticker (the stock wins)
         why = None
         if info is None:
             why = "no_fmp_pair"
         elif pair in by_pair:
             why = "pair_taken"                     # a bigger coin with the same symbol has it
-        elif _FIXED.get(pair) is not None:
-            if _FIXED[pair] != r["id"]:
-                why = "name_differs"
         else:
             from api.services import crypto_live
-            if not crypto_live.names_agree(info.get("name"), r["name"]):
+            if info.get("gecko"):                  # a coin FMP does not carry (`crypto_gecko`): by its id
+                why = None if info["gecko"] == r["id"] else "pair_taken"
+            elif not (_FIXED[pair] == r["id"] if pair in _FIXED else crypto_live.names_agree(info.get("name"), r["name"])):
                 why = "name_differs"
             elif together and _another_coin(r, act.get(pair)):
                 why = "price_differs"
@@ -335,7 +338,7 @@ def mapping() -> dict:
             unmatched.append({"rank": r["rank"], "id": r["id"], "symbol": r["symbol"],
                               "name": r["name"], "why": why})
             continue
-        by_pair[pair] = {**r, "pair": pair}
+        by_pair[pair] = {**r, "pair": pair, **({"gecko": True} if info.get("gecko") else {})}
     out = {"by_pair": by_pair, "unmatched": unmatched}
     with _lock:
         _cache["map_key"], _cache["map"] = key, out
@@ -355,10 +358,20 @@ def ranks() -> Dict[str, int]:
 
 def info(pair: str) -> Optional[dict]:
     """rank, market cap, 24h volume, 24h change, image URL and CoinGecko id of a matched pair."""
-    r = mapping()["by_pair"].get(pair)
+    from api import crypto_bars
+    r = mapping()["by_pair"].get(crypto_bars.normalize(pair))
     if r is None:
         return None
     return {k: r[k] for k in ("rank", "id", "market_cap", "volume_24h", "change_24h_pct", "image")}
+
+
+def held_row(pair: str) -> Optional[dict]:
+    """`info` with the price its market cap was read at, for a reader on ANY web process: the list from memory or this disk,
+    never a vendor read (`ensure` is the leader's)."""
+    _load_once(_top, _top_path(), "rows")
+    _load_once(_act, _act_path(), "rows")
+    from api import crypto_bars
+    return mapping()["by_pair"].get(crypto_bars.normalize(pair))
 
 
 def images() -> Dict[str, str]:
@@ -367,8 +380,9 @@ def images() -> Dict[str, str]:
 
 def top_pairs(n: int = TOP_N) -> List[str]:
     """The `n` biggest MATCHED coins' pairs, biggest first: an unmatched coin's place is filled
-    from below (2026-12-05: before this, 150 meant "ranked inside 150", which preloaded 91)."""
-    rows = sorted(mapping()["by_pair"].values(), key=lambda r: r["rank"])
+    from below (2026-12-05: before this, 150 meant "ranked inside 150", which preloaded 91). FMP's pairs only: the coins it does
+    not carry are read and kept by `crypto_gecko`."""
+    rows = sorted((r for r in mapping()["by_pair"].values() if not r.get("gecko")), key=lambda r: r["rank"])
     return [r["pair"] for r in rows[:max(0, int(n))]]
 
 

@@ -62,8 +62,8 @@ function renderAt(entries, { isPaid = true, index } = {}) {
   )
 }
 const where = () => screen.getByTestId('where').textContent
-/** The page is the list, as on a plain /support (its "Write to support" is there: in the header and on the contact card). */
-const listShown = async () => { expect((await screen.findAllByRole('button', { name: 'Write to support' })).length).toBeGreaterThan(0) }
+/** The page is the list, as on a plain /support (its "Write to us" is there: in the header and on the contact card). */
+const listShown = async () => { expect((await screen.findAllByRole('button', { name: 'Write to us' })).length).toBeGreaterThan(0) }
 /** The door fires on the next frame: give it that frame, and one more for anything that would fire twice. */
 const frames = async (n = 3) => {
   for (let i = 0; i < n; i += 1) await act(async () => { await new Promise((r) => requestAnimationFrame(() => r())) })

@@ -296,7 +296,7 @@ _ACQUIRER_SIDE = re.compile(
     r"agreement\s+to|enters?\s+into\s+(?:a\s+)?definitive\s+(?:merger\s+)?agreement\s+to)\s+"
     r"(?:acquire|buy|purchase|take\s+private)\b"
     r"|\b(?:commences?|launch(?:es|ed)?|extends?|completes?|successfully\s+completes?)\s+(?:a\s+|its\s+|the\s+)?"
-    r"(?:cash\s+)?tender\s+offer\s+(?:for|to\s+acquire)\b",
+    r"(?:(?:all[\s-])?cash\s+)?tender\s+offer\s+(?:for|to\s+acquire)\b",
     re.I)
 # Words that make an acquirer-side headline definitive (a bare "to buy" is not enough).
 _DEFINITIVE = re.compile(
@@ -328,8 +328,12 @@ _END = re.compile(
 _END_VETO = re.compile(r"\bexpect|\banticipat|\bpending\b|\bon\s+track\b|\bsubject\s+to\b", re.I)
 _DEAL_WORD = re.compile(r"acqui|merger|\bdeal\b|tender\s+offer|takeover|buyout|transaction|take[\s-]private|"
                         r"taken\s+private|\bsale\b", re.I)
+# A partnership is bought by the unit and a foreign company by the ADS: "$11/UNIT", "$11.00 per common unit",
+# "US$16.25 Per ADS", "$74-a-share".
 _PRICE = re.compile(
-    r"\$\s?(\d{1,5}(?:,\d{3})*(?:\.\d{1,4})?)\s*(?:per\s+share|a\s+share|/\s?sh(?:are)?\b|each)", re.I)
+    r"\$\s?(\d{1,5}(?:,\d{3})*(?:\.\d{1,4})?)(?:[\s-]*(?:per|a)[\s-]+(?:(?:common|ordinary)\s+)?"
+    r"(?:shares?|units?|ads|adr)\b|\s*/\s?(?:sh(?:are)?|unit|ads|adr)\b|\s*each)", re.I)
+_IN_CASH = re.compile(r"\bin\s+cash\b|\ball[\s-]cash\b", re.I)
 
 
 def parse_price(text: str):
@@ -557,12 +561,15 @@ def parse_headline(title: str, tickers) -> list:
     A headline it cannot attribute to a target yields no 'definitive' event."""
     t = (title or "").strip()
     syms = [str(s).upper() for s in (tickers or []) if s]
-    if not t or not syms or not _DEAL_WORD.search(t):
+    if not t or not syms:
         return []
     price = parse_price(t)
-
     tm = _TARGET_SIDE.search(t)
     am = _ACQUIRER_SIDE.search(t)
+    # "ARES TO BUY $XIFR FOR $11/UNIT IN CASH" (2026-12-24) has no deal word. A price for each share AND cash make it one;
+    # either alone does not: "3 reasons to buy NVDA at $120 a share" is an opinion.
+    if not _DEAL_WORD.search(t) and not (am and price is not None and _IN_CASH.search(t)):
+        return []
     if _END.search(t) and not _END_VETO.search(t):
         if am:
             hits = [s for s in syms if _named_in(s, t[am.end():])]
@@ -580,7 +587,7 @@ def parse_headline(title: str, tickers) -> list:
         return []
     if tm and (am is None or tm.start() <= am.start()):
         return [(s, "definitive", price) for s in _subject_of(syms, t[:tm.start()])]
-    if am and _DEFINITIVE.search(t):
+    if am and (_DEFINITIVE.search(t) or price is not None):
         acquirer = t[:am.start()]
         obj = t[am.end():]
         stop = _OBJECT_END.search(obj)
@@ -611,7 +618,9 @@ def _company_db() -> str:
 
 
 _LIKE_TERMS = ("%acqui%", "%merger%", "%tender offer%", "%take private%", "%taken private%",
-               "%buyout%", "%to buy %", "%delist%", "%terminat%", "%per share%")
+               "%buyout%", "%to buy %", "%delist%", "%terminat%", "%per share%",
+               # "Ashland agrees to sale to Clariant in all-cash transaction" (2026-11-30) was stored and never read
+               "%sale to %", "%all-cash%")
 
 
 def _parse_day(s) -> date | None:

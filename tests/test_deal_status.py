@@ -419,7 +419,8 @@ def _sha(path):
 def test_both_stores_are_read_and_neither_is_written(monkeypatch, tmp_path):
     cat, comp = tmp_path / "catalyst_news.db", tmp_path / "company_news.db"
     _catalyst_db(cat, [(DEF, "2026-10-20T12:00:00+00:00", ["AAA"]),
-                       ("Fed holds rates steady", "2026-10-20T12:00:00+00:00", [])])
+                       ("Fed holds rates steady", "2026-10-20T12:00:00+00:00", []),
+                       ("Ashland agrees to sale to Clariant in all-cash transaction", "2026-10-20T12:00:00+00:00", ["ASH"])])
     _company_db(comp, [("Echo Corp (ECHO) to be acquired by Foxtrot for $12.00 per share",
                         "2026-08-01T13:00:00+00:00", ["ECHO", "FOXT"], ""),
                        ("Golf Inc (GOLF) to be acquired for $9 per share", "2026-08-01T13:00:00+00:00",
@@ -431,6 +432,7 @@ def test_both_stores_are_read_and_neither_is_written(monkeypatch, tmp_path):
     titles = [t for _, t, _ in got]
     assert DEF in titles and any("Echo Corp" in t for t in titles)
     assert not any("Fed holds" in t for t in titles)          # not deal-worded
+    assert any("Ashland" in t for t in titles)                # "sale to", with no other deal word
     assert not any("Golf Inc" in t for t in titles)           # a rejected row stays out
     assert (_sha(cat), _sha(comp)) == before
     ds.reset_cache()

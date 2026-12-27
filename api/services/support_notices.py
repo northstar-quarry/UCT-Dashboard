@@ -7,8 +7,12 @@ Release 5 adds a fifth, sent when a fix is marked live (`fix_live_embed`, api/ro
 
 ⛔ NEVER THE MEMBER'S EMAIL. The channel is somebody else's service. A notice names the member by
 first name, says what it is about and links to the conversation in the admin console, where the
-member is one click away behind the admin sign-in. Text a member typed (a subject, a rating
-comment) has any address in it masked too, so nothing built here carries an "@".
+member is one click away behind the admin sign-in. Text a member typed (a subject) has any address
+in it masked too, so nothing built here carries an "@".
+
+⛔ A RATING'S COMMENT IS NEVER POSTED. The Privacy page promises this channel a first name and the
+first line of a message. A "not good" notice carries the conversation's number, the rating and the
+link (`bad_rating_embed`); the comment is read in the inbox.
 
 ⛔ MEMBER TEXT IS NEVER A LINK. Every notice carries a real link into the admin console, so a name
 or subject typed as `[Open](https://elsewhere)` must not draw a second one beside it: what a
@@ -194,14 +198,29 @@ def reply_embed(display_name, subject, category, ticket_id, base_url: str, *, re
     }
 
 
-def bad_rating_embed(display_name, subject, comment, ticket_id, base_url: str) -> dict:
-    said = md(plain(comment, 300))
+def bad_rating_embed(public_no, ticket_id, base_url: str) -> dict:
+    """A member rated how we handled a conversation "not good": its number, the rating and the link, and
+    nothing a member typed (the header says why). The comment, if there is one, is in the inbox."""
     return {
         "title": "Support rated: not good",
-        "description": f"{_who(display_name)} on: {md(plain(subject))}" + (f"\n> {said}" if said else ""),
+        "description": f"{number_tag(public_no) or 'A conversation'} {_MIDDLE_DOT} rated not good",
         "fields": [_open_field(base_url, ticket_id)],
         "color": RED,
     }
+
+
+# What an admin's phone is told when a member writes. A push travels through Apple and Google and lands on a
+# lock screen: it carries the conversation's number and a first name, and never a word the member typed.
+ADMIN_PUSH_BODY = "Open the inbox to read it."
+
+
+def admin_push_title(label, display_name, *, reply: bool = False) -> str:
+    """The title of that push: "Report 1042: new from Sam", or for a reply "Report 1042: reply from Sam".
+    `label` is what the member's pages call the conversation (auth_service.member_label); without one the
+    title starts "Support". A member with no usable name is "a member"."""
+    name = first_name(display_name)
+    who = "a member" if name == NO_NAME else name
+    return f"{str(label or '').strip() or 'Support'}: {'reply' if reply else 'new'} from {who}"
 
 
 # Release 5: what the owner is told when a fix is live. His own report has nobody to tell.

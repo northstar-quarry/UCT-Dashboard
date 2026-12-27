@@ -137,6 +137,9 @@ def read_once(pairs: List[str], full: bool = False) -> bool:
     from api import crypto_bars
     from api.services import crypto_fmp_live as live
     from api.services import fmp_client
+    pairs = [p for p in pairs if not crypto_bars.gecko_id(p)]       # (a remembered list may name one: FMP's is another coin)
+    if not pairs:
+        return False
     try:
         rows = fmp_client.get_crypto_quotes(pairs, short=not full, timeout=FMP_TIMEOUT_S).value
     except Exception as e:                        # noqa: BLE001 - type only, never the text
@@ -260,6 +263,11 @@ def _remembered() -> List[str]:
             return [str(p) for p in json.load(fh) if isinstance(p, str)]
     except (OSError, ValueError, TypeError):
         return []
+
+
+def remembered_pairs() -> List[str]:
+    """The ~200 recorded coins, from the file: any process may ask (the news lane does, in the jobs process)."""
+    return _remembered()
 
 
 def pairs_to_record(held: List[str]) -> Tuple[List[str], bool]:

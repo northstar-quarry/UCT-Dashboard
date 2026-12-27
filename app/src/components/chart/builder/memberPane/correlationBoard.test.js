@@ -73,8 +73,20 @@ describe('⭐ the whole script', () => {
   })
   // A script whose LINES are formulas keeps them there, and the bar-by-bar run draws the table beside them.
   const HALF = SOURCE.replace('plot(upper.avg(), "Average correlation")', 'plot(close)')
-  it('with a plain close line, the table is drawn by the run half, and the document names the symbols it reads', () => {
-    const run = paste(HALF.replace(/ *table\.merge_cells.*\n?/, ''), { bars: CHART, supply: SUPPLY })
+  // ⭐ (2026-12-27) with its symbols as SETTINGS the whole script is the run's, so a member can change them, and its merged table is drawn too
+  it('with a plain close line and its symbols in the settings, the run draws all of it, merged row and all', () => {
+    const run = paste(HALF, { bars: CHART, supply: SUPPLY })
+    expect(run.ok, run.reason).toBe(true)
+    expect(run.def.compute.kind).toBe('runtime')
+    expect(run.asked).toEqual(['DIA', 'IWM', 'QQQ', 'SPY'])
+    expect(run.plots[0]).toEqual(CHART.map((b) => b.c))
+    expect(cellsOf(run).text(2, 1)).toBe(at('SPY', 'QQQ', N - 1).toFixed(2))
+    expect(cellsOf(run).cell(0, 5)).toMatchObject({ colspan: 5, rowspan: 1 })
+  })
+  const WRITTEN = HALF.replace(/input\.symbol\(("[^"]+")[^)\n]*\)/g, '$1')
+  it('with its symbols written in the script, the table is drawn by the run half, and the document names the symbols it reads', () => {
+    expect(WRITTEN).not.toMatch(/input\.symbol/)
+    const run = paste(WRITTEN.replace(/ *table\.merge_cells.*\n?/, ''), { bars: CHART, supply: SUPPLY })
     expect(run.ok, run.reason).toBe(true)
     expect(run.def.compute.kind).toBe('ast')
     expect(run.asked).toEqual(['DIA', 'IWM', 'QQQ', 'SPY'])
@@ -83,7 +95,7 @@ describe('⭐ the whole script', () => {
     expect(cellsOf(run).text(2, 1)).toBe(at('SPY', 'QQQ', N - 1).toFixed(2))
   })
   it('⛔ and with merged cells it is not: `runHalfObjectRail.js` compares such a table whole (unchanged by engine 130)', () => {
-    const run = paste(HALF, { bars: CHART, supply: SUPPLY })
+    const run = paste(WRITTEN, { bars: CHART, supply: SUPPLY })
     expect(run.ok).toBe(true)
     expect(runHalfOf(run.cols)).toMatchObject({ state: 'refused', code: 'run-half:object-rail' })
   })

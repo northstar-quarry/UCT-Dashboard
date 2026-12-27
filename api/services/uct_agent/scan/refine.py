@@ -41,7 +41,7 @@ FLOW_REFUSAL = hidden.FLOW_REFUSAL
 _SETUP_KEYS = frozenset({"candle_score", "earnings_setup_grade", "pattern_engine_id", "pattern_engine_conf",
                          "pattern_engine_dir", "pattern_engine_vcp", "pattern_engine_flat_base", "pattern_expectancy_r",
                          "pattern_entry_dist_pct", "pattern_stop_dist_pct", "base_structure", "base_relation_count",
-                         "base_pivot_px", "hvc_52w"})
+                         "base_pivot_px", "base_pivot_dist_pct", "hvc_52w"})
 
 #: the PUBLIC alternatives (key, member label). Two for ratings/strength/setup, one for flow — never a formula input map.
 ALT_STRENGTH = ("chg_pct_3m", "3-month price change")

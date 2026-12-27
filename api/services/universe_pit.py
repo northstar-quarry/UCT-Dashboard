@@ -25,7 +25,7 @@ THE READS (``READS``; generated into the formula vocabulary by ``formula_data_re
 on the chart's own symbol: the chart asks ``/api/bars/SECTOR:ETF@AAPL`` (``memberSeries.js::ownDataFetchSymbol``).
 
 ⛔ NOT THE EXCHANGE'S FIGURES. ``VOL:*`` is UCT's count over UCT's breadth universe, not NYSE's or Nasdaq's official
-up / down volume (``USI:UVOL`` and its kin stay refused by name, ``pine_breadth.NOT_HELD``).
+up / down volume (a script's ``USI:UVOL`` reads the count over NYSE listings, ``breadth_house``: ``NYSE:UVOL``).
 """
 from __future__ import annotations
 

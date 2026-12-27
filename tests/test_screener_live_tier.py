@@ -63,6 +63,8 @@ def _nightly_row(ticker="AAA", price=100.0, **over):
         "pattern_entry_dist_pct": 10.0,   # entry = 110  (INVERTED form)
         "pattern_stop_dist_pct": -5.0,    # stop  = 95
         "pt_target": 150.0,
+        "base_pivot_px": 125.0,
+        "pct_vs_10wk": 5.0, "pct_vs_30wk": 10.0, "pct_vs_40wk": 25.0,   # weekly lines ~95.24, ~90.91, 80
         "pt_upside_pct": 50.0,
         "gap_pct": 0.5,
         "chg_from_open_pct": 0.25,
@@ -497,6 +499,16 @@ def test_a_cycle_that_wrote_nothing_does_not_move_the_claim(live_env,
     assert live_tier.columns_not_recomputed() == ()      # the claim held
 
 
+def test_the_distance_from_the_buy_point_follows_the_live_price_and_the_pivot_does_not_move():
+    """Pivot 125: at 110 the stock is 12% below it, at 130 it is 4% above. A row with no pivot keeps the nightly
+    blank and is never given a distance."""
+    at = lambda last, **row: live_tier.derive_row(_nightly_row(**row), _quote(last=last), YMD, 1.0)
+    assert at(110.0)["base_pivot_dist_pct"] == -12.0
+    assert at(130.0)["base_pivot_dist_pct"] == 4.0
+    for no_pivot in (None, 0.0):
+        assert at(110.0, base_pivot_px=no_pivot, base_pivot_dist_pct=None)["base_pivot_dist_pct"] is None
+
+
 def test_the_feed_dependency_declaration_matches_what_derive_row_actually_does(
         live_env, monkeypatch):
     """⛔ THE DECLARATION IS PINNED TO THE CODE, not to this file's memory of
@@ -538,10 +550,11 @@ def test_the_receipt_names_the_carried_forward_columns_never_only_a_count(
     with caplog.at_level("INFO"):
         r = live_tier.sweep_job()
     # 18 price-anchored columns + `rvol_live` (the fixture stores a curve and it is
-    # 10:42) + the five stored-base columns (1w/1m/1y, MINV3.1, market cap, 2026-11-10).
+    # 10:42) + the five stored-base columns (1w/1m/1y, MINV3.1, market cap, 2026-11-10)
+    # + the distance from the base's pivot + the three weekly lines (2026-12-27).
     # Derived from the declarations, not retyped: every live column except
     # the feed-dependent ones this feed cannot answer for.
-    assert r["cols_recomputed_total"] == 24 == (
+    assert r["cols_recomputed_total"] == 28 == (
         len(live_tier.LIVE_COLUMNS) - len(live_tier.FEED_FIELD_DEPENDENCIES))
     assert "not_live=" in caplog.text
     for col in ("gap_pct", "new_ath"):

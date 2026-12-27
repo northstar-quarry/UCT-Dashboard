@@ -118,10 +118,14 @@ describe('⭐⭐ how far the corpus is from building, measured by peeling', () =
     // this tree the script reaches neither way (kept ∞, blanked ∞). Replaced by a
     // script where keeping the binding helps for a reason that is still true:
     // `momentum-volatility-scanner`, kept 3 / blanked 12 (measured, full corpus).
+    // ⚰️ ENGINE 159: that scanner, `vold-market-breadth` and `wyckoff-accumulation-distribution` all BUILD now (distance 0 both
+    // ways), so nothing here differed. These three do (kept / blanked, measured): 4 / 12, 3 / not reached, 7 / 13.
+    // ⛔ "Never worse" is true of the scripts named, not of the corpus: `advanced-custom-multi-ma-signals` is not reached
+    // with its bindings kept and is reached at 10 without them.
     const named = [
-      'momentum-volatility-scanner__4d1deaa855.pine',
-      'vold-market-breadth__9c5cde9557.pine',
-      'wyckoff-accumulation-distribution__d9ae726e21.pine',
+      'ema-92150-vwap-macd-rsi-pro-v6__014bfba33d.pine',
+      'inside-bar-boxes__2f747d848b.pine',
+      'pro-trading-art-double-top-bottom-with-alert__5321f25fcb.pine',
     ]
     for (const n of named) {
       expect(SCRIPTS.includes(n), `control fixture missing from the corpus: ${n}`).toBe(true)

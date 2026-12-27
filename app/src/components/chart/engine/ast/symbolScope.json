@@ -336,6 +336,11 @@
       },
       "by_ours": {}
     },
+    "description": {
+      "_": "⭐ 2026-12-27: the company name. NO ROW MAY EVER LAND HERE: a name belongs to one symbol, so a row keyed by class or by our string would answer for others. It is always our own text, tagged substituted.",
+      "by_class": {},
+      "by_ours": {}
+    },
     "sector": {
       "by_class": {
         "ETF": {
@@ -425,7 +430,7 @@
   },
   "unserved": {
     "_": "⛔ THE `syminfo.*` FIELDS THAT ARE REFUSED BY NAME, each with the reason a member can act on. A generic `pine:builtin` — *\"the engine grammar does not hold this\"* — would be FALSE the moment `syminfo.ticker` works one line above, and a refusal that is false about its neighbours teaches the reader to distrust every refusal.",
-    "description": "the instrument's long name. It is free text from a data vendor, it differs between our providers for the same symbol, and a script that branches on it would branch on which provider answered — the definition of a value that is not reproducible."
+    "isin": "the security's international identification number. UCT holds no such number for any symbol, and it cannot be worked out from the ticker."
   },
   "_why_unserved_is_a_ROSTER_and_not_a_default": "⛔ BECAUSE A DEFAULT CANNOT BE COUNTED. A namespace-wide fallthrough would refuse an unknown `syminfo.whatever` with the same sentence as `syminfo.mintick`, and nobody could tell from the outside which names had been THOUGHT ABOUT and which had merely fallen through. The roster is the thinking; the fallthrough stays behind it for names nobody has ruled on yet.",
   "pending_measurement": {
@@ -446,6 +451,7 @@
     "mincontract": "the smallest amount of the symbol that can be traded — set by the exchange, per the Pine reference, which says only that it is \"often\" 1 outside cryptocurrencies. It is served only for a symbol whose exchange (our store's spelling) has a `min_contract` entry backed by a TradingView capture, and this symbol's exchange has none (`tools/visual_conformance/probes/syminfo-mincontract.pine` is the capture that would add one). A guessed 1 would be wrong for a cryptocurrency, which trades in fractions of a token.",
     "industry": "the symbol's industry in TradingView's own classification. It is served from a capture-witnessed row (`classification`), else from our own ticker metadata, disclosed as UCT data; this symbol has neither, so nothing is guessed. A chart whose symbol our metadata classifies serves it.",
     "sector": "the symbol's sector in TradingView's own classification. It is served from a capture-witnessed row (`classification`), else from our own ticker metadata, disclosed as UCT data; this symbol has neither, so nothing is guessed. A chart whose symbol our metadata classifies serves it.",
+    "description": "the company's name. It is always the name UCT's own ticker metadata holds, disclosed as UCT data; this symbol has none there, so nothing is guessed. A chart whose symbol our metadata names serves it.",
     "type": "what kind of instrument the symbol is (`stock`, `fund`, …) in TradingView's own words. It is served by our store's instrument class from a capture-witnessed row (`instrument_type`: Stock answers `stock`, ETF answers `fund`); this symbol's class has no witnessed row (an ADR, or a symbol whose class our store does not hold), so it is not guessed."
   },
   "unserved_on_a_screen": {

@@ -9,7 +9,7 @@ import useMarketOpen from '../../../hooks/useMarketOpen'
 import { quoteSessionLine } from '../../../lib/quoteSession'
 import { useOpenMoreSheet } from '../../../components/mobile/MoreSheetContext'
 import { tfLabel } from '../../../components/chart/timeframes'
-import { COINGECKO_CREDIT, pairPriceDigits, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { quoteMove, quotePrice } from '../../../lib/presentation/quoteFormat'
 import { scrubQuote } from './scrubReadout'
 import ScrubAnnouncer from '../../../components/chart/ScrubAnnouncer'
@@ -184,6 +184,7 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
             className={`${styles.price} ${tick.dir === 'up' ? styles.priceFlashUp : tick.dir === 'down' ? styles.priceFlashDown : ''}`}
           >{fmtPrice(price, pair ? { decimals: pairPriceDigits(sym, price) } : undefined)}</span>
           {move && <span className={`${styles.chg} ${CHG_TONE[move.tone]}`}>{move.text}</span>}
+          {pair && q?.old && <span className={`${styles.chg} ${styles.chgFlat}`} data-testid="last-traded">{lastTradedText(q.as_of)}</span>}
           {session && (
             <span className={styles.sessLine} data-testid="quote-session" data-session={session.key}>
               <span className={styles.sessLabel}>{session.label}</span>

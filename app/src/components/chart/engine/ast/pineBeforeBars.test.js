@@ -43,6 +43,9 @@ describe('what lines work out before the first bar', () => {
     ['a name as it stands where it is asked, not as it ends', 't = "1"\nif timeframe.isdaily\n    t := "5"\nask(t)\nt := "60"', '5'],
     ['inside a function, inside the arm that asks', 'f() =>\n    t = "1"\n    if timeframe.isdaily\n        t := "5"\n        ask(t)\n    t := "60"\n    t', '5'],
     ['a yes or no that one half settles', 't = close > open and false ? "1" : "5"\nask(t)', '5'],
+    ['a `var` every bar gives the same (engine 159)', 'var n = 0\nif timeframe.isdaily\n    n := 5\nif timeframe.in_seconds() > 100000\n    n := 7\nask(n)', 5],
+    ['a `var` text put together from another', 'var k = 0\nif timeframe.isdaily\n    k := 5\nt = str.tostring(k) + "D"\nask(t)', '5D'],
+    ['a `var` that settles on the first bar and stays', 'var n = 0\nif n == 0\n    n := 5\nask(n)', 5],
   ])('%s', (_, body, want) => { expect(read(body)).toBe(want) })
 
   it('⛔ whole numbers divide one of two ways before version 6: known only where both agree', () => {
@@ -56,6 +59,12 @@ describe('what lines work out before the first bar', () => {
     ['a loop a price ends', 'n = 0\nfor i = 1 to 5\n    if close > i\n        break\n    n := i\nask(n)'],
     ['a loop as long as the bars say', 'n = 0\nfor i = 1 to bar_index\n    n := 1\nask(n)'],
     ['a `var` the script goes on changing', 'var n = 1\nask(n)\nn += 1'],
+    ['a `var` that turns over on every bar', 'var b = true\nb := not b\nask(b)'],
+    ['a `var` asked for above the line that gives it: bar 0 and the rest differ', 'var n = 0\nask(n)\nn := 5'],
+    ['a `var` a price may write', 'var n = 0\nn := 5\nif close > open\n    n := 7\nask(n)'],
+    ['a `var` counted in a loop, more on each bar', 'var n = 0\nfor i = 1 to 3\n    n += i\nask(n)'],
+    ['a `var` written after the last line asked for too', 'var n = 1\nif n == 1\n    n := 1\nask(n)\nn := n + 1'],
+    ['two that change each other', 'var a = 1\nvar b = 2\na := b\nb := a + 1\nask(a)'],
     ['a kept list the script goes on filling', 'var l = array.from("1")\nt = l.get(0)\nask(t)\nl.set(0, "5")'],
     ['asked in a function, given a new value further down', 't = "1"\nf() =>\n    ask(t)\nt := "5"'],
     ['asked inside a loop that changes it', 't = "1"\nfor i = 1 to 3\n    ask(t)\n    t := "5"'],

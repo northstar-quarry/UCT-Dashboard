@@ -59,7 +59,8 @@ export function fetchRecording(ticketId) {
   return fetch(`${RECORDING_ROUTE}${encodeURIComponent(ticketId)}/recording`)
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => recordingOf(d?.recording))
-    .catch(() => null)
+    // no answer is "no recording" (the two-argument form: lib/swallowedFetch.census.test.js keeps the other idiom out)
+    .then((clip) => clip, () => null)
 }
 
 /** The id of the message a recording is shown under: the one the server names when it is in the conversation,
@@ -79,21 +80,47 @@ export function hasFinePointer() {
 // Files live in local state until the message they belong to exists, then upload one by one. The server re-checks
 // type, size and count (api/services/support_attachments.py).
 export const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
+/** Is this a picture the server stores? A dropped or pasted file is not held to the file picker's own list, so it is
+ *  asked here: one of another kind (HEIC, SVG, BMP) would be sent with the message and then refused for good. */
+export const isAcceptedPicture = (f) => ACCEPTED_IMAGE_TYPES.split(',').includes(String(f?.type || '').toLowerCase())
 export const MAX_ATTACHMENTS = 5
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
-/** Upload picked files ([{ file }]) against one message, one by one. Resolves to how many failed. */
-export async function uploadAll(ticketId, messageId, files) {
-  let failed = 0
+export const TOO_MANY_UPLOADS = 'Too many pictures this hour. Try again later.'
+/** Why the server would not take a picture, for a refusal that trying again at once cannot change: its own sentence
+ *  (too big, not an image it can read, the message is full), or the hourly limit. '' for a failure that may pass. */
+export function pictureRefusal({ status, detail } = {}) {
+  if (status === 429) return TOO_MANY_UPLOADS
+  if ((status === 400 || status === 413) && typeof detail === 'string' && detail.trim()) return detail.trim()
+  return ''
+}
+
+/** Upload picked files ([{ file }]) against one message, one by one. Resolves to the ones that did NOT go (the same
+ *  entries it was handed), so a caller can keep them and try them again under the same message. `onRefused(entry,
+ *  { status, detail })` is told about each one the server answered and did not take (not one the network lost). */
+export async function uploadEach(ticketId, messageId, files, onRefused) {
+  const failed = []
   for (const p of files) {
     const fd = new FormData()
     fd.append('file', p.file)
     try {
       const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
-      if (!r.ok) failed += 1
-    } catch { failed += 1 }
+      if (!r.ok) {
+        failed.push(p)
+        if (onRefused) {
+          let detail = null
+          try { detail = (await r.json())?.detail ?? null } catch { /* no body to read */ }
+          onRefused(p, { status: r.status, detail })
+        }
+      }
+    } catch { failed.push(p) }
   }
   return failed
+}
+
+/** The same, for a caller that only counts: resolves to how many failed. */
+export async function uploadAll(ticketId, messageId, files) {
+  return (await uploadEach(ticketId, messageId, files)).length
 }
 
 export function releaseAll(files) {

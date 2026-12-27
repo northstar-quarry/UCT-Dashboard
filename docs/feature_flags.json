@@ -4317,7 +4317,7 @@
       "status": "dark",
       "default": "unset (basic: the Basic plan the owner bought 2026-12-03, 100k credits a month: 1,500 REST calls + 1,700 stream credits a UTC day)",
       "where": [],
-      "note": "The CoinGecko plan the daily credit ceilings are budgeted for (2026-12-05). Unset or unknown = basic (the smaller plan, never more). analyst = the 500k-credit plan: 2,000 REST calls + 14,000 stream credits a UTC day (31 x 16,000 = 496,000). Set it ONLY after the owner has bought the Analyst plan: overage is OFF on the account, so a cap above the plan means an outage at month end, never a charge. Set on web (the only service that reads CoinGecko); a variable change redeploys web, which applies it. Revert: delete the variable AND redeploy web."
+      "note": "The CoinGecko plan the daily credit ceilings are budgeted for (2026-12-05). Unset or unknown = basic (the smaller plan, never more). analyst = the 500k-credit plan: 2,000 REST calls + 14,000 stream credits a UTC day (31 x 16,000 = 496,000). Set it ONLY after the owner has bought the Analyst plan: overage is OFF on the account, so a cap above the plan means an outage at month end, never a charge. Set on web (the only service that reads CoinGecko); a variable change redeploys web, which applies it. Since 2026-12-27 the coins FMP does not carry spend from the same day too (2,400 calls on basic, 10,000 on analyst), and all three uses together stop at the plan's share of a day (3,200 / 16,000). Revert: delete the variable AND redeploy web."
     },
     "WEB_WORKERS": {
       "repo": "uct-dashboard",
@@ -4539,6 +4539,21 @@
       "kind": "gate (other repo)",
       "status": "dark",
       "note": "TERM-085: one sentence under the wire's regime banner naming the surface it came from; this repo carries only the styling (app/src/pages/MorningWire.module.css .rd-surface). Default OFF in the engine. Ledgered HERE because morning-wire has no flag ledger and the dashboard renders its output; arming is a morning-wire config change on the local engine box (CONFIG or env), the owner's call. Reversal: unset it; the dashboard renders nothing when the engine emits no line."
+    },
+    "UCT_AGENT_MEMBER_GROUPS": {
+      "repo": "uct-dashboard",
+      "kind": "config",
+      "status": "dark",
+      "since": "2026-12-27",
+      "where": [],
+      "default": "unset (every paid account)",
+      "values": [
+        "paying",
+        "trial",
+        "comped"
+      ],
+      "read_at": "api/routers/uct_agent.py::allowed_member_groups",
+      "note": "WHICH paid accounts UCT Agent's open door lets in, a comma list: `paying` (subscription active), `trial` (the 7-day trial), `comped` (access given free by an admin). NOT SET ANYWHERE: every paid account, as before. Only narrows UCT_AGENT_MEMBERS_ENABLED=1; admins always pass; an unknown name admits no one. Built so the owner can choose later (2026-12-26: \"so we can decide what members have access to later\"). There is one paid plan, so there is nothing to split by plan. SET: railway variables --service web --set UCT_AGENT_MEMBER_GROUPS=paying,comped"
     },
     "UCT_AGENT_PROXY_NOTES": {
       "repo": "uct-dashboard",

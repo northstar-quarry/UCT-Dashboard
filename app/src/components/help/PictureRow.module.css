@@ -40,6 +40,8 @@
   cursor: pointer;
 }
 .add:hover, .quiet:hover { background: var(--signature-raised); color: var(--signature-bright); }
+/* pressed: one step past the hover (on glass nothing hovers, so this is what a tap is answered with) */
+.add:active:not([aria-disabled="true"]), .quiet:active { background: var(--signature-sel); color: var(--signature-bright); }
 .add { color: var(--signature-rest); }
 .add[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .menu { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-width: 0; flex: 1 1 auto; }
@@ -106,6 +108,7 @@
   cursor: pointer;
 }
 .textBtn:hover { background: var(--signature-card); color: var(--signature-bright); }
+.textBtn:active { background: var(--signature-raised); color: var(--signature-bright); }
 
 /* "Hide my amounts": the app's Switch with the panel's own look */
 .hide {

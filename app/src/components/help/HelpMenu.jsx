@@ -25,7 +25,6 @@ import { useAuth } from '../../context/AuthContext'
 import { useIsTouch } from '../../hooks/useBreakpoint'
 import Sheet from '../mobile/Sheet'
 import { trapTabKey } from '../mobile/useFocusTrap'
-import UIcon from '../ui/UIcon'
 import { shortcutsHostOpen, subscribeHelpHosts } from '../feedbackDoor'
 import { SUPPORT_PATH } from '../helpAnchors'
 import { notebookFlag } from '../../pages/journal-2-0/lib/offline/notebookFlags'
@@ -173,10 +172,13 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
     setView('rows')
   }, [view])
   // ⛔ The sheet answers Escape itself, on the document, and calls onClose without saying why (mobile/Sheet.jsx), and
-  // this file may hold no key listener of its own on the document. So the event being handled is asked: Escape with
-  // the list open goes back to the rows; the backdrop, a drag, the browser's Back and the close button really close.
-  const closeSheet = useCallback(() => {
-    const ev = typeof window !== 'undefined' ? window.event : null
+  // this file may hold no key listener of its own on the document. Escape with the list open goes back to the rows;
+  // the backdrop, a drag, the browser's Back and the close button really close.
+  // The event the sheet hands over is the one read (its close button's press: never Escape). For Escape, the
+  // backdrop, a drag and Back the sheet hands over nothing, and only then is the event being handled asked for.
+  const closeSheet = useCallback((given) => {
+    const handed = given && typeof given === 'object' && typeof given.type === 'string' ? given : null
+    const ev = handed || (typeof window !== 'undefined' ? window.event : null)
     if (inView && ev && ev.key === 'Escape') { back(); return }
     onClose?.()
   }, [inView, back, onClose])
@@ -334,10 +336,7 @@ export default function HelpMenu({ returnTo = null, anchored = false, unread = 0
                 aria-keyshortcuts={row.key === 'problem' && !inSheet ? (mac ? 'Meta+Shift+U' : 'Control+Shift+U') : undefined}
                 onClick={() => choose(row)}
               >
-                <span className={styles.itemLabel}>
-                  {row.label}
-                  {row.icon && <UIcon name={row.icon} size={14} gold={false} className={styles.itemIcon} />}
-                </span>
+                <span className={styles.itemLabel}>{row.label}</span>
                 {row.key === 'problem' && !inSheet && <span className={styles.hint} aria-hidden="true">{shortcutHint(mac)}</span>}
                 {row.key === 'reports' && words && <span className={styles.unread} data-help-unread="" aria-hidden="true">{words}</span>}
                 {/* a published week not opened yet: the same gold dot, with no words (the row's name says it) */}

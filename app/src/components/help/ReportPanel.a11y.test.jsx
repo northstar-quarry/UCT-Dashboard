@@ -13,6 +13,7 @@ import { setPlaceDetail } from '../../lib/places'
 import { resetTrail } from '../../lib/reportTrail'
 import ReportPanel from './ReportPanel'
 import { resetDrafts } from './reportDraft'
+import { setReplyTime } from './replyTime'
 import { narrow, restoreWindow, wide } from './testing/reportWindow'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -51,6 +52,7 @@ beforeEach(() => {
   wide()
   window.history.pushState({}, '', '/charts')
   setPlaceDetail({ path: '/charts', sym: 'NVDA', tf: 'D' })
+  setReplyTime(null)       // nothing asks how long a reply takes: a held fetch here holds the report alone
   globalThis.fetch = vi.fn(async () => sent())
 })
 afterEach(() => {

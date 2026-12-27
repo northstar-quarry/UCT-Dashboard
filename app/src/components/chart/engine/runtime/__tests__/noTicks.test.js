@@ -98,8 +98,12 @@ describe('a timeframe picked among some we do not hold', () => {
     expect(out(`${V6}${lines}tf = switch\n    u => "M"\n    => "W"\n${plot(ask('tf'))}`))
       .toEqual(out(`${V6}m = ${ask('"M"')}\nw = ${ask('"W"')}\n${plot('close > open ? m : w')}`))
   })
-  it('⛔ a parameter that has the name of a setting is the parameter: which period it picks is not read, and never taken from the setting', () => {
+  // (engine 159 reads which period each call picks; before it the script stopped)
+  it('⛔ a parameter that has the name of a setting is the parameter: each call picks its own period, never the setting\'s', () => {
     const src = (on) => `${V6}u = input.bool(false)\nh(bool u) =>\n    tf = switch\n        u => "M"\n        => "W"\n    request.security(syminfo.tickerid, tf, close)\n${plot(`h(${on})`)}`
-    for (const on of ['true', 'false']) expect(stops(src(on)).declined.code).toBe('runtime:request')
+    const asked = (tf) => out(`${V6}${plot(`request.security(syminfo.tickerid, "${tf}", close)`)}`)
+    expect(asked('M')).not.toEqual(asked('W'))
+    expect(out(src('true'))).toEqual(asked('M'))
+    expect(out(src('false'))).toEqual(asked('W'))
   })
 })

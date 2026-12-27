@@ -1209,6 +1209,13 @@ def _migrate_support(conn, sleep=time.sleep, tries=None):
         ("support_tickets", "seen_at", "TIMESTAMP"),          # first time a real admin opened it; written once
         ("support_tickets", "client_token", "TEXT"),          # the draft's idempotency token
         ("support_tickets", "fix_confirmed_at", "TIMESTAMP"), # the member pressed "Yes, it's fixed" on a report closed as fixed
+        # What happened to the email one of OUR replies was to send: sent | failed | quiet (held back: the member
+        # was emailed in the last ten minutes) | pending (the wait ran out, the send is still going). NULL on
+        # every other message, and on a reply nothing was owed for.
+        ("ticket_messages", "email_state", "TEXT"),
+        # The outcome one of OUR replies closed its conversation as (fixed | answered | planned | not_planned).
+        # NULL on every other message. Written once: it says which reply closed it, not how it stands now.
+        ("ticket_messages", "closed_as", "TEXT"),
     ]
     for table, col, decl in adds:
         cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]

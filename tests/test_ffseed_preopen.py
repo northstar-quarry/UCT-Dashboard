@@ -105,6 +105,9 @@ def world(store, monkeypatch):
     test's. The main build is recorded (`main`), not run."""
     clock = {"t": EVENING}
     monkeypatch.setattr(time, "time", lambda: clock["t"])
+    # FRI is older than the extended packs' default junk floor (ffseed_eth THE JUNK FLOOR, 2026-12-11): built with none,
+    # as before it (the floor's own rails: tests/test_ffseed_eth.py)
+    monkeypatch.setenv("FFSEED_ETH_FLOOR", "0")
     for name in ("FFSEED_PREOPEN_REREAD", "FFSEED_PREOPEN_MAIN", "FFSEED_PREOPEN_AT_MIN", "FFSEED_ETH_SYMBOLS",
                  "FFSEED_ETH_EXT", "FFSEED_PREOPEN_EXT"):
         monkeypatch.delenv(name, raising=False)

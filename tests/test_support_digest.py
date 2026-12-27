@@ -620,7 +620,7 @@ def test_no_embed_or_push_carries_an_email_whatever_the_member_typed(out):
         support_notices.new_ticket_embed("pat.member@example.com", "Mail pat.member@example.com", "bug", tid, BASE),
         support_notices.reply_embed("pat.member@example.com", "Mail pat.member@example.com", "bug", tid, BASE),
         support_notices.reply_embed("Pat Member", "Re: @pat", None, tid, BASE, reopened=True),
-        support_notices.bad_rating_embed("Pat Member", "Slow", "answer me: pat.member@example.com", tid, BASE),
+        support_notices.bad_rating_embed(1042, tid, BASE),
         support_notices.feedback_embed("pat.member@example.com", "bug", "/charts?email=pat.member@example.com", BASE),
         support_notices.new_ticket_embed("pat.member@example.com", "Mail pat.member@example.com", "bug", tid, BASE,
                                          public_no=1042, kind="problem"),
@@ -635,7 +635,7 @@ def test_no_embed_or_push_carries_an_email_whatever_the_member_typed(out):
         assert "@" not in json.dumps(payload), payload
     assert embeds[0]["description"].startswith("R-1001 A member: Write to me at (email) please (1d) [Open](")
     # ...and what a notice is FOR is still there: who (a first name), what about, and the way in.
-    assert built[3]["description"] == "**Pat** on: Slow\n> answer me: (email)"
+    assert built[3]["description"] == "R-1042 · rated not good"         # a rating's comment is never posted
     assert built[0]["description"] == "**A member** submitted: Mail (email)"
     # Release 2: with its number, and what kind of report it is.
     assert built[5]["description"] == "**A member** reported a problem: R-1042 · Mail (email)"
@@ -666,10 +666,9 @@ def test_what_a_member_typed_never_becomes_a_link_in_discord(out):
     built = embeds + [
         support_notices.new_ticket_embed(lure, lure, lure, tid, BASE),
         support_notices.reply_embed(lure, lure, lure, tid, BASE),
-        support_notices.bad_rating_embed(lure, lure, lure, tid, BASE),
         support_notices.feedback_embed(lure, "bug", "/" + lure, BASE),
     ]
-    assert len(built) == 5
+    assert len(built) == 4
     for embed in built:
         text = "\n".join([embed["description"]] + [f["value"] for f in embed.get("fields", [])])
         links = re.findall(r"(?<!\\)\[[^\]]*\]\(([^)\s]+)\)", text)                # an unescaped [label](url)
@@ -678,6 +677,12 @@ def test_what_a_member_typed_never_becomes_a_link_in_discord(out):
         assert all(u.startswith(BASE) for u in re.findall(r"[A-Za-z]+://\S+", text)), text
         assert "elsewhere.example" in text                                         # shown as typed, just not as a link
     assert embeds[0]["description"].count("[Open](") == 1                          # the one real way in
+    # A "not good" rating posts no word a member typed at all: its number, the rating and the way in.
+    assert support_notices.bad_rating_embed(1042, tid, BASE) == {
+        "title": "Support rated: not good", "description": "R-1042 · rated not good",
+        "fields": [{"name": "Open", "value": f"{BASE}/admin?section=support&t={tid}", "inline": False}],
+        "color": support_notices.RED}
+    assert support_notices.bad_rating_embed(None, tid, BASE)["description"] == "A conversation · rated not good"
     assert pushes[0]["body"] == f"R-1001 {lure}, 1 hour"                           # a phone shows text raw: no backslashes
 
 
@@ -711,7 +716,7 @@ def test_masking_an_address_does_not_slow_down_with_what_a_member_pastes():
     pasted = "x" * 40_000
     started = time.perf_counter()
     assert support_notices.plain(pasted, 300) == "x" * 300
-    support_notices.bad_rating_embed("Pat Member", "Slow", pasted, "t1", BASE)
+    support_notices.bad_rating_embed(1042, "t1", BASE)                  # (it no longer carries the comment at all)
     support_notices.feedback_embed("Pat Member", "bug", "/" + pasted, BASE)
     support_notices.new_ticket_embed(pasted, pasted, pasted, "t1", BASE)
     assert time.perf_counter() - started < 0.5
