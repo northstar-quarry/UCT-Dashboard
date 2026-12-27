@@ -2866,6 +2866,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # (2026-12-25) a share size from risk the trade results still leave out: said, never silence
             from api.services import door_trade_sizing   # noqa: PLC0415
             said = door_trade_sizing.with_said(said, source, trace["js"])
+            # (2026-12-26) a trade the run sized larger than the account: said, unless the reply says it
+            said = door_trade_sizing.with_over_said(said, getattr(verdict, "facts", None), source, trace["js"])
             # ⭐⭐ (2026-12-24, `door_threw`) a build that stops with an error is answered plainly: it does not run yet, and
             # no sentence describing its drawings stays
             plain = door_threw.said(verdict)
