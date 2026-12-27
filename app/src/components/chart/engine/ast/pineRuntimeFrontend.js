@@ -10122,10 +10122,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     return b.owner === null || b.owner === undefined ? regionAt : null
   }
   const atBody = (make, place = bodyAt) => {
-    if (!place || hoistSink === place.out) return make()
-    const was = [hoistSink, condDepth, r4Cond, r4Region, loopDepth]
-    ;[hoistSink, condDepth, r4Cond, r4Region, loopDepth] = [place.out, ...place.depths]
-    try { return make() } finally { [hoistSink, condDepth, r4Cond, r4Region, loopDepth] = was }
+    if (!place || (hoistSink === place.out && armDepth === 0)) return make()
+    const was = [hoistSink, condDepth, r4Cond, r4Region, loopDepth, armDepth]
+    // (engine 159: and in no arm of a `?:`, whichever arm reads it: `q = up ? p : na` of `p = ta.percentrank(x, 20)`)
+    ;[hoistSink, condDepth, r4Cond, r4Region, loopDepth, armDepth] = [place.out, ...place.depths, 0]
+    try { return make() } finally { [hoistSink, condDepth, r4Cond, r4Region, loopDepth, armDepth] = was }
   }
   /** ⭐⭐⭐ ENGINE 154 — ON THE REQUESTED BARS A NAME WHOSE VALUE KEEPS HISTORY IS WORKED OUT ON ITS OWN LINE, once a requested bar, whichever
    *  block or arm reads it. ⚰️ LIVE FAULT: it was expanded at the read, so `e = ta.ema(close, 5)`, then `if c` / `v := e`, stepped the average on
@@ -10141,7 +10142,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   }
   const requestNameSlot = (node, bound, scope) => {
     const place = !inRequestValue || atObjectDoor || !hoistSink ? null : placeOf(node, scope)
-    if (!place || (hoistSink === place.out && r4Level() <= 0 && condDepth === 0)) return null
+    if (!place || (hoistSink === place.out && r4Level() <= 0 && condDepth === 0 && armDepth === 0)) return null
     if (!keepsHistory(bound.node)) return null
     const had = keptNames.get(bound)
     if (had && had.out === place.out) {

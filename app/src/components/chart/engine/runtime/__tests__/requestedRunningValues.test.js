@@ -210,6 +210,10 @@ describe('helpers and names a request goes through', () => {
       'f() =>\n    u = 0.\n    if close > nz(close[1])\n        u += volume\n    u\nplot(request.security(syminfo.tickerid, "W", f()))')
     expect(run(`${B}var b = B.new()\nplot(request.security(syminfo.tickerid, "W", b.c[1]))`).ok).toBe(false)
   })
+  it('a percent rank under a name that one arm of a choice reads', () => {
+    const at = (v) => `f() =>\n    p = ta.percentrank(close, 5)\n    q = ${v}\n    int n = 0\n    n := q >= 40 ? nz(n[1]) + 1 : 0\n    n * 100 + nz(q)\nplot(request.security(syminfo.tickerid, "W", f()))`
+    sameAs(at('close > 0 ? p : na'), at('p'))
+  })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
     expect(r.ok && r.plots[1].some((x) => x === 1)).not.toBe(null)

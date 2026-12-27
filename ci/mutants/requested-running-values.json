@@ -343,6 +343,24 @@
       "to": "            const made = w ? settledNameOf(",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "the past of a field of a record"
+    },
+    {
+      "id": "RV40",
+      "mutant": "a name is worked out in the arm that reads it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "loopDepth, armDepth] = [place.out, ...place.depths, 0]",
+      "to": "loopDepth, armDepth] = [place.out, ...place.depths, armDepth]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a percent rank under a name"
+    },
+    {
+      "id": "RV41",
+      "mutant": "a name one arm reads is written out there",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "condDepth === 0 && armDepth === 0)) return null",
+      "to": "condDepth === 0)) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a percent rank under a name"
     }
   ]
 }
