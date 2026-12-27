@@ -16,7 +16,48 @@
   border-radius: 6px;
   background: var(--set-well);
 }
-.foot { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+/* Deleting the member's own picture: a quiet button at the far side from Done, and the question in the same foot. */
+.quiet {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  margin: 0 auto 0 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: 600 13px/1 var(--font-sans);
+  color: var(--set-faint);
+  cursor: pointer;
+}
+.quiet:hover, .quiet:active { color: var(--set-bright); background: var(--set-soft); }
+.footAsk { flex-wrap: wrap; justify-content: space-between; row-gap: 10px; }
+.ask { flex: 1 1 240px; min-width: 0; margin: 0; font: 500 13px/1.45 var(--font-sans); color: var(--set-text); }
+.askBtns { flex: none; display: inline-flex; gap: 8px; }
+.danger {
+  flex: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  margin: 0;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--set-bad-soft);
+  box-shadow: inset 0 0 0 1px var(--set-bad);
+  font: 600 13.5px/1 var(--font-sans);
+  color: var(--set-bright);
+  cursor: pointer;
+}
+.danger:hover, .danger:active { background: color-mix(in srgb, var(--set-bad) 28%, var(--set-bad-soft)); }
+.quiet:focus-visible, .danger:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
+.done[aria-disabled='true'], .danger[aria-disabled='true'] { opacity: 0.6; cursor: default; }
 .done {
   flex: none;
   box-sizing: border-box;
@@ -40,7 +81,11 @@
    (styles/tapFloor.test.js reads the LAST floor that applies at 390 and 820). */
 @media (pointer: coarse) {
   .done { min-height: var(--tap-min); }
+  .quiet, .danger { min-height: var(--tap-min); }
 }
 @media (max-width: 1024px) {
   .done { min-height: var(--tap-min); font-size: 14.5px; }
+  .quiet, .danger { min-height: var(--tap-min); font-size: 14.5px; }
+  .askBtns { flex: 1 1 100%; }
+  .askBtns > * { flex: 1; }
 }

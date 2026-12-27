@@ -65,7 +65,8 @@ import { watchPictures } from '../components/help/pictureDrop'
 import ClipChip from '../components/help/recording/ClipChip'
 import { onRecordingArrived } from '../components/help/reportOutbox'
 import useSupportStatus from '../hooks/useSupportStatus'
-import PictureSheet from './support/PictureSheet'
+import PictureSheet, { PICTURE_DELETED } from './support/PictureSheet'
+import { claimFirstRunStage } from '../components/firstRun/firstRunStage'
 import { listedParts, partWorks, statusSummary, statusTone } from './support/statusSummary'
 import {
   SENDING_SETTLES_MS, clearReplySending, formDraft, formSendId, keepFormDraft, keepFormSendId, keepReplyDraft, markReplySending,
@@ -215,7 +216,7 @@ function AttachmentPicker({ files, setFiles, label }) {
 }
 
 // A picture opens full size in the app's sheet (pages/support/PictureSheet.jsx), above the phone's top bar.
-function MessageBubble({ m, attachments, recording, receipt }) {
+function MessageBubble({ m, attachments, recording, receipt, onDeletePicture }) {
   const [showDiag, setShowDiag] = useState(false)
   const [copied, setCopied] = useState(false)
   // { item, from }: the picture that is open, and the thumbnail that opened it (focus goes back there)
@@ -231,8 +232,24 @@ function MessageBubble({ m, attachments, recording, receipt }) {
     } catch { /* clipboard refused: the text is on screen to select */ }
   }
   const closePicture = useCallback(() => setPicture(null), [])
+  // The member's own picture can be deleted from its sheet (never one of ours): PictureSheet asks first, and the
+  // delete is their press. Once it is gone the thumbnail that opened the sheet is gone too, so focus goes to the
+  // message it was under, and a line there says what happened.
+  const bubbleRef = useRef(null)
+  const [pictureGone, setPictureGone] = useState(false)
+  const focusMessage = useRef(false)   // once, for the delete that just happened (a picture closed later goes back to its thumbnail)
+  const deletePicture = useCallback(async (item) => {
+    const ok = await onDeletePicture(item)
+    if (ok) { focusMessage.current = true; setPictureGone(true); setPicture(null) }
+    return ok
+  }, [onDeletePicture])
+  useEffect(() => {
+    if (picture || !focusMessage.current) return
+    focusMessage.current = false
+    bubbleRef.current?.focus({ preventScroll: true })
+  }, [picture])
   return (
-    <li className={`${styles.msg} ${fromUs ? styles.msgUs : styles.msgYou}`} data-message-id={m.id}>
+    <li ref={bubbleRef} tabIndex={-1} className={`${styles.msg} ${fromUs ? styles.msgUs : styles.msgYou}`} data-message-id={m.id}>
       <div className={styles.msgMeta}>
         <span className={styles.msgSender}>{fromUs ? (m.display_name ? `${m.display_name} · UCT support` : 'UCT support') : 'You'}</span>
         <SupportTime className={styles.msgTime} value={m.created_at} />
@@ -274,7 +291,11 @@ function MessageBubble({ m, attachments, recording, receipt }) {
       {/* the short recording a report can carry: under its first message, as in the report box */}
       {recording ? <ClipChip recording={recording} /> : null}
       {receipt && <div className={styles.receipt}><UIcon name="check" size={11} gold={false} /> {receipt}</div>}
-      {picture && <PictureSheet item={picture.item} returnFocusTo={picture.from} onClose={closePicture} />}
+      {pictureGone && <div className={styles.receipt} role="status" data-picture-deleted="">{PICTURE_DELETED}</div>}
+      {picture && (
+        <PictureSheet item={picture.item} returnFocusTo={picture.from} onClose={closePicture}
+          onDelete={!fromUs && onDeletePicture ? deletePicture : undefined} />
+      )}
     </li>
   )
 }
@@ -336,6 +357,37 @@ function PublishSentence() {
   )
 }
 
+/** How many rows of a list beside the page show before "Show all". One more than this shows as it is (a fold that
+ *  hides a single row is not worth a press). */
+export const SIDE_ROWS_SHOWN = 5
+
+/** A long list beside the page shows its first rows, and the rest sit behind "Show all N" (2026-12-27: on the live
+ *  site three lists of twenty-odd rows ran the side column about 1,500 px past the end of the page's own content).
+ *  The rest is inside a <details>, so every row is still in the page: find-in-page opens it, and nothing in it can
+ *  take focus while it is shut. It opens one way. Opened, the button is gone, so focus goes to the first thing it
+ *  showed (a row's link, or the list itself where the rows have nothing to press). */
+function FoldedRows({ rows, listClass, renderRow, noun = '' }) {
+  const restRef = useRef(null)
+  if (rows.length <= SIDE_ROWS_SHOWN + 1) return <ul className={listClass}>{rows.map(renderRow)}</ul>
+  const opened = (e) => {
+    if (!e.currentTarget.open) return
+    const list = restRef.current
+    const to = list?.querySelector('a[href], button') || list
+    to?.focus({ preventScroll: true })
+  }
+  return (
+    <>
+      <ul className={listClass}>{rows.slice(0, SIDE_ROWS_SHOWN).map(renderRow)}</ul>
+      <details className={styles.sideMore} onToggle={opened} data-side-more="">
+        <summary className={styles.sideMoreBtn}>Show all {rows.length}{noun ? ` ${noun}` : ''}</summary>
+        <ul ref={restRef} tabIndex={-1} className={`${listClass} ${styles.sideMoreList}`}>
+          {rows.slice(SIDE_ROWS_SHOWN).map(renderRow)}
+        </ul>
+      </details>
+    </>
+  )
+}
+
 /** Help > Walkthroughs (wave 14, lane W14-0; plan section 4.3): every registered
  *  tour whose own capability is armed, by name, with a Start or Replay link --
  *  regardless of whether the member has seen it, dismissed it, or was never offered it.
@@ -380,40 +432,37 @@ function WalkthroughsSection() {
       <div ref={headingRef} id={WALKTHROUGHS_ID} tabIndex={-1} role="heading" aria-level={2} className={styles.sideTitle}>
         Walkthroughs
       </div>
-      <ul className={styles.walkthroughList}>
-        {live.map((t) => {
-          const verb = tourProgress(t.id, prefs) === TOUR_PROGRESS.new ? 'Start' : 'Replay'
-          return (
-            <li key={t.id} className={styles.walkthroughRow}>
-              <span>{t.title}</span>
-              <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
-                aria-label={`${verb} the ${t.title} tour`} data-walkthrough-verb={verb}>
-                {verb}
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+      <FoldedRows rows={live} listClass={styles.walkthroughList} noun="tours" renderRow={(t) => {
+        const verb = tourProgress(t.id, prefs) === TOUR_PROGRESS.new ? 'Start' : 'Replay'
+        return (
+          <li key={t.id} className={styles.walkthroughRow}>
+            <span>{t.title}</span>
+            <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
+              aria-label={`${verb} the ${t.title} tour`} data-walkthrough-verb={verb}>
+              {verb}
+            </Link>
+          </li>
+        )
+      }} />
     </div>
   )
 }
 
 /** Help > "What your Notebook can do" (go-live wave 1, A6): one line per capability ARMED for this member
  *  (capabilityList.js, each line on its own flag), nothing to press. It rides the same wave-14 switch as the
- *  walkthroughs beside it. */
+ *  walkthroughs beside it. (Past the first few lines the rest sit behind "Show all N", which only shows more of the
+ *  same lines: FoldedRows above.) */
 export function NotebookCapabilitiesSection() {
   const lines = checklistEnabled(notebookFlag) ? armedCapabilities() : []
   if (!lines.length) return null
   return (
     <section className={styles.sideBlock} aria-labelledby="support-notebook-can-do">
       <h2 id="support-notebook-can-do" className={styles.sideTitle}>{PREVIEW_COPY.heading}</h2>
-      <ul className={styles.capabilityList}>
-        {lines.map((c) => (
-          <li key={c.id} className={styles.capabilityRow}>
-            <strong>{c.label}.</strong> {capabilityLine(c)}
-          </li>
-        ))}
-      </ul>
+      <FoldedRows rows={lines} listClass={styles.capabilityList} renderRow={(c) => (
+        <li key={c.id} className={styles.capabilityRow}>
+          <strong>{c.label}.</strong> {capabilityLine(c)}
+        </li>
+      )} />
     </section>
   )
 }
@@ -436,17 +485,15 @@ function WhatsNewSection() {
     <section className={styles.sideBlock} aria-labelledby="support-whats-new">
       <h2 id="support-whats-new" className={styles.sideTitle}>{TOURS_HEADING}</h2>
       <p className={styles.sideLead}>{WHATS_NEW_COPY.lead}</p>
-      <ul className={styles.walkthroughList}>
-        {items.map((t) => (
-          <li key={t.id} className={styles.walkthroughRow}>
-            <span>{t.title}</span>
-            <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
-              aria-label={`${WHATS_NEW_COPY.start} the ${t.title} tour`}>
-              {WHATS_NEW_COPY.start}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <FoldedRows rows={items} listClass={styles.walkthroughList} noun="tours" renderRow={(t) => (
+        <li key={t.id} className={styles.walkthroughRow}>
+          <span>{t.title}</span>
+          <Link to={startPath(t)} state={startState(t)} className={styles.walkthroughReplay}
+            aria-label={`${WHATS_NEW_COPY.start} the ${t.title} tour`}>
+            {WHATS_NEW_COPY.start}
+          </Link>
+        </li>
+      )} />
     </section>
   )
 }
@@ -1263,6 +1310,8 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, promiseLine = r
       const said = (t.last_message || '').replace(/```diagnostics[\s\S]*?```/g, '')
       return `${reportLabel(t.kind, t.public_no)} ${t.subject} ${said} ${t.status_word || ''}`.toLowerCase().includes(s)
     })
+  // A conversation with a reply the member has not read leads; the rest keep the order they came in (newest first).
+  const ordered = [...filtered.filter(hasNewReply), ...filtered.filter(t => !hasNewReply(t))]
   const many = tickets.length > 3
   const freshCount = tickets.filter(hasNewReply).length
   return (
@@ -1308,7 +1357,7 @@ function ReportsCard({ tickets, loading, error, onRetry, onOpen, promiseLine = r
         <p className={styles.emptyLine}>No reports match.</p>
       ) : (
         <ul className={styles.ticketList}>
-          {filtered.map(t => <ReportRow key={t.id} t={t} onOpen={onOpen} />)}
+          {ordered.map(t => <ReportRow key={t.id} t={t} onOpen={onOpen} />)}
         </ul>
       )}
     </section>
@@ -1495,6 +1544,10 @@ export default function Support() {
   // is drawn or kept, so one conversation's answer never lands under another's address or in another's reply box.
   const activeNow = useRef(activeTicketId)
   useLayoutEffect(() => { activeNow.current = activeTicketId })
+  // The page holds the first-run stage (components/firstRun/firstRunStage.js) while it is open, so a one-time tip
+  // waits for the next page. On the live site "Meet Compass" sat on top of "Send to support" and "Send reply"
+  // at the foot of this page (2026-12-27).
+  useEffect(() => claimFirstRunStage(), [])
 
   const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
@@ -1718,6 +1771,19 @@ export default function Support() {
       .catch(() => { if (!quiet && String(ticketId) === String(activeNow.current)) setThreadState('error') })
   }, [])
 
+  // The member deletes a picture they sent. It is gone from the server (the file and its row), and the conversation
+  // is read again. Their press, after the sheet asked; never offered for a picture of ours. A 404 means it was
+  // already gone (a second press, or another tab), and reading again shows that.
+  const deletePicture = useCallback(async (item) => {
+    const of = activeNow.current
+    try {
+      const r = await fetch(`/api/auth/attachments/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      if (!r.ok && r.status !== 404) return false
+    } catch { return false }
+    if (of) await fetchThread(of, { quiet: true })
+    return true
+  }, [fetchThread])
+
   // Load (or clear) the thread whenever ?t= changes — clicks, back/forward, and opening a ticket link directly.
   useEffect(() => {
     if (activeTicketId) fetchThread(activeTicketId)
@@ -1817,9 +1883,11 @@ export default function Support() {
         .then(d => {
           if (stopped || !d) return
           const prev = threadRef.current
+          // (attachment_count: a picture we attach to a reply arrives a moment after the reply, with no new message)
           const changed = !prev || d.messages?.length !== prev.messages?.length || d.ticket?.status !== prev.ticket?.status
             || d.ticket?.status_word !== prev.ticket?.status_word || d.ticket?.admin_seen_at !== prev.ticket?.admin_seen_at
             || d.ticket?.fix_confirmed !== prev.ticket?.fix_confirmed
+            || (d.ticket?.attachment_count ?? null) !== (prev.ticket?.attachment_count ?? null)
           if (changed) fetchThread(activeTicketId, { quiet: true })
         })
         .catch(() => { /* the next tick tries again */ })
@@ -2267,7 +2335,7 @@ export default function Support() {
             <ol ref={messagesRef} className={styles.messages} aria-label="Messages" tabIndex={-1}>
               {msgs.map(m => (
                 <MessageBubble key={m.id} m={m} attachments={attachmentsByMsg[m.id]} recording={m.id === clipUnder ? clip : null}
-                  receipt={seenBySupport && m === lastMine ? 'Seen by support' : null} />
+                  receipt={seenBySupport && m === lastMine ? 'Seen by support' : null} onDeletePicture={deletePicture} />
               ))}
             </ol>
             <div ref={messagesEndRef} data-messages-end="" />
