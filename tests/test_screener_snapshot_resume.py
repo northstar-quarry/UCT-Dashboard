@@ -387,3 +387,7 @@ def test_the_watchdog_warns_about_emptied_columns_without_paging(monkeypatch):
     seen = _watchdog(monkeypatch, 0, emptied=["eps_rev_up_30d", "insider_buys_30d"])
     assert len(seen) == 1 and seen[0][1] == "warning"
     assert "eps_rev_up_30d, insider_buys_30d" in seen[0][2]
+
+
+def test_CONTROL_the_watchdog_says_nothing_when_no_column_emptied(monkeypatch):
+    assert _watchdog(monkeypatch, 0) == []
