@@ -83,7 +83,8 @@ SPELLINGS = {
     "USI:SYTW": ("sp500", "above_20_disc"),
     # Cboe's own published ratios: every option, and stock options
     "USI:PCC": ("cboe", "total_put_call"),
-    "USI:PCCE": ("cboe", "equity_put_call"),
+    "USI:PCCE": ("cboe", "stock_fund_put_call"),
+    "USI:PCCI": ("cboe", "index_put_call"),
     "USI:NYHL": ("nyse", "net_new_highs"),
     "USI:UVOL": ("nyse", "up_volume"),
     "USI:DVOL": ("nyse", "down_volume"),
@@ -136,7 +137,8 @@ NOT_HELD = {f"USI:{k}VOL.{x}" for k in ("UP", "DN") for x in ("AM", "AX", "DJ")}
 
 EXCHANGES = {"nyse": "NYSE", "nasdaq": "Nasdaq", "us": "US", "sp500": "S&P 500", "ndx": "Nasdaq-100", "dow": "Dow", "cboe": "Cboe"}
 _PUT_CALL = {"total_put_call": ("CBOE:PCC", "all options (index, fund and stock)"),
-             "equity_put_call": ("UCTPC", "stock options")}
+             "stock_fund_put_call": ("CBOE:PCCE", "stock and fund options"),
+             "index_put_call": ("CBOE:PCCI", "index options")}
 _VOLUME = {"up_volume": "stocks that closed up", "down_volume": "stocks that closed down", "total_volume": "every stock",
            "net_volume": "stocks that closed up, less the shares of those that closed down"}
 
@@ -238,7 +240,7 @@ def _series_rows(sid: str) -> list:
     from api.services import breadth_house, breadth_symbols
     if sid in breadth_house.SERIES:
         return [{"d": d, "o": None, "h": None, "l": None, "c": v} for d, v in zip(*breadth_house.daily(sid)) if v is not None]
-    if sid == "CBOE:PCC":
+    if sid in {s for s, _ in _PUT_CALL.values()}:
         from api.services.market_indicators import series as _mi
         return [{"d": b["t"], "o": None, "h": None, "l": None, "c": b["c"]} for b in _mi.daily_bars(sid)]
     from datetime import datetime

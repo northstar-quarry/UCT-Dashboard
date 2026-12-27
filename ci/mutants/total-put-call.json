@@ -46,6 +46,42 @@
       "to": "cboe_store.coverage())",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
       "expectRed": "runs_with_the_evening"
+    },
+    {
+      "id": "PC6",
+      "mutant": "stock options alone stand in for stock and fund options",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "(\"EQUITY OPTIONS\", \"EXCHANGE TRADED PRODUCTS\")",
+      "to": "(\"EQUITY OPTIONS\",)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "read_for_the_total"
+    },
+    {
+      "id": "PC7",
+      "mutant": "a kind missing from the file is counted as nothing",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "    if any(v is None or v.get(\"put\") is None or v.get(\"call\") is None for v in vols):\n        return None\n",
+      "to": "    vols = [v for v in vols if v]\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "missing_one_of_its_kinds"
+    },
+    {
+      "id": "PC8",
+      "mutant": "a day is held once the total alone is",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "held = set.intersection(*have.values())",
+      "to": "held = set(have[PUT_CALL])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "left_out_and_asked_again"
+    },
+    {
+      "id": "PC9",
+      "mutant": "the index name reads stock and fund options",
+      "file": "api/services/pine_breadth.py",
+      "from": "\"index_put_call\": (\"CBOE:PCCI\"",
+      "to": "\"index_put_call\": (\"CBOE:PCCE\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k reads_cboes_ratio",
+      "expectRed": "reads_cboes_ratio"
     }
   ]
 }

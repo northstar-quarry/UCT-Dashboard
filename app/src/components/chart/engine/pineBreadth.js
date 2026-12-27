@@ -108,9 +108,10 @@ export const BREADTH_SPELLINGS = Object.freeze({
   SUTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_util', sector: 'utilities', what: '% of utilities members above their 20-day average', closeOnly: true }),
   SVTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_hlth', sector: 'health care', what: '% of health care members above their 20-day average', closeOnly: true }),
   SYTW: Object.freeze({ exchange: 'S&P 500', universe: 'sp500', metric: 'above_20_disc', sector: 'consumer discretionary', what: '% of consumer discretionary members above their 20-day average', closeOnly: true }),
-  // ⭐ Cboe's own published ratios, not a count of ours: every option (`CBOE:PCC`), and stock options (`UCTPC`)
+  // ⭐ Cboe's own figures, not a count of ours: every option (`CBOE:PCC`), stock and fund options (`CBOE:PCCE`), index options
   PCC: Object.freeze({ exchange: 'Cboe', universe: 'cboe', metric: 'total_put_call', what: 'total put/call ratio', closeOnly: true }),
-  PCCE: Object.freeze({ exchange: 'Cboe', universe: 'cboe', metric: 'equity_put_call', what: 'stock-options put/call ratio', closeOnly: true }),
+  PCCE: Object.freeze({ exchange: 'Cboe', universe: 'cboe', metric: 'stock_fund_put_call', what: 'stock and fund options put/call ratio', closeOnly: true }),
+  PCCI: Object.freeze({ exchange: 'Cboe', universe: 'cboe', metric: 'index_put_call', what: 'index-options put/call ratio', closeOnly: true }),
   NYHL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'net_new_highs', what: 'new 52-week highs less new lows', closeOnly: true }),
   UVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'up_volume', what: 'up volume', closeOnly: true }),
   DVOL: Object.freeze({ exchange: 'NYSE', universe: 'nyse', metric: 'down_volume', what: 'down volume', closeOnly: true }),
@@ -301,7 +302,8 @@ const METRIC_SAID = Object.freeze({ add: 'that closed up, less the count that cl
   net_new_highs: 'that traded above their 52-week high, less the count that traded below their 52-week low', new_52w_highs: 'that traded above their 52-week high', new_52w_lows: 'that traded below their 52-week low' })
 const VOLUME_SAID = Object.freeze({ up_volume: 'that closed up', down_volume: 'that closed down', total_volume: 'in all',
   net_volume: 'that closed up, less the shares of those that closed down' })
-const PUT_CALL_SAID = Object.freeze({ total_put_call: 'all options (index, fund and stock)', equity_put_call: 'stock options' })
+const PUT_CALL_SAID = Object.freeze({ total_put_call: 'all options (index, fund and stock)', stock_fund_put_call: 'stock and fund options',
+  index_put_call: 'index options' })
 const ABOVE_WHOSE = Object.freeze({ 'S&P 500': 'the S&P 500\'s members that day', 'Nasdaq-100': 'the Nasdaq-100\'s members that day',
   Dow: 'the Dow\'s members that day', Nasdaq: 'Nasdaq-listed common stocks and ADRs', US: 'US-listed common stocks and ADRs' })
 const CLOSE_ONLY = (spec, said) => (spec && spec.closeOnly ? ` \`${said}\` holds each session's close only; its open, high and `
