@@ -121,7 +121,7 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          turn facts (settleSec, settleCapped, waitSec); THE TRIPWIRES' BUDGET line names the split and what tripped.
          `--pseudo-ab N [--seed S]` (an A/A folder): N pseudo-A/Bs of the A/A's pairs, each pair's two sides swapped by a coin
          flip, each read as an A/B (the noise of the folder's device, mix and design on file); prints the false-MORE rate overall
-         and per tripwire. On a real A/A every MORE is a false one.
+         and per tripwire, and (THE GAIN BUDGET) the full verdict's counts and false-ARM rate with its Wilson 95% interval. On a real A/A every MORE is a false one.
   THE TYPED GAP (design 6, 2026-12-26; printed at design 5): a matched typed ticker (typed and scored on both sides of a pair)
          whose two switches were under TYPED_CLOSE_S apart was timed with the other build's request warming the server for the
          side that typed it second (design 5: the second typist painted faster within 4 s of the first, median ln -0.41 / -0.69 /
@@ -132,7 +132,24 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          TYPED_CLOSE_S apart, typed is UNRESOLVED (MORE, never an ARM). Design 6 reads only its own A/A (`<device>/all@6`).
          An --aa of design 6 prints the gap too, with each side's typed p50 of the rows that waited against the rest, and when
          the gap did not hold its WHOLE noise entry is REFUSED (exit 2, --write-noise writes nothing): the pair's sync failed.
-  ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN.
+  THE GAIN BUDGET (2026-12-27): an ARM needs ONE gain and no WORSE, and a run reads about 12 gain readings (p50 and <=60 of each
+         graded trigger, the paired date in place of its p50), each past its tolerance in ~5% of same builds: --pseudo-ab of the
+         design-6 A/As ARMed 14.0% (normal, Wilson 95% 10.9-17.7%, 400 runs) and 20.3% (slow, 16.6-24.5%) of same-build runs. So
+         a gain past its tolerance counts only when its OWN test survives Holm's step-down at GAIN_ALPHA (5%) family-wise across
+         every gain reading the run could count (past its tolerance or not; veto-only ones are not in the family): the pooled
+         p50 / <=60 by the swap test in the gain direction (swap_gain_p: exact over the 2^k orientations, so with 8 pairs the
+         smallest p is 1/256 and only a gain seen in essentially every pair survives 5% / 12), the paired date by its own t test
+         (paired_gain_p: the A/A's `date|phl`, df n_e - 1). A gain past its tolerance that Holm does not confirm makes MORE (more
+         pairs can confirm it), never an ARM. The WORSE side is not touched. Same builds then ARM 1.5% (normal, 0.7-3.2%) and
+         2.8% (slow, 1.5-4.9%). THE COST: a real 10% date gain ARMs 15% (normal) / 23% (slow) of runs at 8 pairs, against 64% /
+         48% before (and before it every one of those ARMs was a run with no WORSE: the gain was always past its tolerance).
+         Both are capped by the WORSE side: a same build reads some WORSE (NO-ARM) in 31% (normal) / 42% (slow) of 8-pair runs and
+         ~50% / 34% of 16-pair ones (the A/A tolerance shrinks with sqrt(k), the pooled spread does not), and a run with a 10% date
+         gain is free of any WORSE / UNRESOLVED in only ~48% (slow, 8 pairs) / ~46% (16 pairs) of runs. At 16 pairs (projected:
+         the A/A's pairs resampled) the budget confirms the date gain in 96-100% of those clean runs (ARM 44% normal / 45% slow,
+         false ARM 0% / 2%), so no GAIN rule can reach 80% power until the WORSE side's family-wise false rate is cut (a
+         separate, owner-level call: it loosens the veto). `verdictTolOnly` and `gainTolOnly` keep the old reading.
+  ARM    only with no WORSE, no UNRESOLVED tail, count or asked trigger, and at least one GAIN confirmed by THE GAIN BUDGET.
   NO-ARM a WORSE, or no gain while the tolerance is tight enough to have seen one (<= 8 points of <=60, <= 15 ms p50).
   MORE   fewer than --min-pairs valid pairs, an UNRESOLVED tail or count, or no gain and no loss while the tolerance is
          still wider than that.
@@ -231,6 +248,8 @@ SWAP_ALPHA = 0.05    # the swap test's one-sided level for a p90 WORSE
 SWAP_MIN_PAIRS = 5   # 2^-k must be below SWAP_ALPHA: with 4 pairs the smallest possible p is 1/16
 SWAP_EXACT_MAX = 10  # every orientation up to 10 pairs (1024); past that SWAP_DRAWS random ones
 SWAP_DRAWS = 4000
+#: THE GAIN BUDGET (2026-12-27): the family-wise level of the gains an ARM may rest on (Holm across the run's countable gain readings)
+GAIN_ALPHA = 0.05
 #: the pooled counts read as a SUM over k runs (their tolerance grows with sqrt(k)), and each one's smallest tolerance
 COUNTS = ("staged", "wrongBar", "stub")
 COUNT_FLOOR = {"staged": 0.0, "wrongBar": 2.0, "stub": 0.0}
@@ -1512,6 +1531,64 @@ def swap_sum(d, seed=17):
     return {"d": obs, "p": hits / len(null) if exact else (1 + hits) / (1 + len(null)), "null95": pct(null, 95), "exact": exact, "n": len(null)}
 
 
+def graded_ms(rows, t):
+    """the switches a trigger's pooled numbers are read from (metrics_ext's own selection): scored, and for the core three and tf
+    the /charts board's rows only"""
+    return [r["ms"] for r in rows if scored(r) and r.get("trigger") == t and (t in EXTRA or r.get("board", "charts") == "charts")]
+
+
+def swap_gain_p(pairs, t, m, seed=19):
+    """THE GAIN BUDGET's swap test of a pooled reading (m: "p50" or "le60") in the GAIN direction: the share of the orientations
+    (every exchange of the two sides of the pairs, as swap_null) whose gain (base - cand p50; cand - base <=60 share) is >= the
+    measured one. Exact up to SWAP_EXACT_MAX pairs: with k pairs the smallest p is 2^-k. None when a side has no switch"""
+    S = [(graded_ms(p["base"], t), graded_ms(p["cand"], t)) for p in pairs]
+    if not S or any(not b or not c for b, c in S):
+        return None
+
+    def g_of(flips):
+        b, c = [], []
+        for (x, y), f in zip(S, flips):
+            b += y if f else x
+            c += x if f else y
+        if m == "p50":
+            return pct(b, 50) - pct(c, 50)
+        return 100.0 * (sum(v <= 60 for v in c) / len(c) - sum(v <= 60 for v in b) / len(b))
+
+    k = len(S)
+    obs = g_of((0,) * k)
+    if k <= SWAP_EXACT_MAX:
+        null = [g_of([(i >> j) & 1 for j in range(k)]) for i in range(2 ** k)]
+        return sum(1 for v in null if v >= obs - 1e-9) / len(null)
+    rnd = random.Random(seed)
+    null = [g_of([rnd.randrange(2) for _ in range(k)]) for _ in range(SWAP_DRAWS)]
+    return (1 + sum(1 for v in null if v >= obs - 1e-9)) / (1 + len(null))
+
+
+def paired_gain_p(phl, noise):
+    """THE GAIN BUDGET's p of the paired date reading in the gain direction: its own t test (E against s / sqrt(k), s and df as
+    phl_reading reads them: the A/A's `date|phl`, df n_e - 1), lower tail. None without a reading"""
+    if not phl or phl.get("E") is None or not phl.get("pairs"):
+        return None
+    sdn, n_e = aa_phl(noise)
+    spread, df = (sdn, max(1, n_e - 1)) if sdn is not None else (sd(phl["perPair"]), phl["pairs"] - 1)
+    if not spread or df < 1:
+        return None
+    return t_cdf(phl["E"] / (spread / math.sqrt(phl["pairs"])), df)
+
+
+def holm(ps, alpha=GAIN_ALPHA):
+    """Holm's step-down over {key: p} (None = not testable: counted in the family, never rejected): the keys rejected at a
+    family-wise alpha. Valid under any dependence between the readings"""
+    m = len(ps)
+    order = sorted(ps, key=lambda k: (ps[k] is None, ps[k] if ps[k] is not None else 1.0))
+    out = set()
+    for i, key in enumerate(order):
+        if ps[key] is None or ps[key] >= alpha / (m - i):
+            break
+        out.add(key)
+    return out
+
+
 def count_reading(key, excess, tol, sw, k):
     """(reading, decided by) of a pooled count's excess on the candidate: 'worse' (the swap test confirms it), 'unresolved'
     (past the tolerance but not confirmed, or too few pairs to confirm anything: never an ARM), 'within noise'. A wrong
@@ -1878,7 +1955,7 @@ def typed_wait_cells(pairs):
     return out
 
 
-def run_ab(pairs, device, noise, min_pairs):
+def run_ab(pairs, device, noise, min_pairs, ci_on=True):
     if smoke_pairs(pairs):   # (THE SMOKE: never graded)
         return run_smoke(pairs, device)
     good = [p for p in pairs if p["ok"]]
@@ -1904,10 +1981,11 @@ def run_ab(pairs, device, noise, min_pairs):
     B, C = pooled_diff(good, ext, other)
     D = diffs_of(good, ext, other)
     T, src, own_ext, floored = tolerance_table(good, ext, other, noise, k, mix, design)
-    ci = bootstrap(good, extra=ext) if k >= 2 else {}
+    ci = bootstrap(good, extra=ext) if k >= 2 and ci_on else {}   # (printed only; --pseudo-ab skips it)
     lines += [f"tolerance: one-sided 95%, from {src}; k = {k}", "",
               "| trigger | cand n / p50 / p90 / <=60 | base n / p50 / p90 / <=60 | d p50 / p90 / <=60 | tol p50 / p90 / <=60 | 90% interval of d (p50; <=60) | reading |", "|---|---|---|---|---|---|---|"]
     worse, gain, wide, unresolved, tails, worse_tol = [], [], [], [], {}, []
+    gain_tol, fam = [], {}   # the gains past their tolerance (the rule before THE GAIN BUDGET); {(trigger, reading): past its tolerance}
     # (design >= 5, review R5-4) THE PAIRED DATE ESTIMATOR replaces the date p50 in the grade; the p50 is printed beside it
     phl = phl_reading(good, noise, B["date"]["p50"] if "date" in B and B["date"].get("n") else None) if design >= 5 and "date" in ext else None
     for t in (*TRIGGERS, *ext):
@@ -1955,7 +2033,10 @@ def run_ab(pairs, device, noise, min_pairs):
         if g and t in own_ext:  # veto-only: printed, never counted (no A/A of this trigger for this device and mix)
             g = [f"{x} (not counted: veto-only)" for x in g]
         elif g and not (paired and not pd["gainCounts"]):   # (a veto-only paired gain is printed, never counted)
-            gain.append(f"{t} {'+'.join(g)}")
+            gain_tol.append(f"{t} {'+'.join(g)}")
+        if t not in own_ext:   # THE GAIN BUDGET's family: every gain reading this run could count, past its tolerance or not
+            for lab in (["paired better"] if paired and pd["gainCounts"] else [] if paired else ["p50 better"]) + ["<=60 better"]:
+                fam[(t, lab)] = lab in g
         if (tp50 > GOAL_P50 or tle > GOAL_LE60) and t in TRIGGERS:
             wide.append(t)
         if (tp50 > GOAL_P50 or tle > GOAL_LE60) and t in asked:  # asked and too coarse to rule a loss out: never an ARM
@@ -1965,6 +2046,24 @@ def run_ab(pairs, device, noise, min_pairs):
         lines.append(f"| {t} | {side_cell(c)} | {side_cell(b)} | "
                      f"{c['p50'] - b['p50']:+.0f} / {c['p90'] - b['p90']:+.0f} / {c['le60'] - b['le60']:+.0f} | {tp50:.0f} / {tp90:.0f} / {tle:.0f} | "
                      f"{'[%s, %s]; [%s, %s]' % (f1(i50[0]), f1(i50[1]), f1(i60[0]), f1(i60[1])) if i50 and i60 else '-'} | {', '.join(r + u + g) or 'within noise'} |")
+    # THE GAIN BUDGET (2026-12-27): a gain past its tolerance counts only when its own test survives Holm across the family
+    gps = {key: (paired_gain_p(phl, noise) if key[1] == "paired better" else swap_gain_p(good, key[0], "p50" if key[1] == "p50 better" else "le60"))
+           if k >= 2 else None for key in fam}
+    held = holm(gps)
+    gain_unconfirmed = []
+    for t in (*TRIGGERS, *ext):
+        ok = [lab for (tt, lab), past in fam.items() if tt == t and past and (tt, lab) in held]
+        no = [lab for (tt, lab), past in fam.items() if tt == t and past and (tt, lab) not in held]
+        if ok:
+            gain.append(f"{t} {'+'.join(ok)}")
+        if no:
+            gain_unconfirmed.append(f"{t} {'+'.join(no)}")
+    budget = {"alpha": GAIN_ALPHA, "family": len(fam), "p": {f"{a} {b}": (None if v is None else round(v, 4)) for (a, b), v in gps.items()},
+              "pastTol": [f"{a} {b}" for (a, b), past in fam.items() if past], "confirmed": gain, "unconfirmed": gain_unconfirmed}
+    lines += ["", f"THE GAIN BUDGET: {len(fam)} gain readings, Holm at {GAIN_ALPHA:.0%} family-wise (each reading's own test: the swap test of its "
+              f"pooled number, the paired date its t test); past the tolerance: {', '.join(budget['pastTol']) or 'none'}; confirmed: "
+              f"{', '.join(gain) or 'none'}" + (f"; NOT confirmed (MORE, never an ARM on them): {', '.join(gain_unconfirmed)}" if gain_unconfirmed else "")
+              + "; p: " + ", ".join(f"{key} {'-' if v is None else f'{v:.4f}'}" for key, v in budget["p"].items())]
     no_meta = [p["n"] for p in pairs if p.get("noMeta")]
     if no_meta:  # (a pair with no pair.json: its mix and the triggers it asked are not known, so the run is never read as core)
         unresolved.append(f"pair.json missing on pair {', '.join(no_meta)}: the mix and the triggers asked are not known")
@@ -2085,8 +2184,8 @@ def run_ab(pairs, device, noise, min_pairs):
         for key, x in xcounts.items():
             lines.append(f"| {key} | {x['cand']} | {x['base']} | {' '.join('%+d' % y for y in x['perPair'])} | "
                          f"{'0 on cand' if key == 'stub' else f0(x['tol'])} | {swap_cell(x)} | {x['reading']} |")
-    v, code, why = decide(worse, unresolved, gain, wide, k, min_pairs)
-    v_tol, _c, why_tol = decide(worse_tol, [], gain, wide, k, min_pairs)
+    v, code, why = decide(worse, unresolved, gain, wide, k, min_pairs, gain_unconfirmed)
+    v_tol, _c, why_tol = decide(worse_tol, [], gain_tol, wide, k, min_pairs)
     lines += ["", f"VERDICT: {v} ({why})"]
     if (v, why) != (v_tol, why_tol):
         lines.append(f"(the tolerance alone, the rule before the swap test: {v_tol} ({why_tol}); "
@@ -2094,7 +2193,7 @@ def run_ab(pairs, device, noise, min_pairs):
     out = {"verdict": v, "why": why, "valid": k, "pairs": len(pairs), "worse": worse, "gain": gain, "unresolved": unresolved,
            "graded": [*TRIGGERS, *ext], "asked": list(asked), "mix": mix, "design": design, "datePaired": phl, "datePos": tw["pos"], "dateOrder": order, "settle": settle, "crossWarm": tw["warm"], "typedGap": tg, "tripped": tw["tripped"], "vetoOnly": list(own_ext),
            "otherCounts": {key: {kk: x[kk] for kk in ("cand", "base", "d", "perPair", "reading", "decidedBy")} for key, x in xcounts.items()}, "notGraded": {t: w for t, w in why_not.items() if w and (t in asked or w != "no scored switch")},
-           "verdictTolOnly": v_tol, "whyTolOnly": why_tol,
+           "verdictTolOnly": v_tol, "whyTolOnly": why_tol, "gainBudget": budget, "gainTolOnly": gain_tol,
            "counts": {key: {"cand": x["cand"], "base": x["base"], "d": x["d"], "perPair": x["perPair"], "tol": None if x["tol"] is None else round(x["tol"], 2),
                             "swapP": None if not x["swap"] else round(x["swap"]["p"], 4), "reading": x["reading"], "decidedBy": x["decidedBy"]} for key, x in counts.items()},
            "tail": {t: {"d": round(x["d"], 2), "tol": None if x["tol"] is None else round(x["tol"], 2), "swapP": None if not x["swap"] else round(x["swap"]["p"], 4),
@@ -2104,8 +2203,9 @@ def run_ab(pairs, device, noise, min_pairs):
     return code, lines, out
 
 
-def decide(worse, unresolved, gain, wide, k, min_pairs):
-    """(verdict, exit code, why) of the readings: a WORSE first, then too few pairs, then an UNRESOLVED tail or count (never an ARM)."""
+def decide(worse, unresolved, gain, wide, k, min_pairs, gain_unconfirmed=()):
+    """(verdict, exit code, why) of the readings: a WORSE first, then too few pairs, then an UNRESOLVED tail or count (never an ARM),
+    then a confirmed gain (ARM), then a gain past its tolerance that THE GAIN BUDGET did not confirm (MORE)."""
     if worse:
         return "NO-ARM", 1, "worse on " + "; ".join(worse)
     if k < min_pairs:
@@ -2114,6 +2214,9 @@ def decide(worse, unresolved, gain, wide, k, min_pairs):
         return "MORE", 4, "unresolved (neither shown nor ruled out across the pairs): " + "; ".join(unresolved) + (f"; a gain on {'; '.join(gain)}" if gain else "")
     if gain:
         return "ARM", 0, "gain on " + "; ".join(gain)
+    if gain_unconfirmed:
+        return "MORE", 4, (f"a gain past its tolerance on {'; '.join(gain_unconfirmed)} that THE GAIN BUDGET does not confirm (Holm at {GAIN_ALPHA:.0%} "
+                           "across the gain readings): never an ARM; more pairs can confirm it")
     if wide:
         return "MORE", 4, f"no gain and no loss yet, and the tolerance is still wider than the goal on {', '.join(wide)}"
     return "NO-ARM", 3, "no gain beyond noise"
@@ -2181,11 +2284,13 @@ def guard_run(pairs, noise):
     return wrong_bar_guard(good, noise, phl, T, ext, bm)[1]
 
 
-def pseudo_ab(pairs, noise, n=200, seed=1):
+def pseudo_ab(pairs, noise, n=200, seed=1, device=None):
     """`--pseudo-ab N`: N pseudo-A/Bs of an A/A's pairs (each pair's sides swapped by a coin flip), their tripwires read; every MORE
-    from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget"}"""
+    from them is a false one. {"runs", "falseMore" (any tripwire), "perRule" {rule: rate}, "budget"}; with a device (2026-12-27,
+    THE GAIN BUDGET) each one also read by the FULL verdict (run_ab): "verdicts" {verdict: runs} and "falseArm" with its Wilson 95%"""
     rnd = random.Random(seed)
     hit, per, ph, gh, both = 0, {}, {"worse": 0, "better": 0, "read": 0}, 0, 0
+    verdicts = {}
     for _ in range(n):
         run = [swap_pair(p) if rnd.random() < 0.5 else p for p in pairs]
         got = tripwire_run(run, noise)
@@ -2195,6 +2300,9 @@ def pseudo_ab(pairs, noise, n=200, seed=1):
         g = guard_run(run, noise)
         gh += bool(g)
         both += bool(g or got)
+        if device:
+            vv = run_ab(run, device, noise, 4, ci_on=False)[2]["verdict"]
+            verdicts[vv] = verdicts.get(vv, 0) + 1
         rd = phl_reading([q for q in run if q["ok"]], noise) if (design_of(run) or 1) >= 5 else None   # (design 5: the date's grade, read apart)
         if rd:
             ph["read"] += 1
@@ -2202,7 +2310,17 @@ def pseudo_ab(pairs, noise, n=200, seed=1):
                 ph[rd["reading"]] += 1
     return {"runs": n, "falseMore": hit / n if n else None, "perRule": {r: c / n for r, c in sorted(per.items())}, "budget": ALPHA_TOTAL, "split": dict(ALPHA),
             "datePaired": {"read": ph["read"], "falseWorse": ph["worse"] / n if n else None, "falseBetter": ph["better"] / n if n else None, "level": 1 - PHL_Q},
-            "guardA": gh / n if n else None, "falseMoreWithGuard": both / n if n else None}
+            "guardA": gh / n if n else None, "falseMoreWithGuard": both / n if n else None,
+            **({"verdicts": verdicts, "falseArm": verdicts.get("ARM", 0) / n, "falseArmWilson95": wilson(verdicts.get("ARM", 0), n)} if device and n else {})}
+
+
+def wilson(x, n, z=1.96):
+    """the Wilson 95% interval of x successes in n"""
+    if not n:
+        return None
+    p = x / n
+    c, h = (p + z * z / (2 * n)) / (1 + z * z / n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return [round(max(0.0, c - h), 4), round(min(1.0, c + h), 4)]
 
 
 RANGES_SIM = ("3M", "1Y", "6M", "5Y", "YTD")
@@ -2553,6 +2671,40 @@ def self_check() -> int:
     _c, _l, o = run_ab(every, "slow", noise, 4)
     if o["tail"]["click"]["reading"] != "worse" or o["verdict"] != "NO-ARM":
         fails.append(f"slow switches in every pair: tail {o['tail']['click']['reading']}, {o['verdict']}, wanted worse, NO-ARM")
+    # THE GAIN BUDGET (2026-12-27): a same build whose typed switches are 60 ms faster on the candidate in ONE pair crosses the
+    # typed p50 tolerance, but the swap test sees it in one pair only (p ~ 1/2): never an ARM (MORE; the tolerance alone ARMed it).
+    # The same gain in EVERY pair is confirmed (p = 2^-8 < 5% / 6, Holm's first step) and ARMs
+    def faster_typed(pairs, which):
+        for i, p in enumerate(pairs):
+            if i in which:
+                for r in p["cand"]:
+                    if r["trigger"] == "typed":
+                        r["ms"] = max(5, r["ms"] - 60)
+        return pairs
+    def twins(k=8):   # a same build read twice: the candidate's rows a copy of base's in every pair (every difference 0)
+        ps = mk(0.0, k=k)
+        for p in ps:
+            p["cand"] = [dict(r) for r in p["base"]]
+        return ps
+    one = faster_typed(twins(), {0})
+    _c, _l, o = run_ab(one, "slow", noise, 4)
+    tp = o["gainBudget"]["p"].get("typed p50 better")
+    if o["verdict"] != "MORE" or o["verdictTolOnly"] != "ARM" or not any(x.startswith("typed ") for x in o["gainBudget"]["unconfirmed"]) or tp is None or tp < 0.2:
+        fails.append(f"the gain budget: a gain in ONE pair read {o['verdict']} (tolerance alone {o['verdictTolOnly']}; typed p50 swap p {tp}; {o['gainBudget']['unconfirmed']}), wanted MORE (ARM), unconfirmed")
+    every = faster_typed(twins(), set(range(8)))
+    _c, _l, o = run_ab(every, "slow", noise, 4)
+    if o["verdict"] != "ARM" or not any(g.startswith("typed ") and "p50 better" in g for g in o["gain"]) or o["gainBudget"]["p"].get("typed p50 better") != round(1 / 256, 4):
+        fails.append(f"the gain budget: a gain in EVERY pair read {o['verdict']} {o['gain']} (p {o['gainBudget']['p']}), wanted ARM on typed p50 at p 1/256")
+    six = faster_typed(twins(6), set(range(6)))   # the same gain in all of 6 pairs: p = 1/64, above 5% / 6 (the family, not the 1 past
+    _c, _l, o = run_ab(six, "slow", noise, 4)       # its tolerance): MORE, more pairs can confirm it
+    if o["verdict"] != "MORE" or o["gainBudget"]["family"] != 6 or not o["gainBudget"]["unconfirmed"]:
+        fails.append(f"the gain budget: a gain in all of 6 pairs read {o['verdict']} (family {o['gainBudget']['family']}, p {o['gainBudget']['p']}), wanted MORE: 1/64 is above 5% / 6")
+    nd = {"paired": {("date", "phl"): {"sd": 0.085, "n": 8}}}   # the slow design-6 A/A's date|phl: a 10% date gain (E -0.105) over 8 pairs
+    pg, pl = paired_gain_p({"E": -0.105, "pairs": 8, "perPair": [-0.105] * 8}, nd), paired_gain_p({"E": 0.105, "pairs": 8, "perPair": [0.105] * 8}, nd)
+    if not (pg is not None and pg < 0.01 and pl > 0.99):
+        fails.append(f"the gain budget: the paired date's gain p is {pg} for a 10% gain and {pl} for a 10% loss, wanted < 0.01 and > 0.99 (its lower tail)")
+    if holm({"a": 0.004, "b": 0.03, "c": 0.5}) != {"a"} or holm({"a": 0.004, "b": 0.02}) != {"a", "b"} or holm({"a": None, "b": 0.001}) != {"b"} or holm({"a": 0.01, "b": 0.01, "c": 0.01, "d": 0.01, "e": 0.01, "f": 0.01}) != set():
+        fails.append("holm: the step-down thresholds 5%/m, 5%/(m-1), ... are not held")
     wb = mk(-30.0)  # a faster build that paints ONE more wrong bar in EVERY pair: the swap test confirms it => NO-ARM
     for p in wb:
         p["cand"][0]["checks"] = {"c": False}
@@ -2580,7 +2732,7 @@ def self_check() -> int:
         fails.append("a pair that is not valid was counted")
     for f in fails:
         print("self-check FAILED:", f)
-    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
+    print("verdict self-check: A/A noise, ARM, NO-ARM (slower), NO-ARM (stub), MORE (2 pairs), tail: one pair unresolved / every pair worse, wrong bars: every pair worse / one pair unresolved / tallied by kind, the gain budget (one pair MORE, every pair ARM, Holm), no-noise fallback, invalid pair dropped" if not fails else f"{len(fails)} failure(s)")
     return 1 if fails else 0
 
 
@@ -3001,13 +3153,15 @@ def main() -> int:
     if "--pseudo-ab" in a:
         nf = opt("--noise")
         noise = load_noise(nf, device, mix_of(pairs), design) if nf else None
-        res = pseudo_ab(pairs, noise, int(opt("--pseudo-ab", "200")), int(opt("--seed", "1")))
+        res = pseudo_ab(pairs, noise, int(opt("--pseudo-ab", "200")), int(opt("--seed", "1")), device)
         print(f"pseudo-A/Bs of {root} ({device}, rig design {design}, noise {'from ' + nf if noise else 'the pairs own spread'}): {res['runs']} runs, "
               f"false MORE from the tripwires {res['falseMore']:.1%} (budget {ALPHA_TOTAL:.0%}); per rule: "
               + (", ".join(f"{r} {v:.1%}" for r, v in res["perRule"].items()) or "none") + f"; split {res['split']}; "
               f"guard (a) (wrong bars, outside the budget) same-build MORE {res['guardA']:.1%}, tripwires or guard {res['falseMoreWithGuard']:.1%}"
               + ("" if not (res.get("datePaired") or {}).get("read") else f"; date paired (its own level {res['datePaired']['level']:.0%}) false worse "
-                 f"{res['datePaired']['falseWorse']:.1%}, false better {res['datePaired']['falseBetter']:.1%} of {res['datePaired']['read']} read"))
+                 f"{res['datePaired']['falseWorse']:.1%}, false better {res['datePaired']['falseBetter']:.1%} of {res['datePaired']['read']} read")
+              + ("" if "verdicts" not in res else f"; THE FULL VERDICT (every ARM a false one): {res['verdicts']}, false ARM {res['falseArm']:.1%} "
+                 f"(Wilson 95% {res['falseArmWilson95'][0]:.1%}-{res['falseArmWilson95'][1]:.1%})"))
         if opt("--json"):
             with open(opt("--json"), "w", encoding="utf-8", newline="\n") as f:
                 json.dump(res, f, indent=1)
