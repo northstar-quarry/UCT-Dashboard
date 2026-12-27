@@ -464,6 +464,7 @@ def _schema(c) -> None:
     c.execute("""CREATE TABLE IF NOT EXISTS metric_history (
                    rule_key TEXT PRIMARY KEY, rule TEXT NOT NULL, state TEXT NOT NULL, reason TEXT,
                    first_date TEXT, last_date TEXT, updated_at REAL NOT NULL)""")
+    c.execute("CREATE TABLE IF NOT EXISTS metric_basis (rule_key TEXT PRIMARY KEY, basis INTEGER NOT NULL)")
 
 
 def put(rule_key: str, rows: list, source: str) -> int:
@@ -505,13 +506,15 @@ def rule_of(rule_key: str) -> Optional[dict]:
 
 
 def set_status(rule_key: str, rule: dict, state: str, reason: Optional[str] = None,
-               first: Optional[str] = None, last: Optional[str] = None) -> None:
+               first: Optional[str] = None, last: Optional[str] = None, basis: int = store.BASIS) -> None:
+    """`basis`: how whoever answers builds (`store.BASIS`); the runner's own, where it is the runner that answers."""
     import json
     import time
     with bc._lock, bc._conn() as c:
         _schema(c)
         c.execute("INSERT OR REPLACE INTO metric_history VALUES (?,?,?,?,?,?,?)",
                   (rule_key, json.dumps(rule, sort_keys=True), state, reason, first, last, time.time()))
+        c.execute("INSERT OR REPLACE INTO metric_basis VALUES (?,?)", (rule_key, basis))
         c.commit()
 
 
@@ -529,21 +532,23 @@ def request_history(rule: dict) -> dict:
     return status(key)
 
 
-#: every price of a past day is on one basis from this moment (`breadth_custom_backfill._adjust`, 2026-12-26), and a
-#: volume weight counts the shares traded that day: a history built before it is built once more
-RESTATED_AT = 1798342210.0
-
-
 def requeue_restated() -> int:
-    """Queue again each finished history built before RESTATED_AT (its stored values stay until the new ones replace
-    them). Asked for by a runner that has the correction, never by an older one. Returns how many."""
+    """Queue again each history an older runner answered for (`store.BASIS`): finished, failed, or left to start today for
+    want of an index's past members. Its stored values stay until the new ones replace them. Asked for by a runner of this
+    basis, never by an older one. ⚰️ This went by WHEN a history was built, and an older runner that was still up built six
+    of the site's own columns after that moment (2026-12-26). Returns how many."""
+    import json
     import time
     with bc._lock, bc._conn() as c:
         _schema(c)
-        n = c.execute("UPDATE metric_history SET state='queued', updated_at=? WHERE state='done' AND updated_at < ?",
-                      (max(time.time(), RESTATED_AT), RESTATED_AT)).rowcount
+        rows = c.execute("SELECT rule_key, rule FROM metric_history WHERE (state IN ('done','failed') OR (state='today' "
+                         "AND reason=?)) AND rule_key NOT IN (SELECT rule_key FROM metric_basis WHERE basis >= ?)",
+                         (NO_INDEX_HISTORY, store.BASIS)).fetchall()
+        keys = [k for k, r in rows if history_support(json.loads(r))[0]]
+        c.executemany("UPDATE metric_history SET state='queued', updated_at=? WHERE rule_key=?",
+                      [(time.time(), k) for k in keys])
         c.commit()
-    return n
+    return len(keys)
 
 
 def saved_keys() -> set:
@@ -559,10 +564,11 @@ def saved_keys() -> set:
     return out
 
 
-def queued(limit: int = 20) -> list:
+def queued(limit: int = 20, basis: int = store.BASIS) -> list:
     """[(rule_key, rule)] waiting for a backfill (a failed one again after RETRY_FAILED_S). (owner 2026-12-07: "3 to
     5 minutes … way too long") A column someone kept goes first, the newest first; then the histories the builder
-    queued early while the member was still choosing, the newest first (the one they are looking at)."""
+    queued early while the member was still choosing, the newest first (the one they are looking at). `basis`: the asking
+    runner's; one older than this code is not handed the site's own columns, which it cannot answer."""
     import json
     import time
     with bc._conn() as c:
@@ -573,6 +579,8 @@ def queued(limit: int = 20) -> list:
     kept = saved_keys() if rows else set()
     from api.services import breadth_house
     house = breadth_house.rules()                # the site's own columns wait for every member's
+    if basis < store.BASIS:
+        rows = [x for x in rows if x[0] not in house]
     rows.sort(key=lambda x: (x[0] in house, x[0] not in kept, -x[2]))
     return [(k, r) for k, r, _ in rows[:limit]]
 

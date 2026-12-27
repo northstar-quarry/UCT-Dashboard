@@ -88,12 +88,13 @@ def ensure_again() -> None:
 
 
 def held() -> list:
-    """[{"key", "rule", "last"}] of the columns whose history is held: what the runner carries on from."""
+    """[{"key", "rule", "last"}] of the columns whose history is held, as this code builds one (`store.BASIS`): what is
+    offered, and what the runner carries on from."""
     out = []
     with store.reading() as c:
         for k, r in rules().items() if c else ():
             st = store.status(c, k)
-            if st.get("state") == "done" and st.get("last"):
+            if st.get("state") == "done" and st.get("last") and store.basis(c, k) >= store.BASIS:
                 out.append({"key": k, "rule": r, "last": st["last"]})
     return out
 

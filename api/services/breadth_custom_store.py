@@ -11,6 +11,12 @@ import os
 import sqlite3
 from pathlib import Path
 
+#: which way of building a history this code has. The breadth runner sends its own with everything it asks and posts, and is deployed by hand,
+#: so it may be older than the site: a history an older one built is built once more, and the site's own columns are never handed to it.
+#: Raise it with any change to what a past day answers. 2 (2026-12-26): every price on one basis after a dividend, a volume as it traded, index
+#: members of the past, totals.
+BASIS = 2
+
 #: how a column is shown, not what it counts: never part of its key
 PRESENTATION_KEYS = ("better", "show", "over")
 
@@ -49,6 +55,15 @@ def reading():
 def series(c, key: str) -> list:
     """[[date, value], …] oldest first."""
     return [[d, v] for d, v in c.execute("SELECT date, value FROM metric_daily WHERE rule_key=? ORDER BY date", (key,))]
+
+
+def basis(c, key: str) -> int:
+    """The way the runner that last answered for this column builds (`BASIS`); 1 for one that never said."""
+    try:
+        r = c.execute("SELECT basis FROM metric_basis WHERE rule_key=?", (key,)).fetchone()
+    except sqlite3.OperationalError:             # a store nothing has written to since this table came in
+        return 1
+    return r[0] if r else 1
 
 
 def status(c, key: str) -> dict:
