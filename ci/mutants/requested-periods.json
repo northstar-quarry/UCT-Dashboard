@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A longer period on the days, weeks and months a request asks for (`hist-check-937`).",
+  "mutants": [
+    {
+      "id": "RP1",
+      "mutant": "only weeks and months count a longer period, days do not",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "!['D', 'W', 'M'].includes(regionTf) || !node || node.type !== 'call'\n",
+      "to": "!['W', 'M'].includes(regionTf) || !node || node.type !== 'call'\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedPeriods.test.js",
+      "expectRed": "opens on the bar"
+    },
+    {
+      "id": "RP2",
+      "mutant": "a coin's week is counted on New York's calendar",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (code === null || (symbolFactOf({ name: 'syminfo.timezone', tok: node.tok }) !== 'America/New_York' && (regionWho !== null || bars.length > 0))) return null\n",
+      "to": "    if (code === null) return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedPeriods.test.js",
+      "expectRed": "another zone's Monday"
+    },
+    {
+      "id": "RP3",
+      "mutant": "a period opens on every bar",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return node.name === 'time' ? opened(time) : binary('!=',",
+      "to": "return node.name === 'time' ? opened(time) : binary('==',",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedPeriods.test.js",
+      "expectRed": "opens on the bar"
+    },
+    {
+      "id": "RP4",
+      "mutant": "`time` of a period answers whether it changed",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return node.name === 'time' ? opened(time) :",
+      "to": "return",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedPeriods.test.js",
+      "expectRed": "opens on the bar"
+    }
+  ]
+}

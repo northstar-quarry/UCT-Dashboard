@@ -15348,6 +15348,22 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       return pick(inDays ? two('and', test, inDays) : test, at, other)
     }, nm('na'))
   }
+  /** ⭐⭐ (2026-12-27) `timeframe.change("3M")` and `time("M")` on the days, weeks or months a request asks for: the period the bar's own first day is in,
+   *  counted on the exchange's calendar as the chart's own days are (`hist-check-937`: twenty changes and five openings, SPY's days and weeks beside
+   *  RDDT's weeks and months). ⛔ A symbol of another zone keeps its refusal: its Monday opens on New York's Sunday. */
+  const requestedPeriod = (node, scope) => {
+    if (atObjectDoor || !inRequestValue || regionInside !== null || !['D', 'W', 'M'].includes(regionTf) || !node || node.type !== 'call'
+      || (node.name !== 'time' && node.name !== 'timeframe.change') || isUserFn(node.name) || (node.args || []).length !== 1) return null
+    const a = node.args[0]
+    if (a.name && a.name !== 'timeframe') return null
+    const text = fixedTextOf(argNode(a), scope)
+    const code = text === null ? null : periodCodeOf(text)
+    // (before a chart hands bars its own zone is not said, as `requireNewYorkExchange` has it)
+    if (code === null || (symbolFactOf({ name: 'syminfo.timezone', tok: node.tok }) !== 'America/New_York' && (regionWho !== null || bars.length > 0))) return null
+    const opened = (n) => textCall('time/periods', [lowerExpr(n, scope), str(code), num(0), num(0)])
+    const time = { type: 'name', name: 'time', tok: node.tok }
+    return node.name === 'time' ? opened(time) : binary('!=', opened(time), opened({ type: 'offset', arg: time, n: 1, tok: node.tok }))
+  }
   let regionCounts = false
   let regionNests = false
   let sliceSink = null
@@ -15406,6 +15422,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     const inside = insideAst(node, scope)
     if (inside !== null) return lowerExpr(inside, scope, opts)
+    const counted = requestedPeriod(node, scope)
+    if (counted !== null) return counted
     // ⭐⭐ ENGINE 154 — a length of time asked for in a request: with no timeframe named, the REQUESTED bars' (`hist-check-605` A12, A13)
     if (inRequestValue && regionInside === null && node.type === 'call' && node.name === 'timeframe.in_seconds' && !isUserFn(node.name) && node.args.length <= 1) {
       const g = node.args.length ? argNode(node.args[0]) : null
