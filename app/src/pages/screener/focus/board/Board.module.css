@@ -76,6 +76,7 @@
 /* What the screen is about (rowFact.js: the distance from the buy point, the growth) stands at the cell's end, whole,
    and the base says its name in the fewest words. In a narrow list the fact is what stays. */
 .cNear { flex: none; margin-left: auto; padding-right: 8px; color: var(--scr-text); font-size: calc(12px * var(--scr-size, 1)); font-variant-numeric: tabular-nums; }
+.cNear[data-none] { color: var(--scr-faint); }
 .rLine[data-near] .cSetupText:is([data-short], [data-tight]) > span { display: none; }
 .rLine[data-near] .cSetupText[data-short]::after { content: attr(data-short); }
 .rLine[data-near] .cSetupText[data-tight]::after { content: attr(data-tight); }

@@ -11,6 +11,7 @@ above `live_tier_state` for why the surface reads the tier's own facts rather
 than recomputing any of its gates.
 """
 import contextlib
+import copy
 import datetime as _dt
 import threading
 import time
@@ -123,7 +124,7 @@ class _Overlay:
     case and renders the pre-overlay SQL exactly.
     """
     __slots__ = ("on", "columns", "table", "predicate", "live_params", "reason",
-                 "pm_on", "pm_columns", "pm_params")
+                 "pm_on", "pm_columns", "pm_params", "own_pivot")
 
     def __init__(self, on=False, columns=frozenset(), table=None,
                  predicate=None, join_params=(), reason=None,
@@ -145,6 +146,17 @@ class _Overlay:
         #: Why the overlay is not participating — reported, never silent, so an
         #: operator can tell "switched off" from "the tier could not answer".
         self.reason = reason
+        #: The one pattern this screen asks for, when it has a buy point: {"key", "sql"} (`_own_pivot`). The two buy
+        #: point columns then answer for THAT pattern, in the list, the sort and the filters alike.
+        self.own_pivot = None
+
+    def with_own_pivot(self, own):
+        """This overlay for a screen of one pattern. A copy: one overlay serves every screen of a batch."""
+        if not own:
+            return self
+        ov = copy.copy(self)
+        ov.own_pivot = own
+        return ov
 
     @property
     def join_params(self) -> list:
@@ -167,6 +179,12 @@ class _Overlay:
         """
         if col in self.pm_columns:
             return f'{_PM}."pm_{col}"' if self.pm_on else 'NULL'
+        if self.own_pivot and col in _PIVOT_COLUMNS:
+            px = self.own_pivot["sql"](self._column)
+            return px if col == "base_pivot_px" else f"ROUND(({self._column('price')} / {px} - 1) * 100, 2)"
+        return self._column(col)
+
+    def _column(self, col: str) -> str:
         if not self.on:
             return f'"{col}"'
         if col in self.columns:
@@ -217,6 +235,38 @@ class _Overlay:
             f'{_LIVE}.live_asof AS "live_asof"',
             f'{_LIVE}.anchor_bars_asof AS "anchor_bars_asof"',
         ]
+
+
+#: The two columns that say where a stock's buy point is.
+_PIVOT_COLUMNS = frozenset({"base_pivot_px", "base_pivot_dist_pct"})
+
+
+def _own_pivot(filter_specs, known):
+    """The pattern a screen asks for, when it asks for exactly one and that one has a buy point; else None.
+
+    `base_pivot_px` belongs to a stock's LEADING pattern. On a screen for another pattern the stock also has, that is
+    the wrong buy point, so the value is read out of `base_pivots` instead. A row that column is still blank on (it
+    fills with the nightly build) answers with the leading pattern's only when that IS the pattern asked for.
+    ⛔ The key and the label come from the catalogue, never from the request, which is why they may sit in the SQL."""
+    asked = [f for f in filter_specs or [] if isinstance(f, dict) and f.get("key") == "base_structure"]
+    if len(asked) != 1 or asked[0].get("op") != "contains" or "base_pivot_px" not in known or "base_render" not in known:
+        return None
+    from api.services.screener import base_catalog
+    s = base_catalog.by_key(str(asked[0].get("value") or "").strip(","))
+    if s is None or s.pivot is None:
+        return None
+    mark, label, stored = f",{s.key}:", s.label.replace("'", "''"), "base_pivots" in known
+
+    def sql(column):
+        render = column("base_render")
+        leads = (f"WHEN {render} = '{label}' OR substr({render}, 1, {len(s.label) + 2}) = '{label} (' "
+                 f"THEN {column('base_pivot_px')}")
+        if not stored:
+            return f"(CASE {leads} END)"
+        own = column("base_pivots")
+        return (f"(CASE WHEN {own} IS NOT NULL THEN CASE WHEN instr({own}, '{mark}') > 0 THEN "
+                f"CAST(substr({own}, instr({own}, '{mark}') + {len(mark)}) AS REAL) END {leads} END)")
+    return {"key": s.key, "sql": sql}
 
 
 #: The flag-off statement, and the fallback for every way the tier can fail to
@@ -1747,6 +1797,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     # read from the one `build_where` takes internally via `conn`, not a
     # second AUTHORITY: both call the identical `_known_columns(conn)`.
     known = _known_columns(conn)
+    overlay = overlay.with_own_pivot(_own_pivot(spec.get("filters"), known))
     # ⛔ `user_id` IS A PARAMETER, NOT A SPEC FIELD. The spec is client-supplied
     # JSON; a `list` filter resolved against a user_id read out of it would let
     # any member screen any other member's watchlist. It arrives from the route's
@@ -1876,7 +1927,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
                     extra.append(d)
         if extra:
             select_cols = [*out_columns, *extra]
-    elif overlay.on or overlay.pm_on:
+    elif overlay.on or overlay.pm_on or overlay.own_pivot:
         # (The pre-market join adds no name `screener_rows` has, but `SELECT *`
         # would still return the nightly NULL under the column's name and the
         # served value under `pm_*`; the explicit list serves it under its own.)
@@ -2114,6 +2165,7 @@ def coverage_for(spec, user_id=None, user=None) -> dict:
     with snapshot_db.connect() as conn:
         overlay = _overlay(conn, user)
         plan = build_scan_sql(spec, overlay, user_id=user_id, conn=conn)
+        overlay = plan["overlay"]
         known = _known_columns(conn)
         scope = [f for f in (spec.get("filters") or []) if f.get("key") in _SCOPE_KEYS]
         where, params = build_where(scope, None, overlay, list_joins=[], user_id=user_id,
@@ -2517,6 +2569,12 @@ def run_scan(spec, user_id=None, user=None, conn=None, overlay=None):
             _r["base_bias"] = _bases.primary_bias(_r.get("base_matches"))
             if not _keep_matches:
                 _r.pop("base_matches", None)
+    # Whose buy point the rows carry, when it is the pattern the screen asked for and not the leading one's.
+    _own = plan["overlay"].own_pivot
+    if _own:
+        for _r in out_rows:
+            if _r.get("base_pivot_px") is not None:
+                _r["base_pivot_of"] = _own["key"]
     # 🔑 THE LIVE DISCLOSURE RIDES THE PROVENANCE BLOCK, AT ONE ADDRESS.
     #
     # `snapshot` is already this response's provenance object and is already

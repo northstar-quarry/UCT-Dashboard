@@ -12,6 +12,7 @@ import { fmtPrice, fmtChg } from '../rowNumbers'
 import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 import { shortWords, tightWords } from './shortWords'
+import { NO_FACT } from '../rowFact'
 
 /** The member's color tag, after the symbol. `mark`: { hex, label } (workspace/useStockMarks.js). */
 export const Mark = ({ mark }) => (mark ? <span className={s.mark} data-mark="" style={{ background: mark.hex }} role="img" aria-label={`Tagged ${mark.label}`} title={mark.label} /> : null)
@@ -90,7 +91,7 @@ const BoardRow = memo(function BoardRow({ r, i, sel, price, chg, onRadar, onSele
     <div {...base} className={`${s.row} ${s.rLine} ${selCls}`} data-near={near ? '' : undefined}>
       {radar}{hasPlace && <span className={s.cPlace}>{place != null ? place.toLocaleString('en-US') : ''}</span>}{logo}
       <span className={s.cTicker}>{r.ticker}<Mark mark={mark} /></span>
-      <span className={s.cSetup} title={caption || undefined}><span className={s.cSetupText} data-short={shortWords(short) || undefined} data-tight={tightWords(short) || undefined}><span>{short}</span></span>{near && <span className={s.cNear}>{near}</span>}{tag && <span className={s.softTag} title={tag}><span>{tag}</span></span>}</span>
+      <span className={s.cSetup} title={caption || undefined}><span className={s.cSetupText} data-short={shortWords(short) || undefined} data-tight={tightWords(short) || undefined}><span>{short}</span></span>{near && <span className={s.cNear} data-none={near === NO_FACT ? '' : undefined} title={near === NO_FACT ? 'No value for this stock' : undefined}>{near}</span>}{tag && <span className={s.softTag} title={tag}><span>{tag}</span></span>}</span>
       {showSpark && sparkEl(48, 16)}
       {rs}<span className={`${s.cChg} ${chgClass(chg)}`}>{fmtChg(chg)}</span><span className={s.cPrice}>{fmtPrice(price)}</span>
     </div>

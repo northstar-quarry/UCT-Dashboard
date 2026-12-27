@@ -408,7 +408,9 @@ def test_the_scalar_section_PARTITIONS_snapshot_db_COLUMNS_exactly():
     # land EXCLUDED, NULL until the first build after they land (R8). The declared half did not move.
     # (149, 204) -> (149, 212) on 2026-12-27: the eight weekly chart columns (`weekly_chart.weekly_fields`) land EXCLUDED,
     # NULL until the first build after they land (R8). The declared half did not move.
-    assert (len(declared), len(excluded)) == (149, 212)
+    # (149, 212) -> (149, 213) on 2026-12-27: `base_pivots` (every matched structure's own pivot) lands EXCLUDED: TEXT, a
+    # list keyed by name. The declared half did not move.
+    assert (len(declared), len(excluded)) == (149, 213)
 
 
 def test_a_scalar_tree_is_non_repainting_AND_as_of_snapshot__both_verdicts_or_neither():
