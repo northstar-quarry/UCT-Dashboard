@@ -16591,6 +16591,7 @@ JS_STEP_FLAGS = (
     "reply_colour_words", "reply_colour_fixed_cut",    # (2026-12-26) `door_reply_colours`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
+    "reply_trade_book", "reply_why",                # (2026-12-22) `door_reply_facts.with_trade_book`, `script_reply.why_reply`
     "threw_repair", "threw_kept_draft", "threw_said",
     "title_kept",
 )

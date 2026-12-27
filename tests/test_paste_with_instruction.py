@@ -35,7 +35,8 @@ def test_THE_RULE_an_instruction_is_any_word_that_does_more_than_present_the_pas
 def test_THE_FINDING_a_pine_paste_with_an_instruction_is_an_edit_of_the_pasted_script(conv, clean_env, model, lane):
     client = model([writes(FIXED, name="My Two EMAs", reply="It now marks each crossover with a triangle.")])
     r = ask(conv, "This never fires. Why? Fix it:\n" + PINE)
-    assert len(client.calls) == 1, "a paste with an instruction is never answered locally"
+    # (2026-12-22) "Why?" with a reply that names no cause may add ONE reply-only call (`script_reply.why_reply`)
+    assert len([k for k in client.calls if "tools" in k]) == 1, "a paste with an instruction is never answered locally"
     sent = str(client.calls[0]["messages"])
     assert "This never fires. Why? Fix it:" in sent and "ta.ema(close, 21)" in sent
     assert r["ok"] is True and r["script"]["pine"] == FIXED and code_paste.PINE_PASTE_REPLY not in r["reply"]
