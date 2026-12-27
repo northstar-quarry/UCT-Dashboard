@@ -106,7 +106,7 @@ export const RANKING_ORDER = Object.freeze([
 ])
 
 // ── V16: natural language ─────────────────────────────────────────────────────
-const QUESTION_WORDS = new Set(['what', 'why', 'how', 'which', 'who', 'when', 'where', 'is',
+export const QUESTION_WORDS = new Set(['what', 'why', 'how', 'which', 'who', 'when', 'where', 'is',
   'are', 'does', 'do', 'should', 'can', 'show', 'find', 'list', 'compare', 'explain', 'tell'])
 export const ASK_RULE = 'ASK <question> answers it in a panel beside your work. A line that is not a '
   + 'command but reads like a question (it ends in ?, starts with a question word, or is four '
