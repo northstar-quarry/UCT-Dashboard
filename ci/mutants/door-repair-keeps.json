@@ -154,6 +154,15 @@
    "to": "(os.environ.get(GONE_ROW_ENV) or \"on\").strip().lower() in (\"1\", \"on\", \"true\", \"yes\")",
    "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"FOLLOWUP_SWITCH\"",
    "expectRed": "failed"
+  },
+  {
+   "id": "RK-20",
+   "mutant": "the follow-up runs keep their raw drawings with the gone-row switch unset",
+   "file": "api/services/door_selfcheck_followup.py",
+   "from": "raw_drawings=door_followup_kept.gone_row_on()",
+   "to": "raw_drawings=True",
+   "rail": "python -m pytest tests/test_door_repair_keeps.py -q -p no:cacheprovider -k \"FOLLOWUP_SWITCH\"",
+   "expectRed": "failed"
   }
  ]
 }
