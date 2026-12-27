@@ -16,10 +16,14 @@
 //       of each as the whole read does; windowLookback's rules, failing closed;
 //   T7  F3 a second, wider view on a key landed trimmed is read again; F7 the held rows stand only for asks of no more drawn
 //       rows than they kept; F6 an answer the reducer folds after the count lands whole (the guard after the landing).
+// (review of #6571 R2)
+//   T8  R2-1 a view needing more drawn rows than a trimmed landing kept: the kept whole answer lands at once, in the same
+//       task, with no read (widenWindow; a wider subscriber's start); evicted, the view reads again (store.ensure);
+//       R2-2 while a wider view's rows are short and its read is owed or queued, nothingOlder never says nothing is coming.
 // Synthetic prices only.
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork } from './network'
+import { createNetwork, WHOLE_KEPT_MAX } from './network'
 import { createBarStore } from './index'
 import { createHistoryFeed } from './historyFeed'
 import { keyOf, STATUS } from './types'
@@ -359,7 +363,7 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1)', () => {
     const cut = await read({ ...cs, rows, lookback })
     expect(cut.rows.length, 'NON-VACUITY: trimmed').toBeLessThan(full.rows.length * 0.5)
     expect(cut.drawn).toBe(windowDrawnRows(cut.need) + 1400)
-    // (an average's seed weighs e^-12 at its reach: equal far below a displayed digit; read 400 rows back, the 300 EMA's
+    // (an average's seed weighs about e^-10 at its reach: equal far below a displayed digit; read 400 rows back, the 300 EMA's
     // first visible values were off by ~1e-5)
     for (const [type, period] of [['sma', 200], ['ema', 20], ['ema', 300]]) {
       const vis = (r) => maSeries(type, keepRthBars(r).map((b) => b.c), period).slice(-cs.width)
@@ -381,6 +385,8 @@ describe('T6 — the chart\'s studies\' lookback (review of #6571, F1)', () => {
     expect(chartWindowLookback(ma({ period: 50 }, { calculationTimeframe: 'D' })), 'another timeframe').toBe(NO_TRIM)
     expect(chartWindowLookback(ma({ period: 50, maType: 'nope' }))).toBe(NO_TRIM)
     expect(chartWindowLookback(ma({ period: 50 }, { deleted: true }))).toBe(0)
+    expect(chartWindowLookback(ma({ period: 200, offset: -150 })), 'the offset an input holds (R2 nit)').toBe(350)
+    expect(chartWindowLookback(ma({ period: 200 }, { presentation: { offset: 20 } }))).toBe(220)
     expect(chartWindowLookback({ swingLabels: { enabled: true } })).toBe(NO_TRIM)
     expect(chartWindowLookback({ indicators: { volumeProfile: { enabled: true } } })).toBe(NO_TRIM)
     expect(chartWindowLookback(null)).toBe(NO_TRIM)
@@ -436,5 +442,105 @@ describe('T7 — later asks of a trimmed key (review of #6571, F3, F6)', () => {
     expect(keepRthBars(cut.rows).length, 'NON-VACUITY: the store folds the twins').toBeLessThan(twins.length / 2 + 10)
     expect(keepRthBars(cut.rows).length).toBeGreaterThanOrEqual(Math.min(cut.drawn, keepRthBars(full.rows).length))
     expect(cut.rows.at(-1).t).toBe(full.rows.at(-1).t)
+  })
+})
+
+describe('T8 — a view that needs more than a trimmed landing kept (review of #6571 R2)', () => {
+  const cs = CASES[0]
+  const keyAt = (iso) => keyOf({ sym: 'ABC', tf: '1', session: 'rth', window: viewWindowOfDate(iso, '1') })
+  const need = rowsLeftOfDate(WIDE)
+  const ask = { priority: 'urgent', depth: windowReadRows(need), session: 'rth', drawn: windowDrawnRows(need) }
+  /** a network over `rows` with `K` landed trimmed (and `others` dated windows after it) */
+  async function trimmed({ evict = false, timers = false } = {}) {
+    const rows = cs.rows()
+    const source = lake('ABC', 1, rows)
+    const n = net(source, rows, { timers })
+    const K = keyAt(cs.iso)
+    await n.network.fetchOnce(K, ask)
+    await flush()
+    if (evict) {
+      for (let i = 1; i <= WHOLE_KEPT_MAX; i++) await n.network.fetchOnce(keyAt(isoAdd(cs.iso, -7 * i)), ask)
+      await flush()
+    }
+    return { ...n, rows, source, K }
+  }
+  it('R2-1(b) widenWindow lands the kept whole answer in the same task: the whole read, no read asked', async () => {
+    const full = await read({ ...cs, rows: cs.rows(), drawn: false })
+    const { registry, network, source, request, K } = await trimmed()
+    expect(registry.peek(K).bars.length, 'NON-VACUITY: trimmed').toBeLessThan(full.rows.length * 0.5)
+    expect(network.windowShort(K, NO_TRIM)).toBe(true)
+    expect(network.windowShort(K, ask.drawn), 'CONTROL: the view it was trimmed for').toBe(false)
+    const loads = source.loads
+    expect(network.widenWindow(K, NO_TRIM)).toBe(true)
+    expect(ohlcv(registry.peek(K).bars), 'landed before the call returned').toEqual(ohlcv(full.rows))
+    expect(source.loads, 'no read').toBe(loads)
+    expect(request).not.toHaveBeenCalled()
+    expect(network.windowShort(K, NO_TRIM)).toBe(false)
+    expect(network.windowStands(K, NO_TRIM), 'the whole answer stands for its read').toBe(ask.depth)
+  })
+  it('R2-1(b) CONTROL never over rows that moved on: other rows landed since, the kept answer is not landed', async () => {
+    const { registry, network, K } = await trimmed()
+    const was = registry.peek(K).bars
+    const now = was.map((b) => ({ ...b, c: b.c + 0.01, h: b.h + 0.01 }))
+    registry.dispatch(K, { type: 'rest-full', key: K, gen: registry.getSnapshot(K).gen, payload: { ticker: 'ABC', tf: '1', bars: now } })
+    const held = registry.peek(K).bars
+    expect(held, 'NON-VACUITY: other rows landed').not.toBe(was)
+    expect(network.widenWindow(K, NO_TRIM)).toBe(false)
+    expect(registry.peek(K).bars).toBe(held)
+  })
+  it('R2-1(b) a wider second subscriber lands it in its start, before any timer runs', async () => {
+    const full = await read({ ...cs, rows: cs.rows(), drawn: false })
+    const { registry, network, K } = await trimmed()
+    const stop1 = network.start(K, { session: 'rth', depth: ask.depth, drawn: ask.drawn })
+    const stop2 = network.start(K, { session: 'rth', depth: ask.depth, drawn: NO_TRIM })
+    expect(ohlcv(registry.peek(K).bars)).toEqual(ohlcv(full.rows))
+    stop2(); stop1()
+  })
+  it('R2-1(a) the whole answer no longer kept: widenWindow says so, and the rows stay short (the hold stands)', async () => {
+    const { network, K } = await trimmed({ evict: true })
+    expect(network.windowShort(K, NO_TRIM)).toBe(true)
+    expect(network.widenWindow(K, NO_TRIM)).toBe(false)
+    expect(network.windowShort(K, NO_TRIM), 'still short: the hold stands').toBe(true)
+  })
+  it('R2-2 a wider view: while its rows are short, nothingOlder never says nothing more is coming', async () => {
+    const { registry, network, K } = await trimmed({ evict: true, timers: true })
+    const wide = windowDrawnRows(rowsLeftOfDate(WIDE * 2))
+    const bad = []
+    const check = (why) => { if (keepRthBars(registry.peek(K).bars).length < wide && network.nothingOlder(K)) bad.push(why) }
+    const off = registry.subscribe(K, () => check('change'))
+    expect(network.nothingOlder(K), 'NON-VACUITY: the trimmed key alone reads as answered').toBe(true)
+    const stop1 = network.start(K, { session: 'rth', depth: ask.depth, drawn: ask.drawn })
+    const stop2 = network.start(K, { session: 'rth', depth: windowReadRows(rowsLeftOfDate(WIDE * 2)), drawn: wide })
+    check('after its start (the read queued)')
+    await flush()
+    check('settled')
+    expect(bad).toEqual([])
+    expect(keepRthBars(registry.peek(K).bars).length).toBeGreaterThanOrEqual(wide)
+    off(); stop2(); stop1()
+  })
+  it('R2-1(a) store.ensure of a view the evicted landing is short of reads it again, and lands its rows', async () => {
+    let fakeDb = installFakeIndexedDB()
+    memClear(); fakeDb._clear(); localStorage.clear()
+    const source = lake('ABC', 1, cs.rows())
+    const store = createBarStore({
+      request: vi.fn(() => new Promise(() => {})), stream: fakeStream(), candle: fakeCandle(), prices: fakePrices(),
+      isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(), history: createHistoryFeed({ source }),
+    })
+    const until = [STATUS.UPDATING, STATUS.CONTEXT, STATUS.CURRENT, STATUS.UNAVAILABLE]
+    const K = keyAt(cs.iso)
+    await store.ensure(K, { ...ask, priority: 'background', until })
+    for (let i = 1; i <= WHOLE_KEPT_MAX; i++) await store.ensure(keyAt(isoAdd(cs.iso, -7 * i)), { ...ask, priority: 'background', until })
+    // (CONTROL, the rail can fail: the newest window, whose whole answer IS kept, lands it inside the ensure call, before
+    // its first await: store.ensure widens first)
+    const newest = keyAt(isoAdd(cs.iso, -7 * WHOLE_KEPT_MAX))
+    expect(store.windowShort(newest, NO_TRIM)).toBe(true)
+    const pending = store.ensure(newest, { ...ask, priority: 'background', drawn: NO_TRIM, until })
+    expect(store.windowShort(newest, NO_TRIM), 'landed whole in the call').toBe(false)
+    await pending
+    expect(store.windowShort(K, NO_TRIM)).toBe(true)
+    const s = await store.ensure(K, { ...ask, priority: 'background', drawn: NO_TRIM, until })
+    expect(keepRthBars(s.bars).length).toBeGreaterThan(ask.drawn * 1.5)
+    expect(store.windowShort(K, NO_TRIM)).toBe(false)
+    store.dispose?.()
   })
 })

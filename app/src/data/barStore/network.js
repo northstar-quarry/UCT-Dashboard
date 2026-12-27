@@ -85,6 +85,8 @@ export const WINDOW_LAKE_MAX_WAIT_MS = 800
  *  holds too few, or has not answered in WINDOW_LAKE_MAX_WAIT_MS. A view thousands of bars wide asks up to ~20,000 rows
  *  (coverRows windowReadRows), about 1.4 MB of the origin's work, which the lake's edge holds. */
 export const WINDOW_RACE_MAX_ROWS = 4000
+/** (2026-12-26, review of #6571 R2-1) the trimmed landings whose whole answer is kept (`_landWhole`): ~19,000 rows each */
+export const WHOLE_KEPT_MAX = 4
 const HEAD_START = Symbol('head start')
 const JOINED = Symbol('a non-warm joiner')
 
@@ -906,6 +908,7 @@ export function createNetwork({
         if (r.dateDg) r.dateDg.trim = 'short-whole'
       } else if (trimmedFrom && Array.isArray(after?.bars)) {
         _noteWindowStands(r.key, after.bars, bars, trimmedFrom.drawn)
+        if (!landed) _keepWhole(r.key, trimmedFrom.whole, bars)   // (a staged deeper join is not in the answer)
         if (r.dateDg) { r.dateDg.kept = after.bars.length; r.dateDg.drawn = trimmedFrom.drawn }
       }
       // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
@@ -1060,6 +1063,35 @@ export function createNetwork({
     windowStood.delete(key)
     windowStood.set(key, { rows, depth, drawn })
     if (windowStood.size > 500) windowStood.delete(windowStood.keys().next().value)
+  }
+  // ⛔⛔ (review of #6571 R2-1) THE WHOLE ANSWER OF THE LAST FEW TRIMMED LANDINGS, KEPT: window key -> { json, depth }
+  // (`json`: the answer before the trim, `depth` the rows it read; it stands behind the landing `_stood` names). A view that comes to
+  // need more drawn rows than were kept (a study added that reads further, a wider pane) lands it AT ONCE, in the same task
+  // (`_landWhole`): no read, no frame drawn on the shorter rows. Bounded (WHOLE_KEPT_MAX answers, the oldest out); where it
+  // is gone, the view's hold (useBarSnapshotBars `_studyHold`) keeps the new study off the rows until a read lands.
+  const wholeKept = new Map()
+  function _keepWhole(key, json, depth) {
+    wholeKept.delete(key)
+    wholeKept.set(key, { json, depth })
+    while (wholeKept.size > WHOLE_KEPT_MAX) wholeKept.delete(wholeKept.keys().next().value)
+  }
+  /** Land `key`'s kept whole answer now. True if it did. ⛔ Only behind `_windowShort` (its one guard: the rows held are the
+   *  trimmed landing's own array, `_stood`), as both callers ask it. */
+  function _landWhole(key) {
+    const w = wholeKept.get(key)
+    if (!w) return false
+    wholeKept.delete(key)
+    const after = registry.dispatch(key, { type: ACTION.REST_FULL, key, gen: registry.getSnapshot(key).gen, payload: w.json, neverShrink: true })
+    windowStood.delete(key)
+    // the whole answer stands for the read it answered, for any view (`windowStands`)
+    const landed = Array.isArray(after?.bars) && after.bars.length > 0
+    if (landed) _noteWindowStands(key, after.bars, w.depth, Infinity)
+    return landed
+  }
+  /** A view asking `drawn` drawn rows of `key`: are the rows held a trimmed landing that kept fewer? */
+  function _windowShort(key, drawn) {
+    const w = _stood(key)
+    return !!w && drawn > 0 && drawn > w.drawn
   }
   /** The trimmed landing `key` holds now (`{ rows, depth, drawn }`), while its rows are the ones it landed; else null. */
   function _stood(key) {
@@ -2764,7 +2796,8 @@ export function createNetwork({
       // (`_nextDelay`), so a second, wider view (another pane, a study added: windowLookback) joining a key that landed
       // trimmed for a narrower one held the narrower rows for good. Read now (the landing trims at the raised `r.drawn`, or
       // lands whole), unless a read is already on its way (it lands at the raised `r.drawn` too).
-      if (r.refs > 1 && drawn > 0 && !r.inflight && r.timer == null && drawn > (_stood(key)?.drawn ?? Infinity)) _schedule(r, 0)
+      // ⛔ (R2-1) ...and first, the whole answer kept for it, landed now (`_landWhole`): nothing to read
+      if (_windowShort(key, drawn) && !_landWhole(key) && r.refs > 1 && !r.inflight && r.timer == null) _schedule(r, 0)
       if (r.refs === 1) {
         _onHold(key)
         _schedule(r, 0)
@@ -3152,7 +3185,10 @@ export function createNetwork({
       if (p.window) {
         const w = registry.peek(key)
         const r = keys.get(key)
+        // ⛔ (review of #6571 R2-2) ...nor while a read of it is queued (`r.timer`: `start`'s re-read for a wider view), or a
+        // view of it asks more drawn rows than a trimmed landing kept (`_windowShort`: its read is owed)
         return !!w?.restSeen && w.bars.length > 0 && !w.error && !r?.inflight && !r?.side && !r?.filling && !r?.pendingDeepen && !fillRounds.has(key)
+          && r?.timer == null && !(r && _windowShort(key, r.drawn))
       }
       if (!history?.olderBars) return false
       const from = heldFrom.get(key)
@@ -3379,6 +3415,16 @@ export function createNetwork({
     /** (2026-12-26) The depth a dated window's held rows stand for when its answer was trimmed to its views' drawn rows
      *  (`_trimWindow`), while the entry holds those rows; 0 otherwise. store.ensure reads it as the held depth. */
     windowStands(key, drawn = 0) { return windowStands(key, drawn) },
+    /** (R2-1) Are `key`'s rows a trimmed landing that kept fewer than `drawn` drawn rows (a view's hold)? */
+    windowShort(key, drawn = 0) { return _windowShort(key, drawn) },
+    /** (R2-1) A view of `key` needs `drawn` drawn rows: when the rows held are a trimmed landing that kept fewer, its kept
+     *  whole answer lands now (true), in this task; false when it is not kept (the caller asks a read). */
+    widenWindow(key, drawn = 0) {
+      if (!_windowShort(key, drawn)) return false
+      const r = keys.get(key)
+      if (r) _noteDrawn(r, 0, drawn)
+      return _landWhole(key)
+    },
     /** Poll `key` now. `abort`: drop the request in flight first (invalidate). `again`: a request that has been out too
      *  long is not trusted (STALE_ASK_MS: the stream reconnected, or the member's Retry); `spread`: at a random moment. */
     kick(key, { abort = false, again = false, spread = false } = {}) {

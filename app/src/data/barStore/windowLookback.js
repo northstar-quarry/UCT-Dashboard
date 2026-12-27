@@ -25,9 +25,11 @@ export const NO_TRIM = Infinity
 export const MAX_TRIM_LENGTH = 400
 
 const PRICE_SOURCES = new Set(['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'hlcc4', 'volume'])
-// rows read per unit of length. A window average reads its length (an HMA its length plus the root's: under 2x). A
-// recursive one never forgets its seed, so it is bounded where the seed's weight is below e^-12 (6e-6 of the price: no
-// visible digit): EMA (1-2/(n+1))^k, 6n rows; SMMA/RMA (1-1/n)^k, 12n; DEMA/TEMA chain two/three EMAs.
+// rows read per unit of length. A window average reads its length (an HMA n + sqrt(n) - 1: under 2n). A recursive one never
+// forgets its seed (the SMA of its first n values, movingAverages emaColumn), so it is bounded where the seed's weight is
+// about e^-10 or less (review of #6571 R2: n seed rows, then decay): EMA 6n rows, (1-2/(n+1))^5n ~ e^-10; SMMA/RMA 12n,
+// (1-1/n)^11n ~ e^-11; DEMA/TEMA chain two/three EMAs (12n, 18n), about the same with a small polynomial factor. A $500
+// price whose seed is 2% off is then about $5e-4 off: no displayed digit.
 const MA_ROWS_PER_LENGTH = Object.freeze({ sma: 1, wma: 1, vwma: 1, lsma: 1, hma: 2, ema: 6, smma: 12, dema: 12, tema: 18 })
 // 1m regular hours hold 390 rows a day: a session AVWAP at the view's first bar reads at most that far back
 const SESSION_ROWS = 390
@@ -52,7 +54,8 @@ function instanceRows(inst) {
   if (inst.defId === 'movingAverage') {
     const src = inputs.source ?? 'close'
     if (typeof src !== 'string' || !PRICE_SOURCES.has(src)) return NO_TRIM   // an average of another study: its lookback too
-    return maRows(inputs.maType ?? 'sma', inputs.period ?? 5, inst.presentation?.offset)
+    // (the offset: `presentation`, else the input an alert reads, indicatorAlerts)
+    return maRows(inputs.maType ?? 'sma', inputs.period ?? 5, inst.presentation?.offset ?? inputs.offset)
   }
   if (inst.defId === 'avwap') return (inputs.anchor ?? 'session') === 'session' ? SESSION_ROWS : NO_TRIM
   return NO_TRIM

@@ -5,9 +5,15 @@
 //   W1 held rows that hold the view's drawn rows (a trimmed landing): the subscription's depth is the view's own read
 //   W2 CONTROL held rows short of them: never more than they hold (as before)
 //   W3 the drawn rows asked: the view's, raised past the 400 rows by a study that reads further, NO_TRIM unnamed
+// (review of #6571 R2-1) a study added to a dated chart whose window landed trimmed:
+//   H1 the landing's whole answer kept: it lands in a layout effect (before the frame is painted), and the hold ends
+//   H2 not kept: the chart holds its studies, asks the read once the lookback is quiet (a dragged period asks once), and
+//      the hold ends when the rows land; a lookback that falls asks nothing and never subscribes the key again
+//   H3 heldStudies, and StockChart's wiring of it
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useBarSnapshotBars } from './useBarSnapshotBars'
+import { useBarSnapshotBars, STUDY_REREAD_QUIET_MS } from './useBarSnapshotBars'
+import { heldStudies } from './studyHold'
 import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { memClear } from '../../utils/barsMemCache'
 import { windowReadRows, windowDrawnRows } from '../../data/barStore/coverRows'
@@ -99,11 +105,87 @@ describe('wiring (review of #6571, F1): every asker raises the drawn rows by the
   const src = (rel) => readFileSync(join(process.cwd(), rel), 'utf8')
   it('StockChart hands its own studies\' lookback to the hook, and registers it for the page while mounted', () => {
     const s = src('src/components/StockChart.jsx')
-    expect(s).toContain('const _windowLookback = useMemo(() => chartWindowLookback(cs), [cs])')
+    expect(s).toContain('const _windowLookback = useMemo(() => chartWindowLookback(overlaysProp !== undefined ? { ...csView, overlays: overlaysProp } : csView),')
     expect(s).toContain('useEffect(() => setChartLookback(_lookbackId, _windowLookback), [_lookbackId, _windowLookback])')
     expect(s).toMatch(/\} = useChartBars\(\{[^}]*?\r?\n {4}_windowLookback,\r?\n/)
   })
   it('the switch\'s prepare uses the page\'s', () => {
     expect(src('src/data/barStore/prefetch.js')).toContain('drawnWithLookback(windowDrawnRows(need, extOf(showExtended)), pageWindowLookback())')
+  })
+})
+
+describe('a study added after a trimmed landing (review of #6571 R2-1)', () => {
+  const need = rowsLeftOfDate(WIDTH)
+  const drawn = windowDrawnRows(need)
+  const drawnAsks = (ensure) => ensure.mock.calls.filter(([k, o]) => k === KEY && o?.drawn > 0)
+  /** the hook over a store whose window `short` is a trimmed landing short of any view needing more than `drawn` */
+  function mount({ kept }) {
+    const st = getBarStore()
+    hold(drawn + 600)
+    const state = { short: true, renders: [] }
+    vi.spyOn(st, 'windowShort').mockImplementation((k, d) => k === KEY && state.short && d > drawn)
+    const widen = vi.spyOn(st, 'widenWindow').mockImplementation(() => {
+      if (!kept) return false
+      state.short = false
+      hold(drawn + 3000)          // the whole answer, landed in this task
+      return true
+    })
+    const ensure = vi.spyOn(st, 'ensure').mockImplementation(() => Promise.resolve(st.peek(KEY)))
+    const sub = vi.spyOn(st, 'subscribe')
+    const view = renderHook((p) => { const r = useBarSnapshotBars(p); state.renders.push(r._studyHold); return r },
+      { initialProps: params({ ...at, _windowLookback: 200 }) })
+    return { st, state, widen, ensure, sub, view }
+  }
+  it('H1 kept: the whole answer lands in the layout effect (no read), and the hold ends', async () => {
+    const { state, widen, ensure, view } = mount({ kept: true })
+    expect(view.result.current._studyHold, 'NON-VACUITY: the default chart holds nothing').toBe(false)
+    state.renders.length = 0
+    view.rerender(params({ ...at, _windowLookback: NO_TRIM }))      // a year AVWAP added
+    expect(widen).toHaveBeenCalledWith(KEY, NO_TRIM)
+    expect(state.renders[0], 'the render that met the short rows held its studies').toBe(true)
+    await act(async () => { await new Promise((res) => setTimeout(res, 50)) })   // (the registry's notify: next frame)
+    expect(view.result.current._studyHold).toBe(false)
+    expect(state.renders.filter((h) => h === false).length, 'NON-VACUITY: rendered again').toBeGreaterThan(0)
+    expect(drawnAsks(ensure)).toEqual([])
+  })
+  it('H2 not kept: held, one read once the lookback is quiet, and released when the rows land', async () => {
+    vi.useFakeTimers()
+    const { state, ensure, sub, view } = mount({ kept: false })
+    const subs = sub.mock.calls.length
+    for (const lb of [1800, 1900, 2000]) {                          // a dragged period: three rises in 300 ms
+      view.rerender(params({ ...at, _windowLookback: lb }))
+      expect(view.result.current._studyHold).toBe(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    }
+    expect(drawnAsks(ensure), 'nothing asked while the period moves').toEqual([])
+    await act(async () => { await vi.advanceTimersByTimeAsync(STUDY_REREAD_QUIET_MS) })
+    expect(drawnAsks(ensure).length).toBe(1)
+    expect(drawnAsks(ensure)[0][1]).toMatchObject({ drawn: drawn + 1600 })
+    state.short = false
+    hold(drawn + 3000)                                               // the read lands
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(view.result.current._studyHold).toBe(false)
+    // a lookback that falls asks nothing, and the key is never subscribed again
+    view.rerender(params({ ...at, _windowLookback: 100 }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(STUDY_REREAD_QUIET_MS * 2) })
+    expect(drawnAsks(ensure).length).toBe(1)
+    expect(sub.mock.calls.length, 'no re-subscription on a study edit').toBe(subs)
+    vi.useRealTimers()
+  })
+  it('H3 heldStudies: live without a hold; the last drawn under one; none when a chart first draws under one', () => {
+    const live = { view: { indicatorInstances: [{ instanceId: 'n' }] }, overlays: [{ type: 'SMA', period: 450 }] }
+    const prev = { view: { indicatorInstances: [] }, overlays: [] }
+    expect(heldStudies(prev, false, live.view, live.overlays)).toEqual(live)
+    expect(heldStudies(prev, true, live.view, live.overlays)).toBe(prev)
+    const first = heldStudies(null, true, live.view, live.overlays)
+    expect(first.view.indicatorInstances).toEqual([])
+    expect(first.overlays).toEqual([])
+  })
+  it('H3 StockChart draws the held studies: the engine\'s instances and the overlay lines', () => {
+    const s = readFileSync(join(process.cwd(), 'src/components/StockChart.jsx'), 'utf8')
+    expect(s).toContain('const _studyDraw = heldStudies(_studyDrawRef.current, !!_studyHold, csView, resolvedOverlays)')
+    expect(s).toContain('? migrateLegacyToInstances(_drawView, engineRegistry)')
+    expect(s).toContain(': _drawView.indicatorInstances')
+    expect(s).toContain('return _drawOverlays.map(ov => {')
   })
 })
