@@ -1474,9 +1474,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const hubCtx = useChartsSym()
   const { setSym: setHubSym, tf: hubTf, tfs: hubTfs, group: hubGroup } = hubCtx
   // ⭐ (2026-12-18, lever 2 S3) THE HUB'S SYMBOL, AS A STORE. A host that hands its symbol as a store (`symStore`, the /charts
-  // board's WatchlistWidget: ChartsSymContext) tells this list of a change without rendering it; the list's selection,
-  // its rows and the selection's effects follow it, and this body does not run for a switch. A host with a plain `sym`
-  // (the breadth drill, the scanner, a subscribed list) renders the list as before: `hub` is then what this render saw.
+  // board's WatchlistWidget and, since 2026-12-26, the scanner-family hosts: listSymTracker.js) tells this list of a change
+  // without rendering it; the list's selection, its rows and the selection's effects follow it, and this body does not run
+  // for a switch. A host with a plain `sym` (the breadth drill, a subscribed list, a list host off the /charts board) renders
+  // the list as before: `hub` is then what this render saw.
   const hubStore = hubCtx.symStore || null
   const plainHubRef = useRef(null)
   if (!hubStore) {
