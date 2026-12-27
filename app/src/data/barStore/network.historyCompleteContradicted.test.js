@@ -9,6 +9,8 @@
 //   W3 (red first) no server statement, and a scroll-back lands rows OLDER than the complete lake load gave: not complete
 //   W4 CONTROL no server statement, nothing older than the lake's rows held: complete (network.historyComplete.test C1)
 //   W5 CONTROL a complete lake that gave no rows (nothing older in its index), no statement: complete (C4)
+//   W6 (red first; review of #6617, nit 1) a complete lake that gave NO rows, no statement, and a scroll-back lands rows older
+//      than the held ones: not complete
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
 import { createNetwork } from './network'
@@ -79,5 +81,17 @@ describe('historyComplete is never proved against held evidence', () => {
   it('W5 CONTROL a complete lake with nothing older in its index, no statement: complete', async () => {
     const w = await seeded({ lake: async () => ({ bars: [], exhausted: true, complete: true }) })
     expect(w.net.historyComplete(w.key)).toBe(true)
+  })
+  it('W6 a complete lake that gave no rows, no statement; a scroll-back lands older rows: not complete', async () => {
+    const w = await seeded({ lake: async () => ({ bars: [], exhausted: true, complete: true }) })
+    expect(w.net.historyComplete(w.key), 'non-vacuity: whole before the older page').toBe(true)
+    const before = w.registry.peek(w.key).bars
+    const p = w.net.scrollBack(w.key)
+    await vi.advanceTimersByTimeAsync(500)
+    await p
+    const cur = w.registry.peek(w.key)
+    expect(cur.bars.length, 'non-vacuity: the server page landed older rows').toBeGreaterThan(before.length)
+    expect(cur.bars[0].t).toBeLessThan(before[0].t)
+    expect(w.net.historyComplete(w.key)).toBe(false)
   })
 })

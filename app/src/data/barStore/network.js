@@ -3001,8 +3001,11 @@ export function createNetwork({
           if (complete && joined && cur.restSeen) {
             lakeComplete.set(key, held)
             if (lakeComplete.size > LAKE_SETTLED_MAX) lakeComplete.delete(lakeComplete.keys().next().value)
-            if (lakeOldest != null) {
-              lakeCompleteFirst.set(key, lakeOldest)
+            // (review of #6617, nit 1) a complete load that gave NO rows: the lake holds nothing older than the held rows, so
+            // their first row is the oldest the proof covers; one older landing later contradicts it, as for a load with rows
+            const lakeFirst = lakeOldest != null ? lakeOldest : (cur.bars.length && finite(cur.bars[0].t) ? cur.bars[0].t : null)
+            if (lakeFirst != null) {
+              lakeCompleteFirst.set(key, lakeFirst)
               if (lakeCompleteFirst.size > LAKE_SETTLED_MAX) lakeCompleteFirst.delete(lakeCompleteFirst.keys().next().value)
             }
           }
