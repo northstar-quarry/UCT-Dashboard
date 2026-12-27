@@ -60,8 +60,8 @@
    "id": "SE-2",
    "mutant": "a session a `switch` gives is no text",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "armsTy.kind === 'drawing' || armsTy.kind === 'text' || isCollectionTy",
-   "to": "armsTy.kind === 'drawing' || isCollectionTy",
+   "from": "armsTy.kind === 'drawing' || armsTy.kind === 'text'\n",
+   "to": "armsTy.kind === 'drawing'\n",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'one that moves with the bars'",
    "expectRed": "cloudShapes2"
   },
@@ -69,8 +69,8 @@
    "id": "SE-3",
    "mutant": "a session out of a function's tuple is no text",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "ty.kind === 'udt' || ty.kind === 'text')) setChosenTy(slotsOut[k]",
-   "to": "ty.kind === 'udt')) setChosenTy(slotsOut[k]",
+   "from": "ty.kind === 'udt' || ty.kind === 'text' || ty.kind === 'enum')) setChosenTy(slotsOut[k]",
+   "to": "ty.kind === 'udt' || ty.kind === 'enum')) setChosenTy(slotsOut[k]",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/cloudShapes2.test.js -t 'a function'",
    "expectRed": "cloudShapes2"
   },

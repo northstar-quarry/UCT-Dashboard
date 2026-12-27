@@ -1,0 +1,4 @@
+//@version=6
+indicator("Hist Check 924")
+l = input.int(14) / 3
+plot(close[l], "past")

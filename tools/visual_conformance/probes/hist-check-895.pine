@@ -1,0 +1,13 @@
+//@version=6
+indicator("Hist Check 895")
+type P
+    float a = 0
+var P p = P.new()
+x = switch
+    close > open => p.a := close
+    => p.a := open
+plot(x, "a1")
+plot(p.a, "a2")
+y = if close > open
+    p.a := high
+plot(y, "a3")

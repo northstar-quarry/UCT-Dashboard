@@ -6,7 +6,7 @@
    "id": "SF1",
    "mutant": "the runtime lane's reach reads no call",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: true })",
+   "from": "const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: true, missing: true })",
    "to": "const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: false })",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledFunctions.test.js",
    "expectRed": "Saty ATR Levels"

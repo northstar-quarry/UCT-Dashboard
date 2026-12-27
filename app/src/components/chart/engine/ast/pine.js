@@ -220,7 +220,12 @@ import { strategyTaintSinks, STRATEGY_TAINT_ROW_SINKS, STRATEGY_TAINT_SCRIPT_SIN
  *  can act on. */
 export class PineRefusal extends Error {
   constructor(guard, message, at, suggest, span) {
+    // (2026-12-27: no list of callers is taken down. A reader that cannot read something says so with this and the next one is asked, thousands of
+    // times for one script: writing the callers down was half the time a 50-line script took, 8.7 s of it in all)
+    const callers = Error.stackTraceLimit
+    Error.stackTraceLimit = 0
     super(message)
+    Error.stackTraceLimit = callers
     this.name = 'PineRefusal'
     this.guard = guard
     this.at = at || null
@@ -3860,6 +3865,35 @@ export function legacyBarIndexTokens(tokens, version, v1Declared = false, was = 
   return tokens.map((t, k) => (isN(t) && !(was !== 'n' && isP(tokens[k + 1], '(')) ? { ...t, value: is, legacyName: was } : t))
 }
 
+/** ⭐ (2026-12-27) BEFORE PINE 5 A SETTING'S KIND MAY BE KEPT IN A NAME: `string_ = input.string` on a line of its own, then `input("large", type=string_)`.
+ *  Read as the kind written out, which is all such a name can stand for. ⛔ A name given anything else, or given twice, stays as it is. */
+const INPUT_KIND = /^input\.(bool|integer|float|string|source|symbol|session|resolution|color|time|price)$/
+function inputKindTokens(tokens, version) {
+  if (version > 4 || !tokens.some((t, k) => t.kind === 'ident' && INPUT_KIND.test(t.value) && k > 1 && tokens[k - 1].value === '=' && tokens[k - 2].value !== 'type')) return tokens
+  const given = new Map()
+  tokens.forEach((t, k) => {
+    if (t.kind !== 'punct' || !(t.value === '=' || t.value === ':=') || !tokens[k - 1] || tokens[k - 1].kind !== 'ident') return
+    const name = tokens[k - 1].value
+    const [is, next] = [tokens[k + 1], tokens[k + 2]]
+    const alone = tokens[k - 1].column === 1 && !given.has(name) && is && is.kind === 'ident' && INPUT_KIND.test(is.value) && (!next || next.line > is.line)
+    given.set(name, alone ? is.value : null)
+  })
+  return tokens.map((t, k) => (t.kind === 'ident' && given.get(t.value) && k > 1 && tokens[k - 1].value === '=' && tokens[k - 2].value === 'type'
+    ? { ...t, value: given.get(t.value) } : t))
+}
+
+/** (2026-12-27, `hist-check-929`) `timeframe.change()` asks of the timeframe it stands on, `timeframe.change(timeframe.period)`: no bar of 694 differs, on
+ *  the chart or inside a weekly request */
+/** ⛔ The tokens of a script read another way still say what was typed (`written`): a member's saved settings are found by it (`scriptKey`). */
+const typedAs = (read, from) => {
+  const written = from.written || from
+  if (read !== written && read.written !== written) Object.defineProperty(read, 'written', { value: written, enumerable: false })
+  return read
+}
+const changeOfItsOwn = (tokens) => (!tokens.some((t) => t.value === 'timeframe.change') ? tokens : tokens.flatMap((t, k) => (
+  k > 1 && t.kind === 'punct' && t.value === ')' && tokens[k - 1].kind === 'punct' && tokens[k - 1].value === '(' && tokens[k - 2].kind === 'ident'
+    && tokens[k - 2].value === 'timeframe.change' ? [{ ...t, kind: 'ident', value: 'timeframe.period' }, t] : [t])))
+
 export function lexPine(src) {
   const raw = String(src == null ? '' : src)
   // ⭐⭐ RISK-004 FIX (2026-09-06) — THE CANONICAL RAW↔NORMALIZED OFFSET
@@ -4091,7 +4125,8 @@ export function lexPine(src) {
       const closes = prev && (prev.line === line || wrapped)
         && ((prev.kind === 'punct' && (prev.value === ')' || prev.value === ']'))
           // (engine 135) `"text".kind()`: written text is a value too (`hist-check-36`)
-          || prev.kind === 'string' || (prev.kind === 'ident' && prev.member === true))
+          // (2026-12-27) …and a colour written out, `#37af00.t(20)`, as `color.teal.t(20)` is
+          || prev.kind === 'string' || prev.kind === 'colour' || (prev.kind === 'ident' && prev.member === true))
       if (closes) {
         let k = i + 1
         while (text[k] === ' ' || text[k] === '\t') k += 1
@@ -4131,7 +4166,8 @@ export function lexPine(src) {
   // either lane's parser.
   const typed = stripTypeArguments(tokens)
   const v1Declared = pineV1Declared(typed, version)
-  return { tokens: pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared), indents, version, v1Declared, lines, rawOffsetMap }
+  const spelled = pineSpellingTokens(legacyNameTokens(typed, version, v1Declared), version, v1Declared)
+  return { tokens: typedAs(changeOfItsOwn(inputKindTokens(spelled, version)), spelled), indents, version, v1Declared, lines, rawOffsetMap }
 }
 
 // --------------------------------------------------------------------------- //
@@ -7687,8 +7723,11 @@ const divisionShaped = (n, depth = 0) => {
   if (!n || depth > 12) return false
   if (n.type === 'number' || n.type === 'name') return true
   if (n.type === 'binary') return ['+', '-', '*', '/'].includes(n.op) && divisionShaped(n.left, depth + 1) && divisionShaped(n.right, depth + 1)
-  return n.type === 'call' && /^(math\.)?(max|min)$/.test(n.name) && n.args.every((a) => divisionShaped(a.value, depth + 1))
+  return n.type === 'call' && (MAX_OR_MIN.test(n.name) || makesWhole(n)) && n.args.every((a) => divisionShaped(a.value, depth + 1))
 }
+const MAX_OR_MIN = /^(math\.)?(max|min)$/
+/** ⭐ (2026-12-27) A WHOLE NUMBER MADE OF A FRACTION IS ONE: `len / int(n * 0.6)` (`hist-check-919` to `-922`, v5 and v6, twenty built-ins of 694 days). */
+const makesWhole = (n) => /^(int|(math\.)?(round|floor|ceil))$/.test(n.name) && n.args.length === 1
 
 /** The whole number such a length is cut to, as a literal node, or null where nothing here proves it.
  *  ⛔ THE FORMS CAPTURED: `+ - * /` and `max` / `min` over whole numbers fixed before the first bar, with a division among
@@ -8179,7 +8218,7 @@ const TF_READ_HOPS = 16
  *  `settledRequestFunctionOf`). Handed to `ownTimeframeOf` / `timeframeLiteralOf` by the request readers alone
  *  (`requestTimeframeReach`); every other reader of a timeframe (`time()`, `time_close()`, `timeframe.change`,
  *  the plot lane) keeps its own reach. */
-const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: true })
+const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: true, missing: true })
 /** ⭐ ENGINE 159 — how far `time(t)` and `timeframe.change(t)` follow a period: an `Auto` menu of six was refused as a period the engine has no
  *  bars for. They answer from the clock alone, so nothing the plot lane keeps its four hops for is moved by it. */
 const CLOCK_TF_REACH = Object.freeze({ hops: TF_READ_HOPS })
@@ -9661,6 +9700,8 @@ export class Resolver {
      *  that input. Default `BASE_TF` (derived, = `'D'`), overridable so the guard
      *  below is PROVABLE rather than merely present. */
     this.basePeriod = basePeriodOf(opts)
+    /** the timeframe of the request whose value is being built, or null (`periodInForce`) */
+    this.periodHere = opts && typeof opts.periodHere === 'function' ? opts.periodHere : null
     /** ⭐⭐ RS RATING L12 PR 2 (U-DAILY) — the RUNTIME lane's request reader (`pineRuntimeFrontend.js`, its
      *  `targetReader`) reads a daily read above an intraday chart as an `above` target its supply serves. Every
      *  other resolver (the host's translation, the screen) keeps the refusal it always had (ruling 3.5, C49). */
@@ -14653,7 +14694,9 @@ export class Resolver {
       // ⭐⭐ (2026-12-27) the last bar of a session, by its clock (`interpret.js::lastBarNode`, `hist-check-917`). In a request of a day, a week or
       // a month every bar is one, as the plain one is on such a chart.
       if (name === 'session.islastbar' || name === 'session.islastbar_regular') {
-        return ['D', 'W', 'M'].includes(this.requestPeriod) ? cNum(1) : lastBarNode(name.endsWith('_regular'))
+        if (['D', 'W', 'M'].includes(this.requestPeriod)) return cNum(1)
+        this.refuseDayClockInRequest(name, node.tok)
+        return lastBarNode(name.endsWith('_regular'))
       }
       // ⭐⭐ KIND 5 — SETTLED BY THE BARS THIS TRANSLATION IS FOR. A number, so it
       // folds here; see `BUILTIN_TIMEFRAME_SCALAR` for why `this.basePeriod` is
@@ -15508,7 +15551,11 @@ export class Resolver {
         tok ? locate(tok) : null)
         .withCause('request:period-in-context', name)
     }
-    return this.basePeriod
+    // ⭐⭐ (2026-12-27) …and where the run is building a request's value, the timeframe asked for (`hist-check-940`, `-941`, NYSE:RDDT, 694 days, Pine 6
+    // and 5: `len = timeframe.period == "1D" ? 3 : 1` is 1 in a request for weeks, so are a `switch` on it, `timeframe.multiplier` and
+    // `timeframe.in_seconds()`). ⚰️ A name of the script's worked out from any of them was the chart's there, with nothing said.
+    const here = this.periodHere ? this.periodHere() : null
+    return here === null ? this.basePeriod : here
   }
 
   /** ⭐⭐ e97 U6 — WHETHER AN OUTPUT IS DRAWN ON THE CHART, from its `display =` argument (`args`, the call's own):
@@ -15739,6 +15786,9 @@ export class Resolver {
 
   constantBranchOf(node) {
     if (!node || node.type !== 'ternary') return null
+    // ⭐ (2026-12-27) `isContinuous and not na(syminfo.current_contract) ? … : …`: a side known to be false decides it, whatever the other is
+    const decided = this.settledSideOf(node.test)
+    if (decided !== null) return decided ? node.yes : node.no
     let test = null
     try {
       test = this.resolve(node.test)
@@ -15762,6 +15812,24 @@ export class Resolver {
     }
     if (!test || test.type !== 'num') return null
     return test.value ? node.yes : node.no
+  }
+
+  /** …whether one side of an `and` / `or` settles it: `a and false`, `a or true`; or null. ⛔ Asked only of a side made of `na(…)` of a
+   *  symbol fact TradingView leaves blank on every listing (`SYMBOL_ALIASES`): nothing else is read this way here. */
+  settledSideOf(node) {
+    if (!node || node.type !== 'binary' || (node.op !== 'and' && node.op !== 'or')) return null
+    const blank = (n) => {
+      const not = n && n.type === 'unary' && n.op === 'not'
+      const c = not ? n.arg : n
+      const x = c && c.type === 'call' && c.name === 'na' && c.args.length === 1 ? c.args[0] : null
+      const of = x && x.value !== undefined && x.type === undefined ? x.value : x
+      return !of || of.type !== 'name' || of.name !== 'na' || !(of.tok && of.tok.ofChart) ? null : !not
+    }
+    for (const side of [node.left, node.right]) {
+      const v = blank(side) ?? this.settledSideOf(side)
+      if (v !== null && v === (node.op === 'or')) return v
+    }
+    return null
   }
 
   /** ⭐ ENGINE 138 — the number an expression is before the first bar, or null: every part of it a number written into the
@@ -16013,7 +16081,10 @@ export class Resolver {
         : `only a number of minutes, "D", and "W" and "M" on a daily chart, are measured, and this asks `
           + `for ${JSON.stringify(lit)}. The bare \`time_close\` — this bar’s own close — does translate`)
     }
-    if (this.strict) return dayCloseNode(this.pineVersion !== null)
+    if (this.strict) {
+      this.refuseDayClockInRequest('time_close("D")', node.tok)
+      return dayCloseNode(this.pineVersion !== null)
+    }
     const leaf = clockLeaf('dayclosetime')
     return this.pineVersion !== null ? cOp('*', [leaf, cNum(1000)]) : leaf
   }
@@ -16041,6 +16112,13 @@ export class Resolver {
    *  ⛔ `"3M"` AND `"12M"` STAY REFUSED — the capture measured them (Q03 / Q04: the
    *  close of the quarter's / year's last session) and this engine resamples only
    *  weeks and months (`interpret.js::TF_RESAMPLABLE`). An engine gap, named. */
+  /** (2026-12-27) the trees of a day's clock are blank on the bars of a request, so such a reading is left to the run, or refused by name */
+  refuseDayClockInRequest(what, tok) {
+    if (!this.requestPeriod || this.requestPeriod === 'D') return
+    throw new PineRefusal('pine:function', `${REFUSALS['pine:function']} — \`${what}\` read inside a \`request.security\` at `
+      + `\`${this.requestPeriod}\`: a formula column does not hold it there`, tok ? locate(tok) : null)
+  }
+
   periodCloseOf(period, tok) {
     const at = locate(tok)
     const spelled = { W: '"W"', M: '"M"', '3M': '"3M"', '12M': '"12M"' }[period]
@@ -16472,6 +16550,8 @@ export class Resolver {
       if (aliased) return this.ownTimeframeOf(aliased, depth + 1, reach)
       if (legacyPeriodUndeclared(node.name, this.pineVersion)) throw legacyPeriodRefusal(node.tok)
       if (OWN_TF_NAMES.has(node.name)) return node.name
+      // ⭐ (2026-12-27) a request handed no timeframe, `enabled ? tf : na`, reads the chart's own (`hist-check-936` b1-b3, c2: 694 of 694)
+      if (reach && reach.missing && node.name === 'na') return 'timeframe.period'
     }
     return null
   }
@@ -18881,7 +18961,9 @@ export class Resolver {
     }
     if (node.type === 'binary') return ['+', '-', '*', '/'].includes(node.op) ? all([node.left, node.right], node.op === '/' ? 2 : 1) : 0
     if (node.type === 'call') {
-      if (/^(math\.)?(max|min)$/.test(node.name)) return all((node.args || []).map((a) => a.value), 1)
+      if (MAX_OR_MIN.test(node.name)) return all((node.args || []).map((a) => a.value), 1)
+      // (a division inside it is over by then: 1, a whole number)
+      if (makesWhole(node)) return Math.min(1, all(node.args.map((a) => a.value), 1))
       return /^input(\.int|\.float)?$/.test(node.name) ? 1 : 0
     }
     if (node.type !== 'name') return 0
@@ -19520,6 +19602,9 @@ export class Resolver {
         const tfCode = rawTf === null ? null : PINE_TF_SPELLING[String(rawTf).trim().toUpperCase()]
         const mins = rawTf === null ? null : minutesOfTf(rawTf)
         if (mins !== null && mins < 1440) return this.chartMinutesOf(mins, pineName, tok)
+        // ⚰️ (2026-12-27) the trees below hold their value on a DAY's bars and are blank on any other in a request: `request.security(…, "W", time("M"))` was
+        // blank on every bar, with nothing said (`hist-check-943` b17). The run reads it on the bars asked for (`hist-check-937`).
+        this.refuseDayClockInRequest(`${pineName}("${rawTf}")`, tok)
         if (tfCode === 'D' || mins === 1440) {
           // ⛔⛔ MILLISECONDS, BECAUSE PINE'S CLOCK IS — AND THE MERGE OF 2026-09-23
           // CREATED THIS MISMATCH OUT OF TWO CORRECT HALVES.

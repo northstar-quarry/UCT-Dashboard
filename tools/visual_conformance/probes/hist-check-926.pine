@@ -1,0 +1,27 @@
+//@version=6
+indicator("Hist Check 926")
+last = input.bool(false, "l")
+var int OFF = 1
+var sym = syminfo.type == 'futures' ? syminfo.prefix + ':' + syminfo.root + '1!' : syminfo.tickerid
+f(tf) =>
+    _t = (last and tf == 'D') ? '1440' : tf
+    request.security(sym, _t, [high[OFF], low[OFF], close[OFF], high[OFF + 1], low[OFF + 1]], barmerge.gaps_off, barmerge.lookahead_on)
+g(tf) =>
+    request.security(sym, tf == 'M' ? 'W' : tf, [high, volume], barmerge.gaps_off, barmerge.lookahead_off)
+[a1, a2, a3, a4, a5] = f('D')
+[b1, b2, b3, b4, b5] = f('W')
+[c1, c2, c3, c4, c5] = f('M')
+[d1, d2] = g('M')
+[e1, e2] = g('D')
+plot(a1, "a1")
+plot(a5, "a5")
+plot(b1, "b1")
+plot(b3, "b3")
+plot(b5, "b5")
+plot(c1, "c1")
+plot(c2, "c2")
+plot(c4, "c4")
+plot(d1, "d1")
+plot(d2, "d2")
+plot(e1, "e1")
+plot(e2, "e2")

@@ -339,6 +339,9 @@ describe('the front end\'s reads of the bars', () => {
       // engine 149: "are there bars at all": a build made before a chart chose the symbol holds no tick size yet (`syminfo.mintick`
       // in a request): the count's class, `none`
       'const symbolLater = opts.symbolAtBind === true && bars.length === 0',
+      // engine 161: "are there bars at all" (the class `none`) beside the timezone of the symbol asked for, read through `bindConsts` or held for that symbol: a
+      // requested bar's day, week and month are New York's own
+      "return code === null || (symbolFactOf({ name: 'syminfo.timezone', tok: node.tok }) !== 'America/New_York' && (regionWho !== null || bars.length > 0)) ? null : code",
     ]
     const unknown = reads.filter((r) => !KNOWN.includes(r))
     expect(unknown).toEqual([])

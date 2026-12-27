@@ -284,7 +284,7 @@ export function periodInstantFrom(t, code, step, closing) {
   const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, t, 'exchange'))
   const iso = (at) => new Date(at).toISOString().slice(0, 10)
   const closeOf = (at) => tradingViewCloseMinute(Number(iso(at).replace(/-/g, '')))
-  const bucket = (at) => (code === 'M' ? iso(at).slice(0, 7)
+  const bucket = (at) => (code === 'D' ? iso(at) : code === 'M' ? iso(at).slice(0, 7)
     : code === 'W' ? String(Math.floor((at / DAY + 3) / 7)) : longPeriodBucket(iso(at), code))
   let at = Date.UTC(y, m - 1, d)
   if (closeOf(at) === null) throw new Error(`${iso(at)} is no session of the exchange's calendar, and TradingView was not asked which period a bar there counts from`)
@@ -332,7 +332,8 @@ export function sessionOf(text, weekdays) {
   const key = `${weekdays ? 1 : 0}${text}`
   if (SESSIONS.has(key)) return SESSIONS.get(key)
   const read = () => {
-    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(text).trim())
+    // (`"24x7"`, `session` of a symbol that never closes: the whole day, every day, as `pine.js::sessionClockOf` reads it, `hist-check-897`)
+    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(text).trim() === '24x7' ? '0000-0000:1234567' : String(text).trim())
     const windows = (halves ? halves[1].split(',') : []).map((one) => /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(one.trim()))
     if (!windows.length || windows.some((w) => !w)) return `"${text}" is not a session read here (windows of HHMM-HHMM, then a colon and the days 1 to 7)`
     const spans = []

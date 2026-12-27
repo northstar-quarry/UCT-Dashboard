@@ -2,9 +2,9 @@
 
 Directories: `tests/fixtures/vendor`
 
-Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 1442, host refusals 1442) · objects-only pane ARMED · runtime drew 1246, declined 196 · strategy lane: broker gate ON, 373 graded on their trades, 362 broker run(s)
+Lane: **runtime-on**. LANE MEASURED: runtime-on (gate OPEN, runtime lane reached 1465, host refusals 1465) · objects-only pane ARMED · runtime drew 1268, declined 197 · strategy lane: broker gate ON, 373 graded on their trades, 362 broker run(s)
 
-Graded at script engine **160**.
+Graded at script engine **161**.
 
 ```
 capture                                      symbol/tf        plots  verdict           first divergence / reason
@@ -297,10 +297,10 @@ average-day-range-adr-pivots-spy-1d-2026-11- AMEX:SPY 1D      7      MATCH      
     MA 2                                     MATCH             cmp 8507 ok 8507 warm 0/0 steady 0/8507 maxRel 0.00e+0
     MA 3                                     MATCH             cmp 8507 ok 8507 warm 0/0 steady 0/8507 maxRel 0.00e+0
     objects                                  MATCH         object counts and texts agree; colours agree on 17 paired slots; coordinates are NOT compared by v1
-black-scholes-option-pricing-model-w-greeks- NASDAQ:AAPL 1D   0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NASDAQ:AAPL 1D chart (capture black-scholes-option-pricing-model-w-greeks-loxx-aapl-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView " Spot Price: 356.27", ours null. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
-black-scholes-option-pricing-model-w-greeks- NYSE:JPM 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NASDAQ:AAPL 1D chart (capture black-scholes-option-pricing-model-w-greeks-loxx-aapl-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView " Spot Price: 356.27", ours null. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
-black-scholes-option-pricing-model-w-greeks- NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NASDAQ:AAPL 1D chart (capture black-scholes-option-pricing-model-w-greeks-loxx-aapl-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView " Spot Price: 356.27", ours null. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
-black-scholes-option-pricing-model-w-greeks- AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:known-divergence) [runtime declined: runtime:request]: this script is not drawn: on a captured NASDAQ:AAPL 1D chart (capture black-scholes-option-pricing-model-w-greeks-loxx-aapl-1d-2026-11-15) it draws something that differs from TradingView: tableCells text of cell (0,1) of table #1: TradingView " Spot Price: 356.27", ours null. It is withheld until that is fixed, and comes back once a new comparison against TradingView matches.
+black-scholes-option-pricing-model-w-greeks- NASDAQ:AAPL 1D   0      INCONCLUSIVE      refused on our side: the supply this grade needs is not recorded — other symbol US10Y: UCT breadth rows (USI~FRED.DGS10) were not recorded beside this capture
+black-scholes-option-pricing-model-w-greeks- NYSE:JPM 1D      0      INCONCLUSIVE      refused on our side: the supply this grade needs is not recorded — other symbol US10Y: UCT breadth rows (USI~FRED.DGS10) were not recorded beside this capture
+black-scholes-option-pricing-model-w-greeks- NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: the supply this grade needs is not recorded — other symbol US10Y: UCT breadth rows (USI~FRED.DGS10) were not recorded beside this capture
+black-scholes-option-pricing-model-w-greeks- AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: the supply this grade needs is not recorded — other symbol US10Y: UCT breadth rows (USI~FRED.DGS10) were not recorded beside this capture
 blackflag-fts-rddt-1d-2026-11-14             NYSE:RDDT 1D     12     MATCH             all 13 items agree
     Trailingstop                             MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
     Extremum                                 MATCH             cmp 666 ok 666 warm 0/0 steady 0/666 maxRel 0.00e+0
@@ -595,7 +595,12 @@ cdc-btc-rainbow-road-spy-1d-2026-10-02       AMEX:SPY 1D      13     MATCH      
     objects                                  MATCH         neither side draws an object
 chart-champions-part-1-npoc-levels-vwaps-rdd NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (budget:lookback) [runtime declined: budget:series]: this script is not drawn: its plot `pdVWAP` needs 961 bars of history behind every bar, and one plot may reach back at most 960 here
 chart-champions-part-1-npoc-levels-vwaps-spy AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (budget:lookback) [runtime declined: budget:series]: this script is not drawn: its plot `pdVWAP` needs 961 bars of history behind every bar, and one plot may reach back at most 960 here
-chart-vwap-rddt-1d-2026-11-15                NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:tuple) [runtime declined: pine:builtin]: UCT runs this script bar by bar, and what stops it there is this: this Pine built-in names something the engine grammar does not hold: It is the opening time of the leftmost bar VISIBLE on the chart. A script is computed for it on a chart, where it runs again after the view moves; here there is no view to read it from, so it is not guessed. — `chart.left_visible_bar_time` — in the imported library `PineCoders/VisibleChart/5`, line 21
+chart-vwap-rddt-1d-2026-11-15                NYSE:RDDT 1D     4      INCONCLUSIVE      5 of 5 items could not be compared
+    Chart VWAP                               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (pine:builtin)
+    Visible avg.                             INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (pine:builtin)
+    Upper band                               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (pine:builtin)
+    Lower band                               INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (pine:builtin)
+    objects                                  INCONCLUSIVE  our object lane did not run: the run drew nothing (pine:builtin: this Pine built-in names something the engine grammar does not hold: It is the opening time of the leftmost bar VISIBLE on the chart. A script is computed for it on a chart, where it runs again after the view moves; here there is no view to read it from, so it is not guessed. — `chart.left_visible_bar_time`)
 contraction-box-doji-lines-rddt-1d-2026-09-2 NYSE:RDDT 1D     0      MATCH             all 1 items agree
     objects                                  MATCH         object counts and texts agree; colours agree on 82 paired slots; 96 slots on objects neither side draws not graded; coordinates are NOT compared by v1
 contraction-box-doji-lines-rddt-1d-2026-11-1 NYSE:RDDT 1D     0      MATCH             all 1 items agree
@@ -744,8 +749,8 @@ cumulative-volume-delta-spy-1d-2026-10-03    AMEX:SPY 1D      4      MATCH      
     objects                                  MATCH         neither side draws an object
 cvd-cumulative-volume-delta-candles-rddt-1d- NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:type) [runtime declined: runtime:request-with-state]: UCT runs this script bar by bar, and what stops it there is this: it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars — `request.security_lower_tf` (line 211)
 cvd-cumulative-volume-delta-candles-spy-1d-2 AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:type) [runtime declined: runtime:request-with-state]: UCT runs this script bar by bar, and what stops it there is this: it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars — `request.security_lower_tf` (line 211)
-cvd-cumulative-volume-delta-chart-rddt-1d-20 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:type) [runtime declined: pine:builtin]: UCT runs this script bar by bar, and what stops it there is this: this Pine built-in names something the engine grammar does not hold: It is the opening time of the leftmost bar VISIBLE on the chart. A script is computed for it on a chart, where it runs again after the view moves; here there is no view to read it from, so it is not guessed. — `chart.left_visible_bar_time` — in the imported library `PineCoders/VisibleChart/5`, line 21
-cvd-cumulative-volume-delta-chart-spy-1d-202 AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:type) [runtime declined: pine:builtin]: UCT runs this script bar by bar, and what stops it there is this: this Pine built-in names something the engine grammar does not hold: It is the opening time of the leftmost bar VISIBLE on the chart. A script is computed for it on a chart, where it runs again after the view moves; here there is no view to read it from, so it is not guessed. — `chart.left_visible_bar_time` — in the imported library `PineCoders/VisibleChart/5`, line 21
+cvd-cumulative-volume-delta-chart-rddt-1d-20 NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:type) [runtime declined: runtime:request-with-state]: UCT runs this script bar by bar, and what stops it there is this: it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars — `request.security_lower_tf` (line 253)
+cvd-cumulative-volume-delta-chart-spy-1d-202 AMEX:SPY 1D      0      INCONCLUSIVE      refused on our side: member door refused (pine:type) [runtime declined: runtime:request-with-state]: UCT runs this script bar by bar, and what stops it there is this: it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars — `request.security_lower_tf` (line 253)
 deadband-hysteresis-filter-backquant-rddt-1d NYSE:RDDT 1D     1      MATCH             all 3 items agree
     DBHF                                     MATCH             cmp 636 ok 636 warm 0/0 steady 0/636 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
@@ -11097,6 +11102,25 @@ hist-check-886-rddt-1d-2026-12-26            NYSE:RDDT 1D     3      MATCH      
     A2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     A3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
+hist-check-894-rddt-1d-2026-12-27            NYSE:RDDT 1D     6      MATCH             all 7 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-895-rddt-1d-2026-12-27            NYSE:RDDT 1D     3      MATCH             all 4 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-897-rddt-1d-2026-12-27            NYSE:RDDT 1D     4      MATCH             all 5 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 hist-check-9-rddt-1d-2026-12-22              NYSE:RDDT 1D     17     MATCH             all 18 items agree
     X00_bar_index_CONTROL                    MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     X01_highest_bi_3_every_3rd               MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
@@ -11179,6 +11203,17 @@ hist-check-917-rddt-60x-2026-12-27           NYSE:RDDT 60     12     INCONCLUSIV
     past                                     INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out11 (runtime:unbound)
     len                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out12 (runtime:unbound)
     objects                                  MATCH         neither side draws an object
+hist-check-919-rddt-1d-2026-12-27            NYSE:RDDT 1D     9      MATCH             all 10 items agree
+    l                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    k                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    hb                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    lb                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    hb4                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    hb5                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    hi                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    lo                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    hk                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 hist-check-92-rddt-1d-2026-12-23             NYSE:RDDT 1D     10     MATCH             all 11 items agree
     a1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     a2                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
@@ -11191,11 +11226,255 @@ hist-check-92-rddt-1d-2026-12-23             NYSE:RDDT 1D     10     MATCH      
     b3                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     b4                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
+hist-check-920-rddt-1d-2026-12-27            NYSE:RDDT 1D     9      MATCH             all 10 items agree
+    l                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    k                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    sma                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    ema                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    rma                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    sd                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    wma                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    rsi                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    atr                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-921-rddt-1d-2026-12-27            NYSE:RDDT 1D     7      MATCH             all 8 items agree
+    l                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    k                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    hb                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    hi                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    sma                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    ema                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    s2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-922-rddt-1d-2026-12-27            NYSE:RDDT 1D     9      MATCH             all 10 items agree
+    l                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    k                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    ch                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    mom                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    roc                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    lr                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 8.49e-16
+    cci                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    st                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    sum                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-923-rddt-1d-2026-12-27            NYSE:RDDT 1D     5      INCONCLUSIVE      5 of 6 items could not be compared
+    p0                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:request)
+    p1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:request)
+    p2                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:request)
+    p3                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:request)
+    p4                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:request)
+    objects                                  MATCH         neither side draws an object
+hist-check-924-rddt-1d-2026-12-27            NYSE:RDDT 1D     1      MATCH             all 2 items agree
+    past                                     MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-925-rddt-1d-2026-12-27            NYSE:RDDT 1D     7      MATCH             all 8 items agree
+    n                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    w                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    v                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    p                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    z                                        MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    len                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    nav                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-926-rddt-1d-2026-12-27            NYSE:RDDT 1D     12     INCONCLUSIVE      12 of 13 items could not be compared
+    a1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (interpret:bind-time-text)
+    a5                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (interpret:bind-time-text)
+    b1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (interpret:bind-time-text)
+    b3                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (interpret:bind-time-text)
+    b5                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (interpret:bind-time-text)
+    c1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out6 (interpret:bind-time-text)
+    c2                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (interpret:bind-time-text)
+    c4                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (interpret:bind-time-text)
+    d1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out9 (interpret:bind-time-text)
+    d2                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out10 (interpret:bind-time-text)
+    e1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out11 (interpret:bind-time-text)
+    e2                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out12 (interpret:bind-time-text)
+    objects                                  MATCH         neither side draws an object
+hist-check-927-rddt-1d-2026-12-27            NYSE:RDDT 1D     2      MATCH             all 3 items agree
+    p0                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    p1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-928-rddt-1d-2026-12-27            NYSE:RDDT 1D     12     DIVERGE           b1: bar 693 t=1798122600 na vendor=8.524000000000024 ours=na
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 1.41e-14
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 1.62e-14
+    b1                                       DIVERGE           cmp 694 ok 693 warm 0/0 steady 1/694 maxRel 0.00e+0 — 1 steady-state bars disagree; first at bar 693 (na: vendor 8.524000000000024 vs ours na) — persistent, last at bar 693
+    b2                                       DIVERGE           cmp 694 ok 693 warm 0/0 steady 1/694 maxRel 0.00e+0 — 1 steady-state bars disagree; first at bar 693 (na: vendor 48.382373959805676 vs ours na) — persistent, last at bar 693
+    b3                                       DIVERGE           cmp 694 ok 693 warm 0/0 steady 1/694 maxRel 0.00e+0 — 1 steady-state bars disagree; first at bar 693 (na: vendor 23.382373959805676 vs ours na) — persistent, last at bar 693
+    c1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 4.89e-13
+    c3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 2.34e-14
+    d1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d2                                       DIVERGE           cmp 694 ok 693 warm 0/0 steady 1/694 maxRel 0.00e+0 — 1 steady-state bars disagree; first at bar 693 (na: vendor 7.024999999999977 vs ours na) — persistent, last at bar 693
+    d3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-929-rddt-1d-2026-12-27            NYSE:RDDT 1D     5      MATCH             all 6 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
 hist-check-93-rddt-1d-2026-12-23             NYSE:RDDT 1D     1      MATCH             all 2 items agree
     a1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
+hist-check-932-rddt-1d-2026-12-27            NYSE:RDDT 1D     22     MATCH             all 23 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-933-rddt-1d-2026-12-27            NYSE:RDDT 1D     15     MATCH             all 16 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 3.18e-16
+    a4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a7                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    e1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    e2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    e3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-934-rddt-1d-2026-12-27            NYSE:RDDT 1D     12     MATCH             all 13 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 4.07e-16
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 3.20e-16
+    b4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 3.82e-16
+    objects                                  MATCH         neither side draws an object
+hist-check-935-rddt-1d-2026-12-27            NYSE:RDDT 1D     6      MATCH             all 7 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-936-rddt-1d-2026-12-27            NYSE:RDDT 1D     12     MATCH             all 13 items agree
+    a1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    a3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    c2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    d4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         object counts and texts agree; colours agree on 18 paired slots; coordinates are NOT compared by v1
+hist-check-937-rddt-1d-2026-12-27            NYSE:RDDT 1D     25     INCONCLUSIVE      25 of 26 items could not be compared
+    p1                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for value (runtime:request)
+    p2                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out2 (runtime:request)
+    p3                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out3 (runtime:request)
+    p4                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out4 (runtime:request)
+    p5                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out5 (runtime:request)
+    p6                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out6 (runtime:request)
+    p7                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out7 (runtime:request)
+    p8                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out8 (runtime:request)
+    p9                                       INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out9 (runtime:request)
+    p10                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out10 (runtime:request)
+    p11                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out11 (runtime:request)
+    p12                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out12 (runtime:request)
+    p13                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out13 (runtime:request)
+    p14                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out14 (runtime:request)
+    p15                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out15 (runtime:request)
+    p16                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out16 (runtime:request)
+    p17                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out17 (runtime:request)
+    p18                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out18 (runtime:request)
+    p19                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out19 (runtime:request)
+    p20                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out20 (runtime:request)
+    t21                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out21 (runtime:request)
+    t22                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out22 (runtime:request)
+    t23                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out23 (runtime:request)
+    t24                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out24 (runtime:request)
+    t25                                      INCONCLUSIVE       — our side produced no column for this plot — computeFor returned no column for out25 (runtime:request)
+    objects                                  MATCH         neither side draws an object
+hist-check-938-rddt-1d-2026-12-27            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:builtin) [runtime declined: lower-tf:store-unmeasured]: `timeframe.change` is a Pine built-in this engine holds only in part: the period "2W" is not one of those measured (minutes, a day, a week, and 1, 2, 3, 4, 6 or 12 months). it is true on the FIRST BAR OF EACH NEW PERIOD, so it is decided bar by bar by a CLOCK COLUMN — and this engine holds one for "D", "W" and "M" (and their spellings "1D", "1W", "1M"), measured against TradingView, on a CHART PANE. Any other period, a timeframe that does not fold to one of those, and a screen (whose stored daily bars carry no clock) are not served; folding it to a constant would answer the same thing on every bar, which is the one answer it is never allowed to give.
+hist-check-939-rddt-1d-2026-12-27            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:statement) [runtime declined: runtime:request-with-state]: UCT runs this script bar by bar, and what stops it there is this: it asks for another symbol’s or timeframe’s data with a value it works out bar by bar, in a way UCT cannot yet work out on those bars — `request.security_lower_tf` (line 52)
 hist-check-94-rddt-1d-2026-12-23             NYSE:RDDT 1D     1      MATCH             all 2 items agree
     a1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-940-rddt-1d-2026-12-27            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:request) [runtime declined: lower-tf:store-unmeasured]: this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `timeframe.period` read inside a `request.security` at `W` answers for that request's context, which no capture has measured, so it is not folded to this chart's own timeframe
+hist-check-941-rddt-1d-2026-12-27            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:request) [runtime declined: lower-tf:store-unmeasured]: this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `timeframe.period` read inside a `request.security` at `W` answers for that request's context, which no capture has measured, so it is not folded to this chart's own timeframe
+hist-check-942-rddt-1d-2026-12-27            NYSE:RDDT 1D     20     MATCH             all 21 items agree
+    b1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b7                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b8                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b9                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b10                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b11                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b12                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b13                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b14                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b15                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b16                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b17                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b18                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b19                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b20                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    objects                                  MATCH         neither side draws an object
+hist-check-943-rddt-1d-2026-12-27            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:block) [runtime declined: runtime:request]: UCT runs this script bar by bar, and what stops it there is this: `g1` has to run on the requested bars, and a line of it does not yet (line 8): a ring width that is only known while the bar is running — the depth it may reach cannot be bounded before execution, and reading past the ring would answer `na` where Pine answers a number — `n` sizes a window in `g0`, and this call passes a value that is only known while the bar is running, so the ring it needs cannot be sized before bar 0
+hist-check-945-rddt-1d-2026-12-27            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:type) [runtime declined: lower-tf:store-unmeasured]: a user-defined type is outside the node shapes this engine stores — `P.new`
+hist-check-946-rddt-1d-2026-12-27            NYSE:RDDT 1D     0      INCONCLUSIVE      refused on our side: member door refused (pine:function) [runtime declined: lower-tf:store-unmeasured]: this Pine function maps to nothing the engine grammar declares — `session.islastbar` read inside a `request.security` at `60`: a formula column does not hold it there
+hist-check-947-rddt-1d-2026-12-27            NYSE:RDDT 1D     20     DIVERGE           b14: bar 0 t=1711027800 na vendor=3 ours=na
+    b1                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b2                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b3                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b4                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b5                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b6                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b7                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b8                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b9                                       MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b10                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b11                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b12                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b13                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b14                                      DIVERGE           cmp 694 ok 693 warm 0/0 steady 1/694 maxRel 0.00e+0 — 1 steady-state bars disagree; first at bar 0 (na: vendor 3 vs ours na) — scattered, last at bar 0
+    b15                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b16                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b17                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b18                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b19                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
+    b20                                      MATCH             cmp 694 ok 694 warm 0/0 steady 0/694 maxRel 0.00e+0
     objects                                  MATCH         neither side draws an object
 hist-check-96-rddt-1d-2026-12-23             NYSE:RDDT 1D     1      MATCH             all 2 items agree
     a1                                       MATCH             cmp 692 ok 692 warm 0/0 steady 0/692 maxRel 0.00e+0
@@ -18863,7 +19142,7 @@ vw-tf-period-spy-1w-2026-09-30               AMEX:SPY 1W      12     INCONCLUSIV
     T10_isweekly                             MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     T11_ismonthly                            MATCH             cmp 300 ok 300 warm 0/0 steady 0/300 maxRel 0.00e+0
     objects                                  INCONCLUSIVE  our object lane did not run: objectReaderFor returned null
-vw-tf-request-text-qqq-1d-2026-11-20-insessi NASDAQ:QQQ 1D    0      INCONCLUSIVE      refused on our side: member door refused (pine:request) [runtime declined: pine:request]: This indicator reads `TVC:US10Y`: `TVC:US10Y` names the exchange `TVC`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.
+vw-tf-request-text-qqq-1d-2026-11-20-insessi NASDAQ:QQQ 1D    0      INCONCLUSIVE      refused on our side: the supply this grade needs is not recorded — other symbol US10Y: UCT breadth rows (USI~FRED.DGS10) were not recorded beside this capture
 vw-tf-tick-format-idiom-eurusd-1d-2026-11-20 OANDA:EURUSD 1D  0      INCONCLUSIVE      1 of 1 items could not be compared
     objects                                  INCONCLUSIVE  our object lane did not run: the run drew nothing (runtime:history-start: this script is drawn bar by bar from its first bar, and this chart's history is not known to start at the symbol's first bar, so the values it carries from bar to bar would start from a different bar than TradingView's. Nothing is drawn rather than a guess. TO UNBLOCK: a chart whose loaded history reaches the listing (a daily chart of a symbol listed within the bars it loads) draws it.)
 vw-tf-tick-format-idiom-spy-1d-2026-11-20    AMEX:SPY 1D      0      MATCH             all 1 items agree
@@ -21895,23 +22174,23 @@ w2-warmup-spy-12m-2026-09-22                 SPY 12M          14     MATCH      
     W14_sma1_DEGENERATE_WINDOW               MATCH             cmp 34 ok 34 warm 0/0 steady 0/34 maxRel 0.00e+0
 
 INDEX ROUNDING (4 captures; bars within one index tick through the ratio, |rel| <= 0.0101 / X(t), counted apart, never into a MATCH): rs-rating-fred6724-m-nvda-1m-2026-11-18 MATCH_SUBSTITUTED 41 rounding-equal bars (sub-tick 1); rs-rating-fred6724-nvda-1d-2026-11-15 MATCH_SUBSTITUTED 918 rounding-equal bars (sub-tick 14); rs-rating-fred6724-w-nvda-1w-2026-11-17 INCONCLUSIVE 192 rounding-equal bars (sub-tick 3); rs-rating-fred6724-w-nvda-1w-2026-11-21 MATCH_SUBSTITUTED 192 rounding-equal bars (sub-tick 3)
-TOTAL 1958 captures — MATCH 1344 · DIVERGE 40 · INCONCLUSIVE 551 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
-WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 525 captures) — MATCH 1352 · DIVERGE 40 · INCONCLUSIVE 543
+TOTAL 1987 captures — MATCH 1361 · DIVERGE 42 · INCONCLUSIVE 561 · MATCH_SUBSTITUTED 23 (verified with substituted inputs; never counted as MATCH)
+WITHOUT OBJECT COLOUR (the verdict before C44; colour graded on 526 captures) — MATCH 1369 · DIVERGE 42 · INCONCLUSIVE 553
 CHANGED BY OBJECT COLOUR (8): heikin-ashi-supertrend-rddt-1d-2026-11-15 MATCH → INCONCLUSIVE; machine-learning-lorentzian-classification-5c7960-rddt-1d-2026-11-15 MATCH → INCONCLUSIVE; tradingview-alerts-to-mt4-mt5-strategy-example-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; tradingview-alerts-to-mt4-mt5-strategy-example-spy-1d-2026-10-03 MATCH → INCONCLUSIVE; trailing-take-profit-trailing-stop-loss-rddt-1d-2026-11-15 MATCH → INCONCLUSIVE; w9-d1-margin50-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE; w9-d11-late-first-use-rddt-1d-2026-11-16 MATCH → INCONCLUSIVE; w9-q-s1i-funds-rddt-1d-2026-11-17 MATCH → INCONCLUSIVE
-WITHOUT PAINTS (the verdict before B1; paints graded on 129 captures) — MATCH 1355 · DIVERGE 37 · INCONCLUSIVE 543
+WITHOUT PAINTS (the verdict before B1; paints graded on 129 captures) — MATCH 1372 · DIVERGE 39 · INCONCLUSIVE 553
 CHANGED BY PAINTS (11): heat-map-seasons-rddt-1d-2026-09-28 MATCH → DIVERGE; heat-map-seasons-spy-1d-2026-10-03 MATCH → DIVERGE; hist-check-101-rddt-1d-2026-12-23 MATCH → DIVERGE; hist-check-103-rddt-1d-2026-12-23 MATCH → INCONCLUSIVE; machine-learning-lorentzian-classification-5c7960-rddt-1d-2026-11-15 MATCH → INCONCLUSIVE; relative-volume-at-time-rddt-1d-2026-11-14 MATCH → INCONCLUSIVE; relative-volume-at-time-spy-1d-2026-11-14 MATCH → INCONCLUSIVE; supertrend-strategy-rddt-1d-2026-10-02 MATCH → INCONCLUSIVE; supertrend-strategy-spy-1d-2026-10-02 MATCH → INCONCLUSIVE; trailing-take-profit-trailing-stop-loss-rddt-1d-2026-11-15 MATCH → INCONCLUSIVE; vw-bgcolor-barcolor-spy-1d-2026-10-02 MATCH → INCONCLUSIVE
 ```
 
-## Runtime declines by code (196)
+## Runtime declines by code (197)
 
-- `lower-tf:store-unmeasured` 59
-- `runtime:request` 25
-- `pine:request` 21
-- `runtime:request-with-state` 15
+- `lower-tf:store-unmeasured` 64
+- `runtime:request` 22
+- `pine:request` 20
+- `runtime:request-with-state` 18
 - `pine:type` 13
 - `lower-tf:lookahead` 10
-- `pine:builtin` 8
 - `pine:function` 8
+- `pine:builtin` 5
 - `runtime:builtin-args` 5
 - `runtime:call-text-state` 4
 - `runtime:strategy-option` 4

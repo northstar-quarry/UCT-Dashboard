@@ -1,0 +1,87 @@
+//@version=6
+indicator("Hist Check 945", overlay=false, max_bars_back=500)
+type P
+    float x
+    bool up
+W(e) => request.security(syminfo.tickerid, "60", e)
+f1() =>
+    var int n = 0
+    if barstate.isfirst
+        n := 100
+    n += 1
+    n
+f2() =>
+    var float last = na
+    if close > open
+        last := close
+    ta.barssince(close > open) + nz(last)
+f3() =>
+    float s = 0.0
+    for i = 0 to 4
+        if close[i] > open[i]
+            s += close[i]
+    s
+f4() =>
+    float s = 0.0
+    for i = 0 to 3
+        s += i % 2 == 0 ? high[i] : low[i]
+    s
+f5() =>
+    P p = P.new(close, close > open)
+    na(p[1]) ? na : (p[1]).x
+f6() =>
+    P p = P.new(close, close > open)
+    na(p[1]) ? na : (p[1]).up ? 1 : 0
+f7() =>
+    int k = close > open ? 1 : 2
+    close[k]
+f8() =>
+    float r = na
+    if close > open
+        r := ta.sma(close, 3)
+    r
+f9() =>
+    float h = ta.highest(high, 5)
+    float l = ta.lowest(low, 5)
+    [h, l]
+f10() =>
+    int c = 0
+    int i = 0
+    while i < 5
+        if close[i] < open[i]
+            i += 1
+            continue
+        c += 1
+        i += 1
+    c
+f11() =>
+    var array<float> a = array.new<float>()
+    a.push(close)
+    if a.size() > 4
+        a.shift()
+    a.avg()
+f12() =>
+    var float e = close
+    e := e + 0.5 * (close - e)
+    e
+[h9, l9] = request.security(syminfo.tickerid, "60", f9())
+plot(W(timeframe.isweekly ? 1 : timeframe.isdaily ? 2 : 3), "b1")
+plot(W(timeframe.isintraday ? 1 : timeframe.isdwm ? 2 : 3), "b2")
+plot(W(f1()), "b3")
+plot(W(f2()), "b4")
+plot(W(f3()), "b5")
+plot(W(f4()), "b6")
+plot(W(f5()), "b7")
+plot(W(f6()), "b8")
+plot(W(f7()), "b9")
+plot(W(f8()), "b10")
+plot(h9 - l9, "b11")
+plot(W(f10()), "b12")
+plot(W(f11()), "b13")
+plot(W(f12()), "b14")
+plot(W(bar_index), "b15")
+plot(W(ta.change(close > open) ? 1 : 0), "b16")
+plot(W(ta.valuewhen(close > open, high, 1)), "b17")
+plot(W(dayofweek * 100 + dayofmonth), "b18")
+plot(W((time_close - time) / 3600000), "b19")
+plot(W(ta.vwap(hlc3)), "b20")

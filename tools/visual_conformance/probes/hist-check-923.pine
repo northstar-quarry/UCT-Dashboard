@@ -1,0 +1,8 @@
+//@version=6
+indicator("Hist Check 923")
+g(s) => request.security(s, timeframe.period, close, ignore_invalid_symbol = true)
+plot(g("NYSE:$ADV"), "p0")
+plot(g("NASDAQ:$ADVQ"), "p1")
+plot(g("$ADVN"), "p2")
+plot(g("NYSE:NOSUCHNAME"), "p3")
+plot(close, "p4")

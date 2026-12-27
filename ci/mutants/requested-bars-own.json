@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "What the bars a request asks for are of their own: long periods, Heikin-Ashi, the session's first bar, names spelled like prices (`hist-check-938`).",
+  "mutants": [
+    {
+      "id": "RO1",
+      "mutant": "the Heikin-Ashi open starts from the bar's own open",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "yes: half(nm('open'), nm('close')), no: half(nm('ha open'), nm('ha close')) }, s)",
+      "to": "yes: nm('open'), no: half(nm('ha open'), nm('ha close')) }, s)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "Heikin-Ashi"
+    },
+    {
+      "id": "RO2",
+      "mutant": "its close is the bar's",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "{ type: 'number', value: 4, tok }), s)))",
+      "to": "{ type: 'number', value: 3, tok }), s)))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "Heikin-Ashi"
+    },
+    {
+      "id": "RO3",
+      "mutant": "a value that reads bars unseen is taken for Heikin-Ashi",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        && hostTarget.gapsOn !== true && ofPricesAlone(argOf(positional[2]), scope)) {",
+      "to": "        && hostTarget.gapsOn !== true) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "keeps its refusal"
+    },
+    {
+      "id": "RO4",
+      "mutant": "a week is not the first bar of its session",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      && /^session\\.is(first|last)bar(_regular)?$/.test(node.name) && scope",
+      "to": "      && /^session\\.is(last)bar(_regular)?$/.test(node.name) && scope",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "Heikin-Ashi"
+    },
+    {
+      "id": "RO5",
+      "mutant": "a price's name is the price's whatever the script calls so",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "        if (inRequestValue && PRICE.has(node.name) && (atObjectDoor || (scope.lookup(node.name) === null && !env.has(node.name)))) return series(node.name)\n",
+      "to": "        if (inRequestValue && PRICE.has(node.name)) return series(node.name)\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "spelled like a price"
+    },
+    {
+      "id": "RO6",
+      "mutant": "and so is its past",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "            && PRICE.has(node.arg.name) && (atObjectDoor || (scope.lookup(node.arg.name) === null && !env.has(node.arg.name)))) {",
+      "to": "            && PRICE.has(node.arg.name)) {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "spelled like a price"
+    },
+    {
+      "id": "RO7",
+      "mutant": "on the hours of a day no quarter opens",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(regionInside === null && !['D', 'W', 'M'].includes(regionTf)) || !node",
+      "to": "regionInside !== null || !['D', 'W', 'M'].includes(regionTf) || !node",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "a quarter and a year"
+    },
+    {
+      "id": "RO8",
+      "mutant": "the bars' own high is left out of the Heikin-Ashi one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "[['high', '>'], ['low', '<']]",
+      "to": "[['high', '<'], ['low', '<']]",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "high and low"
+    },
+    {
+      "id": "RO9",
+      "mutant": "a ticker written in a request stops the line",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "(SLICE_DRAWS.test(String(x.value)) && !asksOf(h, x))",
+      "to": "(SLICE_DRAWS.test(String(x.value)))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedBarsOwn.test.js",
+      "expectRed": "high and low"
+    }
+  ]
+}

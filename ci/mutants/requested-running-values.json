@@ -231,7 +231,7 @@
       "id": "RV27",
       "mutant": "the parts of a block are untyped",
       "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-      "from": "&& (ty.kind === 'udt' || isCollectionTy(ty))) setChosenTy(tslots[k], plainTy(ty))\n",
+      "from": "&& (ty.kind === 'udt' || ty.kind === 'enum' || isCollectionTy(ty))) setChosenTy(tslots[k], plainTy(ty))\n",
       "to": "&& false) setChosenTy(tslots[k], plainTy(ty))\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "two records out of a switch"

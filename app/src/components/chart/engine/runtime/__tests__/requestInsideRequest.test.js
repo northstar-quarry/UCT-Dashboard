@@ -44,7 +44,7 @@ const items = (id) => {
 }
 
 // (`i1` counts back from the newest hour, and the committed hours end a day before the reading does)
-const UNREAD = { 'hist-check-644-rddt-1d-2026-12-25': ['c1', 'c2', 'c3', 'd1', 's2'] }
+const UNREAD = { 'hist-check-644-rddt-1d-2026-12-25': ['d1', 's2'] }
 const NEWER = { 'hist-check-644-rddt-1d-2026-12-25': ['i1'] }
 describe.each([['hist-check-642-rddt-1d-2026-12-25', 19], ['hist-check-643-rddt-1d-2026-12-25', 8], ['hist-check-644-rddt-1d-2026-12-25', 17]])('%s', (id, count) => {
   const every = items(id)
