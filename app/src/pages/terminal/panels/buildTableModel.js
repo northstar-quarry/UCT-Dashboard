@@ -202,6 +202,31 @@ export function writeDraft(id, table, storage = globalThis.localStorage) {
   try { if (table) storage.setItem(draftKey(id), JSON.stringify(specOf(table))); else storage.removeItem(draftKey(id)) } catch { /* kept for the visit only */ }
 }
 
+// A table handed over by UCT Agent (agent/tableSlot.js) is the new unsaved one; the one the member was making is set aside, not lost.
+const ASIDE = 'aside'
+const HANDED = 'handed'
+export const handedDraft = (storage) => readDraft(ASIDE, storage)
+export function takeHanded(table, storage) {
+  const was = readDraft(null, storage)
+  const last = readDraft(HANDED, storage)
+  // a second screen over an untouched first one: what is aside is still the member's own work, so it stays
+  if (was && !(last && sameTable(was, last))) writeDraft(ASIDE, was, storage)
+  writeDraft(HANDED, table, storage)
+  writeDraft(null, table, storage)
+}
+export function putBackDraft(storage) {
+  writeDraft(null, readDraft(ASIDE, storage), storage)
+  writeDraft(ASIDE, null, storage)
+  writeDraft(HANDED, null, storage)
+}
+/** A working screen (specUrl.decodeSpec) as a table: its stocks and its order, on the usual columns plus the ones it filters or sorts on. */
+export function tableOfScreen(screen, isColumn = () => false) {
+  if (!isObj(screen)) return null
+  const { filters, sort, rank, logic, columns } = screen
+  const t = tableOf({ filters, sort, ...(isObj(rank) ? { rank } : {}), ...(isObj(logic) ? { logic } : {}), ...(Array.isArray(columns) ? { columns } : {}) })
+  return withColumns(t, [...t.columns, ...t.filters.map((f) => f.key), t.sort?.key].filter((k) => k && (t.columns.includes(k) || isColumn(k))))
+}
+
 // ── alert on a table ── (the server's standing screen alerts: which stocks joined or left, once overnight)
 /** What decides WHICH stocks a table holds: its filters, grouped rules and ranking. Columns and sorting never change that. */
 export function alertSpecOf(table) {

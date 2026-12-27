@@ -5,6 +5,7 @@
 import { COLUMN_DEFS } from '../columnDefs'
 import { DEFAULT_VIEW } from '../shell/specUrl'
 import { plainColumnLabel } from './plainWords'
+import { factColumns, rowFact } from './rowFact'
 import { columnTypes } from './sortKeys'
 
 export const MAX_COLUMNS = 30
@@ -37,13 +38,20 @@ function* leavesOf(node) {
 // A rule that leaves one answer (a yes, one sector) says the same thing on every row: no column for it.
 const varies = (rule, type) => type !== 'bool' && !(type === 'enum' && (rule.values ? rule.values.length : 1) < 2)
 
+// The number the screen is about ("Buy point" on a pattern screen, "EPS growth" on a growth one) stands right after the one it
+// is sorted by, where a narrow list still shows it.
+const factOf = (spec, meta) => {
+  const fact = rowFact(Object.fromEntries((spec?.filters || []).filter(f => f?.key).map(f => [f.key, f])), meta?.filters)
+  return fact === 'buy' ? ['base_pivot_dist_pct'] : factColumns(fact)
+}
+
 export function columnsForScreen(spec, meta) {
   // A screen that names a view of its own (UCT RS Leaders) has columns picked for it on the server.
   const view = spec?.view && spec.view !== DEFAULT_VIEW ? (meta?.views || []).find(v => v.key === spec.view)?.columns : null
-  if (view) return cleanColumns(['price', 'chg_pct_1d', sortShownAs(spec.sort)?.key, ...view.filter(k => k !== 'company')]).slice(0, VIEW_FULL)
+  if (view) return cleanColumns(['price', 'chg_pct_1d', sortShownAs(spec.sort)?.key, ...factOf(spec, meta), ...view.filter(k => k !== 'company')]).slice(0, VIEW_FULL)
   const types = columnTypes(meta)
   const rules = [...(spec?.filters || []), ...leavesOf(spec?.logic)].filter(r => r?.key && varies(r, types.get(r.key)))
-  const about = [...(spec?.rank?.criteria || []).map(c => c.key), sortShownAs(spec?.sort)?.key, ...rules.flatMap(r => [r.key, r.other])]
+  const about = [...(spec?.rank?.criteria || []).map(c => c.key), sortShownAs(spec?.sort)?.key, ...factOf(spec, meta), ...rules.flatMap(r => [r.key, r.other])]
   const own = cleanColumns(['price', 'chg_pct_1d', ...about.filter(Boolean)])
   return [...own, ...FILLERS.filter(k => !own.includes(k)).slice(0, Math.max(0, FULL - own.length))]
 }

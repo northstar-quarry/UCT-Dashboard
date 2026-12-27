@@ -318,3 +318,31 @@ def test_a_new_symbol_never_serves_another_companys_history(world, monkeypatch):
     assert c.get("/api/marketcap/pit/GOOX").status_code == 404
     c = _hold(world, monkeypatch, {**row, "candidate_ticker": "GOOGL"})             # no rename: a held symbol is its own
     assert c.get("/api/marketcap/pit/ZZZZ").status_code == 404 and "held_as" not in c.get("/api/marketcap/pit/GOOGL").json()
+
+
+def test_latest_carries_the_screener_figure_only_when_this_history_has_none_lately(world, monkeypatch):
+    from datetime import date
+    from api.services.screener import snapshot_db
+    rows = {"GOOGL": {"market_cap": 2.5e12, "bars_asof": 20261224}}
+    monkeypatch.setattr(snapshot_db, "get_row", lambda t: rows.get(t))
+    c, path = as_(world["c"], "tok-pro"), "/api/marketcap/pit/GOOGL/latest"
+
+    class Day(date):
+        @classmethod
+        def fromisoformat(cls, text):
+            return date.today()                    # as if valued today
+    r = c.get(path)
+    assert r.json()["screener"] == {"market_cap": 2.5e12, "as_of": "2026-12-24"}
+    assert r.json()["company_market_cap"] != 2.5e12                                     # beside it, never in place of it
+    assert c.get(path, headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+    rows["GOOGL"]["market_cap"] = 2.6e12
+    assert c.get(path, headers={"If-None-Match": r.headers["etag"]}).status_code == 200
+    rows.clear()
+    assert "screener" not in c.get(path).json()
+    monkeypatch.setattr(snapshot_db, "get_row", lambda t: 1 / 0)
+    assert c.get(path).status_code == 200                                               # an extra never refuses the answer
+    rows["GOOGL"] = {"market_cap": 2.5e12, "bars_asof": 20261224}
+    monkeypatch.setattr(snapshot_db, "get_row", lambda t: rows.get(t))
+    monkeypatch.setattr(MR, "date", Day)
+    assert "screener" not in c.get(path).json()
+    assert "screener" not in c.get("/api/marketcap/pit/GOOGL").json()                    # the history never carries it

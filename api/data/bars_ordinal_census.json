@@ -863,7 +863,7 @@
       ],
       "evidence": {
         "pattern": "int-subscript",
-        "index": 1
+        "index": 0
       }
     },
     "api/services/screener/sparks.py": {

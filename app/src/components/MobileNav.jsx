@@ -1,11 +1,11 @@
-// app/src/components/MobileNav.jsx — Mobile top bar (back + title + search + movers + alerts)
+// app/src/components/MobileNav.jsx — Mobile top bar (back + title + a reply from support + search + movers + alerts)
 //
 // The full navigation directory lives in the unified MoreSheet, opened by the bottom tab bar's "More" tab
 // (components/mobile/AppTabBar.jsx). ⭐ 2026-12-19 (owner decision, iOS app plan v2 §14): the top-left hamburger is
 // GONE, so the tab bar and the menu are one menu, never two doors to the same list. Its place is the Back chevron,
 // shown on detail routes only (lib/backTarget.js): back through the member's own history when the previous screen is
 // in the app, else to the detail's parent.
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useContext, Suspense } from 'react'
 import { lazyDoor, DoorBoundary, DoorBody } from './lazyDoor'
 import { SkeletonTable } from './Skeleton'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -13,6 +13,8 @@ import { backTargetFor, canGoBackInApp } from '../lib/backTarget'
 import AlertBell from './AlertBell'
 import UIcon from './ui/UIcon'
 import useKeyboardVisible from '../hooks/useKeyboardVisible'
+import useSupportUnread, { withNewReplies } from '../hooks/useSupportUnread'
+import { AuthContext } from '../context/AuthContext'
 import Sheet from './mobile/Sheet'
 // ⭐ (2026-11-29, first-open bytes) the movers sheet opens on a tap: lazy, so the movers list and the ticker popup it
 // opens (and through it the whole ticker search) are not in the eager entry chunk. MobileNav -> MoversSidebar was their
@@ -79,6 +81,35 @@ export function titleFor(pathname) {
   return match ? ROUTE_TITLES[match] : 'UCT'
 }
 
+// A reply from support that the member has not read. On a phone nothing showed one until the menu was opened (its
+// Help row carries the count), so the top bar has its own mark, beside the alert bell: the Help icon with the app's
+// unread dot. It is there only while a reply is waiting, and it opens Support, where that conversation is marked.
+//   · The same hook, key and cached answer as the sidebar's Help entry (hooks/useSupportUnread.js). The sidebar is
+//     mounted at every width and already asks when the app opens, so this asks for nothing more and adds nothing
+//     to first paint.
+//   · A component of its own, so the hook's once-a-minute tick draws this button again and not the whole top bar.
+//   · The context is read directly (as AlertBell does), so the bar still renders where no member is known.
+function SupportReplyMark() {
+  const { user } = useContext(AuthContext) || {}
+  const unread = useSupportUnread(Boolean(user))
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  // on Support itself the list says it; a button that leads to where you are is noise
+  if (!unread || pathname === '/support' || pathname.startsWith('/support/')) return null
+  return (
+    <button
+      type="button"
+      className={`${styles.moversBtn} ${styles.replyBtn}`}
+      onClick={() => navigate('/support')}
+      aria-label={withNewReplies('Support', unread)}
+      data-support-reply-mark=""
+    >
+      <UIcon name="help" size={20} />
+      <span className={styles.replyDot} data-support-unread="" aria-hidden="true" />
+    </button>
+  )
+}
+
 export default function MobileNav({ onOpenPalette }) {
   const [moversOpen, setMoversOpen] = useState(false)
   const location = useLocation()
@@ -114,6 +145,8 @@ export default function MobileNav({ onOpenPalette }) {
         )}
         <span className={styles.pageTitle}>{pageTitle}</span>
         <div className={styles.topBarRight}>
+          {/* first in the row, so the three buttons after it never move when it comes and goes */}
+          <SupportReplyMark />
           <button
             className={styles.moversBtn}
             onClick={() => onOpenPalette?.()}

@@ -37,8 +37,9 @@ export function receiptHeading(kind, no) {
   return `Sent. ${reportLabel(panelKind(kind), no)}.`
 }
 
-/** Under Send and under the receipt's heading. */
-export const REPLY_PROMISE = 'We read every one and reply within one business day.'
+// What a member is told about when to expect an answer (under Send, and under the receipt's heading) is not kept
+// here: it is lib/supportWords.js promiseUnderSend, the sentence the Support page says too, from the measured figure
+// (replyTime.js).
 
 export const SEND_LABEL = 'Send'
 export const SENDING_LABEL = 'Sending…'
@@ -63,6 +64,16 @@ export const MIN_CHARS = 3
 export const enoughToSend = (text) => Array.from(String(text ?? '').replace(/\s/g, '')).length >= MIN_CHARS
 /** Send pressed with less than that. */
 export const TOO_SHORT = 'Write a few words first.'
+
+/** The text box stops at the server's limit (lib/supportLimits.js). A quiet counter says so for the last stretch,
+ *  so typing never just stops with no reason given. */
+export const COUNT_FROM = 200
+/** In the corner of the box: "120 left". */
+export const charsLeft = (n) => `${Math.max(0, n)} left`
+/** Said to a screen reader once, as the counter appears. */
+export const charsLeftSpoken = (n) => `${Math.max(0, n)} character${Math.max(0, n) === 1 ? '' : 's'} left`
+/** Said to a screen reader once, when the box is full. */
+export const LIMIT_SPOKEN = 'No room left. Send this, then add the rest in a reply.'
 
 /** Network, 5xx, anything the server gave no reason for. */
 export const SEND_FAILED = 'It didn’t send. Your words are still here. Try again.'
@@ -121,12 +132,18 @@ export const PICTURE_REMOVE_NAME = 'Remove the picture'
 export const HIDE_AMOUNTS = 'Hide my amounts'
 export const HIDE_AMOUNTS_LOCKED = 'On, as in your privacy setting.'
 export const ADD_PICTURE = 'Add a picture'
+/** The button's tooltip, and what a screen reader says after its name: a picture can also be pasted or dropped. */
+export const ADD_PICTURE_TITLE = 'Choose a picture, or paste or drop one here'
 export const ADD_THIS_PAGE = 'Picture of this page'
 export const ADD_CHOOSE = 'Choose a picture'
-export const ADD_HINT = 'You see it before anything is sent.'
+export const ADD_HINT = 'Or paste or drop one. You see it before it is sent.'
+/** Over the text box while a file is dragged over the panel. */
+export const DROP_HERE = 'Drop the picture here'
 export const PICTURE_CANCEL = 'Cancel'
 /** Quiet lines in the row: said politely (role="status"), never as an alert. The first is for screen readers only. */
 export const PICTURE_ADDED = 'A picture of this page was added. You can view it or remove it.'
+/** The same, for one the member pasted or dropped (focus stays in the text box, so nothing else would say it). */
+export const PICTURE_YOURS_ADDED = 'Your picture was added. You can view it or remove it.'
 export const PICTURE_RETAKEN = 'Picture taken again. Your marks were cleared.'
 /** Only when the clock stopped it (the 2 s copy rule, or the 4 s and 8 s stops). */
 export const PICTURE_SLOW = 'The picture took too long. Try again or choose one.'
@@ -258,8 +275,13 @@ export const CONV_EMPTY = 'Nothing here yet. What you report, suggest or ask sho
 export const CONV_LOADING = 'Loading your reports'
 export const CONV_LOAD_FAILED = 'We couldn’t load your reports.'
 export const CONV_RETRY = 'Try again'
-export const CONV_NEW = 'Report a problem'
 export const CONV_OPEN_PAGE = 'Open the Support page'
+/** The list shows the newest of them: this brings the next ones. */
+export const CONV_MORE = 'Show more'
+/** The link to the Support page, once the list is longer than the panel shows at first. */
+export const CONV_SEE_ALL = 'See all on the Support page'
+/** How many conversations the list shows at first, and how many more each press of "Show more" brings. */
+export const CONV_PAGE = 20
 export const CONV_NEW_REPLY = 'New reply'
 export const THREAD_LOADING = 'Loading the conversation'
 export const THREAD_MISSING = 'We couldn’t find that. It may belong to another account.'
@@ -271,8 +293,21 @@ export const REPLY_SEND = 'Send reply'
 export const REPLY_SENDING = 'Sending…'
 export const REPLY_FAILED = 'Your reply didn’t send. Try again; it is still in the box.'
 export const REPLY_KEPT = 'Your reply is still in the box.'
-export const REPLY_ADD_PICTURES = 'Add screenshots'
 export const REPLY_KEYS = 'Enter sends'
+/** Over the reply box while files are dragged over the conversation. */
+export const DROP_PICTURES_HERE = 'Drop the pictures here'
+/** A picture in a message: "Picture chart.png". */
+export const pictureName = (filename) => (filename ? `Picture ${filename}` : 'Picture')
+/** Pictures that did not upload stay with the reply box: these put them under the reply that was already sent. */
+export const PICTURES_RETRY = 'Try again'
+export const PICTURES_RETRYING = 'Trying again…'
+export const PICTURES_REMOVE = 'Remove'
+/** The group they stand in, named for a screen reader. */
+export const PICTURES_STUCK_NAME = 'Pictures that didn’t upload'
+/** Said to a screen reader once they have gone up (the buttons that were pressed are gone). */
+export const picturesRetried = (n) => (n === 1 ? 'Your picture was added to your reply.' : 'Your pictures were added to your reply.')
+/** After the line that says how many did not upload, when the reply went but the pictures could not follow it. */
+export const picturesStillHere = (n) => (n === 1 ? 'It is still here for your next reply.' : 'They are still here for your next reply.')
 export const SEEN_BY_SUPPORT = 'Seen by support'
 export const SOLVED_ASK = 'Did this answer it?'
 export const SOLVED_YES = 'Yes, it’s solved'
@@ -286,11 +321,9 @@ export const RATE_GROUP = 'Rate this conversation'
 export const RATE_CHANGE = 'Change'
 export const RATE_FAILED = 'Your rating didn’t send. Try again.'
 export const ratedLine = (label) => `You rated this ${String(label || '').toLowerCase()}. Thank you.`
-/** "One screenshot didn't upload. Try adding it again." */
-export const uploadFailedLine = (n) => `${n === 1 ? 'One screenshot' : `${n} screenshots`} didn’t upload. Try adding ${n === 1 ? 'it' : 'them'} again.`
 
 // ── answers that might already help, under the words as they are typed ──────────────────────────────────────────
-export const ANSWERS_TITLE = 'This might answer it'
+// (their title is lib/supportWords.js MIGHT_ANSWER_TITLE: the Support page says the same words)
 export const ANSWERS_HIDE = 'Hide these answers'
 export const ANSWERED_LABEL = 'That answered it'
 /** Said politely to a screen reader when answers appear: "1 answer that might help", "2 answers that might help". */

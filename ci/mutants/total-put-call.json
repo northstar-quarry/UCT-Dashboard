@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Cboe's total put/call ratio (`CBOE:PCC`): what a script's `USI:PCC` reads. Each rule broken once must turn its rail red.",
+  "mutants": [
+    {
+      "id": "PC1",
+      "mutant": "the stock-options ratio is read for the total",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "PUT_CALL_NAME = \"TOTAL PUT/CALL RATIO\"",
+      "to": "PUT_CALL_NAME = \"EQUITY PUT/CALL RATIO\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "read_for_the_total"
+    },
+    {
+      "id": "PC2",
+      "mutant": "a session published late is passed over for good",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "    for _ in range(14):\n",
+      "to": "    for _ in range(0):\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "left_out_and_asked_again"
+    },
+    {
+      "id": "PC3",
+      "mutant": "a held session is asked for again",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "        if d in held:\n            continue\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "asks_only_for_what_follows"
+    },
+    {
+      "id": "PC4",
+      "mutant": "a bad print is a reading",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "if x is not None and lo <= x <= hi:",
+      "to": "if x is not None:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "a_bad_print"
+    },
+    {
+      "id": "PC5",
+      "mutant": "the evening job no longer fills the total",
+      "file": "api/main.py",
+      "from": "cboe_store.fill_put_call())",
+      "to": "cboe_store.coverage())",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "runs_with_the_evening"
+    },
+    {
+      "id": "PC6",
+      "mutant": "stock options alone stand in for stock and fund options",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "(\"EQUITY OPTIONS\", \"EXCHANGE TRADED PRODUCTS\")",
+      "to": "(\"EQUITY OPTIONS\",)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "read_for_the_total"
+    },
+    {
+      "id": "PC7",
+      "mutant": "a kind missing from the file is counted as nothing",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "    if any(v is None or v.get(\"put\") is None or v.get(\"call\") is None for v in vols):\n        return None\n",
+      "to": "    vols = [v for v in vols if v]\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "missing_one_of_its_kinds"
+    },
+    {
+      "id": "PC8",
+      "mutant": "a day is held once the total alone is",
+      "file": "api/services/market_indicators/cboe_store.py",
+      "from": "held = set.intersection(*have.values())",
+      "to": "held = set(have[PUT_CALL])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_cboe_total_put_call.py",
+      "expectRed": "left_out_and_asked_again"
+    },
+    {
+      "id": "PC9",
+      "mutant": "the index name reads stock and fund options",
+      "file": "api/services/pine_breadth.py",
+      "from": "\"index_put_call\": (\"CBOE:PCCI\"",
+      "to": "\"index_put_call\": (\"CBOE:PCCE\"",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_pine_breadth.py -k reads_cboes_ratio",
+      "expectRed": "reads_cboes_ratio"
+    }
+  ]
+}

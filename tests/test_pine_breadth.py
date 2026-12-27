@@ -80,9 +80,59 @@ def test_the_spellings(spelling, want):
 
 
 def test_volume_and_unknown_spellings_are_refused_by_name():
-    assert "no exchange's up or down volume" in pb.resolve("USI:UVOL")["refusal"]
+    assert "for no other exchange" in pb.resolve("USI:UPVOL.AM")["refusal"]
     assert "not a breadth spelling" in pb.resolve("USI:TICK")["refusal"]
     assert pb.read("USI:TICK")["state"] == "refused"
+
+
+def test_a_volume_or_average_name_reads_the_series_uct_holds(monkeypatch):
+    """(owner 2026-12-26) The breadth creation engine's series where it makes one, the breadth library's where it is
+    stored; a net is up less down on the sessions both hold; every name resolves to a series that exists."""
+    from api.services import breadth_house as bh, breadth_symbols as bs
+    held = {"NYSE:UVOL": [("2026-12-22", 5.0), ("2026-12-23", 9.0)], "NYSE:DVOL": [("2026-12-23", 4.0)],
+            "SP500:A50": [("2026-12-23", 61.5)]}
+    monkeypatch.setattr(bh, "daily", lambda sid: tuple(zip(*held[sid])) if sid in held else ([], []))
+    assert [r["c"] for r in pb.fetch_rows("nyse", "up_volume")] == [5.0, 9.0]
+    assert [(r["d"], r["c"]) for r in pb.fetch_rows("nyse", "net_volume")] == [("2026-12-23", 5.0)]
+    # `INDEX:NVLU` is quoted in millions of shares
+    held["NYSE:UVOL"] = [("2026-12-23", 1_266_354_321.0)]
+    assert pb.fetch_rows(*pb.SPELLINGS["USI:NVLU"]) == [{"d": "2026-12-23", "o": None, "h": None, "l": None, "c": 1266.35}]
+    assert pb.definition("nyse", "up_volume_m").endswith("In millions of shares.")
+    assert pb.fetch_rows("sp500", "above_50") == [{"d": "2026-12-23", "o": None, "h": None, "l": None, "c": 61.5}]
+    asked = []
+    bars = [{"t": "2026-12-22", "o": 1, "h": 3, "l": 1, "c": 2, "ohlc": 1}, {"t": "2026-12-23", "o": 2, "h": 2, "l": 2, "c": 2},
+            {"t": "2999-01-01", "o": 2, "h": 2, "l": 2, "c": 2}]                                   # not finished
+    monkeypatch.setattr(bs, "build_breadth_bars", lambda sid, tf, n: asked.append(sid) or {"bars": bars})
+    assert pb.fetch_rows("us", "above_200") == [{"d": "2026-12-22", "o": 1, "h": 3, "l": 1, "c": 2},
+                                                {"d": "2026-12-23", "o": None, "h": None, "l": None, "c": 2}]
+    assert asked == ["US:A200"]
+    library = {r["symbol"] for r in bs.library_rows(["us", "nasdaq"])}
+    for uni, metric in pb.SPELLINGS.values():
+        if metric.startswith("above_") or metric.endswith("_volume") and metric != "net_volume" or uni == "us":
+            assert pb.series_of(uni, metric) in set(bh.SERIES) | library, (uni, metric)
+        assert pb.definition(uni, metric).startswith("The put/call ratio Cboe" if uni == "cboe" else "UCT breadth")
+
+
+def test_a_put_call_name_reads_cboes_ratio_for_those_options(monkeypatch):
+    """`USI:PCC` is every option, `USI:PCCE` stock and fund options, `USI:PCCI` index options: never one for another."""
+    from api.services.market_indicators import registry, series
+    held = {"CBOE:PCC": .72, "CBOE:PCCE": .6967, "CBOE:PCCI": .7387}
+    monkeypatch.setattr(series, "daily_bars", lambda sid, last_out=None: [{"t": "2026-12-23", "o": held[sid], "h": held[sid], "l": held[sid], "c": held[sid]}])
+    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCC"])] == [.72]
+    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCE"])] == [.6967]
+    assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCI"])] == [.7387]
+    assert all(registry.get(s) is not None for s in held)
+
+
+def test_a_series_not_built_yet_is_asked_for_again_soon(monkeypatch):
+    from api.services import breadth_house as bh
+    monkeypatch.setattr(bh, "daily", lambda sid: ([], []))
+    assert pb.refresh("sp500", "above_50", now=1_000)["state"] == "unavailable"
+    kicked = []
+    monkeypatch.setattr(pb, "kick", lambda u, m: kicked.append((u, m)) or True)
+    assert pb.read("USI:S5FI", now=1_100)["rows"] == [] and not kicked
+    pb.read("USI:S5FI", now=1_000 + pb.EMPTY_TTL_S + 1)
+    assert kicked == [("sp500", "above_50")]
 
 
 def test_a_failed_refresh_keeps_the_copy(history, monkeypatch):

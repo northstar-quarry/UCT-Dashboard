@@ -202,11 +202,14 @@ def test_a_member_marks_it_solved_then_rates_it(env):
     assert pings == []                                       # a good rating pings no one
     client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow"})
     assert _row(t["id"])["rating"] == 1                     # a rating can be changed
-    assert len(pings) == 1 and "slow" in pings[0]["description"]
+    # 2026-12-26: the notice is the number, the rating and the link. The comment stays in the inbox.
+    assert len(pings) == 1 and "slow" not in json.dumps(pings[0])
+    assert pings[0]["description"] == f"R-{row['public_no']} · rated not good"
     client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow"})
     assert len(pings) == 1                                   # said again: the team is not told twice
     client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow, and no answer"})
-    assert len(pings) == 2 and "no answer" in pings[1]["description"]    # something new was said
+    assert len(pings) == 2 and "no answer" not in json.dumps(pings[1])   # something new was said: told, not quoted
+    assert _row(t["id"])["rating_comment"] == "slow, and no answer"      # ...and it is kept for the inbox
     sat = get_ticket_stats()["satisfaction"]
     assert sat["rated"] == 1 and sat["not_good"] == 1 and sat["great_pct"] == 0
 
@@ -399,12 +402,15 @@ def test_no_support_notice_carries_the_members_email(env):
     for p in pings:
         assert "@" not in json.dumps(p), p                    # not the member's address, nor one they typed
     the_way_in = {"name": "Open", "value": f"{auth_router.DASHBOARD_URL}/admin?section=support&t={made['id']}", "inline": False}
-    for p in pings[:4]:
+    for p in pings[:3]:
         assert p["description"].startswith("**Pat** ") and "Chart froze" in p["description"]
+    for p in pings[:4]:
         assert the_way_in in p["fields"]
     for p in pings[:3]:
         assert {"name": "Category", "value": "bug", "inline": True} in p["fields"]
-    assert pings[3]["description"] == "**Pat** on: Chart froze\n> write to (email)"
+    # A rating's comment is never posted (support_notices): the number, the rating and the way in.
+    assert pings[3]["description"] == f"R-{_row(made['id'])['public_no']} · rated not good"
+    assert pings[3]["fields"] == [the_way_in] and "write to" not in json.dumps(pings[3])
     assert pings[4]["description"] == "**Pat** sent feedback"   # who and where, not their words
     assert {f["name"]: f["value"] for f in pings[4]["fields"]} == {
         "Kind": "Praise", "Page": "/charts", "Open": f"{auth_router.DASHBOARD_URL}/admin?section=support"}

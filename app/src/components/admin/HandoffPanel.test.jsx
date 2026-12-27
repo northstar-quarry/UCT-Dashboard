@@ -426,11 +426,11 @@ describe('queued and picked up', () => {
   it('queued: the steps, where it stands, and "Take back"', () => {
     show(queued())
     const list = stepList()
-    expect(list.map(li => li.querySelector('span').textContent)).toEqual(['Sent to developers', 'Picked up', 'Fix merged', 'Fix live', 'Reporter told'])
+    expect(list.map(li => li.querySelector('span').textContent)).toEqual(['Sent to developers', 'Picked up', 'Fix ready', 'Fix live', 'Reporter told'])
     expect(list.map(li => li.getAttribute('aria-current'))).toEqual(['step', null, null, null, null])
     // a reached step says how long ago; one not reached says nothing
     expect(list.map(li => li.lastElementChild.textContent)).toEqual(['5m ago', '', '', '', ''])
-    expect(screen.getByText('Waiting for a developer session to pick it up.')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for the developers to pick it up.')).toBeInTheDocument()
     expect(button('Take back')).toBeInTheDocument()
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.queryByText(WHAT_IS_SENT)).toBeNull()
@@ -438,12 +438,12 @@ describe('queued and picked up', () => {
     expect(screen.getByText(INCLUDED).getAttribute('data-member-words')).toBe('included')
   })
 
-  it('picked up: "A developer session has it.", and it can still be taken back', () => {
+  it('picked up: "The developers are working on it.", and it can still be taken back', () => {
     show(picked())
     expect(stepList().map(li => li.getAttribute('aria-current'))).toEqual([null, 'step', null, null, null])
     expect(stepList().map(li => li.lastElementChild.textContent)).toEqual(['1h ago', '5m ago', '', '', ''])
-    expect(screen.queryByText('Waiting for a developer session to pick it up.')).toBeNull()
-    expect(screen.getByText('A developer session has it.')).toBeInTheDocument()
+    expect(screen.queryByText('Waiting for the developers to pick it up.')).toBeNull()
+    expect(screen.getByText('The developers are working on it.')).toBeInTheDocument()
     expect(button('Take back')).toBeInTheDocument()
   })
 
@@ -587,10 +587,10 @@ describe('a member who has asked to delete their account', () => {
 })
 
 describe('fix merged', () => {
-  it('the steps, "A fix is merged. It is not live yet.", and the pull request and commit', () => {
+  it('the steps, "The fix is ready. It is not live yet.", and the pull request and commit', () => {
     show(merged())
     expect(stepList().map(li => li.getAttribute('aria-current'))).toEqual([null, null, 'step', null, null])
-    expect(screen.getByText('A fix is merged. It is not live yet.')).toBeInTheDocument()
+    expect(screen.getByText('The fix is ready. It is not live yet.')).toBeInTheDocument()
     expect(screen.getByText('Pull request 6301, commit 4f2a91c8d0')).toBeInTheDocument()
     // a fix is recorded: there is nothing to take back, and nothing to tell yet
     expect(screen.queryAllByRole('button')).toEqual([])
@@ -657,6 +657,29 @@ describe('fixed and live, a member\'s report', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
     expect(onUseLine).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(panel())
+  })
+
+  it('⛔ the closing tap says which message it answers; one the member wrote after it stops the close, in words', async () => {
+    const { onChanged } = show(live(), { seenMessageId: 'm7' })
+    answer = () => refused(409, 'member_wrote_again')
+    fireEvent.click(button('Tell the reporter'))
+    expect(await screen.findByText('They wrote again. Read their new message first, then press this again.')).toBeInTheDocument()
+    expect(calls[0].body).toEqual({ message: LINE, outcome: 'fixed', handoff_round: 1, seen_message_id: 'm7' })
+    // nothing was closed: the conversation is read again, so their message is on screen
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('member_wrote_again')).toBeNull()
+    expect(screen.queryByText('Told. Closed as Fixed.')).toBeNull()
+    // the next press, with their message read, goes through
+    answer = () => ok({})
+    fireEvent.click(button('Tell the reporter'))
+    expect(await screen.findByText('Told. Closed as Fixed.')).toBeInTheDocument()
+  })
+
+  it('his own report closed from the panel carries it too', async () => {
+    show(liveOwn(), { seenMessageId: 'm4' })
+    fireEvent.click(button('Close as fixed'))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0].body).toEqual({ message: '', outcome: 'fixed', seen_message_id: 'm4' })
   })
 
   it('the round sent is the view\'s own, whichever it is', async () => {
@@ -985,7 +1008,7 @@ describe('the panel as the report changes under it', () => {
   it('a view with no "can" offers no tap', () => {
     show(view({ state: 'queued', can: undefined, steps: steps({ queued: minutesAgo(5) }) }))
     expect(screen.queryAllByRole('button')).toEqual([])
-    expect(screen.getByText('Waiting for a developer session to pick it up.')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for the developers to pick it up.')).toBeInTheDocument()
   })
 })
 

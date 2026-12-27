@@ -253,7 +253,7 @@ const TEXT_KIND_OF_CALL = Object.freeze({
 const TEXT_KIND_OF_LEGACY_TYPE = Object.freeze({
   'input.string': 'string', 'input.resolution': 'timeframe', 'input.timeframe': 'timeframe',
   'input.session': 'session', 'input.symbol': 'symbol',
-  string: 'string', resolution: 'timeframe', session: 'session',
+  string: 'string', resolution: 'timeframe', session: 'session', symbol: 'symbol',
 })
 
 /** Which TEXT input this call is (`string`, `text_area`, `session`, `timeframe`, `symbol`),

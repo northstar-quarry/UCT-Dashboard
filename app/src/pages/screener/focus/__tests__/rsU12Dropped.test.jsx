@@ -100,6 +100,14 @@ describe('the one batched read', () => {
     expect(got.GONE).toBe(GONE_REASON)
     expect('FINE' in got).toBe(false)              // still passes: no reason is made up
   })
+  test('a pattern is no plain comparison: its column is not asked for, and no reason is made of it', async () => {
+    net.rowsBatch = () => ({ rows: { IBM: { row: { ...ON_NH, ticker: 'IBM', rs_nh_bars_ago: 7 }, stale: false } }, missing: [] })
+    const got = await droppedReasons(['IBM'], { filters: { base_structure: { op: 'contains', value: ',flat-base,' }, ...keyed(NEW_HIGHS) }, metaFilters: META })
+    const cols = new URL(rowsCalls()[0], 'http://x').searchParams.get('columns').split(',')
+    expect(cols).not.toContain('base_structure')
+    expect(cols).not.toContain('base_matches')
+    expect(got.IBM).toMatch(/: 7/)
+  })
   test('the membership column is not asked for, and not judged, on UCT RS Leaders', async () => {
     net.rowsBatch = () => ({ rows: { TSLA: { row: { ...ON_LEADERS, ticker: 'TSLA' }, stale: false } }, missing: [] })
     const got = await droppedReasons(['TSLA'], { filters: keyed(LEADERS), metaFilters: META, steady: steadyOf(LEADERS) })

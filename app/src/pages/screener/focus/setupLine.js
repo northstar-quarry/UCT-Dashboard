@@ -8,7 +8,8 @@
 // answers matched X: the filter reads base_matches, every structure the row
 // satisfied. The render's head may name a different one ("Pocket pivots" led by
 // "Ugly Double Bottom"), so the matched structure leads and the head follows as
-// "also". The head's pivot then belongs to the head, never to the lead.
+// "also". The pivot is the lead's own when the server says so (`base_pivot_of`, its answer to a screen for
+// one pattern); on any other row it belongs to the head, never to the lead.
 import { plainStructure, sentenceCase } from './plainWords'
 import { isoDay, shortDay, sessionsMissed } from './dates'
 import { etYmd } from '../../../lib/marketClock/etTime'
@@ -49,6 +50,22 @@ export function pivotIsStale(row, now = Date.now()) {
   if (!isoDay(row?.bars_asof)) return false
   return (sessionsMissed(null, now, row.bars_asof) ?? 0) > PIVOT_STALE_SESSIONS
 }
+
+// The same distance in the fewest words, for a row of a screen that asks for it ("Near a buy point"): where the price is
+// against the buy point, and nothing when there is no pivot or its bars are old.
+export function buyPointWords(row, now = Date.now(), { matched = [], labels = [] } = {}) {
+  const { price, base_pivot_px: pivot } = row || {}
+  // A screen for one pattern says how far THAT pattern's buy point is, or nothing: never another pattern's.
+  const lead = (matched || []).find(m => m?.pivot)
+  if (lead && norm(pivotOwner(row, lead, renderHead(row?.base_render, labels))) !== norm(lead.label)) return null
+  if (!Number.isFinite(pivot) || pivot <= 0 || !Number.isFinite(price) || pivotIsStale(row, now)) return null
+  const pct = (price / pivot - 1) * 100
+  if (Math.abs(pct) < 0.25) return 'At buy point'
+  return `${Math.abs(pct).toFixed(1)}% ${pct < 0 ? 'below' : 'above'}`
+}
+
+// The name of the pattern whose pivot the row carries.
+const pivotOwner = (row, lead, head) => (row?.base_pivot_of && lead?.value === `,${row.base_pivot_of},` ? lead.label : head)
 
 const pivotDetailFor = (row, now) => pivotDetail(row?.price, row?.base_pivot_px,
   { asOf: pivotIsStale(row, now) ? shortDay(row.bars_asof) : null })
@@ -116,7 +133,7 @@ export function activeStructures(filters, metaFilters) {
     if (!spec || spec.op !== 'contains' || !spec.value) continue
     const preset = (def.presets || []).find(p => p.op === 'contains' && p.value === spec.value)
     if (!preset?.label) continue
-    out.push({ value: spec.value, label: preset.label, title: tooltipFor(preset.label, preset.desc || preset.description) })
+    out.push({ value: spec.value, label: preset.label, title: tooltipFor(preset.label, preset.desc || preset.description), ...(preset.pivot ? { pivot: true } : {}) })
   }
   return out
 }
@@ -134,14 +151,14 @@ export function renderHead(render, labels = []) {
   return head
 }
 
-// The chart pane's pivot line: the head structure's own pivot, titled for it in plain words
+// The chart pane's pivot line: the pivot the row carries, titled in plain words for the structure it belongs to
 // ("Flat base pivot"). None when the row has no pivot, and none when the pivot is stale, because
 // a full-width line from an old read says "this level matters now" about bars that moved on.
-export function pivotLine(row, { labels = [] } = {}, now = Date.now()) {
+export function pivotLine(row, { matched = [], labels = [] } = {}, now = Date.now()) {
   const pivot = row?.base_pivot_px
   if (!Number.isFinite(pivot) || pivot <= 0 || pivotIsStale(row, now)) return null
-  const head = renderHead(row?.base_render, labels)
-  return { price: pivot, title: head ? `${sentenceCase(plainStructure(head))} pivot` : 'pivot' }
+  const owner = pivotOwner(row, (matched || []).find(m => m?.label), renderHead(row?.base_render, labels))
+  return { price: pivot, title: owner ? `${sentenceCase(plainStructure(owner))} pivot` : 'pivot' }
 }
 
 // `structures`: { matched: activeStructures(...), labels: structureLabels(...), descs: structureDescs(...) },
@@ -157,8 +174,9 @@ export function setupLine(row, { matched = [], labels = [], descs = {} } = {}, {
     return { text: headPlain, detail, quiet: false, title: lead ? lead.title : tooltipFor(head, descs?.[head]) }
   }
   const leadPlain = plainStructure(lead.label)
+  const own = pivotOwner(row, lead, head) === lead.label
   return {
-    text: `${leadPlain} · also ${headPlain}`, detail: null, quiet: false, title: lead.title,
-    lead: leadPlain, also: headPlain, alsoDetail: detail,
+    text: `${leadPlain} · also ${headPlain}`, detail: own ? detail : null, quiet: false, title: lead.title,
+    lead: leadPlain, also: headPlain, alsoDetail: own ? null : detail,
   }
 }

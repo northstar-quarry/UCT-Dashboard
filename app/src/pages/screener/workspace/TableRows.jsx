@@ -15,7 +15,7 @@ import css from './Table.module.css'
 
 const inkOf = v => (v > 0 ? focus.up : v < 0 ? focus.down : focus.flat)
 
-export const TableRow = memo(function TableRow({ idBase, r, i, sel, price, chg, onRadar, onSelect, hubProps, columns, setup = false, caption, tag, place, hasPlace, spark, logos, showSpark, seen, mark = null }) {
+export const TableRow = memo(function TableRow({ idBase, r, i, sel, price, chg, onRadar, onSelect, hubProps, columns, setup = false, caption, structure, structureTip, tag, place, hasPlace, spark, logos, showSpark, seen, mark = null }) {
   return (
     <div id={`${idBase}-opt-${r.ticker}`} role="row" aria-selected={sel} data-index={i} data-stock={r.ticker} data-testid={`focus-row-${r.ticker}`} data-seen={seen && !sel ? '' : undefined}
       className={`${board.row} ${css.row} ${sel ? board.rowSel : ''}`} onClick={() => onSelect(i)} {...(hubProps || {})}>
@@ -28,7 +28,9 @@ export const TableRow = memo(function TableRow({ idBase, r, i, sel, price, chg, 
       </span>
       {setup && <span role="gridcell" className={css.setup} title={caption || undefined}><span className={board.cSetupText}>{(caption || '').split(' · ')[0]}</span>{tag && <span className={board.softTag}>{tag}</span>}</span>}
       {showSpark && <span role="gridcell" className={css.spark} title="Last 3 months, daily closes">{spark && spark.length > 1 && <Sparkline values={spark} width={52} height={16} fill={false} />}</span>}
-      {columns.map(c => <Cell key={c.key} c={c} r={r} price={price} chg={chg} />)}
+      {columns.map(c => (c.key === 'base_render' && structure
+        ? <span key={c.key} role="gridcell" className={css.text} title={structureTip}>{structure}</span>
+        : <Cell key={c.key} c={c} r={r} price={price} chg={chg} />))}
     </div>
   )
 })

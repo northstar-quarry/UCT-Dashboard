@@ -24,6 +24,14 @@ Discord /report with their nickname and Discord id, a support report, a
 conversation), so there the body is dropped, and the cookies with it, from
 both kinds of event. Every other path keeps its body. One constant, kept short.
 
+⛔ WHAT SOMEBODY SEARCHED FOR NEVER RIDES ALONG (2026-12-26 review). The owner's inbox search is a GET with the
+words in `q` (`/api/auth/admin/tickets?limit=200&q=...`), and the words are a member's email address or a
+phrase from a message. On the doors in ``SEARCHED_QUERY_PATHS`` the value of `q` leaves the query string and
+every text an event carries (the address, the route's name, a span, a breadcrumb), and so does whatever stands
+after it: the SDK sends the query string decoded, so an "&" or a space inside the words cannot be told from
+the end of them. It is decided by the request's path, never by the parameter's name: `q` on any other path
+is left as it is.
+
 ⛔ NEVER RAISES. If redaction itself fails, the URL-bearing fields are dropped
 rather than sent unredacted, and the rest of the event is kept.
 """
@@ -52,7 +60,19 @@ TYPED_BODY_PATHS = (
     "/api/auth/admin/feedback",
 )
 
+#: The doors whose `q` is what somebody typed into a search box. A request is on one when its path IS one of
+#: these (a closing slash aside): the conversations under it take no search. The path is the router's own:
+#: api/routers/auth.py, admin_tickets.
+SEARCHED_QUERY_PATHS = (
+    "/api/auth/admin/tickets",
+)
+
 _PATH_RES = tuple(re.compile(re.escape(p) + r"[^\s\"'?#]*") for p in REDACTED_PATH_PREFIXES)
+# A searched door in running text: the path, its "?", any parameters before it, and `q=` where a parameter
+# starts. Everything after that goes, to the END of the text: the words may stand there decoded (a space, an
+# "&" that was "%26"), so no character can be trusted to end them.
+_SEARCH_RES = tuple(re.compile(r"(?s)(" + re.escape(p) + r"/?\?(?:[^\s\"'#]*?&)?[qQ]=).*")
+                    for p in SEARCHED_QUERY_PATHS)
 _QUERY_RE = re.compile(r"(?i)([?&](?:%s)=)[^&#\s\"']*" % "|".join(
     sorted((re.escape(k) for k in SENSITIVE_QUERY_KEYS), key=len, reverse=True)))
 
@@ -61,14 +81,36 @@ def redact_text(text: str) -> str:
     for prefix, rx in zip(REDACTED_PATH_PREFIXES, _PATH_RES):
         if prefix in text:
             text = rx.sub(prefix + PATH_REDACTION, text)
+    for door, rx in zip(SEARCHED_QUERY_PATHS, _SEARCH_RES):
+        if door in text:
+            text = rx.sub(lambda found: found.group(1) + PATH_REDACTION, text)
     if "=" in text:
         text = _QUERY_RE.sub(r"\1" + PATH_REDACTION, text)
     return text
 
 
-def _redact_query_string(qs: Any) -> Any:
+def _without_search_words(pairs: list) -> list:
+    """The parameters of a searched door without the search: those before `q` as they are, `q` with its value
+    taken out, and none after it (in a decoded query string they may be more of the words)."""
+    kept = []
+    for key, value in pairs:
+        if key.lower() == "q":
+            kept.append((key, PATH_REDACTION))
+            break
+        kept.append((key, value))
+    return kept
+
+
+def _redact_query_string(qs: Any, searched: bool = False) -> Any:
+    """`searched`: the request is on one of SEARCHED_QUERY_PATHS. Its query string loses the search
+    (_without_search_words); one that is not text (the protocol also takes a dict or a list of pairs) is not
+    looked into and goes whole."""
+    if searched and qs and not isinstance(qs, str):
+        return PATH_REDACTION
     if isinstance(qs, str) and qs:
         pairs = parse_qsl(qs, keep_blank_values=True)
+        if searched:
+            pairs = _without_search_words(pairs)
         return urlencode([(k, PATH_REDACTION if k.lower() in SENSITIVE_QUERY_KEYS else v)
                           for k, v in pairs])
     return qs
@@ -86,12 +128,13 @@ def _walk(obj: Any) -> Any:
 
 def _scrub(event: dict[str, Any]) -> dict[str, Any]:
     try:
+        searched = _searched_door(event)        # read first: a path that cannot be read drops the fields below
         req = event.get("request")
         if isinstance(req, dict):
             if "url" in req:
                 req["url"] = _walk(req["url"])
             if "query_string" in req:
-                req["query_string"] = _redact_query_string(req["query_string"])
+                req["query_string"] = _redact_query_string(req["query_string"], searched)
             headers = req.get("headers")
             if isinstance(headers, dict):
                 for h in list(headers):
@@ -111,17 +154,27 @@ def _scrub(event: dict[str, Any]) -> dict[str, Any]:
         return event
 
 
-def _typed_door(event: dict[str, Any]) -> bool:
-    """Whether the event belongs to a request on one of TYPED_BODY_PATHS: by the request's address, and when
-    the event carries none, by the route's name (the SDK names a transaction by its route)."""
+def _event_path(event: dict[str, Any]) -> str:
+    """The path of the request an event belongs to: from the request's address, and when the event carries
+    none, from the route's name (the SDK names a transaction by its route)."""
     req = event.get("request")
     url = req.get("url") if isinstance(req, dict) else None
     if isinstance(url, str) and url:
-        path = urlsplit(url).path
-    else:
-        name = event.get("transaction")
-        path = name.split("?", 1)[0] if isinstance(name, str) else ""
+        return urlsplit(url).path
+    name = event.get("transaction")
+    return name.split("?", 1)[0] if isinstance(name, str) else ""
+
+
+def _typed_door(event: dict[str, Any]) -> bool:
+    """Whether the event belongs to a request on one of TYPED_BODY_PATHS (_event_path)."""
+    path = _event_path(event)
     return any(path == door or path.startswith(door + "/") for door in TYPED_BODY_PATHS)
+
+
+def _searched_door(event: dict[str, Any]) -> bool:
+    """Whether the event belongs to a request on one of SEARCHED_QUERY_PATHS (_event_path): that path itself,
+    with or without a closing slash."""
+    return _event_path(event).rstrip("/") in SEARCHED_QUERY_PATHS
 
 
 def _drop_typed_body(event: dict[str, Any]) -> None:

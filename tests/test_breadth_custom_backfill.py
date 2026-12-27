@@ -12,6 +12,7 @@ from api.services import breadth_custom as bc
 from api.services import breadth_custom_backfill as cbf
 from api.services import breadth_custom_cube as cube_mod
 from api.services import breadth_custom_daily as bcd
+from api.services import breadth_custom_store as store
 
 TICKERS = ["AAA", "BBB", "CCC", "DDD", "GONE"]
 
@@ -57,6 +58,83 @@ def root(tmp_path, monkeypatch):
 
 REF = {t: [{"type": "CS", "primary_exchange": "XNYS" if t in ("AAA", "CCC") else "XNAS"}] for t in TICKERS}
 REF["DDD"] = [{"type": "ETF", "primary_exchange": "ARCX"}]                    # not a common stock: never US
+#: a made-up index: BBB joined for GONE when GONE stopped trading; before 2007 nothing is recorded
+INDEX = {"sp500": {"now": ["AAA", "BBB", "CCC"], "changes": [[_sessions(900)[650], "BBB", "GONE"],
+                                                            ["2007-01-02", "AAA", "OLD"]]}}
+
+
+def test_every_price_of_a_past_day_is_on_one_basis_after_dividends(root):
+    """A later dividend scales a past day's high, low and open with its close: that day's own shape, and which stocks
+    stood at a new high, are what they were that day."""
+    path, days, px, split_day = root
+    near = bc.validate({"measure": "count", "when": {"cmp": [{"field": "day_high"}, ">=", {"field": "high_52w"}]}})
+    top = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"field": "day_open"}]}})
+    before = [dict(cbf.history(r, cbf.Source(str(path), ref_map=REF))) for r in (near, top)]
+    # a dividend a quarter, 3% each, on every stock, all after day 600: nothing before it changes against itself
+    (path / "div.json").write_text(json.dumps({"applied": {t: [[d, 0.97] for d in days[700::60]] for t in TICKERS}}))
+    after = [dict(cbf.history(r, cbf.Source(str(path), ref_map=REF))) for r in (near, top)]
+    old = [d for d in days[:700] if d in before[0]]
+    assert old and any(before[0][d] == 0 for d in old)
+    for b4, aft in zip(before, after):
+        assert [aft[d] for d in old] == [b4[d] for d in old]
+    assert after[1] == before[1]                              # the close against the open: every day, either side
+
+
+def _history_post(body):
+    from api.routers import breadth_monitor
+
+    class Req:
+        async def json(self):
+            return body
+    return asyncio.run(breadth_monitor.post_breadth_custom_internal_history(Req(), None))
+
+
+def test_a_history_an_older_runner_built_is_built_once_more(root):
+    r = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 5}]}})
+    k = bc.rule_key(r)
+    bcd.request_history(r)
+    _history_post({"key": k, "state": "done", "first": "2008-01-02", "last": "2026-12-24"})      # it never says its basis
+    from api.routers import breadth_monitor
+    breadth_monitor.get_breadth_custom_internal_house()                     # what a runner of this basis asks
+    assert bcd.queued()[0][0] == k
+    _history_post({"key": k, "state": "done", "first": "2008-01-02", "last": "2026-12-24", "basis": store.BASIS})
+    assert bcd.requeue_restated() == 0 and bcd.status(k)["state"] == "done"
+
+
+def test_an_older_runner_still_up_when_the_sites_columns_arrive_leaves_nothing_wrong_or_stuck(root):
+    """2026-12-26: it built six of them its own way, failed the totals and left the index columns to start today."""
+    from api.routers import breadth_monitor
+    from api.services import breadth_house as bh
+    ask = lambda **q: [x["key"] for x in asyncio.run(breadth_monitor.get_breadth_custom_internal_queue(
+        meta=0, wait=0, _auth=None, **q))["rules"]]
+    assert ask() == [] and len(ask(basis=store.BASIS)) == 1                 # an older one is not handed them at all
+    up, total, index = (bh.key_of(i) for i in ("NYSE:UVOL", "US:TVOL", "SP500:A50"))
+    _history_post({"key": up, "state": "done", "first": "2009-06-11", "last": "2026-12-24"})
+    _history_post({"key": total, "state": "failed", "reason": "The history could not be built."})
+    _history_post({"key": index, "state": "today", "reason": bcd.NO_INDEX_HISTORY})
+    bh.reset_for_tests()
+    assert bh.held() == [] and bh.ready() == frozenset()                    # and its numbers are not offered
+    assert bcd.requeue_restated() == 3
+    assert {bcd.status(k)["state"] for k in (up, total, index)} == {"queued"}
+    _history_post({"key": up, "state": "done", "first": "2009-06-11", "last": "2026-12-24", "basis": store.BASIS})
+    _history_post({"key": total, "state": "failed", "reason": "x", "basis": store.BASIS})
+    assert bcd.requeue_restated() == 0                                      # this runner's own failure waits its six hours
+    bh.reset_for_tests()
+    assert [h["key"] for h in bh.held()] == [up]
+
+
+def test_the_runner_says_how_it_builds_with_everything_it_asks_and_posts(root, monkeypatch):
+    path, *_ = root
+    rule = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}})
+    seen = []
+
+    def fake(p, body=None, timeout=120):
+        seen.append((p, body))
+        return {"rules": [{"key": bc.rule_key(rule), "rule": rule}], "meta": {}} if "/queue" in p else {"ok": True}
+    monkeypatch.setattr(cbf, "_call", fake)
+    assert cbf.run_once(cbf.Source(str(path), ref_map=REF)) == 1
+    assert f"basis={store.BASIS}" in seen[0][0] and len(seen) > 3
+    assert all(b["basis"] == store.BASIS for _, b in seen[1:])
 
 
 def test_a_history_follows_point_in_time_membership_and_survives_a_split(root):
@@ -84,10 +162,12 @@ def test_a_history_follows_point_in_time_membership_and_survives_a_split(root):
 def test_a_universe_without_point_in_time_membership_is_refused(root):
     path, *_ = root
     with pytest.raises(ValueError):
-        cbf.history(bc.validate({"measure": "count", "universe": "sp500", "when": {"cmp": [
+        cbf.history(bc.validate({"measure": "count", "universe": "r2k", "when": {"cmp": [
             {"field": "price"}, ">", {"num": 1}]}}), cbf.Source(str(path), ref_map=REF))
-    assert not bcd.history_support(bc.validate({"measure": "count", "universe": "sp500", "when": {"cmp": [
+    assert not bcd.history_support(bc.validate({"measure": "count", "universe": "r2k", "when": {"cmp": [
         {"field": "price"}, ">", {"num": 1}]}}))[0]
+    assert bcd.history_support(bc.validate({"measure": "count", "universe": "sp500", "when": {"cmp": [
+        {"field": "price"}, ">", {"num": 1}]}})) == (True, None)
 
 
 def test_run_once_reads_the_queue_and_posts_each_year_then_done(root, monkeypatch):
@@ -166,6 +246,12 @@ PARITY_RULES = [
         {"cmp": [{"field": "volume"}, ">", {"field": "avg_volume_20d"}]},
         {"cmp": [{"field": "price"}, ">", {"field": "prev_high"}]}]}},
     {"measure": "count", "when": {"cmp": [{"rank": {"change_pct": ["close_5d_ago", "price"]}}, ">", {"num": 50}]}},
+    {"measure": "sum", "universe": "nyse", "of": {"field": "volume"},
+     "when": {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}},
+    {"measure": "ratio", "weight": "volume", "universe": "nyse",
+     "when": {"cmp": [{"field": "price"}, ">", {"field": "sma_20"}]},
+     "minus": {"cmp": [{"field": "price"}, "<", {"field": "sma_20"}]}},
+    {"measure": "pct", "universe": "sp500", "when": {"cmp": [{"field": "price"}, ">", {"field": "sma_50"}]}},
 ]
 
 
@@ -173,9 +259,9 @@ PARITY_RULES = [
 def test_the_cube_gives_the_file_paths_numbers_exactly(root, raw):
     path, days, *_ = root
     rule = bc.validate(raw)
-    src = cbf.Source(str(path), ref_map=REF)
+    src = cbf.Source(str(path), ref_map=REF, index_lists=INDEX)
     want = cbf.history(rule, src)
-    cube = cube_mod.Cube(cbf.Source(str(path), ref_map=REF))
+    cube = cube_mod.Cube(cbf.Source(str(path), ref_map=REF, index_lists=INDEX))
     cube.refresh()
     seen = []
     got = cbf.history_cube(rule, cube, chunk=cbf.CHUNK, on_chunk=lambda rows: seen.append(rows[0][0] if rows else None))
@@ -255,6 +341,8 @@ def test_the_queue_request_waits_for_a_column_and_answers_at_once(root, monkeypa
     import threading
     import time as _t
     from api.routers import breadth_monitor as rm
+    from api.services import breadth_house
+    monkeypatch.setattr(breadth_house, "ensure", lambda: None)                      # the site's own are already held
     rule = bc.validate({"measure": "count", "when": {"cmp": [{"field": "price"}, ">", {"num": 1}]}})
     t0 = _t.monotonic()
     out = asyncio.run(rm.get_breadth_custom_internal_queue(meta=0, wait=1, _auth=None))
@@ -360,3 +448,93 @@ def test_a_saved_scan_column_counts_only_what_passed_the_scan_each_day(root, mon
     assert all(v <= base[d] for d, v in got.items())
     watch = bc.validate({**everyone, "within": {"list": "w1", "name": "Mine"}})
     assert bcd.history_support(watch)[0] is False                         # a watchlist still starts today
+
+
+# ── the site's own columns: volume totals, index universes (owner 2026-12-26) ────────────────────────
+
+def test_a_volume_total_counts_the_shares_that_traded_not_split_restated_ones(root):
+    path, days, px, split_day = root
+    rule = bc.validate({"measure": "sum", "universe": "us", "of": {"field": "volume"}})
+    got = dict(cbf.history(rule, cbf.Source(str(path), ref_map=REF)))
+    # a million shares each (GONE stops at 650): AAA's 2-for-1 split at 700 does not double its share of day 660
+    assert got[days[600]] == 4e6 and got[days[660]] == 3e6 and got[split_day] == 3e6 and got[days[-1]] == 3e6
+    up = bc.validate({"measure": "sum", "universe": "us", "of": {"field": "volume"},
+                      "when": {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}})
+    got = dict(cbf.history(up, cbf.Source(str(path), ref_map=REF)))
+    seen = set()
+    for j in range(400, 640):
+        n = sum(px[t][j] > px[t][j - 1] for t in ("AAA", "BBB", "CCC", "GONE"))
+        assert got[days[j]] == n * 1e6                                      # nobody up: a total of 0, not a blank
+        seen.add(n)
+    assert 0 in seen and 4 in seen
+
+
+def test_an_index_reads_its_members_of_that_day(root):
+    path, days, px, _ = root
+    rule = bc.validate({"measure": "count", "universe": "sp500", "when": {"cmp": [{"field": "price"}, ">", {"num": 0}]}})
+    up = bc.validate({"measure": "count", "universe": "sp500", "when": {"cmp": [{"field": "price"}, ">",
+                                                                                  {"field": "prev_close"}]}})
+    src = cbf.Source(str(path), ref_map=REF, index_lists=INDEX)
+    n, got = dict(cbf.history(rule, src)), dict(cbf.history(up, src))
+    for j in (600, 640, 700, 800):
+        who = ("AAA", "CCC", "GONE") if j < 650 else ("AAA", "BBB", "CCC")
+        assert n[days[j]] == 3 and got[days[j]] == sum(px[t][j] > px[t][j - 1] for t in who), j
+
+
+def test_an_index_day_that_cannot_be_matched_is_blank_and_an_unread_index_is_tried_again(root, monkeypatch):
+    path, days, *_ = root
+    rule = bc.validate({"measure": "count", "universe": "sp500", "when": {"cmp": [{"field": "price"}, ">", {"num": 0}]}})
+    lists = {"sp500": {"now": ["AAA", "BBB", "NOPE"], "changes": INDEX["sp500"]["changes"]}}
+    assert cbf.history(rule, cbf.Source(str(path), ref_map=REF, index_lists=lists)) == []      # 2 of 3 found
+    states = []
+    monkeypatch.setattr(cbf, "_call", lambda p, body=None, timeout=120: {
+        "rules": [{"key": bc.rule_key(rule), "rule": rule}], "meta": {}} if "queue" in p else states.append(body["state"]))
+    assert cbf.run_once(cbf.Source(str(path), ref_map=REF)) == 0
+    assert states == ["running", "failed"]
+
+
+def test_a_sector_column_is_carried_on_with_the_sectors_the_site_sent(root, monkeypatch):
+    path, days, *_ = root
+    rule = {"measure": "pct", "universe": "us", "among": {"is": ["sector", ["Energy"]]},
+            "when": {"cmp": [{"field": "price"}, ">", {"field": "prev_close"}]}}
+    meta = {"vocab": {"sector": ["Energy", "Utilities"]},
+            "rows": {"AAA": {"sector": "Energy"}, "BBB": {"sector": "Utilities"}, "CCC": {"sector": "Energy"}}}
+    sent = []
+    monkeypatch.setattr(cbf, "_call", lambda p, body=None, timeout=120: {
+        "rules": [{"key": "k" * 16, "rule": rule, "last": days[-4]}], "meta": meta} if p.endswith("/house")
+        else sent.append(body))
+    monkeypatch.setattr(cbf, "_source", lambda: cbf.Source(str(path), ref_map=REF))
+    monkeypatch.setitem(cbf._CUBE, "cube", None)
+    monkeypatch.setitem(cbf._HOUSE, "due", True)
+    monkeypatch.setitem(cbf._HOUSE, "at", 0.0)
+    assert cbf.house_once() == 1
+    got = sent[0]["rows"]
+    assert [d for d, _ in got] == days[-3:] and all(v in (0.0, 50.0, 100.0) for _, v in got)      # two stocks
+
+
+def test_the_runner_carries_the_sites_own_columns_on_from_the_last_session_held(root, monkeypatch):
+    path, days, *_ = root
+    rule = bc.validate({"measure": "sum", "universe": "nyse", "of": {"field": "volume"}})
+    want = cbf.history(rule, cbf.Source(str(path), ref_map=REF))
+    sent = []
+
+    def fake(p, body=None, timeout=120):
+        if p.endswith("/house"):
+            return {"rules": [{"key": "k" * 16, "rule": rule, "last": days[-4]}]}
+        sent.append(body)
+        return {"ok": True}
+    monkeypatch.setattr(cbf, "_call", fake)
+    monkeypatch.setattr(cbf, "_source", lambda: cbf.Source(str(path), ref_map=REF))
+    monkeypatch.setitem(cbf._CUBE, "cube", None)
+    monkeypatch.setitem(cbf._HOUSE, "due", True)
+    monkeypatch.setitem(cbf._HOUSE, "at", 0.0)
+    assert cbf.house_once() == 1
+    assert sent == [{"key": "k" * 16, "state": "done", "rows": [[d, v] for d, v in want[-3:]], "last": days[-1],
+                     "basis": store.BASIS}]
+    assert cbf.house_once() == 0 and len(sent) == 1                         # not again until a new day file
+
+    def down(*a, **k):
+        raise OSError("redeploying")
+    monkeypatch.setattr(cbf, "_call", down)
+    monkeypatch.setitem(cbf._HOUSE, "due", True)
+    assert cbf.house_once() == 0 and cbf._HOUSE["due"] and cbf._HOUSE["at"] > 0      # still due, after a pause

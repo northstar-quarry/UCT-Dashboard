@@ -17,6 +17,7 @@
 //    it back after each wait and BEFORE anything more leaves the page: a picture is never uploaded, and a report
 //    is never put in the queue, for a member who has gone (Release 3 fix, finding 6).
 import { TOO_MANY_LINE, refusalLine } from '../../lib/supportLimits'
+import { SIGNED_OUT_SEND, isSignedOut } from '../../lib/supportWords'
 import { PICTURES_OFF, RECORDINGS_OFF, SEND_FAILED, receiptWords } from './reportCopy'
 
 export const REPORTS_URL = '/api/auth/reports'
@@ -68,6 +69,9 @@ export async function sendReport({ kind, message, token, context }) {
     return { receipt: { kind, no: body?.public_no, words: receiptWords(message), id: body?.id ?? null, messageId: body?.message_id ?? null } }
   }
   if (!res || res.status >= 500) return { line: SEND_FAILED, again: true }
+  // The session ended (401): trying again by itself cannot work, and "It didn't send" would send the member to check
+  // their connection. The line says to sign in again; the words stay in the box, as after any refusal.
+  if (isSignedOut(res.status)) return { line: SIGNED_OUT_SEND }
   const line = res.status === 429 ? TOO_MANY_LINE : await refusalLine(res)
   return { line: line || SEND_FAILED }
 }

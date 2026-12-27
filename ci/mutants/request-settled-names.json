@@ -6,7 +6,7 @@
    "id": "LA1",
    "mutant": "a look-ahead request in a function no longer says which parameters a call fixes",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "        err.requestParams = [0, 1].flatMap((k) => ownParamsIn(argOf(positional[k]), scope))\n        throw err\n      }\n    }\n",
+   "from": "        err.requestParams = [0, 1].flatMap((k) => barsParamsIn(argOf(positional[k]), scope))\n        throw err\n      }\n    }\n",
    "to": "        throw err\n      }\n    }\n",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestSettledNames.test.js",
    "expectRed": "each call reads the bars it passes"

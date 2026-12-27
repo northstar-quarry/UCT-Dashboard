@@ -116,6 +116,8 @@ describe('the redaction note is the only way a re-sealed capture verifies', () =
 })
 
 describe('⛔⛔ no committed fixture carries TradingView\'s compiled script in the clear', () => {
+  // ⚰️ 2026-12-27: this reads every committed capture and re-hashes each redacted one, so it grows with the corpus. It took
+  // 28.7 s on a desk PC, passed 30 s on a GitHub runner and stopped a release. It checks CONTENT, so it has its own limit.
   it('every JSON under tests/fixtures: ILScript redacted (or absent), and every redacted one verifies', () => {
     const clear = []; const bad = []; let redacted = 0
     const walk = (d) => {
@@ -134,5 +136,5 @@ describe('⛔⛔ no committed fixture carries TradingView\'s compiled script in 
     expect(clear, `run: node tools/vendor_harness/redact_capture.mjs <file>\n${clear.slice(0, 20).join('\n')}`).toEqual([])
     expect(bad).toEqual([])
     expect(redacted, 'non-vacuity: the committed corpus carries redacted captures').toBeGreaterThan(900)
-  })
+  }, 180_000)
 })

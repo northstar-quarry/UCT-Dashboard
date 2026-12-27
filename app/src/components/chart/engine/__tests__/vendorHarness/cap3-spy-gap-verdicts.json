@@ -1716,79 +1716,10 @@
       "state": "on",
       "signature": {
         "verdict": "INCONCLUSIVE",
-        "reason": null,
-        "plots": [
-          [
-            "Osc",
-            "INCONCLUSIVE",
-            "our side produced no column for this plot — computeFor returned no column for va"
-          ],
-          [
-            "MSI",
-            "MATCH",
-            1800
-          ],
-          [
-            "MSI EMA",
-            "MATCH",
-            1800
-          ],
-          [
-            "MSI Cross Up",
-            "MATCH",
-            1800
-          ],
-          [
-            "MSI Cross Down",
-            "MATCH",
-            1800
-          ],
-          [
-            "MSI RSI",
-            "MATCH",
-            1800
-          ],
-          [
-            "RSI Hook Down",
-            "MATCH",
-            1800
-          ],
-          [
-            "RSI Hook Up",
-            "MATCH",
-            1800
-          ],
-          [
-            "MACD",
-            "MATCH",
-            1800
-          ],
-          [
-            "MACD Signal Line",
-            "MATCH",
-            1800
-          ],
-          [
-            "MACD Histogram",
-            "MATCH",
-            1800
-          ],
-          [
-            "MACD Cross Up",
-            "MATCH",
-            1800
-          ],
-          [
-            "MACD Cross Down",
-            "MATCH",
-            1800
-          ]
-        ],
-        "objects": [
-          "MATCH",
-          []
-        ],
-        "paints": "MATCH"
+        "reason": "refused on our side: the supply this grade needs is not recorded — other symbol ",
+        "plots": [],
+        "objects": null,
+        "paints": null
       }
     },
     {

@@ -26,7 +26,7 @@
 // nobody reads again.
 
 import { formatNumber, formatNumberWhy } from '../objectRuntime.js'
-import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, isPlainNumberPattern, messageDateText } from '../pineTextFormat.js'
+import { tickNumberText, tickNumberWhy, volumeNumberText, formatMessageNumber, messageNumberWhy, isPlainNumberPattern, messageDateText, compileMessagePattern } from '../pineTextFormat.js'
 import { timestampMs, canonicalZone, instantField, INSTANT_FIELDS, sessionOf, sessionInstant, sessionInstantFrom, periodInstantFrom, barAhead, PICKED_TFS, pickedTfAt, sessionMinutesAt, periodCodeOf } from './clockFns.js'
 // ⭐ ONE AUTHORITY for "a Pine runtime error, the script stops here": `collections.js`'s
 // `PineRuntimeError` (name 'runtime.error', guard 'runtime:runtime.error'). The pane
@@ -273,7 +273,17 @@ export const WS_TEXT_FNS = Object.freeze({
  * (`#`/`0` patterns; no format = ten decimals trimmed, C43). A text argument is
  * itself.
  */
+/** ⭐ ENGINE 159 — a pattern the run chooses or puts together (`up ? "{0}\n" : "\n{0}"`, `"{0,number,0." + digits + "}"`): read on the bar that prints it, by the
+ *  same reader, and each value as the written pattern's own parts print it. One it cannot read stops the run there. */
+export const FORMAT_VALUES_MAX = 10
+const formatOf = (pattern, ...given) => {
+  const read = compileMessagePattern(pattern, given.length, { dates: true })
+  if (!read.ok) throw new PineRuntimeError(`\`str.format\`: the pattern \`${pattern}\` is not read (${read.why})`)
+  return read.parts.map((p) => (p.lit !== undefined ? p.lit
+    : p.date !== undefined ? RUN_TEXT_FNS['str.format/date'].fn(given[p.arg], p.date) : RUN_TEXT_FNS['str.format/part'].fn(given[p.arg], p.fmt || ''))).join('')
+}
 export const RUN_TEXT_FNS = Object.freeze({
+  ...Object.fromEntries(Array.from({ length: FORMAT_VALUES_MAX }, (_, k) => [`str.format/of${k + 1}`, { args: ['string', ...Array(k + 1).fill('any')], returns: 'string', fn: formatOf }])),
   'str.tostring': {
     args: ['any'],
     returns: 'string',
@@ -419,8 +429,8 @@ const num6 = ['number', 'number', 'number', 'number', 'number', 'number']
 export const CLOCK_TEXT_FNS = Object.freeze({
   'timestamp/zone': { args: ['string', ...num6], returns: 'number', fn: (z, y, mo, d, h, mi, s) => timestampMs(z, y, mo, d, h, mi, s) },
   // (engine 141) a length of 0 stops the script where the call runs, and only there (`Hist Check 68`: in an arm not taken it raises nothing)
-  'length/zero': { args: ['string'], returns: 'number',
-    fn: (name) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (0) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
+  'length/zero': { args: ['string', 'number'], returns: 'number',
+    fn: (name, length) => { throw new PineRuntimeError(`Invalid value of the 'length' argument (${length}) in the '${name}' function. It must be > 0. TradingView stops the script here too`) } },
   // (engine 139) the timeframe's text, which clock, what this chart does not answer (`{code: why}` as JSON), then a value per `PICKED_TFS`
   // (engine 148) the daily bar, the one before it, -1 / 1 for the day before or after it, 1 for the close
   'time/sessions': { args: ['number', 'number', 'number', 'number'], returns: 'number',

@@ -22,7 +22,7 @@ export { RATINGS_REFUSAL, FLOW_REFUSAL }
 
 const SETUP_KEYS = new Set(['candle_score', 'earnings_setup_grade', 'pattern_engine_id', 'pattern_engine_conf', 'pattern_engine_dir',
   'pattern_engine_vcp', 'pattern_engine_flat_base', 'pattern_expectancy_r', 'pattern_entry_dist_pct', 'pattern_stop_dist_pct',
-  'base_structure', 'base_relation_count', 'base_pivot_px', 'hvc_52w'])
+  'base_structure', 'base_relation_count', 'base_pivot_px', 'base_pivot_dist_pct', 'hvc_52w'])
 export const ALT_STRENGTH = { key: 'chg_pct_3m', label: '3-month price change' }
 export const ALT_SETUP = { key: 'dist_52w_high_pct', label: 'distance from the 52-week high' }
 export const ALT_FLOW = { key: 'vol_ratio', label: 'volume vs its 30-day average' }

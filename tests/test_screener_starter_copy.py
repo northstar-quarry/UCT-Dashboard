@@ -101,6 +101,13 @@ _PLAIN = {
     "chg_from_open_pct": r"\bup from the open\b",
     "dist_20d_high_pct": r"\b20 day high\b",
     "dist_52w_low_pct": r"\b52 week low\b",
+    "base_pivot_dist_pct": r"\bbuy point\b",
+    "eps_yoy_last": r"\bEPS (up|growth)\b", "eps_yoy_low_3": r"\bEPS up 25%\+ in each of the last 3 reports\b",
+    "eps_accel_reports": r"\brising 2\+ reports in a row\b", "sales_yoy_last": r"\bsales up\b",
+    "turned_profit_last": r"\bin profit last report after a loss the year before\b",
+    "pct_vs_10wk": r"\b10-week line\b", "pct_vs_40wk": r"\b40-week line\b",
+    "weeks_up": r"\bup last week\b", "weekly_vol_ratio": r"\bweekly volume\b", "weekly_close_pos": r"\bclosing near its high\b",
+    "chg_pct_1d": r"\btoday\b",
 }
 # A named structure or pattern is one condition; its words come from the value.
 _BY_VALUE = {
@@ -108,6 +115,16 @@ _BY_VALUE = {
     ",power-play,": r"\bdoubled\b",
     ",stage-2-breakout,": r"\bswing high\b",
     ",three-weeks-tight,": r"\bweekly closes\b",
+    ",cup-with-handle,": r"\bcup with handle\b",
+    ",flat-base,": r"\bflat base\b",
+    ",double-bottom,": r"\bdouble bottom\b",
+    ",vcp,": r"\bvolatility contraction\b",
+    ",base-on-base,": r"\bsecond base\b",
+    ",high-tight-flag,": r"\bhigh tight flag\b",
+    ",cheat-3c,": r"\bentry inside the cup\b",
+    ",buyable-gap-up,": r"\bgap up\b",
+    ",green-line-breakout,": r"\ball-time high\b",
+    ",ema-crossback,": r"\bmoving average after a pullback\b",
 }
 
 
@@ -176,3 +193,14 @@ def test_every_live_volume_starter_says_live_during_the_session(monkeypatch):
             hits += 1
             assert "live during the session" in s["description"], s["id"]
     assert hits >= 5, "the live starters went missing: this check is vacuous"
+
+
+def test_a_pattern_screen_says_what_its_pattern_asks_for(monkeypatch):
+    # The numbers are the pattern's own. Buyable Gap-Up tests no volume (its source gives two different multiples), so
+    # its line may not promise any.
+    from api.services.screener import base_catalog as cat
+    said = {s["id"]: s["description"] for s in _all(monkeypatch)}
+    assert f"{cat.BREAKOUT_VOL_MULT:g}x weekly volume" in said["starter_stage2_breakout"]
+    assert "above 50 and 200 day" in said["starter_base_pocket_pivot"]
+    gap = said["starter_setup_buyable_gap_up"]
+    assert "volume" not in gap and "after doubling" in gap and f"last {cat.BGU_MAX_AGE_BARS} sessions" in gap

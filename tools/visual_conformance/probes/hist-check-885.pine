@@ -1,0 +1,44 @@
+//@version=6
+indicator("Hist Check 885")
+f(int period, int step) =>
+    int length = period
+    length := length + step
+    ta.sma(close, length) - ta.lowest(close, length)
+var hours = array.from("8 AM", "9 AM", "10 AM")
+string pick = input.string("9 AM", "Hour", options = ["8 AM", "9 AM", "10 AM"])
+int n = hours.indexof(pick) + int(str.tonumber("3"))
+g(float s) =>
+    n = 2
+    if s > 60
+        n := 3
+    ta.sma(s, n)
+int bySymbol = str.contains(syminfo.ticker, "RD") ? 7 : 4
+h(float s, int len) =>
+    half = len / 2
+    ta.highest(s, half)
+k(string t, float s, int len) =>
+    float o = 0.0
+    if t == "A"
+        o := h(s, len)
+    else
+        o := ta.sma(s, len)
+    o
+string which = input.string("B", "Kind", options = ["A", "B"])
+int key = (timeframe.isweekly ? 2 : 1) * 10 + (syminfo.type == "stock" ? 1 : 2)
+int tab = switch key
+    11 => 5
+    12 => 6
+    21 => 8
+    => 9
+r(int len) => ta.ema(close, timeframe.isweekly ? len : len * 3)
+plot(f(5, 2), "A1")
+plot(ta.wma(close, n), "A2")
+plot(request.security(syminfo.tickerid, "W", ta.wma(close, n)), "A3")
+plot(request.security(syminfo.tickerid, "W", g(close) + ta.sma(close, n)), "A4")
+plot(g(close), "A5")
+plot(ta.rma(close, bySymbol), "A6")
+plot(k(which, ta.sma(close, 3), input.int(1, "Len")), "A7")
+plot(ta.sma(close, tab), "A8")
+plot(request.security(syminfo.tickerid, "W", ta.sma(close, tab)), "A9")
+plot(request.security(syminfo.tickerid, "W", r(4)), "A10")
+plot(r(4), "A11")

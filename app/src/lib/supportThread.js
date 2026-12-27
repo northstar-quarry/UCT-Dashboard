@@ -59,7 +59,8 @@ export function fetchRecording(ticketId) {
   return fetch(`${RECORDING_ROUTE}${encodeURIComponent(ticketId)}/recording`)
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => recordingOf(d?.recording))
-    .catch(() => null)
+    // no answer is "no recording" (the two-argument form: lib/swallowedFetch.census.test.js keeps the other idiom out)
+    .then((clip) => clip, () => null)
 }
 
 /** The id of the message a recording is shown under: the one the server names when it is in the conversation,
@@ -79,21 +80,30 @@ export function hasFinePointer() {
 // Files live in local state until the message they belong to exists, then upload one by one. The server re-checks
 // type, size and count (api/services/support_attachments.py).
 export const ACCEPTED_IMAGE_TYPES = 'image/jpeg,image/png,image/webp,image/gif'
+/** Is this a picture the server stores? A dropped or pasted file is not held to the file picker's own list, so it is
+ *  asked here: one of another kind (HEIC, SVG, BMP) would be sent with the message and then refused for good. */
+export const isAcceptedPicture = (f) => ACCEPTED_IMAGE_TYPES.split(',').includes(String(f?.type || '').toLowerCase())
 export const MAX_ATTACHMENTS = 5
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
-/** Upload picked files ([{ file }]) against one message, one by one. Resolves to how many failed. */
-export async function uploadAll(ticketId, messageId, files) {
-  let failed = 0
+/** Upload picked files ([{ file }]) against one message, one by one. Resolves to the ones that did NOT go (the same
+ *  entries it was handed), so a caller can keep them and try them again under the same message. */
+export async function uploadEach(ticketId, messageId, files) {
+  const failed = []
   for (const p of files) {
     const fd = new FormData()
     fd.append('file', p.file)
     try {
       const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
-      if (!r.ok) failed += 1
-    } catch { failed += 1 }
+      if (!r.ok) failed.push(p)
+    } catch { failed.push(p) }
   }
   return failed
+}
+
+/** The same, for a caller that only counts: resolves to how many failed. */
+export async function uploadAll(ticketId, messageId, files) {
+  return (await uploadEach(ticketId, messageId, files)).length
 }
 
 export function releaseAll(files) {
