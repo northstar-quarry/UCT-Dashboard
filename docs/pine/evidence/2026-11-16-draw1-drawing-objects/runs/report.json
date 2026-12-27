@@ -2,8 +2,8 @@
  "populations": {
   "capture": {
    "scripts": 1989,
-   "admitted": 1818,
-   "runtimeLane": 1151,
+   "admitted": 1816,
+   "runtimeLane": 1149,
    "hostLane": 492,
    "refused": 175,
    "coreOnly": 104
@@ -13798,26 +13798,6 @@
    ]
   },
   {
-   "capture": "hist-check-928-rddt-1d-2026-12-27",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "history-expr",
-    "method-call",
-    "method-def",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt"
-   ]
-  },
-  {
    "capture": "hist-check-929-rddt-1d-2026-12-27",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -14132,29 +14112,6 @@
     "request-other",
     "ternary",
     "var"
-   ]
-  },
-  {
-   "capture": "hist-check-947-rddt-1d-2026-12-27",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "reassign",
-    "request-other",
-    "switch",
-    "tuple-destructure",
-    "var",
-    "while"
    ]
   },
   {
@@ -39572,51 +39529,7 @@
    ]
   }
  ],
- "stops": [
-  {
-   "capture": "hist-check-928-rddt-1d-2026-12-27",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "history-expr",
-    "method-call",
-    "method-def",
-    "reassign",
-    "request-other",
-    "ternary",
-    "tuple-destructure",
-    "udt"
-   ]
-  },
-  {
-   "capture": "hist-check-947-rddt-1d-2026-12-27",
-   "lane": "runtime",
-   "runtimeOn": "DIVERGE",
-   "production": "INCONCLUSIVE",
-   "caps": [
-    "compound-assign",
-    "conditional-ta",
-    "core",
-    "fn-multi",
-    "fn-single",
-    "for",
-    "history-expr",
-    "if-block",
-    "max_bars_back",
-    "reassign",
-    "request-other",
-    "switch",
-    "tuple-destructure",
-    "var",
-    "while"
-   ]
-  }
- ],
+ "stops": [],
  "hostDiverge": [
   {
    "capture": "hist-check-125-rddt-1d-2026-12-23",

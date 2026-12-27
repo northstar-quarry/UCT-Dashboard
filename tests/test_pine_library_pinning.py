@@ -493,6 +493,8 @@ JS_LIBRARY_FIXTURE_FILES = {
     "app/src/components/chart/engine/ast/pine.test.js": "a three-line script that declares library(), to show the declaration is refused",
     "app/src/components/chart/engine/runtime/__tests__/runtimeStrategy.test.js": "the same three-line refusal case",
     "app/src/components/chart/engine/runtime/__tests__/sourceToRuntime.test.js": "the same three-line refusal case",
+    "app/src/components/chart/engine/runtime/__tests__/engine153VisibleBars.test.js":
+        "a fixture library of our own whose functions read the visible bars (its name is the one the rule goes by)",
 }
 
 
