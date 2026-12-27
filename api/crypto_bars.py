@@ -883,9 +883,24 @@ def _build(pair: str, held: Optional[dict], now: float) -> Optional[dict]:
     if by_date is None:
         return None
     run = _newest_run(by_date, today, pair)
+    if not run and by_date:
+        ended = _last_trade(pair, now)
+        run = _newest_run(by_date, _utc_today(ended), pair) if ended is not None else []
     if not run:
         return None
     return {"saved_at": now, "full_at": full_at, "series": run}
+
+
+def _last_trade(pair: str, now: float) -> Optional[float]:
+    """When a coin whose candles stop days ago last traded, asked of the vendor (one quote read, on the refresh's own
+    thread), or None: it traded within `MAX_GAP_DAYS`, or nobody can say.
+    ⭐ (2026-12-27) 249 of FMP's 1,992 coins had stopped trading and their daily and 5-minute charts said nobody carries them,
+    beside a header that said "Last traded 38 days ago". The coin's own last trade tells the two cases apart: it stopped
+    (its history is the chart, up to that day), or it trades on and the vendor's candles are behind (still not served)."""
+    if gecko_id(pair):
+        return None
+    at = _num((_read_quote(pair, now) or {}).get("as_of"))
+    return at if at is not None and 0 < at < now - MAX_GAP_DAYS * DAY_S else None
 
 
 # ── the store ───────────────────────────────────────────────────────────────────────────
@@ -1461,6 +1476,11 @@ def _refresh_intraday(pair: str, tf: str) -> bool:
             if frm is not None:
                 deep_at = held_deep
         new = _read_intraday(pair, tf, frm, to)
+        if new == {} and not (held or {}).get("series"):
+            ended = _last_trade(pair, now)        # FMP's default depth is counted back from today
+            if ended is not None:
+                day = _dt.datetime.fromtimestamp(ended, _zone()).date()
+                new = _read_intraday(pair, tf, (day - _dt.timedelta(days=INTRADAY[tf][3])).isoformat(), day.isoformat())
         series = None if new is None else _merged(pair, tf, (held or {}).get("series") or [], new)
     except Exception as e:                        # noqa: BLE001 - never out of a worker thread
         logger.warning("[crypto_bars] intraday refresh %s raised %s", key, type(e).__name__)
@@ -2113,11 +2133,14 @@ def held_candles(symbol, tf: str, count: int) -> List[dict]:
     """The candles a member sees on this coin's chart, oldest first ([{t, o, h, l, c, v}], [] while none is held), for a
     server job that reads a stock's from `bars_sqlite` (2026-12-26: indicator alerts, Chart IQ, patterns). `t` is that
     store's key: unix seconds on an intraday bar, YYYYMMDD on a day, a week (its Friday) or a month (its 1st). Never waits
-    on the vendor and never raises; the newest bar may still be forming."""
+    on the vendor and never raises; the newest bar may still be forming. A coin that stopped trading has its history on its
+    chart and no days here: its last one is not today's to a pattern, a fact or an alert."""
     try:
         status, body = serve_bars(symbol, tf, max(1, int(count)), viewed=False)
         rows = body.get("bars") or [] if status == 200 else []
         day = tf in DAILY_TFS
+        if day and rows and (_utc_today(_now()) - _date_of(_entry(normalize(symbol))["series"][-1]["t"])).days > MAX_GAP_DAYS:
+            return []
         return [{"t": int(str(b["t"]).replace("-", "")) if day else int(b["t"]),
                  **{k: float(b.get(k) or 0.0) for k in ("o", "h", "l", "c", "v")}} for b in rows]
     except Exception as e:                        # noqa: BLE001 - no candles this time; the next read asks again
