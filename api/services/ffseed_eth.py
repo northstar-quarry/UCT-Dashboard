@@ -19,6 +19,8 @@ day, asked after its extended session ended), 60 by its 15m's. The 1m pass may r
 held to the proven 5m instead (`minutes_whole`: every 5m bucket it spans, by volume). Anything else is left out: a device
 that does not hold a symbol waits for the server, as it did.
 
+⛔ NO ROW OLDER THAN THE JUNK FLOOR (2026-12-26, `FFSEED_ETH_FLOOR`): e and y packs alike; see THE JUNK FLOOR below.
+
 ⭐ EVERY OTHER SYMBOL TOO (2026-12-13, `FFSEED_ETH_EXT=1`): the EXT packs of these (`ext/<tf>.ffs`, the manifest's `ext`),
 the extended-hours rows of the ext universe (`ffseed.ext_universe`: the device's x-slot packs), as the main build's ext packs
 mirror its main ones. See THE EXT PACKS below.
@@ -139,6 +141,61 @@ def reread_symbols(asof: date) -> frozenset:
     return frozenset(out)
 
 
+# ── THE JUNK FLOOR (2026-12-26): no extended-hours row of a session older than `FFSEED_ETH_FLOOR` ──────────────────────
+# Until #4511 (live on the worker 2026-12-10 12:58Z) a fallback vendor (Yahoo / FMP) answered when Massive did not, and its
+# bars (volume 0 / 1, prices Massive never printed: PEP 15m 2026-09-08 05:00, HLT 15m 2026-08-12 08:00 high 342.7 with the
+# stock near 319) are still in the worker's store these packs are read from (api/services/bars_junk_remove.py: "from ~June
+# through 2026-12-09"; its remover is dry on bars-api and off on the worker). The extended 60m is the hourly resample of
+# those 15m rows, so a 1,000-row e60 reached back to ~late September for a liquid name and further for an ETH-thin one,
+# and with the packs on its rows would stand on a member's chart in place of the history lake's, which is built from the
+# vendor's own minute files and is right (the 2026-12-26 ETH 60m check: drawn == Massive 19/19 hours, the store's 0/19).
+# So every timeframe of these packs (e1..e60 and the ext packs y1..y60; the regular-hours main / x packs are built in
+# ffseed.py and never read this) holds only rows whose ET SESSION is on or after the floor. Older depth is the lake's (or
+# the server's extended windows), which the client already prepends below a pack copy's oldest row.
+#   * WHY 2026-12-11, NOT MID-OCTOBER. The rig's liquid names are clean from November on, but the worker's own published
+#     packs hold junk of thin names to 2026-12-09 (the remover's dry estimate over the worker's ext packs, 2026-12-19:
+#     SDUR 15m 12-03 / 12-04, BILD 5m 12-07, TAWN 60m 12-08, MNVR 60m 12-09, all volume 0), and the y packs are exactly
+#     those names. The remover's own worker cutoff is 2026-12-10T13:30Z (#4511 + margin), inside the 12-10 pre-market, so
+#     the first session wholly after it, 2026-12-11, is the floor.
+#   * A CUT COPY CLAIMS NOTHING: a symbol any of whose rows the floor dropped is not "every stored row", so it carries no
+#     `series_from` (the client's whole-series mark, reducer `wholeFrom`) and the lake still joins below it. Its 60m's
+#     first hour is whole (the floor drops whole sessions). A series that truly starts after the floor states its own.
+#   * Session-granular (`ffseed.session_ymd_of`), so a session is kept or dropped whole. A pack copy then holds fewer rows
+#     than `depth` until enough clean sessions pass (e15 ~16 sessions, e30 ~31, e60 ~62 for a liquid name), each later
+#     build deeper; nothing about the format, the manifest or the device's rules changes (a delta merges or replaces).
+#   * `FFSEED_ETH_FLOOR` (read per build, in each child too): an ISO date; "0" / "off" / "" = no floor (once the worker's
+#     junk remover has run over the packs' universe). Malformed: the default (never no floor by accident). The manifest
+#     names it (`junk_floor`) and counts the symbol-timeframes it made shallower than the depth (`counts.floored`).
+ETH_FLOOR_DEFAULT = "2026-12-11"
+_ENV = object()
+
+
+def junk_floor() -> Optional[date]:
+    """The session the packs' rows start at the earliest (THE JUNK FLOOR), or None for no floor."""
+    raw = os.environ.get("FFSEED_ETH_FLOOR", ETH_FLOOR_DEFAULT).strip().lower()
+    if raw in ("", "0", "off", "none"):
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        log.warning("[ffseed-eth] FFSEED_ETH_FLOOR=%r is not a date: the default %s stands", raw, ETH_FLOOR_DEFAULT)
+        return date.fromisoformat(ETH_FLOOR_DEFAULT)
+
+
+def _ymd(d: Optional[date]) -> Optional[int]:
+    return None if d is None else int(d.strftime("%Y%m%d"))
+
+
+def above_floor(served: List[dict], tf: str, floor_ymd: Optional[int]) -> Tuple[List[dict], bool]:
+    """(the rows of sessions on or after `floor_ymd`, did it drop any?). A row with no numeric time is left for
+    `_last_rows` to judge, as before."""
+    if floor_ymd is None or not served:
+        return served, False
+    kept = [b for b in served if isinstance(b.get("t"), bool) or not isinstance(b.get("t"), (int, float))
+            or ffseed.session_ymd_of(b, tf) >= floor_ymd]
+    return kept, len(kept) < len(served)
+
+
 def _last_rows(served: List[dict], n: int, asof_ymd: int, tf: str,
                ended: Optional[Callable[[int], bool]] = None) -> List[dict]:
     """The newest `n` served rows up to the as-of session, both sessions. [] when they do not reach that session, unless
@@ -204,43 +261,54 @@ def minutes_whole(ones: List[dict], fives: List[dict]) -> bool:
 
 
 def symbol_rows(sym: str, asof_ymd: int, n: int, *, read, complete: Callable[[str, str], bool],
-                quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None
+                quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
+                floor_ymd: Optional[int] = None, floored: Optional[set] = None
                 ) -> Dict[str, Tuple[List[dict], bool]]:
     """{timeframe: (rows, are they every stored row?)} of the timeframes proven complete for the as-of session.
-    `quiet` / `thin`: the main build's proofs that the symbol did not trade that session (QUIET, above)."""
+    `quiet` / `thin`: the main build's proofs that the symbol did not trade that session (QUIET, above). `floor_ymd`
+    (THE JUNK FLOOR): no row of an earlier session; a timeframe it cut is never "every stored row" (and is added to
+    `floored`)."""
     out: Dict[str, Tuple[List[dict], bool]] = {}
     ended = _ended(sym, asof_ymd, quiet, thin) if quiet is not None or thin is not None else None
 
-    def take(tf: str, served: List[dict], every: bool) -> None:
+    def take(tf: str, served: List[dict], every: bool, cut: bool = False) -> None:
         rows = _last_rows(served, n, asof_ymd, tf, ended)
         # (2026-12-11) the main packs' known-wrong list holds here too: corrected, or the ticker's timeframe left out
         rows = ffseed_known_wrong.checked(sym, tf, rows) if rows else rows
         if rows:
-            out[tf] = (rows, every)
+            out[tf] = (rows, every and not cut)
+            if cut and len(rows) < n and floored is not None:
+                floored.add(tf)             # the floor made this copy shallower than the depth (counts.floored)
 
-    def read_day(tf: str, count: int) -> Tuple[List[dict], int]:
-        """The store's rows with the as-of day's spike repairs laid over them (bars-api's, `spike_share.overlay`)."""
+    def read_day(tf: str, count: int) -> Tuple[List[dict], int, bool]:
+        """The store's rows with the as-of day's spike repairs laid over them (bars-api's, `spike_share.overlay`), cut at
+        the junk floor: (rows, rows read, did the floor drop any?)."""
         served, raw = read(sym, tf, count)
-        return spike_share.overlay(sym, tf, served, asof_ymd), raw
+        served, cut = above_floor(spike_share.overlay(sym, tf, served, asof_ymd), tf, floor_ymd)
+        return served, raw, cut
 
     for tf in ("5", "30"):
         if complete(sym, tf):
-            served, raw = read_day(tf, n)
-            take(tf, served, raw < n)
+            served, raw, cut = read_day(tf, n)
+            take(tf, served, raw < n, cut)
     if complete(sym, "15"):
         want = n * 4
-        served, raw = read_day("15", want)
-        take("15", served, raw < want)
+        served, raw, cut = read_day("15", want)
+        take("15", served, raw < want, cut)
         if served and "15" in out:
             # every stored 15m row read (`raw < want`): the 60m is every hour of the series, so a short one carries the
-            # 15m's `series_from` (read_part `series_start`), as the /api/bars extended 60m answer states it
-            take("60", eth_hours(served, raw >= want), raw < want)
+            # 15m's `series_from` (read_part `series_start`), as the /api/bars extended 60m answer states it. A 15m the
+            # junk floor cut claims nothing, but its first hour is WHOLE: the floor drops whole sessions, so the first
+            # kept row opens a session (a thin name's first quarter may be 04:15) and nothing of that hour is older.
+            take("60", eth_hours(served, raw >= want and not cut), raw < want, cut)
     if "5" in out:
-        served, raw = read_day("1", n)
+        served, raw, cut = read_day("1", n)
         rows = _last_rows(served, n, asof_ymd, "1")
         rows = ffseed_known_wrong.checked(sym, "1", rows) if rows else rows
         if rows and minutes_whole(rows, out["5"][0]):
-            out["1"] = (rows, raw < n)
+            out["1"] = (rows, raw < n and not cut)
+            if cut and len(rows) < n and floored is not None:
+                floored.add("1")
     return out
 
 
@@ -260,9 +328,10 @@ def series_start(sym: str, tf: str, n: int, series_from: Callable[[str, str, int
 def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=ffseed.store_read,
               complete: Optional[Callable[[str, str], bool]] = None, series_from=None,
               quiet: Optional[Callable[[str], Optional[date]]] = None, thin: Optional[Callable[[str], bool]] = None,
-              clock: Callable[[], float] = time.monotonic) -> dict:
+              clock: Callable[[], float] = time.monotonic, junk_floor_at=_ENV) -> dict:
     """{"tfs": {timeframe: {symbol: (record, its trailer facts, series_from or None)}}, "count": {...}} of `symbols`,
-    stopped after `limit` seconds. `quiet` / `thin` (QUIET): the pass's own with the default `complete`."""
+    stopped after `limit` seconds. `quiet` / `thin` (QUIET): the pass's own with the default `complete`.
+    `junk_floor_at` (a date or None; default `junk_floor()`, read here, so in each child too): THE JUNK FLOOR."""
     from api.services import bars_fetch, ffseed_intraday
     if complete is None:
         complete = ffseed_intraday.known_complete(asof)
@@ -270,14 +339,17 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
         thin = thin or ffseed_intraday.thin_day(asof)
     series_from = series_from or bars_fetch.series_from
     t0, asof_ymd = clock(), int(asof.strftime("%Y%m%d"))
+    floor_ymd = _ymd(junk_floor() if junk_floor_at is _ENV else junk_floor_at)
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build="", depth=n) for tf in ETH_TFS}
-    out: dict = {"tfs": {tf: {} for tf in ETH_TFS}, "count": {"not_reached": 0, "error": 0, "inexact": 0}}
+    out: dict = {"tfs": {tf: {} for tf in ETH_TFS}, "count": {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0}}
     for sym in symbols:
         if clock() - t0 > limit:
             out["count"]["not_reached"] += 1
             continue
+        cut: set = set()
         try:
-            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin)
+            got = symbol_rows(sym, asof_ymd, n, read=read, complete=complete, quiet=quiet, thin=thin,
+                              floor_ymd=floor_ymd, floored=cut)
         except Exception:  # noqa: BLE001 - one bad series never sinks the build
             log.exception("[ffseed-eth] read failed %s", sym)
             out["count"]["error"] += 1
@@ -290,6 +362,7 @@ def read_part(asof: date, symbols: Iterable[str], n: int, limit: float, *, read=
                 continue
             first = series_start(sym, tf, n, series_from) if every and len(rows) < n else None
             out["tfs"][tf][sym] = (*pbs[tf]._items[sym], None if first is None else int(first))
+            out["count"]["floored"] += tf in cut
     return out
 
 
@@ -369,10 +442,10 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     bid = bid or ffseed.build_id(now)
     pbs = {tf: fmt.PackBuilder(tf, asof=asof.isoformat(), build=bid, depth=n) for tf in ETH_TFS}
     stats = {tf: {"bars": 0, "short": 0} for tf in ETH_TFS}
-    count = {"not_reached": 0, "error": 0, "inexact": 0}
+    count = {"not_reached": 0, "error": 0, "inexact": 0, "floored": 0}
     for part in parts:
         for name, x in part["count"].items():
-            count[name] += x
+            count[name] = count.get(name, 0) + x
         for tf, items in part["tfs"].items():
             for sym, (blob, facts, first) in items.items():
                 pbs[tf]._items[sym] = (blob, facts)
@@ -384,6 +457,10 @@ def build(asof: date, *, symbols: Optional[Iterable[str]] = None, now: Optional[
     manifest = {"v": fmt.FORMAT_VERSION, "kind": fmt.KIND, "session": "eth", "build": bid, "asof": asof.isoformat(),
                 "built_at": int((now or datetime.now(timezone.utc)).timestamp()), "comp": "gzip", "counts": count,
                 "skipped": {"delisted": len(dead)}, "tfs": {}}
+    jf = kw.get("junk_floor_at", _ENV)
+    jf = junk_floor() if jf is _ENV else jf
+    if jf is not None:
+        manifest["junk_floor"] = jf.isoformat()       # THE JUNK FLOOR: no row of an earlier session in these packs
     packs: Dict[str, bytes] = {}
     for tf in ETH_TFS:
         if len(pbs[tf]) < floor(tf):
