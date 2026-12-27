@@ -361,6 +361,24 @@
       "to": "condDepth === 0)) return null",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "a percent rank under a name"
+    },
+    {
+      "id": "RV42",
+      "mutant": "a line at the margin ends the block, open bracket or not",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (ln <= indent && inBody === 0) break",
+      "to": "if (ln <= indent) break",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a line inside an open bracket"
+    },
+    {
+      "id": "RV43",
+      "mutant": "what a function is handed is read as the setting of that name",
+      "file": "app/src/components/chart/engine/ast/pineBeforeBars.js",
+      "from": "      for (const p of params) {",
+      "to": "      for (const p of []) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "a parameter named like a setting"
     }
   ]
 }

@@ -446,8 +446,9 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     }
   }
   /** What `node`, standing at `at`, is before the first bar: a number, a text or a yes/no; null where that is not known.
-   *  `lines`: those of the function it stands in. */
-  return (node, at, lines = null) => {
+   *  `lines`: those of the function it stands in, `params` what that function is handed (⛔ engine 159: never the script's own of the same name:
+   *  `h(bool u) =>` / `tf = u ? "M" : "W"` with a setting `u` read the setting). */
+  return (node, at, lines = null, params = []) => {
     if (!Number.isFinite(at)) return null
     left = STEPS
     top.clear()
@@ -455,6 +456,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     inDef = !!lines
     try {
       const scope = { names: new Map(), up: null }
+      for (const p of params) { const v = leaf({ type: 'name', name: p, tok: node.tok }); scope.names.set(p, v === undefined || v === null ? NOT_KNOWN : v) }
       if (lines) upTo(lines, scope)
       else { const f = facts.find((x) => x.at <= at && at <= x.to); if (f) { place = f.at; upTo(f.g, scope) } }
       place = at

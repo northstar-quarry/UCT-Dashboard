@@ -24196,7 +24196,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         : null
       if (arrow === toks.length - 1 || inlineLines) {
         const lines = bindMadeDrawing(drawnTailAsIf(inlineLines || st.sub || []), String(nameTok.value))
-        fnLines = { owner: fnIndex, list: lines, scope: fnScope, at: () => requestTokAt }
+        fnLines = { owner: fnIndex, list: lines, params, scope: fnScope, at: () => requestTokAt }
         if (!lines.length) {
           throw new RuntimeRefusal('runtime:function', 'a body with no statements', locate(nameTok))
         }
@@ -25073,7 +25073,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     beforeBars.leaf = leaf
     const lines = owner === null ? null : fnLines && fnLines.owner === owner ? fnLines.list : []
-    const v = beforeBars.read(node, node.tok.index, lines)
+    const v = beforeBars.read(node, node.tok.index, lines, lines && fnLines && fnLines.owner === owner ? fnLines.params : [])
     return typeof v === 'string' ? v : null
   }
   const settledTextArg = (arg, scope, call) => {

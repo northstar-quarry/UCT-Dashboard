@@ -4257,11 +4257,14 @@ export function blockStatements(toks, indents, indent) {
     }
     const body = []
     let bodyIndent = null
+    let inBody = 0
     while (i < toks.length) {
       const tok = toks[i]
       const ln = indents[tok.line - 1] || 0
-      if (ln <= indent) break
+      // (engine 159: a line inside an open bracket goes on, however it is indented: `line.new(x1=a, y2=b, ` above `xloc=xloc.bar_time,` at the margin)
+      if (ln <= indent && inBody === 0) break
       if (bodyIndent === null) bodyIndent = ln
+      if (tok.kind === 'punct') inBody = tok.value === '(' || tok.value === '[' ? inBody + 1 : tok.value === ')' || tok.value === ']' ? Math.max(0, inBody - 1) : inBody
       body.push(tok)
       i += 1
     }

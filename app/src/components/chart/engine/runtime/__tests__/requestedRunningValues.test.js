@@ -214,6 +214,16 @@ describe('helpers and names a request goes through', () => {
     const at = (v) => `f() =>\n    p = ta.percentrank(close, 5)\n    q = ${v}\n    int n = 0\n    n := q >= 40 ? nz(n[1]) + 1 : 0\n    n * 100 + nz(q)\nplot(request.security(syminfo.tickerid, "W", f()))`
     sameAs(at('close > 0 ? p : na'), at('p'))
   })
+  it('⛔ a parameter named like a setting is never the setting, for the timeframe it picks', () => {
+    const at = (n) => run(`u = input.bool(false)\nh(bool ${n}) =>\n    tf = ${n} ? "M" : "W"\n    request.security(syminfo.tickerid, tf, close)\nplot(h(close > open))`)
+    expect(at('k').ok).toBe(true)
+    const r = at('u')
+    if (r.ok) expect(Array.from(r.plots[0])).toEqual(Array.from(at('k').plots[0]))
+    else expect(r.reason).toMatch(/timeframe argument `tf`|timeframe `tf` is not settled/)
+  })
+  it('a line inside an open bracket goes on at the margin, in a block too', () => {
+    sameAs('f() =>\n    x = math.max(close,\nopen)\n    x + 1\nplot(f())', 'plot(math.max(close, open) + 1)')
+  })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
     expect(r.ok && r.plots[1].some((x) => x === 1)).not.toBe(null)
