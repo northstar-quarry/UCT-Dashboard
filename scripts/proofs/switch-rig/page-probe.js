@@ -320,9 +320,17 @@
   // neither. A date jump keeps the row count: its pane is back at the present before every jump and its view must ALSO stand at the
   // date (below), and a date window may replace the series with the view at the same distance from its newest bar.
   const viewMoved = (b, s) => !b || b.fr == null || s.fr == null || Math.abs(s.fr - b.fr) > 1 || Math.abs(s.tr - b.tr) > 1
+  // (design 7, review of #6608) rows that arrive under the OLD view of a range press still paint when the member SEES them: the old
+  // view had a blank left edge (fr past the oldest bar: older rows fill it), or bars were appended (the count grew, the oldest bar
+  // the same). A prepend under a view inside the rows (the Origin artifact above) changes nothing drawn and does not paint.
+  const seenUnderOldView = (b, s) => {
+    if (!b || s.hk === b.hk) return false
+    const [n0, o0] = String(b.hk).split('|'), [n1, o1] = String(s.hk).split('|')
+    return (b.fr != null && b.ni != null && b.fr > b.ni + 1) || (o0 === o1 && Number(n1) > Number(n0))
+  }
   const viewThere = (c, h, s, view) => {
     const b = c.before
-    if (view.kind === 'range') return viewMoved(b, s)
+    if (view.kind === 'range') return viewMoved(b, s) || seenUnderOldView(b, s)
     const moved = viewMoved(b, s) || s.hk !== b.hk
     if (!moved) return false
     if (view.kind === 'session') return !b || s.hk !== b.hk

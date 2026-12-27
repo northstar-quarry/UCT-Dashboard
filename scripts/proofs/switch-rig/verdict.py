@@ -394,6 +394,24 @@ def noise_key(device, mix, design=1):
     return device if mix == "core" and design == 1 else f"{device}/{mix}" if design == 1 else f"{device}/{mix}@{design}"
 
 
+def design_stamp_why(pairs):
+    """(design 7, review of #6608) why a run's pair.json design (pair.py MIX_DESIGN) and the design its sweeps stamped (lib.mjs TURN_DESIGN in
+    rig-meta `turns` / `rangePlan`, the all mix) disagree, or None: a checkout mixing one design's probe with another's pair.py is never
+    graded as either. A side without a stamp (the core mix, designs before 3) is not compared."""
+    bad = []
+    for p in pairs:
+        if p.get("noMeta"):
+            continue
+        d = int(p["meta"].get("design") or 1)
+        for s in SIDES:
+            m = side_meta(p, s)
+            for k in ("turns", "rangePlan"):
+                x = (m.get(k) or {}).get("design") if isinstance(m.get(k), dict) else None
+                if x is not None and int(x) != d:
+                    bad.append(f"pair {p['n']} {s} {k} {x}")
+    return f"pair.json says design {sorted({int(p['meta'].get('design') or 1) for p in pairs if not p.get('noMeta')})} but the sweep stamped another ({', '.join(bad[:4])})" if bad else None
+
+
 def design_of_pair(p):
     return int(p["meta"].get("design") or 1)
 
@@ -3098,6 +3116,17 @@ def extra_self_check() -> int:
             json.dump({"device": {noise_key("slow", "all", 6): {"sd": {"date|p50": 9.0}, "pairs": 8, "mix": "all", "design": 6}}}, fh)
         if load_noise(f, "slow", "all", 7) is not None or not load_noise(f, "slow", "all", 6):
             fails.append("noise.json: design 7 must read nothing from a book holding design 6 alone")
+    # (design 7) pair.json's design against the sweep's stamp: equal reads None, a design-6 stamp under a design-7 pair.json is refused
+    st7 = mk(k=2, edit=turns6(design=7))
+    for p in st7:
+        for s_ in SIDES:
+            sm_ = p["meta"].setdefault("sides", {}).setdefault(s_, {}).setdefault("meta", {})
+            sm_["turns"], sm_["rangePlan"] = {"design": 7}, {**(sm_.get("rangePlan") or {}), "design": 7}
+    ok7 = design_stamp_why(st7)
+    st7[1]["meta"]["sides"]["cand"]["meta"]["rangePlan"] = {"design": 6}
+    bad7 = design_stamp_why(st7)
+    if ok7 is not None or not bad7 or "pair 2 cand rangePlan 6" not in bad7:
+        fails.append(f"design_stamp_why: matching stamps {ok7!r}, a design-6 stamp under design 7 {bad7!r}")
     if design_of(mk(k=2)) != 1 or design_of(mk(k=2, edit=turns())) != 2 or design_of(mk(k=2) + mk(k=2, edit=turns())) is not None:
         fails.append("design_of: one design per run, none = 1, two designs refused")
     for f in fails:
@@ -3125,6 +3154,10 @@ def main() -> int:
     design = design_of(pairs)
     if design is None:
         print(f"the pairs of {root} are of two rig designs (pair.json design: {sorted({int(p['meta'].get('design') or 1) for p in pairs if not p.get('noMeta')})}): never read together")
+        return 2
+    stamp_why = design_stamp_why(pairs)
+    if stamp_why:
+        print(f"the pairs of {root}: {stamp_why}: never graded (exit 2)")
         return 2
     if smoke_pairs(pairs):
         code, lines, out = run_smoke(pairs, device)

@@ -417,12 +417,16 @@ def test_the_offline_reclassifier_self_check_passes():
     assert "a fill or a reversal after the re-base and a 3M press stay staged" in r.stdout
 
 
-def test_design_7_a_range_press_paints_when_its_view_moves_never_on_the_row_count():
-    """(design 7) page-probe viewThere: a range press is the view's move alone (design 6 took the store's row count under the old view
+def test_design_7_a_range_press_paints_when_its_view_moves_or_the_member_sees_its_rows():
+    """(design 7) page-probe viewThere: a range press is the view's move, or rows the member sees under the old view (design 6 took the store's row count under the old view
     as the press's paint: Origin@60 staged 44 of 115 slow presses of master's own design-6 rows); a date jump keeps the row count, the
     sweep stamps the design it runs, and the grader never reads another design's noise for design 7 (verdict.py OWN_AA_FROM)"""
     probe = (RIG / "page-probe.js").read_text(encoding="utf-8")
-    assert "if (view.kind === 'range') return viewMoved(b, s)\n" in probe.replace("\r\n", "\n")
+    assert "if (view.kind === 'range') return viewMoved(b, s) || seenUnderOldView(b, s)\n" in probe.replace("\r\n", "\n")
+    # (review of #6608) rows the member sees under the old view: a blank left edge filled, or bars appended (a prepend inside the rows is not)
+    assert "(b.fr != null && b.ni != null && b.fr > b.ni + 1) || (o0 === o1 && Number(n1) > Number(n0))" in probe
+    assert "stamp_why = design_stamp_why(pairs)" in (RIG / "verdict.py").read_text(encoding="utf-8"), "pair.json's design is held to the sweep's stamp"
+
     assert "const moved = viewMoved(b, s) || s.hk !== b.hk" in probe
     assert "at: Math.round(now() - c.first.t)" in probe, "the late first read is stamped with its time (lib.mjs viewSteps orders the log by it)"
     lib = (RIG / "lib.mjs").read_text(encoding="utf-8")
