@@ -3195,10 +3195,12 @@
    `.boardSlotLayer`: absolute, inset 0, the body's padding), so a flip between them changes visibility, never the box:
    no slot is re-laid-out by a show or a hide. `display: contents` (above) here made every flip rebuild the boxes of both
    boards. */
-/* Edge to edge, NO padding (owner 2026-12-27): its parent is the display:contents mode pane, so `padding: inherit` was
-   already 0 — said outright now. The row math (ChartsWorkspace measure, rowHeight.js pad 0) counts on it: the grid's
-   gutter is the only margin, the same at the top and the bottom. */
-.boardSlotPinned { position: absolute; inset: 0; padding: 0; box-sizing: border-box; }
+/* The board's 6px frame, said outright (owner 2026-12-27). It was `padding: inherit`: right while the layer sat in
+   .workspaceBody, but once Multi Chart has been opened its parent is the display:contents mode pane, so it inherited 0.
+   The row math (ChartsWorkspace measure → rowHeight.js) still took BODY_PAD off the top and bottom, so a 12px strip sat
+   under the bottom row while the top and sides lost their frame. Merged: edge to edge, as the math assumes. */
+.boardSlotPinned { position: absolute; inset: 0; padding: 6px; box-sizing: border-box; }
+.workspaceBodyMerged .boardSlotPinned { padding: 0; }
 /* The layer keep-alive's kept board: components/chart/boardLayer.module.css `.boardSlotLayer` (one definition). */
 
 /* ═══ Top-bar option E (owner 2026-12-21) ═══
