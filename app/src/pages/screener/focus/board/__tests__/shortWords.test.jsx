@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest'
 import BoardRow from '../BoardRow'
 import { shortWords, tightWords } from '../shortWords'
 import { setupWords } from '../../rsRows'
+import { NO_FACT } from '../../rowFact'
 import { PLAIN_STRUCTURE_NAMES } from '../../plainWords'
 
 describe('short words', () => {
@@ -47,6 +48,12 @@ describe('short words', () => {
     const plain = row(null)
     expect(plain.container.querySelector('[data-near]')).toBeNull()
     expect(plain.queryByText('2.1% below')).toBeNull()
+    plain.unmount()
+    // a row with no value keeps the number's place: without it a narrow list drew that row's mini chart there
+    const none = row(NO_FACT)
+    expect(none.getByText('—').closest('[role="option"]')).toHaveAttribute('data-near')
+    expect(none.getByText('—')).toHaveAttribute('title', 'No value for this stock')
+    expect(row('5.0% below').getByText('5.0% below')).not.toHaveAttribute('title')
   })
   test('the row holds both: the full words as its text and title, the short ones for the stylesheet', () => {
     const { getByText } = render(<BoardRow r={{ ticker: 'NVDA' }} i={0} sel={false} price={1} chg={0} mode="line" caption="Uptrend, no setup" onSelect={() => {}} />)

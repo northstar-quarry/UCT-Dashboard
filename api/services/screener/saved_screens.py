@@ -477,7 +477,7 @@ BASE_SETUPS = (
     ("base-on-base", "Base on Base", "Bases & chart patterns", "in a second base built on the first"),
     ("high-tight-flag", "High Tight Flag", "Bases & chart patterns", "in a high tight flag"),
     ("cheat-3c", "3-C Cheat", "Bases & chart patterns", "with an early entry inside the cup"),
-    ("buyable-gap-up", "Buyable Gap-Up", "Breakouts & entries", "holding a recent gap up on heavy volume"),
+    ("buyable-gap-up", "Buyable Gap-Up", "Breakouts & entries", "holding a gap up from the last 10 sessions after doubling"),
     ("green-line-breakout", "Green Line Breakout", "Breakouts & entries",
      "through an all-time high that had held for months"),
     ("ema-crossback", "EMA Crossback", "Breakouts & entries", "back above a short moving average after a pullback"),
@@ -923,7 +923,7 @@ def _starter_defs(rs_screens_on=None):
         # 2026-10-15: 27 -> 12.
         {"id": "starter_base_pocket_pivot", "name": "Pocket pivots",
          "group": "Breakouts & entries",
-         "description": "Stocks with an up day on more volume than any down day in 10 sessions, $10M+ traded, price $5+",
+         "description": "Stocks up on more volume than any down day in 10 sessions, above 50 and 200 day, $10M+ traded, price $5+",
          "spec": {"filters": [{"key": "base_structure", "op": "contains", "value": ",pocket-pivot,"},
                               {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
                               {"key": "price", "op": "gte", "min": 5}],
@@ -964,7 +964,7 @@ def _starter_defs(rs_screens_on=None):
         {"id": "starter_stage2_breakout", "name": "Stage-2 breakouts",
          "group": "Breakouts & entries",
          # Production, session 2026-12-24: 13 found, not one of them tradeable (blank-check shells and microcaps).
-         "description": "Stocks that broke the last swing high above a flat or rising 30 week average, $10M+ traded, price $5+",
+         "description": "Stocks clearing the last swing high on 2x weekly volume above a flat or rising 30 week average, $10M+ traded, price $5+",
          "spec": {"filters": [{"key": "base_structure", "op": "contains", "value": ",stage-2-breakout,"},
                               {"key": "dollar_vol_30d", "op": "gte", "min": 10_000_000},
                               {"key": "price", "op": "gte", "min": 5}],

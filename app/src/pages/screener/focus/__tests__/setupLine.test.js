@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { buyPointWords, setupLine, pivotDetail, activeStructures, structureLabels } from '../setupLine'
 
 test('head of base_render, +N stripped, said plainly with the textbook name in the tooltip', () => {
@@ -238,4 +238,37 @@ test('buyPointWords: which side of the buy point the price is on, and nothing wh
   expect(at(97, { base_pivot_px: null })).toBeNull()
   expect(at(null)).toBeNull()
   expect(at(97, { bars_asof: '20261008' })).toBeNull() // the pivot is from bars more than two sessions old
+})
+
+// 2026-12-27: on a Flat Base screen the buy point was another pattern's for 14 of 31 stocks.
+describe('a screen for one pattern and the buy point the row carries', () => {
+  const labels = ['Flat Base', 'Volatility Contraction', 'EMA Crossback']
+  const flat = [{ value: ',flat-base,', label: 'Flat Base', title: 't', pivot: true }]
+  const led = { price: 100, base_pivot_px: 125, base_render: 'Volatility Contraction (Flat Base)', vol_ratio: 1, bars_asof: '20261013' }
+  const own = { ...led, base_pivot_px: 102, base_pivot_of: 'flat-base' }
+  test('says its own, and nothing when the row holds only another pattern\'s', () => {
+    expect(buyPointWords(own, WED_10AM, { matched: flat, labels })).toBe('2.0% below')
+    expect(buyPointWords(led, WED_10AM, { matched: flat, labels })).toBeNull()
+    expect(buyPointWords({ ...led, base_render: 'Flat Base (Square Box) +1' }, WED_10AM, { matched: flat, labels })).toBe('20.0% below')
+    // a pattern with no buy point of its own, or none asked for: the row's leading one, as on "Near a buy point"
+    expect(buyPointWords(led, WED_10AM, { matched: [{ value: ',ema-crossback,', label: 'EMA Crossback' }], labels })).toBe('20.0% below')
+    expect(buyPointWords(led, WED_10AM)).toBe('20.0% below')
+  })
+  test('the card and the chart name the pattern the number belongs to', async () => {
+    const { pivotLine } = await import('../setupLine')
+    const said = setupLine(own, { matched: flat, labels }, { now: WED_10AM })
+    expect([said.detail, said.alsoDetail]).toEqual(['2.0% below pivot 102', null])
+    expect(said.text.startsWith(said.lead)).toBe(true)
+    const theirs = setupLine(led, { matched: flat, labels }, { now: WED_10AM })
+    expect([theirs.detail, theirs.alsoDetail]).toEqual([null, '20.0% below pivot 125'])
+    expect(pivotLine(own, { matched: flat, labels }, WED_10AM)).toEqual({ price: 102, title: 'Flat base pivot' })
+    expect(pivotLine(led, { matched: flat, labels }, WED_10AM).title).not.toBe('Flat base pivot')
+    expect(pivotLine({ ...own, base_pivot_of: 'vcp' }, { matched: flat, labels }, WED_10AM).title).not.toBe('Flat base pivot')
+  })
+  test('the server\'s mark for a pattern with a buy point reaches the row', () => {
+    const meta = [{ key: 'base_structure', type: 'enum', presets: [{ label: 'Flat Base', op: 'contains', value: ',flat-base,', pivot: true }, { label: 'EMA Crossback', op: 'contains', value: ',ema-crossback,' }] }]
+    const on = value => activeStructures({ base_structure: { op: 'contains', value } }, meta)[0]
+    expect(on(',flat-base,').pivot).toBe(true)
+    expect('pivot' in on(',ema-crossback,')).toBe(false)
+  })
 })

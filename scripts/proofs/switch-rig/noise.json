@@ -148,6 +148,95 @@
     "typed|p90": -70.012
    }
   },
+  "normal/all@6": {
+   "at": "2026-12-27",
+   "design": 6,
+   "minutes": 20,
+   "mix": "all",
+   "paired": {
+    "date|p90clean": {
+     "n": 8,
+     "sd": 88.139
+    },
+    "date|phl": {
+     "n": 8,
+     "sd": 0.1251
+    },
+    "date|phl_clean": {
+     "n": 8,
+     "sd": 0.1224
+    },
+    "date|pos": {
+     "mean": 0.0318,
+     "n": 8,
+     "sd": 0.1105
+    },
+    "range|p90clean": {
+     "n": 8,
+     "sd": 79.429
+    }
+   },
+   "pairs": 8,
+   "run": "52057135698",
+   "sd": {
+    "all|staged": 1.696,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.5,
+    "arrow|le60": 3.306,
+    "arrow|p50": 2.039,
+    "arrow|p90": 8.262,
+    "click|le60": 4.993,
+    "click|p50": 80.74,
+    "click|p90": 149.199,
+    "dateorder|hl": 0.286,
+    "date|le60": 6.835,
+    "date|p50": 10.16,
+    "date|p90": 77.767,
+    "date|phl": 0.125,
+    "other|staged": 1.696,
+    "other|stub": 0.0,
+    "other|wrongBar": 2.915,
+    "range|le60": 6.438,
+    "range|p50": 5.568,
+    "range|p90": 69.689,
+    "settle|arrive90": 418.326,
+    "settle|capped": 44.27,
+    "settle|p50": 680.016,
+    "settle|p90": 159.84,
+    "tf|le60": 6.339,
+    "tf|p50": 1.414,
+    "tf|p90": 13.615,
+    "typed|le60": 1.015,
+    "typed|p50": 56.756,
+    "typed|p90": 207.967
+   },
+   "slot2MinusSlot1": {
+    "all|staged": 0.875,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.0,
+    "arrow|le60": 0.501,
+    "arrow|p50": 0.812,
+    "arrow|p90": 1.55,
+    "click|le60": -0.096,
+    "click|p50": -15.188,
+    "click|p90": -76.7,
+    "date|le60": 2.791,
+    "date|p50": -1.062,
+    "date|p90": 27.65,
+    "other|staged": 0.375,
+    "other|stub": 0.0,
+    "other|wrongBar": -0.75,
+    "range|le60": -1.325,
+    "range|p50": 0.625,
+    "range|p90": -10.925,
+    "tf|le60": 0.469,
+    "tf|p50": 0.125,
+    "tf|p90": -0.463,
+    "typed|le60": -0.391,
+    "typed|p50": -12.875,
+    "typed|p90": -98.987
+   }
+  },
   "slow": {
    "at": "2026-12-22",
    "minutes": 12,
@@ -328,6 +417,95 @@
     "typed|le60": 0.481,
     "typed|p50": -42.75,
     "typed|p90": -6.488
+   }
+  },
+  "slow/all@6": {
+   "at": "2026-12-27",
+   "design": 6,
+   "minutes": 20,
+   "mix": "all",
+   "paired": {
+    "date|p90clean": {
+     "n": 8,
+     "sd": 349.86
+    },
+    "date|phl": {
+     "n": 8,
+     "sd": 0.0852
+    },
+    "date|phl_clean": {
+     "n": 8,
+     "sd": 0.0724
+    },
+    "date|pos": {
+     "mean": 0.0019,
+     "n": 8,
+     "sd": 0.064
+    },
+    "range|p90clean": {
+     "n": 8,
+     "sd": 314.665
+    }
+   },
+   "pairs": 8,
+   "run": "52057647972",
+   "sd": {
+    "all|staged": 0.791,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.707,
+    "arrow|le60": 12.937,
+    "arrow|p50": 8.934,
+    "arrow|p90": 36.64,
+    "click|le60": 6.308,
+    "click|p50": 119.104,
+    "click|p90": 112.107,
+    "dateorder|hl": 0.121,
+    "date|le60": 2.27,
+    "date|p50": 63.252,
+    "date|p90": 309.341,
+    "date|phl": 0.085,
+    "other|staged": 1.696,
+    "other|stub": 0.0,
+    "other|wrongBar": 3.464,
+    "range|le60": 6.718,
+    "range|p50": 16.53,
+    "range|p90": 164.725,
+    "settle|arrive90": 842.811,
+    "settle|capped": 31.901,
+    "settle|p50": 178.256,
+    "settle|p90": 131.068,
+    "tf|le60": 11.463,
+    "tf|p50": 6.687,
+    "tf|p90": 28.447,
+    "typed|le60": 0.0,
+    "typed|p50": 150.398,
+    "typed|p90": 181.305
+   },
+   "slot2MinusSlot1": {
+    "all|staged": 0.375,
+    "all|stub": 0.0,
+    "all|wrongBar": 0.0,
+    "arrow|le60": 2.46,
+    "arrow|p50": -0.125,
+    "arrow|p90": -8.663,
+    "click|le60": -1.439,
+    "click|p50": 27.688,
+    "click|p90": -13.888,
+    "date|le60": -1.139,
+    "date|p50": 21.625,
+    "date|p90": 5.925,
+    "other|staged": -0.875,
+    "other|stub": 0.0,
+    "other|wrongBar": 2.25,
+    "range|le60": -2.714,
+    "range|p50": 11.875,
+    "range|p90": 5.45,
+    "tf|le60": -4.136,
+    "tf|p50": 3.312,
+    "tf|p90": 7.737,
+    "typed|le60": 0.0,
+    "typed|p50": 63.375,
+    "typed|p90": 11.95
    }
   }
  },

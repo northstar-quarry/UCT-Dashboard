@@ -5902,12 +5902,13 @@ def enum_options() -> list:
 
     Each option also carries the structure's member-facing `desc`, so the
     Focus layout's setup tags can explain a structure without a second copy
-    of the description on the client.
+    of the description on the client, and ``pivot: True`` when it has a buy
+    point of its own, so a screen for one pattern can say how far away it is.
     """
     out = [{"label": "Any"}]
     for s in sorted(ALL_STRUCTURES, key=lambda q: (q.axis != "relation", q.rank)):
         out.append({"label": s.label, "op": "contains", "value": match_value(s.key),
-                    "desc": s.desc})
+                    "desc": s.desc, **({"pivot": True} if s.pivot else {})})
     return out
 
 
