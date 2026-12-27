@@ -721,6 +721,15 @@
       "to": "if (spec && VOLUME_SAID[spec.metric] === 0) {",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
       "expectRed": "say what they are"
+    },
+    {
+      "id": "RV82",
+      "mutant": "a built-in in a request is stepped from version 4 on only",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "perRunName(perRunKey(node)) && perRunVersion(node.tok)) {",
+      "to": "perRunName(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "an old study asks the past"
     }
   ]
 }

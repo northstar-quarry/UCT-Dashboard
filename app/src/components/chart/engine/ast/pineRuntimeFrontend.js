@@ -15262,8 +15262,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (own !== null) return own
     }
     // ⭐⭐⭐ ENGINE 135 — and in a request's region, where a run IS a bar, a built-in no other road serves there is stepped the same way
+    // (engine 160: in versions 1 to 3 too, which step a built-in as version 4 does: `perRunVersion`)
     if (inRequestValue && hoistSink && node.type === 'call' && !regionTried.has(node) && loopDepth === 0 && armDepth === 0 && !atObjectDoor
-      && !fnByName.has(node.name) && !deferredFnRefusals.has(node.name) && perRunName(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4) {
+      && !fnByName.has(node.name) && !deferredFnRefusals.has(node.name) && perRunName(perRunKey(node)) && perRunVersion(node.tok)) {
       const held = hoistSink.length
       regionTried.add(node)
       try { return lowerExpr(node, scope, opts) } catch (err) {

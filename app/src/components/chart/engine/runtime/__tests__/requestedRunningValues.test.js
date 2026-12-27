@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
 import { fixtureLibrary } from '../../ast/__tests__/libraryFixture.js'
+import { computeRuntimeColumns } from '../runtimeColumns.js'
 import { clearPineLibraries, registerPineLibrary } from '../../ast/pineLibraryStore.js'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 
@@ -343,6 +344,33 @@ describe('helpers and names a request goes through', () => {
     const src = '//@version=6\nindicator("a")\ns = syminfo.type == "futures" ? close > open and na(close)[1] : open > close\nplot(s ? 1 : 0)'
     const r = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
     expect(r.ok, r.refusal && r.refusal.message).toBe(true)
+  })
+  // ENGINE 160 — a built-in kept under a name, its past asked of another timeframe: versions 1 to 3 step it as version 4 does
+  it.each([['cci', 'close, 5'], ['tsi', 'close, 5, 10'], ['cmo', 'close, 5'], ['swma', 'close'], ['mfi', 'hlc3, 5'], ['cog', 'close, 5'],
+    ['bbw', 'close, 5, 2'], ['percentrank', 'close, 5']])('an old study asks the past of a named `%s`', (name, args) => {
+    const body = (id, ahead, k) => `t = ${name}(${args})\nplot(security(${id}, "W", t${k}${ahead}))`
+    const of = (version, text) => {
+      const src = `${version > 1 ? `//@version=${version}\n` : ''}study("a")\n${text}\n`
+      // (the build itself: the page's own road answers some of these too)
+      const ir = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+      expect(ir.ok, `version ${version}: ${ir.refusal && ir.refusal.message}`).toBe(true)
+      const cols = computeRuntimeColumns({ id: 'old', compute: { fn: 'old', source: src, outputs: { v: 0 } } }, BARS,
+        { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: { ticker: 'AAPL', exchange: 'NASDAQ', tickerid: 'NASDAQ:AAPL' } }, { now: () => 0 })
+      return Array.from(cols.v)
+    }
+    for (const k of ['[1]', '']) {
+      for (const way of ['on', 'off']) {
+        const ahead = `, lookahead=barmerge.lookahead_${way}`
+        const want = of(4, body('syminfo.tickerid', ahead, k))
+        expect(new Set(want.filter(Number.isFinite)).size, 'a plot that moves').toBeGreaterThan(5)
+        // (the page's own arithmetic, another implementation of the same line)
+        const page = paste(`//@version=4\nstudy("a")\n${body('syminfo.tickerid', ahead, k)}\n`, { bars: BARS })
+        expect(page.ok, page.reason).toBe(true)
+        close(want, Array.from(page.plots[0]))
+        for (const v of [2, 3]) close(of(v, body('tickerid', ahead, k)), want)
+        if (way === 'on') close(of(1, body('tickerid', '', k)), want)
+      }
+    }
   })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
