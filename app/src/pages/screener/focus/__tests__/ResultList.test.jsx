@@ -325,3 +325,14 @@ test('the distance from the buy point follows the live price, and only on a scre
   rerender(list({}))
   expect(row()).not.toHaveTextContent(/below|above/)
 })
+
+test('on a screen for one pattern a row holding another pattern\'s buy point says a dash, in the number\'s place', () => {
+  const r = [{ ticker: 'NSIT', price: 97, base_render: 'Volatility Contraction (Flat Base)', vol_ratio: 1, base_pivot_px: 100 },
+    { ticker: 'EXPO', price: 97, base_render: 'Volatility Contraction (Flat Base)', vol_ratio: 1, base_pivot_px: 98, base_pivot_of: 'flat-base' }]
+  const structures = { fact: 'buy', matched: [{ value: ',flat-base,', label: 'Flat Base', pivot: true }], labels: ['Flat Base', 'Volatility Contraction'] }
+  render(<ResultList {...base} rows={r} board={{ rows: 'line' }} structures={structures} />)
+  expect(screen.getByTestId('focus-row-NSIT')).toHaveTextContent('—')
+  expect(screen.getByTestId('focus-row-NSIT')).not.toHaveTextContent(/below|above/)
+  expect(screen.getByTestId('focus-row-NSIT')).toHaveAttribute('data-near')
+  expect(screen.getByTestId('focus-row-EXPO')).toHaveTextContent('1.0% below')
+})
