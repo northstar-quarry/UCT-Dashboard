@@ -15119,6 +15119,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  And of a week or a month (`hist-check-574` A11-A17): the regular hours hold every one, from its Monday or the first of the month on, holiday or not. ⚰️ The
    *  requested week was asked for the hour it opened, and no week was ever in the session. ⛔ Any other window there is refused by name. */
   const insideAst = (node, scope) => {
+    // ⭐ (2026-12-27) every day, week or month a request answers with is the last bar of its session (`hist-check-917` w and d, 3,328 bars)
+    if (inRequestValue && regionInside === null && (regionTf === 'D' || regionTf === 'W' || regionTf === 'M') && node && node.type === 'name'
+      && (node.name === 'session.islastbar' || node.name === 'session.islastbar_regular') && scope.lookup(node.name) === null && !env.has(node.name)) return { type: 'number', value: 1, tok: { ...node.tok, kind: 'ident', value: 'true' } }
     const long = regionInside === null && inRequestValue && (regionTf === 'W' || regionTf === 'M')
     if ((regionInside === null && !long) || !node || (node.type !== 'binary' && typeof node.name !== 'string') || scope.lookup(node.name) !== null || env.has(node.name)) return null
     const tok = node.tok

@@ -1,0 +1,19 @@
+//@version=6
+indicator("Hist Check 917")
+b(x) => x ? 1 : 0
+plot(b(session.islastbar), "last")
+plot(b(session.islastbar_regular), "lastr")
+plot(b(session.isfirstbar), "first")
+plot(b(session.isfirstbar_regular), "firstr")
+plot(b(session.ismarket), "mkt")
+var int n = 0
+if session.islastbar
+    n += 1
+plot(n, "count")
+f() => session.islastbar_regular ? 1 : 0
+plot(f(), "fn")
+plot(request.security(syminfo.tickerid, "W", b(session.islastbar)), "w")
+plot(request.security(syminfo.tickerid, "D", b(session.islastbar)), "d")
+plot(b(barstate.isconfirmed), "conf")
+plot(b(session.islastbar[1]), "past")
+plot((time_close - time) / 60000, "len")
