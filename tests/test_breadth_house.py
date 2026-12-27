@@ -23,7 +23,7 @@ def store(tmp_path, monkeypatch):
 
 
 def test_every_column_is_a_rule_the_engine_accepts_with_a_history_and_a_library_row():
-    assert len(bh.rules()) == len(bh.SERIES) == 29
+    assert len(bh.rules()) == len(bh.SERIES) == 27
     # no name of the breadth library is taken twice (`US:A20`, `NYSE:A50` are stored series)
     from api.services import breadth_symbols as bs
     assert not set(bh.SERIES) & {r["symbol"] for r in bs.library_rows(["uct", "us", "nyse", "nasdaq"])}

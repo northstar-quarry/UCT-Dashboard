@@ -340,8 +340,11 @@ def top_up(root: str = ROOT, today: Optional[date] = None) -> dict:
 
 def _adjust(src: Source, days: list, pos: dict, field: str, a: np.ndarray) -> np.ndarray:
     """Split- and dividend-adjust one RAW field (stocks × days) in place, the way the UCT rebuild's compute.py does:
-    prices before a split's execution date ÷ ratio (volume × ratio), then closes × the dividend ratio before its
-    ex-session. Per stock, events in their stored order (the same arithmetic whichever path read the prices)."""
+    prices before a split's execution date ÷ ratio (volume × ratio), then prices × the dividend ratio before its
+    ex-session. ⭐ (2026-12-26) EVERY price, not the closes alone: a rule compares the day's high, low or open with closes
+    (`high_52w`, `atr`, "closed in the top half of its range"), and a high left on another basis than the closes read as
+    a new high on most past days (the rebuild compares highs only with highs, so it never met this).
+    Per stock, events in their stored order (the same arithmetic whichever path read the prices)."""
     import bisect
     m = len(days)
     splits = src.splits()
@@ -353,13 +356,13 @@ def _adjust(src: Source, days: list, pos: dict, field: str, a: np.ndarray) -> np
                     a[i, :j] *= r
                 else:
                     a[i, :j] /= r
-    if field == "c":
+    if field != "v":
         divs = src.dividends()
         for t, i in pos.items():
             for sess, r in divs.get(t) or ():
                 j = bisect.bisect_left(days, sess)
                 if 0 < j <= m and 0 < r <= 1:
-                    a[i, :j] *= r                     # closes only, as the official levels (compute.py)
+                    a[i, :j] *= r
     return a
 
 

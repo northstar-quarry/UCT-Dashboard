@@ -21,8 +21,6 @@ _AVERAGES = {f"A{n}": n for n in (5, 20, 50, 100, 150, 200)}
 _EXCHANGES = {"NYSE": "nyse", "NASDAQ": "nasdaq", "US": "us"}
 _INDEXES = {"SP500": "sp500", "NDX": "ndx", "DOW": "dow"}
 #: (the same shares over NYSE, Nasdaq and every US stock are already stored: `NYSE:A50`, `US:A20` … in `breadth_symbols`)
-_HIGHS = {"NH": {"cmp": [{"field": "day_high"}, ">=", {"field": "high_52w"}]},
-          "NL": {"cmp": [{"field": "day_low"}, "<=", {"field": "low_52w"}]}}
 
 
 def _volume_rule(universe: str, when: Optional[dict]) -> dict:
@@ -36,7 +34,6 @@ SERIES: dict = {
     **{f"{x}:{k}": {"measure": "pct", "universe": u,
                     "when": {"cmp": [{"field": "price"}, ">", {"field": f"sma_{n}"}]}}
        for x, u in _INDEXES.items() for k, n in _AVERAGES.items()},
-    **{f"SP500:{k}": {"measure": "count", "universe": "sp500", "when": w} for k, w in _HIGHS.items()},
 }
 
 _lock = threading.Lock()

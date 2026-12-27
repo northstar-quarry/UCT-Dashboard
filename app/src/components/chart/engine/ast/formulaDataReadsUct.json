@@ -6036,28 +6036,6 @@
       ]
     },
     {
-      "ticker": "SP500:NH",
-      "family": "mi_breadth",
-      "field": "SP500:NH",
-      "period": null,
-      "venue": "bars",
-      "words": "S&P 500 · New 52-Week Highs (UCT's own exchange breadth calculation)",
-      "charts": [
-        "D"
-      ]
-    },
-    {
-      "ticker": "SP500:NL",
-      "family": "mi_breadth",
-      "field": "SP500:NL",
-      "period": null,
-      "venue": "bars",
-      "words": "S&P 500 · New 52-Week Lows (UCT's own exchange breadth calculation)",
-      "charts": [
-        "D"
-      ]
-    },
-    {
       "ticker": "THEME:A20",
       "family": "uct_universe_symbol",
       "field": "THEME:A20",

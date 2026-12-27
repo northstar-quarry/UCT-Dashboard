@@ -2782,7 +2782,8 @@ def get_breadth_custom_internal_index_members(_auth: None = Depends(require_push
 @router.get("/api/breadth-monitor/custom/internal/house")
 def get_breadth_custom_internal_house(_auth: None = Depends(require_push_secret)):
     """The site's own columns and the last session each holds, for the runner to carry on. PUSH_SECRET-gated."""
-    from api.services import breadth_house
+    from api.services import breadth_custom_daily as bcd, breadth_house
+    bcd.requeue_restated()
     return {"ok": True, "rules": breadth_house.held()}
 
 

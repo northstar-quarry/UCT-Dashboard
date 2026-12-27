@@ -461,22 +461,6 @@ _HOUSE_INDEX = {"sp500": ("SP500", "S&P 500"), "ndx": ("NDX", "Nasdaq-100"), "do
 
 _HOUSE_MEMBERS = ("Past members come from the index's recorded changes; a day on which fewer than 97% of them can be found "
                   "has no value.")
-_HOUSE_HIGHS = {"NH": ("New 52-Week Highs", "New Highs", "NEW HIGHS", "highest price today is a 52-week high"),
-                "NL": ("New 52-Week Lows", "New Lows", "NEW LOWS", "lowest price today is a 52-week low")}
-
-
-def _house_highs_row(kind: str) -> "Series":
-    name, short, syn, what = _HOUSE_HIGHS[kind]
-    return Series(
-        id=f"SP500:{kind}", family=FAM_BREADTH, source_type=SRC_BREADTH_DERIVED, status=ST_DORMANT,
-        frequency=FREQ_DAILY, unit=UNIT_COUNT, domain=DOMAIN_NONNEG, universe="sp500",
-        metric_name=name, metric_short=short, synonyms=(syn, f"S&P 500 {syn}"), presentation=PRES_LINE,
-        methodology=f"The number of S&P 500 members that day whose {what}. {_HOUSE_MEMBERS}",
-        methodology_version=f"breadth-creation-v1/{kind.lower()}", history_start="2008-01-02",
-        observation_semantics=_SAME_SESSION, knowledge_semantics=_KNOWN_AT_CLOSE,
-        provenance="The breadth creation engine over the point-in-time daily files (`breadth_house`).",
-        source_owner="UCT", licensing="Own calculation.",
-        blocked_on="Published once its history is held (`breadth_house.ready`).")
 
 
 def _house_volume_row(universe: str, kind: str) -> "Series":
@@ -659,7 +643,6 @@ _ROWS: list[Series] = [
 
     *[_house_volume_row(u, k) for u in _HOUSE_X for k in _HOUSE_VOLUME],
     *[_house_average_row(u, n) for u in _HOUSE_INDEX for n in HOUSE_AVERAGES],
-    *[_house_highs_row(k) for k in _HOUSE_HIGHS],
 
     # ── Sentiment & Positioning ─────────────────────────────────────────────
     Series(
@@ -1109,8 +1092,7 @@ EXCHANGE_SERIES_IDS = frozenset(
 #: The breadth creation engine's rows: published exactly while their history is held (`breadth_house.ready`).
 HOUSE_SERIES_IDS = frozenset(
     [f"{x}:{k}" for x, _ in _HOUSE_X.values() for k in _HOUSE_VOLUME]
-    + [f"{x}:A{n}" for x, _ in _HOUSE_INDEX.values() for n in HOUSE_AVERAGES]
-    + [f"SP500:{k}" for k in _HOUSE_HIGHS])
+    + [f"{x}:A{n}" for x, _ in _HOUSE_INDEX.values() for n in HOUSE_AVERAGES])
 _LIVE_ROW: dict = {}
 
 
