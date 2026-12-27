@@ -1,19 +1,19 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1960,
-   "admitted": 1789,
-   "runtimeLane": 1133,
-   "hostLane": 486,
-   "refused": 170,
-   "coreOnly": 99
+   "scripts": 1989,
+   "admitted": 1818,
+   "runtimeLane": 1151,
+   "hostLane": 492,
+   "refused": 175,
+   "coreOnly": 104
   },
   "committed": {
    "scripts": 266,
    "admitted": 247,
-   "runtimeLane": 139,
+   "runtimeLane": 141,
    "hostLane": 66,
-   "refused": 42,
+   "refused": 40,
    "coreOnly": 4
   },
   "reference": {
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1960,
+  "capture": 1989,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -1690,7 +1690,7 @@
   },
   {
    "capture": "chart-vwap-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -13555,6 +13555,41 @@
    ]
   },
   {
+   "capture": "hist-check-894-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-895-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "method-call",
+    "reassign",
+    "switch",
+    "udt",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-897-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "ternary"
+   ]
+  },
+  {
    "capture": "hist-check-9-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -13643,6 +13678,15 @@
    ]
   },
   {
+   "capture": "hist-check-919-rddt-1d-2026-12-27",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
    "capture": "hist-check-92-rddt-1d-2026-12-23",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -13660,6 +13704,135 @@
    ]
   },
   {
+   "capture": "hist-check-920-rddt-1d-2026-12-27",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-921-rddt-1d-2026-12-27",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-922-rddt-1d-2026-12-27",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-923-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-single",
+    "request-other"
+   ]
+  },
+  {
+   "capture": "hist-check-924-rddt-1d-2026-12-27",
+   "lane": "host",
+   "runtimeOn": "MATCH",
+   "production": "MATCH",
+   "caps": [
+    "core"
+   ]
+  },
+  {
+   "capture": "hist-check-925-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "enum",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "reassign",
+    "switch",
+    "ternary",
+    "tuple-destructure"
+   ]
+  },
+  {
+   "capture": "hist-check-926-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "realtime-state",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-927-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "fn-multi",
+    "fn-single",
+    "reassign",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-928-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "DIVERGE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "method-call",
+    "method-def",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "udt"
+   ]
+  },
+  {
+   "capture": "hist-check-929-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-single",
+    "if-block",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
    "capture": "hist-check-93-rddt-1d-2026-12-23",
    "lane": "host",
    "runtimeOn": "MATCH",
@@ -13667,6 +13840,157 @@
    "caps": [
     "core",
     "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-932-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-933-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "reassign",
+    "request-other",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-934-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-935-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-936-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "method-def",
+    "obj:getter",
+    "obj:line",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-937-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "reassign",
+    "request-other",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-938-rddt-1d-2026-12-27",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-939-rddt-1d-2026-12-27",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "if-block",
+    "method-call",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
    ]
   },
   {
@@ -13680,6 +14004,157 @@
     "reassign",
     "ternary",
     "var"
+   ]
+  },
+  {
+   "capture": "hist-check-940-rddt-1d-2026-12-27",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "method-call",
+    "request-other",
+    "switch",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-941-rddt-1d-2026-12-27",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "request-other",
+    "switch",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-942-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "hist-check-943-rddt-1d-2026-12-27",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "max_bars_back",
+    "realtime-state",
+    "reassign",
+    "request-other",
+    "switch",
+    "ternary",
+    "tuple-destructure",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-945-rddt-1d-2026-12-27",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "collections:array",
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "generics",
+    "history-expr",
+    "if-block",
+    "max_bars_back",
+    "method-call",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "udt",
+    "var",
+    "while"
+   ]
+  },
+  {
+   "capture": "hist-check-946-rddt-1d-2026-12-27",
+   "lane": null,
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "if-block",
+    "max_bars_back",
+    "realtime-state",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-947-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "DIVERGE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "max_bars_back",
+    "reassign",
+    "request-other",
+    "switch",
+    "tuple-destructure",
+    "var",
+    "while"
    ]
   },
   {
@@ -25303,7 +25778,7 @@
   },
   {
    "capture": "vw-tf-request-text-qqq-1d-2026-11-20-insession",
-   "lane": null,
+   "lane": "host",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -27951,9 +28426,9 @@
   },
   {
    "key": "committed:bigbeluga-smart-money-concepts__e41b7abd03",
-   "lane": null,
+   "lane": "runtime",
    "guard": null,
-   "declined": "pine:builtin",
+   "declined": null,
    "caps": [
     "collections:array",
     "compound-assign",
@@ -34691,7 +35166,7 @@
    "key": "builtin:technical-ratings__Technical1Ra",
    "lane": null,
    "guard": "pine:tuple",
-   "declined": "runtime:request",
+   "declined": "runtime:statement",
    "caps": [
     "collections:array",
     "compound-assign",
@@ -35577,7 +36052,7 @@
   },
   {
    "key": "committed:chart-vwap__804099ca2f",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "conditional-ta",
     "core",
@@ -39097,7 +39572,51 @@
    ]
   }
  ],
- "stops": [],
+ "stops": [
+  {
+   "capture": "hist-check-928-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "DIVERGE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "history-expr",
+    "method-call",
+    "method-def",
+    "reassign",
+    "request-other",
+    "ternary",
+    "tuple-destructure",
+    "udt"
+   ]
+  },
+  {
+   "capture": "hist-check-947-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "DIVERGE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "conditional-ta",
+    "core",
+    "fn-multi",
+    "fn-single",
+    "for",
+    "history-expr",
+    "if-block",
+    "max_bars_back",
+    "reassign",
+    "request-other",
+    "switch",
+    "tuple-destructure",
+    "var",
+    "while"
+   ]
+  }
+ ],
  "hostDiverge": [
   {
    "capture": "hist-check-125-rddt-1d-2026-12-23",
