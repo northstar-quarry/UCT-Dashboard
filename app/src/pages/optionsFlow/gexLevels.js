@@ -149,14 +149,62 @@ export function peakGex(strip) {
 }
 
 /**
+ * Does a derived gamma level ABSORB movement or AMPLIFY it?
+ *
+ * Positive net GEX at a strike means dealers are long gamma there: they sell
+ * rallies into it and buy dips from it, so price decelerates and gets pulled
+ * back. Negative means they are short gamma: they buy higher and sell lower,
+ * so price accelerates THROUGH. Same magnitude, opposite behaviour — a
+ * -$390M strike is not a floor, it is a hole.
+ *
+ * ⛔ ONLY for `kind === 'gamma'`, which carries the NET of both sides. A
+ * classified wall's `gex` is ONE SIDE (`put_wall.putGex` is negative by
+ * CONVENTION, every time, on every ticker), so reading a sign off a Floor
+ * would mark every floor on every chart as a trapdoor. That is the whole
+ * reason this refuses anything but a derived level.
+ */
+export function gammaBehaviour(lv) {
+  if (!lv || lv.kind !== 'gamma') return null
+  const g = num(lv.gex)
+  if (g == null || g === 0) return null
+  return g > 0 ? 'absorbs' : 'amplifies'
+}
+
+/**
+ * How a derived gamma level BEHAVES, as one word a reader can act on.
+ *
+ *            above spot    below spot
+ *  absorbs   drag          cushion
+ *  amplifies accelerant    trapdoor
+ *
+ * Behaviour comes from the sign, direction from the side of spot — so the
+ * same $390M is a cushion or a trapdoor depending on data we already hold.
+ *
+ * ⚰️ This is NOT a return of "Speed Bump"/"Cushion", which was deleted on
+ * 2026-12-26 for naming a direction off `bestGex = max(callGex, |putGex|)` —
+ * a call-heavy strike BELOW spot got drawn as a floor that was not there.
+ * The input here is the NET, which is the number that decides the behaviour.
+ */
+export function gammaRole(lv) {
+  const behaviour = gammaBehaviour(lv)
+  if (!behaviour) return null
+  const above = (num(lv.pctFromSpot) || 0) >= 0
+  if (behaviour === 'absorbs') return above ? 'drag' : 'cushion'
+  return above ? 'accelerant' : 'trapdoor'
+}
+
+/**
  * Colour bucket for a level. Returned as a KEY, not a hex, because the palette
  * is the page's vocabulary — but both the strip and the chart resolve the same
  * key, so they cannot drift apart again.
+ *
+ * Gamma splits on BEHAVIOUR, not size: `weightFor` already says how big a
+ * level is, and until 2026-12-27 nothing on the chart said which way it acts.
  */
 export function levelTone(lv) {
   if (!lv) return 'gamma'
   if (lv.kind === 'spot') return 'spot'
-  if (lv.kind === 'gamma') return 'gamma'
+  if (lv.kind === 'gamma') return gammaBehaviour(lv) === 'amplifies' ? 'gamma_amp' : 'gamma'
   return lv.role || ((lv.pctFromSpot || 0) >= 0 ? 'resistance' : 'support')
 }
 

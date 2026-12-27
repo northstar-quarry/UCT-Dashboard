@@ -50,7 +50,8 @@ import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetch
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
 import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
 import { buildLevelStrip, stripPosition, strikeCoverage, tradeLevels,
-         nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent } from "./optionsFlow/gexLevels";
+         nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent,
+         gammaBehaviour, gammaRole } from "./optionsFlow/gexLevels";
 import { matrixAbsMax, cellIntensity, formatGexShort, dteLabel, expiryLabel, spotRowIndex } from "./optionsFlow/gexHeatmap";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
 import { useTabLists } from "./optionsFlow/useTabLists";
@@ -661,7 +662,10 @@ function GexLevelStrip({ gexData }) {
   // cannot be one colour on the card and another on the chart.
   const hexFor = (lv) => {
     const tone = levelTone(lv);
-    return tone === "spot" ? P.wh : tone === "gamma" ? "#dcbb5e" : gexLevelHex(tone);
+    return tone === "spot" ? P.wh
+         : tone === "gamma" ? "#dcbb5e"
+         : tone === "gamma_amp" ? P.be
+         : gexLevelHex(tone);
   };
   return (
     <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 16px 14px" }}>
@@ -715,6 +719,17 @@ function GexLevelStrip({ gexData }) {
               <div style={{ fontSize:10, fontWeight:700, marginTop:1,
                             color: lv.gex > 0 ? P.bu : P.be }}>
                 {fmtGex(lv.gex)}
+              </div>
+            )}
+            {/* What the number MEANS. The card has shown a signed figure since
+                the strip was built, but a reader cannot be expected to know
+                that a minus sign on a derived level reverses how it acts. */}
+            {gammaRole(lv) && (
+              <div style={{ fontSize:10, color:P.dm, marginTop:1, textTransform:"uppercase", letterSpacing:0.6 }}
+                   title={gammaBehaviour(lv) === "absorbs"
+                     ? "Positive net gamma: dealers sell rallies into this level and buy dips from it, so price slows here."
+                     : "Negative net gamma: dealers buy higher and sell lower here, so price accelerates through it. Not support."}>
+                {gammaRole(lv)}
               </div>
             )}
           </div>
@@ -3442,13 +3457,22 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         const { lw, ls, op } = isFlip ? { lw:1, ls:2, op:"" }
                              : lv.kind === "classified" ? { lw:4, ls:0, op:"" }
                              : weightFor(gexVal);
-        const hex = tone === "gamma" ? "#dcbb5e" : gexLevelHex(tone);
+        const hex = tone === "gamma" ? "#dcbb5e"
+                  : tone === "gamma_amp" ? P.be
+                  : gexLevelHex(tone);
+        // ⛔ SIGNED, and only for derived gamma. `fmtG` took Math.abs, so a
+        // -$390.8M trapdoor and a +$390.8M cushion printed the same string in
+        // the same gold — the chart said how BIG a level was and never which
+        // way it acts. A classified wall keeps the unsigned form: its `gex` is
+        // one side, and "Floor -$430.5M" would read as a warning about a
+        // minus sign that is pure convention.
+        const amount = lv.kind === "gamma" ? fmtGex(gexVal) : fmtG(gexVal);
         return {
           price: lv.strike,
           color: hex + (isFlip ? "" : op),
           lineWidth: lw,
           lineStyle: ls,
-          title: (isPin ? "Pin" : lv.name) + (gexVal ? " " + fmtG(gexVal) : ""),
+          title: (isPin ? "Pin" : lv.name) + (gexVal ? " " + amount : ""),
           axisLabelVisible: labelOk(lv.strike),
         };
       });
