@@ -1534,7 +1534,7 @@ def _fetch_bars_for_alert(sym: str, tf: str, count: int = BARS_MIN) -> list[dict
     if _round_the_clock(sym):
         # (2026-12-26) a coin's bars are not in that store: the candles its own chart draws, under the store's keys
         from api import crypto_bars
-        return crypto_bars.held_candles(sym, tf, int(count))
+        return [{**b, "utc_day": True} for b in crypto_bars.held_candles(sym, tf, int(count))]
     try:
         from api.services import bars_sqlite as _sqlite
         rows = _sqlite.get_bars(sym.upper(), tf, int(count))

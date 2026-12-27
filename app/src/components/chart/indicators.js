@@ -414,7 +414,7 @@ export const VWAP_MIN_INSTANT = 631152000
  * term is unknown, and every later total in the session contains it (the
  * `cumFrom` rule); the next session starts clean.
  */
-export function computeVWAP(bars, price = null) {
+export function computeVWAP(bars, price = null, utcDay = false) {
   if (!bars?.length) return []
   // THE UNIT GATE — all-or-nothing, before any accumulation. A per-bar skip
   // would leave the surviving bars in one bucket, which is the shape refused.
@@ -463,7 +463,8 @@ export function computeVWAP(bars, price = null) {
       // session ends in, so its day is read four hours on: the anchor moves from midnight to 20:00 ET, the start of
       // that session, and the 04:00 open continues the same day. No other bar carries the mark, so every other
       // series (a store row, a pair, a future) buckets exactly as before.
-      dayKey = etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)
+      // ⭐ (2026-12-26) `utcDay`: a COIN's day begins at 00:00 UTC, as its daily candle does (and as TradingView's VWAP does).
+      dayKey = utcDay ? Math.floor(bar.t / 86400) : etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)
       memoHour = hour; memoKey = dayKey
     }
     if (dayKey !== currentDay) { cumPV = 0; cumVol = 0; currentDay = dayKey; broken = false }
@@ -487,7 +488,7 @@ export function computeVWAP(bars, price = null) {
  * rounding. Same unit gate as `computeVWAP`: a series whose times are not real
  * instants answers all NaN. Returns plain numbers (NaN = no value).
  */
-export function computeVWAPDeviation(bars) {
+export function computeVWAPDeviation(bars, utcDay = false) {
   const n = bars ? bars.length : 0
   const out = new Array(n).fill(NA)
   if (!n) return out
@@ -504,7 +505,7 @@ export function computeVWAPDeviation(bars) {
     if (hour === memoHour) {
       dayKey = memoKey
     } else {
-      dayKey = etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)   // an overnight bar: see computeVWAP
+      dayKey = utcDay ? Math.floor(bar.t / 86400) : etDayKey((bar.on ? bar.t + 14400 : bar.t) * 1000)   // see computeVWAP
       memoHour = hour; memoKey = dayKey
     }
     if (dayKey !== currentDay) { cumPV = 0; cumPV2 = 0; cumVol = 0; currentDay = dayKey }

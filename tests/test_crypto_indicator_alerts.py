@@ -180,3 +180,13 @@ def test_a_coin_nobody_records_rides_the_list_feed(clock, monkeypatch):         
     assert cb._live_priced("BTCUSD") is None and listed == []
     fl.record("SOLUSD", 100.0, clock.now, received=clock.now)
     assert cb._live_priced("SOLUSD") == fl.SOURCE and listed == [["SOLUSD"]]
+
+
+def test_a_coins_vwap_begins_at_midnight_utc_as_its_chart_draws_it(held):
+    midnight = int(utc(2026, 12, 15))
+    held[(PAIR, "60")] = [{"t": midnight + HOUR * i, "o": p, "h": p, "l": p, "c": p, "v": 5.0}
+                          for i, p in ((-2, 100.0), (-1, 100.0), (0, 10.0), (1, 20.0), (6, 30.0))]
+    bars = ev._fetch_bars_for_alert(PAIR, "60", count=5)
+    assert ev.address_value("vwap", bars, {}, sym=PAIR) == pytest.approx(20.0)      # 10, 20 and 30: nothing of the day before
+    stock = [{k: v for k, v in b.items() if k != "utc_day"} for b in bars]
+    assert ev.address_value("vwap", stock, {}, sym="NVDA") == pytest.approx(30.0)   # New York's midnight is 05:00 UTC

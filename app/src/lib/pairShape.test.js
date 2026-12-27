@@ -49,3 +49,16 @@ describe('a coin’s volume against its usual by now', () => {
     expect(watchlistRvol('BTCUSD', meta, { volume: 300 }, null, at(1, 30))).toBe(200)
   })
 })
+
+describe('a coin’s session VWAP', () => {
+  const midnight = Date.UTC(2026, 11, 15) / 1000
+  const bars = [[-2, 100], [-1, 100], [0, 10], [1, 20], [6, 30]].map(([h, p]) => ({ t: midnight + h * 3600, o: p, h: p, l: p, c: p, v: 5 }))
+  const def = (Array.isArray(NATIVE_DEFS) ? NATIVE_DEFS : Object.values(NATIVE_DEFS)).find((d) => d.id === 'vwap')
+  it('begins at 00:00 UTC; a stock’s at New York’s midnight', () => {
+    const coin = computeFor(def, bars, { bands: '1' }, { sym: 'ETHUSD', tf: '60' })
+    expect(coin.vwap[2]).toBe(10)
+    expect(coin.vwap[4]).toBeCloseTo(20, 9)
+    expect(coin.upper1[4]).toBeCloseTo(20 + Math.sqrt(200 / 3), 9)
+    expect(computeFor(def, bars, {}, { sym: 'NVDA', tf: '60' }).vwap[4]).toBe(30)
+  })
+})

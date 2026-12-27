@@ -1888,15 +1888,16 @@ const NATIVE_COMPUTE = {
     return { upper: raw.upper, middle: raw.middle, lower: raw.lower }
   },
 
-  vwap: (bars, p) => {
+  vwap: (bars, p, ctx) => {
+    const utcDay = isPairShaped(ctx?.sym)      // a coin's session is its UTC day
     // ⛔ THE LINE IS THE SHIPPED `computeVWAP`, UNTOUCHED (still `rev: 2`). The six
     // band columns are EMPTY unless the member turned bands on — an empty column
     // binds no series, so a chart without bands is exactly the chart it was.
-    const vwap = computeVWAP(bars)
+    const vwap = computeVWAP(bars, null, utcDay)
     const out = { vwap }
     const n = Array.isArray(bars) ? bars.length : 0
     const k = { 1: 1, 2: 2, 3: 3 }[(p && p.bands) || 'off'] || 0
-    const sd = k ? computeVWAPDeviation(bars) : null
+    const sd = k ? computeVWAPDeviation(bars, utcDay) : null
     for (const m of [1, 2, 3]) {
       const up = new Array(n), dn = new Array(n)
       if (sd && m <= k) {
