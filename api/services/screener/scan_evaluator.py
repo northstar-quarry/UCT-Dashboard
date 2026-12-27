@@ -2618,9 +2618,8 @@ def evaluate_one(definition: Any, tf: str = DEFAULT_TF, *,
                 continue
             if sym in stale_rows:
                 _unanswered(sym, "stale-bars", detail=(
-                    f"row priced off bars_asof {stale_rows[sym]!r}, more than "
-                    f"{stale_gate['max_sessions']} sessions behind the snapshot's "
-                    f"newest ({stale_gate['reference']}); scans exclude it"))
+                    f"row priced off bars_asof {stale_rows[sym]!r}, whose bars stopped before "
+                    f"the snapshot's newest ({stale_gate['reference']}); scans exclude it"))
                 dropped += 1
                 stale_excluded += 1
                 continue
