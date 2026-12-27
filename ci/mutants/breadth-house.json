@@ -6,7 +6,7 @@
       "id": "BH1",
       "mutant": "the site offers a column whose history is not held yet",
       "file": "api/services/breadth_house.py",
-      "from": "        if st.get(\"state\") == \"done\" and st.get(\"last\"):",
+      "from": "        if st.get(\"state\") == \"done\" and st.get(\"last\") and store.basis(c, k) >= store.BASIS:",
       "to": "        if True:",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k offered_only_once",
       "expectRed": "offered_only_once"
