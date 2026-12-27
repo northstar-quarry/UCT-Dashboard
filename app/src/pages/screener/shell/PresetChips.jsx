@@ -63,6 +63,8 @@ export default function PresetChips({ currentSpec, onApply }) {
   const cur = keyOf(currentSpec)
   return (
     <div className={styles.presetChips} role="group" aria-label="Preset scans" ref={wrapRef}>
+      {/* A box of its own so a phone can scroll the chips sideways without clipping Edit's menu. */}
+      <div className={styles.presetChipList}>
       {shown.map((s) => {
         const active = keyOf(s.spec) === cur
         return (
@@ -74,6 +76,7 @@ export default function PresetChips({ currentSpec, onApply }) {
           </button>
         )
       })}
+      </div>
       <span className={styles.presetManageWrap}>
         <button type="button" className={styles.presetManageBtn} aria-label="Choose which preset scans show"
           aria-expanded={manageOpen} onClick={() => setManageOpen((o) => !o)}>

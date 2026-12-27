@@ -2749,23 +2749,24 @@ def _categories_for_runner() -> dict:
 
 
 @router.get("/api/breadth-monitor/custom/internal/queue")
-async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55),
+async def get_breadth_custom_internal_queue(meta: int = 0, wait: int = Query(0, ge=0, le=55), basis: int = 1,
                                             _auth: None = Depends(require_push_secret)):
     """The breadth runner's history backfill: the metrics waiting for a history, and (meta=1, when there are any)
     today's categories. `wait` = hold the request up to that many seconds until something is queued (checked each
-    second), so a new column starts at once. PUSH_SECRET-gated (a service credential, never a member)."""
+    second), so a new column starts at once. `basis` = how the asking runner builds (`breadth_custom_store.BASIS`; one that
+    does not say is an older one). PUSH_SECRET-gated (a service credential, never a member)."""
     import asyncio
     from api.services import breadth_custom as bc
     from api.services import breadth_custom_daily as bcd
     from api.services import web_roles as _web_roles
     from api.services import breadth_house
     await asyncio.to_thread(breadth_house.ensure)          # the site's own columns, queued once per process
-    rules = await asyncio.to_thread(bcd.queued)
+    rules = await asyncio.to_thread(bcd.queued, basis=basis)
     deadline = time.monotonic() + wait
     # a deploy's shutdown signal ends the wait (web_roles.long_poll_should_end): the runner asks the new container
     while not rules and time.monotonic() < deadline and not _web_roles.long_poll_should_end():
         await asyncio.sleep(1.0)
-        rules = await asyncio.to_thread(bcd.queued)
+        rules = await asyncio.to_thread(bcd.queued, basis=basis)
     # one at a time (owner 2026-12-07): the runner asks again after each, so a column kept meanwhile goes next
     rules = rules[:1]
     out = {"ok": True, "rules": [{"key": k, "rule": r} for k, r in rules]}
@@ -2833,7 +2834,8 @@ async def post_breadth_custom_internal_history(request: Request, _auth: None = D
     state = body.get("state")
     if state in ("running", "done", "failed", "today"):
         bcd.set_status(key, bcd.rule_of(key) or {}, state, body.get("reason"),
-                       body.get("first") or st.get("first"), body.get("last") or st.get("last"))
+                       body.get("first") or st.get("first"), body.get("last") or st.get("last"),
+                       basis=int(body.get("basis") or 1))
     return {"ok": True, "stored": len(rows)}
 
 

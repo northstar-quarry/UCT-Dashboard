@@ -124,19 +124,20 @@ describe('helpMenuRows: the groups and rows a member gets', () => {
     expect(rows.shortcuts.href).toBeUndefined()
   })
 
-  it('"What\'s new" comes after "Your reports", opens a view inside the menu, and carries the sparkle (Release 6)', () => {
+  it('"What\'s new" comes after "Your reports", opens a view inside the menu, and no row carries an icon', () => {
     for (const paid of [true, false]) {
       const last = helpMenuRows({ paid, hasShortcuts: true, toursOn: true }).at(-1)
       expect(last.rows.map((r) => r.key), `paid ${paid}`).toEqual(['reports', 'whats-new'])
       const row = last.rows[1]
-      expect(row).toEqual({ key: 'whats-new', label: 'What’s new', view: 'whats-new', icon: 'sparkle' })
+      // words only: the approved style has no icons in an action menu (the gold dot is its one mark)
+      expect(row).toEqual({ key: 'whats-new', label: 'What’s new', view: 'whats-new' })
       // it is not a report kind, a place or the shortcut sheet: the menu does not close for it
       expect([row.report, row.href, row.shortcuts]).toEqual([undefined, undefined, undefined])
     }
-    // the search is the one other row with a view, and no other row has an icon
-    const others = helpMenuRows({ paid: true, hasShortcuts: true, toursOn: true }).flatMap((g) => g.rows).filter((r) => r.key !== 'whats-new')
-    expect(others.filter((r) => r.view).map((r) => r.key)).toEqual(['search'])
-    expect(others.filter((r) => r.icon)).toEqual([])
+    // the search is the one other row with a view, and no row at all has an icon
+    const all = helpMenuRows({ paid: true, hasShortcuts: true, toursOn: true }).flatMap((g) => g.rows)
+    expect(all.filter((r) => r.key !== 'whats-new' && r.view).map((r) => r.key)).toEqual(['search'])
+    expect(all.filter((r) => 'icon' in r)).toEqual([])
   })
 
   it('"Keyboard shortcuts" only where the page has a shortcut sheet, and never on a phone', () => {
@@ -259,16 +260,14 @@ describe('placeMenu: where the popover goes', () => {
 })
 
 describe('wider than 1024: the popover', () => {
-  it('draws the three groups with their labels and rows, and one icon: the "What\'s new" row\'s', () => {
+  it('draws the three groups with their labels and rows, and no icon: an action menu is words (the sparkle went 2026-12-26)', () => {
     dropShortcuts = registerShortcutsHost(() => {})
     openMenu()
     expect(groupKeys()).toEqual(['tell', 'help', 'reports'])
     expect(rowKeys()).toEqual(['problem', 'idea', 'question', 'search', 'shortcuts', 'tours', 'reports', 'whats-new'])
     expect(within(menu()).getByText('Tell us')).toBeTruthy()
     expect(within(menu()).getByText('Help')).toBeTruthy()
-    const icons = [...menu().querySelectorAll('svg, img')]
-    expect(icons).toHaveLength(1)
-    expect(icons[0].closest('[data-help-item]').getAttribute('data-help-item')).toBe('whats-new')
+    expect([...menu().querySelectorAll('svg, img')]).toEqual([])
     // "Your reports" is its own label: the words are there once
     expect(within(menu()).getAllByText('Your reports')).toHaveLength(1)
     // not a sheet

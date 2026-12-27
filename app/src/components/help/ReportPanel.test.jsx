@@ -10,6 +10,7 @@ import { notePage, resetTrail } from '../../lib/reportTrail'
 import { TOO_MANY_LINE } from '../../lib/supportLimits'
 import ReportPanel, { REPORTS_URL } from './ReportPanel'
 import { getDraft, resetDrafts, sendInFlight, unseenReceipt } from './reportDraft'
+import { setReplyTime } from './replyTime'
 import { narrow, restoreWindow, wide } from './testing/reportWindow'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -49,6 +50,8 @@ beforeEach(() => {
   setPlaceDetail(null)
   wide()
   window.history.pushState({}, '', '/charts')
+  // how long a reply takes is ReportPanel.box.test.jsx's: here nothing asks, so a held fetch holds the report alone
+  setReplyTime(null)
   globalThis.fetch = vi.fn(async () => sent())
 })
 afterEach(() => {
@@ -72,7 +75,7 @@ describe('what it says', () => {
     // the box is named by its question: the dialog around it already says the title, and a name that repeats it is
     // read out twice
     expect(box()).toHaveAccessibleName(ask)
-    expect(screen.getByText('We read every one and reply within one business day.')).toBeTruthy()
+    expect(screen.getByText('We read every one. We reply within one business day.')).toBeTruthy()
   })
 
   it('a kind it does not know opens as a problem', () => {
@@ -488,7 +491,7 @@ describe('⛔ the receipt', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull()
     const receipt = document.querySelector('[data-report-receipt]')
-    expect(within(receipt).getByText('We read every one and reply within one business day.')).toBeTruthy()
+    expect(within(receipt).getByText('We read every one. We reply within one business day.')).toBeTruthy()
     expect(within(receipt).getByText('Sent')).toBeTruthy()
     expect(within(receipt).getByText('The chart froze when I changed the timeframe.')).toBeTruthy()
     expect(within(receipt).getByRole('link', { name: 'See your reports' }).getAttribute('href')).toBe('/support')
@@ -903,7 +906,7 @@ describe('⛔ closing the panel while it is sending loses nothing', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
     const receipt = document.querySelector('[data-report-receipt]')
     expect(within(receipt).getByText('The chart froze when I changed the timeframe.')).toBeTruthy()
-    expect(within(receipt).getByText('We read every one and reply within one business day.')).toBeTruthy()
+    expect(within(receipt).getByText('We read every one. We reply within one business day.')).toBeTruthy()
     expect(within(receipt).getByRole('link', { name: 'See your reports' }).getAttribute('href')).toBe('/support')
     fireEvent.click(within(receipt).getByRole('button', { name: 'Done' }))
     expect(onClose).toHaveBeenCalledTimes(1)

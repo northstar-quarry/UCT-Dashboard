@@ -7,15 +7,24 @@
  * it. This file holds what the server does not send: the sentences around it, and the mark on an inbox row.
  *
  * Only the owner reads these. A member never sees "developers", "queued" or any other hand-off word.
+ *
+ * 2026-12-26: the owner is not a developer, so what he reads is in his words. A row says "With the developers",
+ * "Developers are on it" or "Fix ready, not live yet" (never "queued" or "merged"), and the fix's own numbers (a pull
+ * request, a commit) sit behind "Fix details" in the drawer (fixDetailLine) for when a developer asks for them. The
+ * steps strip prints the server's labels (stepsOf), all but one: the server's "Fix merged" reads "Fix ready" here.
  */
 import { parseServerTime } from '../../lib/serverTime'
 
-/** The five steps, in order, as the server labels them. The panel prints the server's own list; this stands in when a
+/** The one step whose label is not printed as the server sends it. The server says "Fix merged" (the developers' own
+ *  brief is written from the same list); the owner reads "Fix ready", as his row mark and the line under the steps say. */
+const OWNER_STEP_LABEL = new Map([['merged', 'Fix ready']])
+
+/** The five steps, in order, as the owner reads them. The panel prints the server's own list; this stands in when a
  *  view carries none. */
 export const HANDOFF_STEPS = [
   { key: 'queued', label: 'Sent to developers' },
   { key: 'picked', label: 'Picked up' },
-  { key: 'merged', label: 'Fix merged' },
+  { key: 'merged', label: 'Fix ready' },
   { key: 'live', label: 'Fix live' },
   { key: 'told', label: 'Reporter told' },
 ]
@@ -27,7 +36,7 @@ export function stepsOf(handoff) {
   const sent = Array.isArray(handoff?.steps)
     ? handoff.steps.filter(st => st && typeof st.key === 'string' && typeof st.label === 'string')
     : []
-  if (sent.length) return sent.map(st => ({ key: st.key, label: st.label, at: st.at || null }))
+  if (sent.length) return sent.map(st => ({ key: st.key, label: OWNER_STEP_LABEL.get(st.key) || st.label, at: st.at || null }))
   const own = handoff?.self === true
   return HANDOFF_STEPS.map(st => ({ key: st.key, label: st.key === 'told' && own ? LAST_STEP_OWN : st.label, at: null }))
 }
@@ -35,9 +44,9 @@ export function stepsOf(handoff) {
 // ── the inbox list ───────────────────────────────────────────────────────────
 
 const QUIET_MARK = new Map([
-  ['queued', 'Dev: queued'],
-  ['picked', 'Dev: picked up'],
-  ['merged', 'Dev: fix merged'],
+  ['queued', 'With the developers'],
+  ['picked', 'Developers are on it'],
+  ['merged', 'Fix ready, not live yet'],
 ])
 
 /**
@@ -96,9 +105,9 @@ export function wordsLine(handoff) {
 // ── the panel: after the tap ─────────────────────────────────────────────────
 
 export const STATE_LINE = {
-  queued: 'Waiting for a developer session to pick it up.',
-  picked: 'A developer session has it.',
-  merged: 'A fix is merged. It is not live yet.',
+  queued: 'Waiting for the developers to pick it up.',
+  picked: 'The developers are working on it.',
+  merged: 'The fix is ready. It is not live yet.',
 }
 export const TAKE_BACK = 'Take back'
 export const FIXED_AND_LIVE = 'Fixed and live'
@@ -135,6 +144,14 @@ export function fixDetail(pr, commit) {
   if (hasPr && sha) return `Pull request ${n}, commit ${sha}`
   if (hasPr) return `Pull request ${n}`
   return sha ? `Commit ${sha}` : ''
+}
+
+/** What the drawer's fold for the fix's numbers is called. He may need to quote them; they are no part of the story. */
+export const FIX_DETAILS = 'Fix details'
+/** Inside that fold: "For the developers: pull request 6301, commit 4f2a91c8d0". '' when neither number is known. */
+export function fixDetailLine(pr, commit) {
+  const detail = fixDetail(pr, commit)
+  return detail ? `For the developers: ${detail.charAt(0).toLowerCase()}${detail.slice(1)}` : ''
 }
 
 /** A fix nobody could prove from what the site serves, marked live by hand with a reason. '' for a proved one. */

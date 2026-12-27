@@ -107,6 +107,9 @@ COLUMNS = [
     "base_render",
     # pivot of the HEAD structure, from its own detection (REAL; see bases.py)
     "base_pivot_px",
+    # how far the price is from that pivot, percent (REAL, signed: negative = below it). Worked out by the builder from
+    # the two columns above it and `price`; live during the session (live_tier).
+    "base_pivot_dist_pct",
     # levels the LIVE tier reuses to classify the forming bar (see live_tier)
     "avg_body", "avg_range",
     # the WEEKLY bar's structure, resampled from the daily series
@@ -321,6 +324,15 @@ COLUMNS = [
     # year-ago quarter, EPS and sales (REAL, percent); the company's guided EPS for it against the consensus (REAL,
     # percent). NULL when the copy has no figure, never a guessed 0. Additive: ALTER-added on init.
     "sales_surprise_last", "sales_beat_streak", "eps_growth_next_q", "sales_growth_next_q", "guide_eps_vs_est",
+    # ⭐ REPORTED GROWTH COLUMNS (2026-12-27), the same pass: each reported quarter against the year before, as analysts
+    # count it (`beats_insiders_funds.growth_fields`). REAL percents, INTEGER counts, `turned_profit_last` INTEGER 0/1.
+    # NULL when the copy has no figure, never a guessed 0. Additive: ALTER-added on init.
+    "eps_yoy_last", "eps_yoy_prior", "eps_yoy_low_3", "eps_accel_reports", "sales_yoy_last", "sales_yoy_low_3",
+    "sales_accel_reports", "turned_profit_last",
+    # ⭐ WEEKLY CHART COLUMNS (2026-12-27), from the row's own daily bars (`weekly_chart.weekly_fields`): distance from the
+    # 10-, 30- and 40-week lines, weekly RSI, and what the last finished weeks did. REAL, `weeks_up` INTEGER. NULL when
+    # there is not enough history, never a guessed 0. Additive: ALTER-added on init.
+    "pct_vs_10wk", "pct_vs_30wk", "pct_vs_40wk", "rsi14_weekly", "weeks_up", "weekly_tight_pct", "weekly_vol_ratio", "weekly_close_pos",
     # ⭐ HELD-STORE COLUMNS (2026-11-23). Four writers, one per store, each a `_read_market_source` peer read
     # ONCE per build (`store_columns`): OSCR's IV rank and IV percentile (REAL, 0-100) from the IV rank build's
     # full per-symbol map; GRPS's industry group rank, how many industries it ranked, and the places moved over 4
@@ -463,6 +475,7 @@ _INT = {"uct_composite", "rs_rank", "inside_bar_run", "higher_lows_run",
         "ad_net_25", "pocket_pivots_20", "days_since_pocket_pivot",
         # Beats, insiders & funds: a count of quarters, a count of filings, a signed count of funds.
         "eps_beat_streak", "insider_buys_30d", "fund_net_adds", "sales_beat_streak",
+        "eps_accel_reports", "sales_accel_reports", "turned_profit_last", "weeks_up",
         # Held-store columns: GRPS's place, the industries ranked, the places moved; the days to the next
         # ex-dividend date; EEHSC's up / down (0/1) and their net (-1 / 0 / +1). The IV pair and the short
         # interest change are REAL.
@@ -1319,6 +1332,28 @@ def record_build_run(stats: dict) -> None:
     except Exception as e:                                  # noqa: BLE001
         import logging
         logging.getLogger(__name__).warning("[screener] build receipt not written: %s", e)
+
+
+#: How many builds running a column must have been filled for its emptying to be news. A column filled only on some
+#: nights (`implied_move_pct`, the night before a report) never reaches it often enough to cry wolf.
+FILLED_BEFORE = 3
+
+
+def newly_empty_columns() -> list[str]:
+    """Columns empty in the newest build that the FILLED_BEFORE builds before it all filled; [] when that cannot be
+    told. A capped run (the resume job, the boot warm) writes a receipt too and its empties say nothing about a night, so
+    only builds that reached at least half of the largest one's stocks are compared, and the newest has to be one."""
+    try:
+        with connect() as conn:
+            _ensure_build_runs(conn)
+            runs = conn.execute("SELECT built, empty_columns FROM screener_build_runs ORDER BY id DESC").fetchall()
+    except Exception:                                       # noqa: BLE001
+        return []
+    most = max((r["built"] or 0 for r in runs), default=0)
+    full = [set((r["empty_columns"] or "").split(",")) - {""} for r in runs if (r["built"] or 0) * 2 >= most > 0]
+    if len(full) <= FILLED_BEFORE or (runs[0]["built"] or 0) * 2 < most:
+        return []
+    return sorted(full[0] - set().union(*full[1:FILLED_BEFORE + 1]))
 
 
 def last_build_run() -> dict | None:

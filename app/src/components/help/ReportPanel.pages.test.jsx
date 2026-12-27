@@ -76,11 +76,11 @@ describe('opened on the member’s reports', () => {
     expect(document.activeElement).toBe(row('t1'))
   })
 
-  it('"Report a problem" at the foot is the form, with a way back to the list', async () => {
+  it('"New report" at the foot is the form, with a way back to the list', async () => {
     supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
     render(<ReportPanel view="reports" onClose={() => {}} />)
     await listShown()
-    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New report' }))
     expect(dialog()).toHaveAccessibleName('Report a problem')
     expect(dialog().hasAttribute('data-tall')).toBe(false)
     expect(screen.getByRole('textbox')).toBeTruthy()
@@ -89,14 +89,14 @@ describe('opened on the member’s reports', () => {
     expect(dialog()).toHaveAccessibleName('Your reports')
   })
 
-  it('"Report a problem" from the list is an empty form, also while an earlier report’s receipt is kept for later', async () => {
+  it('"New report" from the list is an empty form, also while an earlier report’s receipt is kept for later', async () => {
     // a receipt is kept for the next panel when its picture was still uploading as the last one closed
     const kept = { kind: 'idea', no: 1050, words: 'A weekly line' }
     keepReceipt(kept)
     supportServer({ tickets: [T1()], threads: { t1: THREAD1() } })
     const first = render(<ReportPanel view="reports" onClose={() => {}} />)
     await listShown()
-    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New report' }))
     expect(dialog()).toHaveAccessibleName('Report a problem')
     expect(screen.getByRole('textbox').value).toBe('')
     expect(document.querySelector('[data-report-receipt]')).toBeNull()

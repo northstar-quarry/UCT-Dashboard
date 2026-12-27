@@ -1,6 +1,5 @@
 // Plain data and rules for the Filters drawer and the empty state's "remove one" pills.
-import { focusChipLabel } from './plainWords'
-import { compactDigits } from './whyItsHere'
+import { compactDigits, focusChipLabel, logicWords } from './plainWords'
 import { piecesOf, savedOf } from './ownRules'
 
 // Owner decision 2 (2026-10-14): these come first, in this order. Keys are the screener
@@ -42,8 +41,8 @@ export function dropOptions(spec, meta, withLogic) {
     }
   }
   if (withLogic && spec?.logic) {
-    const { logic: _logic, ...rest } = spec
-    out.push({ id: LOGIC_ID, label: 'Custom criteria', spec: rest })
+    const { logic, ...rest } = spec
+    out.push({ id: LOGIC_ID, label: logicWords(logic), spec: rest })
   }
   return out
 }

@@ -13,10 +13,19 @@ const DASH = new RegExp('[' + String.fromCharCode(0x2014, 0x2013) + ']')
 
 describe('the mark on an inbox row', () => {
   it('every state a report is with the developers in has its mark', () => {
-    expect(handoffMark('queued', false)).toEqual({ text: 'Dev: queued', tone: 'quiet' })
-    expect(handoffMark('picked', false)).toEqual({ text: 'Dev: picked up', tone: 'quiet' })
-    expect(handoffMark('merged', false)).toEqual({ text: 'Dev: fix merged', tone: 'quiet' })
+    expect(handoffMark('queued', false)).toEqual({ text: 'With the developers', tone: 'quiet' })
+    expect(handoffMark('picked', false)).toEqual({ text: 'Developers are on it', tone: 'quiet' })
+    expect(handoffMark('merged', false)).toEqual({ text: 'Fix ready, not live yet', tone: 'quiet' })
     expect(handoffMark('live', false)).toEqual({ text: 'Fixed, tell them', tone: 'gold' })
+  })
+
+  // 2026-12-26: the owner is not a developer. No mark says "Dev:", "queued" or "merged".
+  it('no mark uses a developer word', () => {
+    for (const state of ['queued', 'picked', 'merged', 'live']) {
+      for (const own of [false, true]) {
+        expect(handoffMark(state, own).text).not.toMatch(/\bdev\b|queued|merged|commit|pull request/i)
+      }
+    }
   })
 
   it('a fix that is live on his own report reads "Fixed, close it": there is nobody to tell', () => {
@@ -77,11 +86,27 @@ describe('the steps', () => {
     expect(HANDOFF_STEPS).toEqual([
       { key: 'queued', label: 'Sent to developers' },
       { key: 'picked', label: 'Picked up' },
-      { key: 'merged', label: 'Fix merged' },
+      { key: 'merged', label: 'Fix ready' },
       { key: 'live', label: 'Fix live' },
       { key: 'told', label: 'Reporter told' },
     ])
     expect(LAST_STEP_OWN).toBe('Closed')
+  })
+
+  it('the server\'s "Fix merged" is the one label not printed as sent: the owner reads "Fix ready"', () => {
+    const steps = stepsOf({ steps: [
+      { key: 'picked', label: 'Picked up', at: '2026-12-24T09:05:00Z' },
+      { key: 'merged', label: 'Fix merged', at: '2026-12-24T10:00:00Z' },
+      { key: 'live', label: 'Fix live', at: null },
+    ] })
+    expect(steps).toEqual([
+      { key: 'picked', label: 'Picked up', at: '2026-12-24T09:05:00Z' },
+      { key: 'merged', label: 'Fix ready', at: '2026-12-24T10:00:00Z' },
+      { key: 'live', label: 'Fix live', at: null },
+    ])
+    for (const view of [null, { self: true }, { steps: [{ key: 'merged', label: 'Fix merged' }] }]) {
+      expect(stepsOf(view).map(st => st.label).join(' ')).not.toMatch(/merged|queued/i)
+    }
   })
 
   it('a view is printed as the server sent it: its labels, its stamps', () => {
@@ -101,8 +126,8 @@ describe('the steps', () => {
   })
 
   it('a view with no steps gets the five with no stamps; on his own report the last reads "Closed"', () => {
-    expect(stepsOf({ self: false }).map(st => st.label)).toEqual(['Sent to developers', 'Picked up', 'Fix merged', 'Fix live', 'Reporter told'])
-    expect(stepsOf({ self: true, steps: [] }).map(st => st.label)).toEqual(['Sent to developers', 'Picked up', 'Fix merged', 'Fix live', 'Closed'])
+    expect(stepsOf({ self: false }).map(st => st.label)).toEqual(['Sent to developers', 'Picked up', 'Fix ready', 'Fix live', 'Reporter told'])
+    expect(stepsOf({ self: true, steps: [] }).map(st => st.label)).toEqual(['Sent to developers', 'Picked up', 'Fix ready', 'Fix live', 'Closed'])
     expect(stepsOf(null).map(st => st.at)).toEqual([null, null, null, null, null])
     expect(stepsOf(undefined).map(st => st.key)).toEqual(['queued', 'picked', 'merged', 'live', 'told'])
   })
@@ -191,9 +216,9 @@ describe('the panel\'s sentences', () => {
 
   it('after the tap', () => {
     expect(STATE_LINE).toEqual({
-      queued: 'Waiting for a developer session to pick it up.',
-      picked: 'A developer session has it.',
-      merged: 'A fix is merged. It is not live yet.',
+      queued: 'Waiting for the developers to pick it up.',
+      picked: 'The developers are working on it.',
+      merged: 'The fix is ready. It is not live yet.',
     })
     expect(copy.TAKE_BACK).toBe('Take back')
     expect(copy.FIXED_AND_LIVE).toBe('Fixed and live')
@@ -270,6 +295,19 @@ describe('the fix, in one line', () => {
     expect(fixDetail(-3, undefined)).toBe('')
     expect(fixDetail('6301', ' 4f2a91c8d0 ')).toBe('Pull request 6301, commit 4f2a91c8d0')
     expect(fixDetail(63.5, 12345)).toBe('')
+  })
+
+  // 2026-12-26: in the inbox drawer the numbers sit folded under the panel, behind "Fix details".
+  it('the fold in the drawer is called "Fix details", and its line says who the numbers are for', () => {
+    expect(copy.FIX_DETAILS).toBe('Fix details')
+    expect(copy.fixDetailLine(6301, '4f2a91c8d0')).toBe('For the developers: pull request 6301, commit 4f2a91c8d0')
+    expect(copy.fixDetailLine(6301, null)).toBe('For the developers: pull request 6301')
+    expect(copy.fixDetailLine(null, '4f2a91c8d0')).toBe('For the developers: commit 4f2a91c8d0')
+  })
+
+  it('with neither number there is no line, so no fold is drawn', () => {
+    expect(copy.fixDetailLine(null, null)).toBe('')
+    expect(copy.fixDetailLine(0, '  ')).toBe('')
   })
 
   it('a fix marked live by hand says so, with the reason', () => {

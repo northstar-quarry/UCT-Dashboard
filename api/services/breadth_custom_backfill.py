@@ -36,6 +36,7 @@ import numpy as np
 
 from api.services import breadth_custom as bc
 from api.services import breadth_custom_daily as bcd
+from api.services import breadth_custom_store as store
 from api.services import index_history
 
 ROOT = os.environ.get("BREADTH_CUSTOM_PIT_ROOT", "/data/_audit/uct_pit")
@@ -672,6 +673,11 @@ def _cube(src: Source):
         return None
 
 
+def _answer(body: dict) -> dict:
+    """What this runner has for one column, with the way it builds (`store.BASIS`), so the site knows an older one's."""
+    return _call("/api/breadth-monitor/custom/internal/history", {"basis": store.BASIS, **body})
+
+
 def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
     """Backfill every queued metric (oldest first). Returns how many finished. `wait` = seconds the website may hold
     the request open until something is queued."""
@@ -682,7 +688,7 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
                 _cube(_SRC["src"])                     # the new sessions into the cube now, not on the next column
         if _SRC.get("src") is not None:
             _SRC["src"]._splits = None                 # re-read: a top-up may have added splits
-    q = _call(f"/api/breadth-monitor/custom/internal/queue?meta=1{f'&wait={wait}' if wait else ''}",
+    q = _call(f"/api/breadth-monitor/custom/internal/queue?meta=1&basis={store.BASIS}{f'&wait={wait}' if wait else ''}",
               timeout=wait + 120)
     queued = q.get("rules") or []
     _STATUS["last_queue"] = len(queued)
@@ -713,26 +719,23 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
             if scan is None or cube is None:
                 ok, why = False, "That scan's past days could not be read, so this column starts today."
         if not ok or (rule.get("universe") or "uct") not in START:
-            _call("/api/breadth-monitor/custom/internal/history",
-                  {"key": key, "state": "today", "reason": why or "No point-in-time history for this universe yet, "
+            _answer({"key": key, "state": "today", "reason": why or "No point-in-time history for this universe yet, "
                                                                    "so this column starts today."})
             continue
         try:
-            _call("/api/breadth-monitor/custom/internal/history", {"key": key, "state": "running"})
+            _answer({"key": key, "state": "running"})
             t0 = time.time()
             n = [0]
 
             def push(rows):
                 n[0] += len(rows)
                 if rows:
-                    _call("/api/breadth-monitor/custom/internal/history",
-                          {"key": key, "state": "running", "rows": [[d, _wire(v)] for d, v in rows]})
+                    _answer({"key": key, "state": "running", "rows": [[d, _wire(v)] for d, v in rows]})
             if rule.get("universe") in bcd.INDEX_UNIVERSES and not src.has_index(rule["universe"]):
                 raise RuntimeError("the index's past members could not be read")     # tried again, never "done" empty
             got = history_cube(rule, cube, meta, on_chunk=push, scan=scan) if cube is not None else history(
                 rule, src, meta, on_chunk=push)
-            _call("/api/breadth-monitor/custom/internal/history",
-                  {"key": key, "state": "done", "first": got[0][0] if got else None,
+            _answer({"key": key, "state": "done", "first": got[0][0] if got else None,
                    "last": got[-1][0] if got else None})
             finished += 1
             _STATUS["done"] += 1
@@ -746,8 +749,7 @@ def run_once(src: Optional[Source] = None, wait: int = 0) -> int:
             _STATUS["failed"] += 1
             print(f"[custom-backfill] {key} failed: {type(e).__name__}: {e}", flush=True)
             try:
-                _call("/api/breadth-monitor/custom/internal/history",
-                      {"key": key, "state": "failed", "reason": "The history could not be built. It will be retried."})
+                _answer({"key": key, "state": "failed", "reason": "The history could not be built. It will be retried."})
             except Exception:                      # noqa: BLE001
                 pass
     _STATUS["current"] = None
@@ -776,8 +778,7 @@ def house_once() -> int:
         for r in rows:
             got = history_cube(r["rule"], cube, q.get("meta") or {}, after=r["last"])
             if got:
-                _call("/api/breadth-monitor/custom/internal/history",
-                      {"key": r["key"], "state": "done", "rows": [[d, _wire(v)] for d, v in got],
+                _answer({"key": r["key"], "state": "done", "rows": [[d, _wire(v)] for d, v in got],
                        "last": got[-1][0]})
                 done += 1
         _HOUSE["due"] = False

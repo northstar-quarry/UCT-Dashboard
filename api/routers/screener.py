@@ -303,8 +303,7 @@ def screener_sparks(tickers: str = "", user=Depends(require_paid)):
     price line. One read of the local bars store per symbol (cached), never a
     provider call. Same paid gate as the scan it decorates."""
     from api.services.screener import sparks
-    syms = sparks.parse_tickers(tickers)
-    return {"sessions": sparks.SESSIONS, "sparks": sparks.closes_for(syms)}
+    return {"sessions": sparks.SESSIONS, "sparks": sparks.answer(tickers)}
 
 
 @router.post("/api/screener/count")

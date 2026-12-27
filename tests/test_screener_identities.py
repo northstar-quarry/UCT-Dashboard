@@ -210,6 +210,10 @@ _CASES: dict[str, tuple[dict, dict]] = {
         {"pt_upside_pct": 20.0, "pt_target": 120.0, "price": 100.0},
         {"pt_upside_pct": 5.0, "pt_target": 120.0, "price": 100.0}),
 
+    "pivot_distance_matches_pivot": (
+        {"base_pivot_dist_pct": -4.0, "base_pivot_px": 125.0, "price": 120.0},
+        {"base_pivot_dist_pct": 4.0, "base_pivot_px": 125.0, "price": 120.0}),
+
     # events ─────────────────────────────────────────────────────────────
     "days_to_earnings_matches_date": (
         {"days_to_earnings": 7, "next_earnings_date": "2026-08-30",
