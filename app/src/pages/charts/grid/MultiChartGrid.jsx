@@ -47,6 +47,7 @@ import { useLayerBoard } from '../../../components/chart/boardVisibility'
 import { AxisShareContext, createAxisShare } from '../../../components/chart/axisFitContext'
 import { humanizeGroupId } from './groupLabel'
 import { GRID_BOARD_KEY } from './gridAgentAdapter'
+import { createRangeSyncBus } from './rangeSyncBus'
 import useLivePrices from '../../../hooks/useLivePrices'
 import styles from './MultiChartGrid.module.css'
 
@@ -306,14 +307,9 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
     : (state.syncCrosshair ? busRef.current : null)
 
   // ── Time-range sync bus (mirrors the crosshair bus above) ──
+  // One driver at a time + followers once a frame (rangeSyncBus.js, owner 12-27: smooth synced drag / zoom).
   const rangeBusRef = useRef(null)
-  if (!rangeBusRef.current) {
-    const listeners = new Set()
-    rangeBusRef.current = {
-      emit: (sourceId, payload) => listeners.forEach((fn) => fn({ sourceId, payload })),
-      subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
-    }
-  }
+  if (!rangeBusRef.current) rangeBusRef.current = createRangeSyncBus()
   const rangeBus = spikeActive ? null : (state.syncTimeRange ? rangeBusRef.current : null)
 
   // ── Mount queue: composite `${id}::${sym}` keys, not bare cell ids. A group
@@ -648,6 +644,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
                 onOpenSettings={cellOpenSettings}
                 onBarsReady={onBarsReadyFns[i]}
                 isMaximized={maxId === cell.id}
+                hiddenBehindMax={!!maxId && maxId !== cell.id}
                 onToggleMaximize={onToggleMaxFns[i]}
                 chartApiById={spikeActive ? null : chartApiById}
                 onAgentChange={onAgentChangeFns[i]}
