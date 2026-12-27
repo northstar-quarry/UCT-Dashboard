@@ -1275,6 +1275,10 @@ export function registerScreenerCapabilities() {
 
   registerContextProvider({
     key: 'screener',
+    // A line handed over by the Terminal's box is sent the moment the panel opens: wait (within refreshContext's own bound) for the field
+    // list the model may screen on, never "loading". Read once; after that this returns at once.
+    refreshGroup: 'screener',
+    refresh: () => (cache.meta ? null : loadMeta()),
     build: (_host, refFor, { message = '', nl1 = false } = {}) => {
       // W1-C C-01: the conversation's last screen may live only on the server yet (a reload); start the one read
       // so the model sees `lastScreen` from the next turn on, and a refine in THIS turn awaits it in specFor

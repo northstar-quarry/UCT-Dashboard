@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import styles from './AgentResult.module.css'
 import { chartTarget } from './present'
+import { tableLink, useTableOpener } from './tableSlot'
 
 function Prose({ text }) {
   return String(text || '').split(/\n{2,}/).map((p, i) => (
@@ -98,6 +99,13 @@ function OpenLink({ link }) {
   return inRouter
     ? <Link className={styles.link} to={link.href} data-testid="agent-open-link">{link.label}</Link>
     : <a className={styles.link} href={link.href} data-testid="agent-open-link">{link.label}</a>
+}
+
+/** A screen's answer, on the Terminal: the same stocks in a table panel there. Nothing on another page, or for any other link. */
+export function OpenAsTable({ link }) {
+  const open = useTableOpener()
+  const at = open ? tableLink(link) : null
+  return at ? <button type="button" className={styles.chartAction} onClick={() => open(at)} data-testid="agent-open-table">Open as a table</button> : null
 }
 
 function Details({ details, sources }) {
@@ -241,6 +249,7 @@ export default function AgentResult({ view, onOpenChart = null, busy = false }) 
           </div>
         )
       })()}
+      {view.link && <OpenAsTable link={view.link} />}
       {view.link && <OpenLink link={view.link} />}
     </div>
   )
