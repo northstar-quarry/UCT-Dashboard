@@ -145,7 +145,7 @@ def _checked(prior=None):
 def test_THE_CHECK_returns_the_items_with_its_reply(check):
     got = _checked()
     assert got["reply"] == REPLY and got["rules"] == rn.parse(BLOCK) and "raw" not in got
-    assert check["system"] == rn.system(sr.CHECK_SYSTEM)
+    assert check["system"] == rn.system(sr.check_system())   # with the facts master adds
 
 
 def test_A_FOLLOW_UP_sends_the_previous_code_and_still_returns_the_items(check):
@@ -156,7 +156,7 @@ def test_A_FOLLOW_UP_sends_the_previous_code_and_still_returns_the_items(check):
 def test_THE_CHECK_with_the_switch_off_sends_today_s_instruction_and_returns_no_items(check, monkeypatch):
     monkeypatch.setenv(rn.ENV, "off")
     got = _checked()
-    assert check["system"] == sr.CHECK_SYSTEM and got["rules"] == [] and got["reply"] == REPLY
+    assert check["system"] == sr.check_system() and got["rules"] == [] and got["reply"] == REPLY
 
 
 # ── in the turn ─────────────────────────────────────────────────────────────────────────────────────────────────────
