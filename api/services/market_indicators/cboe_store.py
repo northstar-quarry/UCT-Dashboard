@@ -246,6 +246,77 @@ def refresh(symbols=None, timeout: int = 60) -> dict:
     return out
 
 
+# ── The total put/call ratio (2026-12-27) ────────────────────────────────────────────────────
+#
+# ⭐ A script's `USI:PCC` reads Cboe's TOTAL ratio (index, fund and stock options); `UCTPC` is the stock-options one and
+# `breadth_putcall_backfill` keeps it that way. Cboe publishes the total as archive files to 2019-10-04 and as one file for
+# each session since, so the history is bundled (`api/data/cboe_total_put_call.csv`) and only the sessions after the newest
+# one held are asked for. ⛔ A session Cboe has not published is left out and asked again next time, never filled in.
+
+PUT_CALL = "CBOE:PCC"
+PUT_CALL_NAME = "TOTAL PUT/CALL RATIO"
+PUT_CALL_BOUNDS = (0.1, 5.0)          # 1995 to 2026 reads 0.30 to 1.91: outside is a bad print
+_PUT_CALL_SEED = os.path.join(os.path.dirname(__file__), "..", "..", "data", "cboe_total_put_call.csv")
+
+
+def _ratio_bars(pairs) -> list[dict]:
+    lo, hi = PUT_CALL_BOUNDS
+    out = []
+    for d, v in pairs:
+        x = _f(v)
+        if x is not None and lo <= x <= hi:
+            out.append({"date": d, "o": x, "h": x, "l": x, "c": x})
+    return out
+
+
+def _put_call_of(day: str) -> Optional[float]:
+    """Cboe's total ratio of exactly ``day``; None = not published."""
+    import requests
+    from api.services import breadth_putcall_backfill as pc
+    r = requests.get(pc.URL.format(d=day), timeout=12, headers=pc.HEADERS)
+    if r.status_code != 200:
+        return None
+    return _f({it.get("name"): it.get("value") for it in (r.json() or {}).get("ratios", [])}.get(PUT_CALL_NAME))
+
+
+def fill_put_call(fetch=_put_call_of, today=None, limit: int = 60) -> dict:
+    """The bundled history once, then every session after the newest one held (at most ``limit`` a run)."""
+    import csv as _csv
+    import datetime as _dt
+    from api.services import data_freshness as df
+    held = {b["t"] for b in bars(PUT_CALL)}
+    out = {"seeded": 0, "filled": [], "unpublished": [], "errors": {}}
+    with open(_PUT_CALL_SEED, encoding="utf-8") as fh:
+        seed = _ratio_bars((r["date"], r["value"]) for r in _csv.DictReader(fh) if r["date"] not in held)
+    out["seeded"] = upsert(PUT_CALL, seed)
+    held |= {b["date"] for b in seed}
+    today = today or _dt.datetime.now(_dt.timezone.utc).date()
+    day = _dt.date.fromisoformat(max(held))
+    # (the newest ten sessions again: one Cboe published late, after the next, is not left out for good)
+    for _ in range(14):
+        day -= _dt.timedelta(days=1)
+    asked = 0
+    while asked < limit:
+        day = df.next_session(day)
+        if day > today:
+            break
+        d = day.isoformat()
+        if d in held:
+            continue
+        asked += 1
+        try:
+            got = _ratio_bars([(d, fetch(d))])
+        except Exception as e:                      # noqa: BLE001 - one session's failure is its own
+            out["errors"][d] = type(e).__name__
+            continue
+        if got:
+            upsert(PUT_CALL, got)
+            out["filled"].append(d)
+        else:
+            out["unpublished"].append(d)
+    return out
+
+
 def coverage() -> dict:
     _ensure_init()
     try:
