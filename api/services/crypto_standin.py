@@ -167,13 +167,15 @@ def open_of(pair: str, now: Optional[float] = None) -> Optional[float]:
 
 
 def with_web_open(pair: str, q: dict) -> dict:
-    """The quote `q` with the day's move measured from web's own opening price, where web and the vendor differ."""
+    """The quote `q` with the day's move measured from the price web measures it from (yesterday's close as its daily chart
+    draws it), and web's open where the vendor's is another span's."""
     from api.services import crypto_days
     price, opened = q.get("price"), open_of(pair)
-    if not price or not opened or not crypto_days._off(q.get("open") or q.get("prev_close"), opened):
+    if not price or not opened:
         return q
-    return {**q, "open": opened, "prev_close": opened, "change": price - opened,
-            "change_pct": (price - opened) / opened * 100.0}
+    own = q.get("open") or q.get("prev_close")
+    return {**q, "open": opened if own is None or crypto_days._off(own, opened) else q.get("open"), "prev_close": opened,
+            "change": price - opened, "change_pct": (price - opened) / opened * 100.0}
 
 
 async def _priced(pairs: List[str]) -> None:
@@ -223,14 +225,16 @@ async def list_rows(symbols: List[str]) -> dict:
     """{pair: row} as `/api/live-prices` writes a coin's row, for the coins the feed has a price of."""
     from api.services import crypto_fmp_live as live
     from api.services.crypto_rows import pair_row
-    pairs = [p for p in dict.fromkeys(_coin(s) for s in symbols[:MAX_ROWS]) if p]
+    from api import crypto_bars as cb
+    named = {cb.asked(s): p for s in symbols[:MAX_ROWS] if (p := _coin(s))}       # the name a list wrote -> its pair
+    pairs = list(dict.fromkeys(named.values()))
     if not pairs:
         return {}
     live.watch_list(pairs)
     await _priced(pairs)
     import anyio
     out = await anyio.to_thread.run_sync(lambda: {p: pair_row(_quote_held(p)) for p in pairs})
-    return {p: row for p, row in out.items() if row is not None}
+    return {s: out[p] for s, p in named.items() if out[p] is not None}
 
 
 async def answer(kind: str, symbol: str = "", tickers: str = ""):
@@ -248,12 +252,13 @@ async def answer(kind: str, symbol: str = "", tickers: str = ""):
         if pair is None and not listed:
             return 503, {"detail": "no copy of the pairs yet"}
         row = (listed["names"].get(pair) if listed else None) if pair else None
-        return 200, {"pairs": [row] if row else (cb.pairs_public(pair) if pair else []), "source": cb.SOURCE}
+        return 200, {"pairs": [{**row, "symbol": cb.asked(symbol)}] if row else (cb.pairs_public(symbol) if pair else []),
+                     "source": cb.SOURCE}
     if kind == "quote" and pair:
         import anyio
         cb._live_watch(pair)
         await _priced([pair])
-        return 200, await anyio.to_thread.run_sync(cb.quote, pair)
+        return 200, await anyio.to_thread.run_sync(cb.quote, symbol)
     return 404, {"detail": "Not found"}
 
 

@@ -20,7 +20,7 @@ import { chartTypeCanvasEntry, chartHeaderStyleVars } from './headerChrome'
 import { headerScaleFor, uctHeaderZoom } from '../../../pages/charts/uctHeaderSlot'
 import { menuVarsForCanvas } from '../../../utils/dividerColor'
 import { tfLabel, tfSortKey } from '../timeframes'
-import { COINGECKO_CREDIT, pairDayGain, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairDayGain, pairNoteText, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import { TF_ORDER } from '../keyboardShortcuts'
 import wsStyles from '../../../pages/charts/ChartsWorkspace.module.css'
 
@@ -82,6 +82,7 @@ export default function CellChartHeader({
   const { quote: pairQuote } = useCryptoQuote(sym, !!pair)
   const pairGain = pair ? pairDayGain(pairQuote) : null
   const pairView = pair ? pairQuoteView(pairQuote) : null
+  const pairNote = pairGain || pairView?.old ? pairNoteText(pairView, true) : null
   const name = pair?.name || companyName
   const titleLabel = !sym ? ''
     : titleMode === 'ticker' ? sym
@@ -135,7 +136,7 @@ export default function CellChartHeader({
   useRowLadder({
     on: !!fitWidth,
     width: fitWidth,
-    content: `${sym}|${titleMode}|${titleLabel}|${infoSig}|${tailSig}|${note || ''}|${cellTfs.length}`,
+    content: `${sym}|${titleMode}|${titleLabel}|${infoSig}|${tailSig}|${note || ''}|${pairNote || ''}|${cellTfs.length}`,
     level: rowLevel,
     setLevel: setRowLevel,
     max: L_META + 4,
@@ -166,8 +167,8 @@ export default function CellChartHeader({
         logoSym={sym || null}
         showChange={!!sym && !rowHideChange && hdr.showChange !== false && !(pair && !pairGain)}
         dayGain={pairGain ? { ...pairGain, title: pairSourceTitle(pairView) } : null}
-        // (their plan requires the credit wherever their price shows)
-        sourceNote={pairGain && !rowHideChange && pairView.source === 'CoinGecko' ? { text: COINGECKO_CREDIT, title: pairSourceTitle(pairView) } : null}
+        // (their plan requires the credit wherever their price shows; and an old price says when the coin last traded)
+        sourceNote={pairNote && !rowHideChange ? { text: pairNote, title: pairSourceTitle(pairView) } : null}
         dayGainColors={{ up: ink.dayChangeUp, down: ink.dayChangeDown }}
         session={rowHideSession ? null : session}
         showClock={rowFull && !pair}

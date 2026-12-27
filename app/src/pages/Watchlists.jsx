@@ -190,7 +190,7 @@ import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
-import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import { quoteDollarVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
@@ -615,6 +615,8 @@ const WatchRow = React.memo(function WatchRow({
   // Audit #5: the price server says this symbol stopped updating. Its price and change dim, and the spoken label says so:
   // an old number is never shown as live.
   stale = false,
+  // (2026-12-27) A coin that has not traded for an hour or more: "Last traded 38 days ago" (its row dims the same way).
+  lastTraded = null,
   displayName = null,
   // Entity Master UC-2: "renamed from X" / "delisted" beside the current symbol. Null (the
   // default, and always while WATCHLIST_ENTITY_KEYS_ENABLED is off) renders nothing.
@@ -899,7 +901,8 @@ const WatchRow = React.memo(function WatchRow({
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
-      data-stale={stale || undefined}
+      data-stale={stale || !!lastTraded || undefined}
+      title={lastTraded || undefined}
       data-chrome-row=""
       onClick={activateRow}
       // touch-menu: rowMenuBind (useLongPress) on the sym cell opens the row menu on touch
@@ -917,7 +920,7 @@ const WatchRow = React.memo(function WatchRow({
       role="button"
       tabIndex={0}
       // Audit #14: the row is read as ONE element, "NVDA, 181.20, up 2.30 percent", the words a Today row uses (watchlist/rowSpokenLabel.js)
-      aria-label={rowSpokenLabel({ sym, price, changePct, flagged, isGroup, expanded, stale })}
+      aria-label={rowSpokenLabel({ sym, price, changePct, flagged, isGroup, expanded, stale, lastTraded })}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
@@ -4075,6 +4078,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         price={q?.price ?? null}
         changePct={q?.change_pct ?? null}
         stale={!!staleSymbols?.has?.(String(sym).toUpperCase())}
+        lastTraded={q?.old ? lastTradedText(q.observed_at) : null}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
         volume={q?.volume ?? null}
         dchg={colDerived.dchg(q)}

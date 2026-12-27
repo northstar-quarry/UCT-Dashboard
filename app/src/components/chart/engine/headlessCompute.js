@@ -89,6 +89,7 @@
 //                       (`otherSymbols.js::financialDecision`). Absent, such a read is refused by name, as the
 //                       chart refuses it while the document has not landed.
 import { computeLaneOf, COMPUTE_LANE } from './computeLane.js'
+import { isPairShaped } from './coinSymbol.js'
 import { FINANCIAL_KEY } from './pineFinancial.js'
 import {
   astLaneColumns, astPlotKey, columnErrors, otherSymbolReport, lowerTfReport, chartClockReport, withheldBarsReport,
@@ -156,6 +157,8 @@ function contextOf(def, opts) {
   const ctx = {
     ...(typeof opts.tf === 'string' && opts.tf ? { tf: opts.tf } : {}),
     ...(isObj(opts.symbol) ? { symbol: opts.symbol } : {}),
+    // (2026-12-27) a coin's bars: its day begins at 00:00 UTC, as on its chart (`clockFactsOf`)
+    utcDay: isPairShaped(isObj(opts.symbol) ? opts.symbol.ticker : null),
     // ⭐ (2026-12-11) our store's exchange for each other symbol (the chart's `useOtherSymbolExchanges`): a bare
     // `request.security("SPY", ...)` is served only when its listing's exchange is known (`resolveOtherSymbols`, C29)
     ...(typeof opts.exchangeOf === 'function' ? { exchangeOf: opts.exchangeOf } : {}),

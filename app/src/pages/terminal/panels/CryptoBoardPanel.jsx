@@ -110,7 +110,7 @@ export default function CryptoBoardPanel() {
                       <span className={own.sub}>{r.name || r.pair}</span>
                     </td>
                   ) : null}
-                  {table.shows('price') ? <td data-testid="terminal-crypto-price">{priceWords(r.price)}</td> : null}
+                  {table.shows('price') ? <td data-testid="terminal-crypto-price" title={r.lastTraded || undefined}>{priceWords(r.price)}</td> : null}
                   {table.shows('today') ? <td className={tone(r.today)} title={TODAY_TITLE} data-testid="terminal-crypto-today">{pctWords(r.today)}</td> : null}
                   {table.shows('mcap') ? <td className={styles.phoneHide}>{moneyWords(r.marketCap)}</td> : null}
                   {table.shows('volume') ? <td className={styles.phoneHide}>{moneyWords(r.volume)}</td> : null}

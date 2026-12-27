@@ -514,6 +514,13 @@ def latest(pair: str, max_age_s: float = FRESH_S) -> Optional[dict]:
     return dict(row)
 
 
+def last_read(pair: str) -> Optional[dict]:
+    """The newest price read of `pair` whatever its age (`latest` answers only a price that is current), or None."""
+    with _lock:
+        row = _latest.get(pair)
+    return dict(row) if row else None
+
+
 def ticks(pair: str, since: float) -> List[Tuple[float, float]]:
     """[(t, price)] of `pair` at or after `since`, oldest first (empty when none)."""
     with _lock:

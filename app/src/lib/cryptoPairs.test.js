@@ -16,8 +16,8 @@ import { SWRConfig } from 'swr'
 vi.mock('../utils/jsonFetcher', () => ({ default: vi.fn() }))
 import jsonFetcher from '../utils/jsonFetcher'
 import {
-  PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, isPairShaped, pairAsOfText, pairCandidate, pairDayGain, pairDirection,
-  pairPct, pairPrice, pairPriceDigits, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairSourceTitle, pairsKey, useCryptoPair, useCryptoQuote,
+  PAIR_CANDIDATES, PAIR_QUOTE_POLL_MS, PAIR_TFS, PAIRS_URL, admittedPair, isPairShaped, lastTradedText, pairAsOfText, pairCandidate, pairDayGain, pairDirection,
+  pairNoteText, pairPct, pairPrice, pairPriceDigits, pairQuoteKey, pairQuoteUrl, pairQuoteView, pairSourceLine, pairSourceTitle, pairsKey, useCryptoPair, useCryptoQuote,
 } from './cryptoPairs'
 
 const PAIRS = { source: 'FMP', pairs: [{ symbol: 'BTCUSD', name: 'Bitcoin', base: 'BTC', quote: 'USD' }] }
@@ -281,6 +281,35 @@ describe('what a surface says about a quote', () => {
     expect(view.kind).toBe(kind)
     expect(view.price).toBe(null)
     expect(pairSourceLine(view)).toBe('Source: FMP')
+  })
+
+  // (2026-12-27) CLOUDUSD had not traded for 38 days and its header read as any other's, a -6% day beside it.
+  describe('a coin that has not traded for an hour or more', () => {
+    const NOW = 1794657600000
+    it('says how long ago, in one unit', () => {
+      const ago = (h) => lastTradedText(NOW / 1000 - h * 3600, NOW)
+      expect([1, 5, 24, 38 * 24, 59 * 24, 61 * 24, 400 * 24, 800 * 24].map(ago)).toEqual([
+        'Last traded 1 hour ago', 'Last traded 5 hours ago', 'Last traded 1 day ago', 'Last traded 38 days ago', 'Last traded 59 days ago',
+        'Last traded 2 months ago', 'Last traded 13 months ago', 'Last traded 2 years ago'])
+      expect(lastTradedText(NOW - 5 * 3600000, NOW)).toBe('Last traded 5 hours ago')      // milliseconds read the same
+      expect([null, undefined, 0, NaN, 'x'].map((v) => lastTradedText(v, NOW))).toEqual([null, null, null, null, null])
+    })
+    it('the note and the hover text say it, wide or narrow, and no change is worked out', () => {
+      vi.useFakeTimers({ now: NOW })
+      const old = { ...QUOTE, as_of: NOW / 1000 - 38 * 86400, state: 'stale', old: true, change: null, change_pct: null, prev_close: null }
+      const view = pairQuoteView(old)
+      expect([view.old, view.lastTraded, view.pct, view.price, pairDayGain(old)]).toEqual([true, 'Last traded 38 days ago', null, '41,234.50', null])
+      expect(pairNoteText(view)).toBe('41,234.50 · Last traded 38 days ago')
+      expect(pairNoteText(view, true)).toBe('Last traded 38 days ago')
+      expect(pairNoteText(pairQuoteView({ ...old, source: 'CoinGecko' }), true)).toBe('Last traded 38 days ago · Data provided by CoinGecko')
+      expect(pairSourceTitle(view)).toBe('Source: FMP. Last traded 38 days ago (Oct 7, 8:00 AM ET). This is the coin\'s last price, not today\'s: it has not traded since.')
+    })
+    it('CONTROL: a coin that trades reads as before', () => {
+      expect(pairNoteText(pairQuoteView(QUOTE))).toBe('41,234.50 · FMP, Nov 14, 7:00 AM ET')
+      expect(pairNoteText(pairQuoteView(QUOTE), true)).toBe(null)
+      expect(pairNoteText(pairQuoteView({ ...QUOTE, source: 'CoinGecko' }), true)).toBe('Data provided by CoinGecko')
+      expect(pairNoteText(pairQuoteView(null))).toBe(null)
+    })
   })
 
   it('never says "live"', () => {

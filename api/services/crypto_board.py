@@ -205,6 +205,7 @@ def _ensure_pair_list() -> None:
 
 def board() -> dict:
     """The board: every matched coin of the top list, biggest first. Never waits on a vendor."""
+    from api import crypto_bars
     from api.services import crypto_markets as cm
     now = _now()
     cm.ensure()
@@ -232,9 +233,10 @@ def board() -> dict:
                 pct = round((price - opened) / opened * 100.0, 4)
         else:
             price, pct, src = r.get("price"), None, ("coingecko_list" if r.get("price") is not None else None)
-        rows.append({"rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"], "name": r.get("name") or "",
+        idle = None if live else crypto_bars.old_since(r["pair"])       # not traded for an hour or more: no move of today
+        rows.append({**({"last_trade_at": idle} if idle else {}), "rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"], "name": r.get("name") or "",
                      "image": r.get("image"), "market_cap": r.get("market_cap"),
-                     "volume_24h": r.get("volume_24h"), "price": price, "change_today_pct": pct,
+                     "volume_24h": r.get("volume_24h"), "price": price, "change_today_pct": None if idle else pct,
                      "price_source": src})
     if old and rows and len(recorded_at) == len(rows) and None not in recorded_at:
         q_at = min(recorded_at)                   # every row is the record's: say its age, not the old batch's

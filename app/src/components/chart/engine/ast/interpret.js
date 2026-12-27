@@ -4849,7 +4849,7 @@ function ichimokuLine(h, l, c, tenkan, kijun, senkouB, key) {
  *  the window moves. Trimming them HERE would fork this column away from the one
  *  the chart draws, which is worse than the caveat; it belongs to `computeVWAP`
  *  and to whoever changes it, in both lanes at once. */
-const barVwap = (bars) => computeVWAP(bars)
+const barVwap = (bars, _args, opts) => computeVWAP(bars, null, !!(opts && opts.utcDay))
 
 /** `avwap(anchorEpoch)` — the same accumulator restarted at an INSTANT, and
  *  bounded so that `lookback: 'session'` is a TRUE declaration.
@@ -5201,7 +5201,7 @@ function barCumFrom(bars, args) {
  *  (`pine.js`, the `key === 'vwap'` branch), witnessed by
  *  `vw-clock-vwap-spy-5-ext-2026-09-28` (V08 + V09) and
  *  `groupb-round-max-vwap-spy-1d-2026-09-10` (N14 + N12). */
-const barVwapOf = (bars, args) => computeVWAP(bars, args[0] || [])
+const barVwapOf = (bars, args, opts) => computeVWAP(bars, args[0] || [], !!(opts && opts.utcDay))
 
 /** ⭐ 2026-11-17 — `sessionOpen()` .. `openingRangeLow(minutes)`: the regular session's own values
  *  (`indicators.js::computeSessionRegular`, where the rules are written once). They resolve a
