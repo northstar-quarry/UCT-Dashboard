@@ -1,6 +1,6 @@
 {
  "generatedBy": "app/src/components/chart/engine/__tests__/vendorHarness/vendorHarness.corpus.test.js",
- "scriptEngineVersion": 159,
+ "scriptEngineVersion": 160,
  "dirs": [
   "tests/fixtures/vendor"
  ],
@@ -12,7 +12,7 @@
   "declined": 0,
   "gated": 0,
   "runtimeDrawn": 0,
-  "hostRefused": 1175,
+  "hostRefused": 1179,
   "reachedRuntime": 0,
   "declines": {},
   "strategy": {
@@ -34124,7 +34124,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `BINANCE:BTCUSDTPERP`: other-symbol:venue-foreign — `BINANCE:BTCUSDTPERP` names the exchange `BINANCE`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `security`: its symbol `sym`, timeframe `timeframe.period` and look-ahead each fold, and this combination of them is not one this door serves",
    "ourNotes": []
   },
   {
@@ -34138,7 +34138,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:request): This indicator reads `BINANCE:BTCUSDTPERP`: other-symbol:venue-foreign — `BINANCE:BTCUSDTPERP` names the exchange `BINANCE`, outside the US stock listings our bar store holds, so what this indicator draws from it is not computed.",
+   "reason": "refused on our side: member door refused (pine:request): this request could not be resolved to one symbol and one servable timeframe. The engine reads another symbol as `sym` (limited to the benchmark roster) and another timeframe as `tf` (weekly and monthly from daily bars); what stops this one is that its arguments do not fold to those — `security`: its symbol `sym`, timeframe `timeframe.period` and look-ahead each fold, and this combination of them is not one this door serves",
    "ourNotes": []
   },
   {
@@ -138210,6 +138210,62 @@
    "ourNotes": []
   },
   {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-15-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-15-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "15",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-1d-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-1d-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "1D",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-60-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-60-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "60",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
+   "file": "tests/fixtures/vendor/harness/hist-check-917-rddt-60x-2026-12-27.json",
+   "format": "harness-v1",
+   "id": "hist-check-917-rddt-60x-2026-12-27",
+   "script": "Hist Check 917",
+   "symbol": "NYSE:RDDT",
+   "timeframe": "60",
+   "plots": [],
+   "notCompared": [],
+   "notMeasured": [],
+   "verdict": "INCONCLUSIVE",
+   "reason": "refused on our side: member door refused (pine:state): this value carries forward in a way the bounded accumulator cannot hold. `var` state that re-seeds does translate, as `accum`; what this one needs is a running total with no window, which the grammar has no node for. TO UNBLOCK: an unbounded accumulator would end static decidability — `maxLookback` could no longer be a tree sum and the repaint verdict could no longer be decided before the tree runs — so it is not a backlog item. `closedTable.json::_no_offset_reopened_by` names who may re-open that (the repaint-claim owner and the manifest owner, together). Re-seeding the value at a stated window turns it into `accum`, which translates today — `n` builds on its own previous bar and this engine cannot tell that it ever forgets where it started, so folding it would draw a rolling window over the last 250 bars rather than a running total. THIS ENGINE DOES DECLARE A BOUNDED FORM: `cumFrom(<that value>, <anchor>, <bars>)` — the same running total with the starting instant STATED. Stating the window is what makes the answer the same tomorrow — an all-time value moves with however many bars were fetched.",
+   "ourNotes": []
+  },
+  {
    "file": "tests/fixtures/vendor/harness/hist-check-92-rddt-1d-2026-12-23.json",
    "format": "harness-v1",
    "id": "hist-check-92-rddt-1d-2026-12-23",
@@ -178466,7 +178522,7 @@
    "objects": {
     "verdict": "DIVERGE",
     "withheld": "pine:object-ops-refused",
-    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)"
+    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)"
    },
    "verdict": "DIVERGE",
    "reason": "1 of 8 compared items diverge",
@@ -178488,10 +178544,7 @@
     "other symbol AAPL: bars from the committed capture vw-deadband-ticks-aapl-1d-2026-09-28.json",
     "other symbol ABNB: no committed capture of ABNB at 1D — the vendor bars (and listing) this read would need",
     "other symbol AMZN: bars from the committed capture rs-syminfo-industry-listing-amzn-1d-2026-11-20.json",
-    "other symbol AVAXUSDT: no committed capture of AVAXUSDT at 1D — the vendor bars (and listing) this read would need",
-    "other symbol BTCUSDT: no committed capture of BTCUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol ETHBTC: no committed capture of ETHBTC at 1D — the vendor bars (and listing) this read would need",
-    "other symbol ETHUSDT: no committed capture of ETHUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol EURUSD: bars from the committed capture vw-req-w-closure-day-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-v4-eurusd-1d-2026-11-20.json",
@@ -178518,10 +178571,7 @@
     "other symbol AMZN: served",
     "other symbol TSLA: served",
     "other symbol ABNB: refused (other-symbol:bare) — `\"ABNB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
-    "other symbol AVAXUSDT: refused (other-symbol:bare) — `\"AVAXUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol BTCUSDT: refused (other-symbol:bare) — `\"BTCUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol ETHBTC: refused (other-symbol:bare) — `\"ETHBTC\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol ETHUSDT: refused (other-symbol:bare) — `\"ETHUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol EURUSD: refused (other-symbol:bare) — `\"EURUSD\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol GARAN: refused (other-symbol:bare) — `\"GARAN\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
     "other symbol HALKB: refused (other-symbol:bare) — `\"HALKB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
@@ -178542,7 +178592,7 @@
     "v1": "DIVERGE",
     "pairedNothing": true,
     "x": null,
-    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)",
+    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)",
     "families": [],
     "ungraded": {
      "lines": [
@@ -178984,7 +179034,7 @@
    "objects": {
     "verdict": "DIVERGE",
     "withheld": "pine:object-ops-refused",
-    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)"
+    "reason": "TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)"
    },
    "verdict": "DIVERGE",
    "reason": "1 of 8 compared items diverge",
@@ -179006,10 +179056,7 @@
     "other symbol AAPL: bars from the committed capture vw-deadband-ticks-aapl-1d-2026-09-28.json",
     "other symbol ABNB: no committed capture of ABNB at 1D — the vendor bars (and listing) this read would need",
     "other symbol AMZN: bars from the committed capture rs-syminfo-industry-listing-amzn-1d-2026-11-20.json",
-    "other symbol AVAXUSDT: no committed capture of AVAXUSDT at 1D — the vendor bars (and listing) this read would need",
-    "other symbol BTCUSDT: no committed capture of BTCUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol ETHBTC: no committed capture of ETHBTC at 1D — the vendor bars (and listing) this read would need",
-    "other symbol ETHUSDT: no committed capture of ETHUSDT at 1D — the vendor bars (and listing) this read would need",
     "other symbol EURUSD: bars from the committed capture vw-req-w-closure-day-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-eurusd-1d-2026-11-20.json",
     "other symbol EURUSD: bars from the committed capture vw-tf-tick-format-idiom-v4-eurusd-1d-2026-11-20.json",
@@ -179036,10 +179083,7 @@
     "other symbol AMZN: served",
     "other symbol TSLA: served",
     "other symbol ABNB: refused (other-symbol:bare) — `\"ABNB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
-    "other symbol AVAXUSDT: refused (other-symbol:bare) — `\"AVAXUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol BTCUSDT: refused (other-symbol:bare) — `\"BTCUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol ETHBTC: refused (other-symbol:bare) — `\"ETHBTC\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
-    "other symbol ETHUSDT: refused (other-symbol:bare) — `\"ETHUSDT\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol EURUSD: refused (other-symbol:bare) — `\"EURUSD\"` names no exchange and is not shaped like a US stock listing (one to five letters), so it is a currency pair, a commodity, an index or a foreign listing this chart cannot read; what this indicator draws from it is not computed.",
     "other symbol GARAN: refused (other-symbol:bare) — `\"GARAN\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
     "other symbol HALKB: refused (other-symbol:bare) — `\"HALKB\"` names no exchange, and our store holds no listing of it on an exchange whose Pine spelling is witnessed, so which instrument TradingView resolves it to is not one this chart can read",
@@ -179060,7 +179104,7 @@
     "v1": "DIVERGE",
     "pairedNothing": true,
     "x": null,
-    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:text-value)",
+    "reason": "no record was paired; v1: TradingView holds 1 drawing object(s) at the last bar and our drawing is withheld by name (pine:object-ops-refused) — the program carried none of its 2 drawing steps (dropped: create:label ×1; pine:request)",
     "families": [],
     "ungraded": {
      "lines": [
@@ -257506,7 +257550,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.islastbar`",
+   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.ispremarket`",
    "ourNotes": []
   },
   {
@@ -257520,7 +257564,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.islastbar`",
+   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.ispremarket`",
    "ourNotes": []
   },
   {
@@ -257534,7 +257578,7 @@
    "notCompared": [],
    "notMeasured": [],
    "verdict": "INCONCLUSIVE",
-   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.islastbar`",
+   "reason": "refused on our side: member door refused (pine:builtin): this Pine built-in names something the engine grammar does not hold — `session.ispremarket`",
    "ourNotes": []
   },
   {
