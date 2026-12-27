@@ -42,8 +42,11 @@ function growth(v) {
   return `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}%`
 }
 
-export function factWords(fact, row, now) {
-  if (fact === 'buy') return buyPointWords(row, now)
+/** What a row says when it has no value for the screen's number: a dash in the number's place, so no row looks like another kind. */
+export const NO_FACT = '—'
+
+export function factWords(fact, row, now, structures) {
+  if (fact === 'buy') return buyPointWords(row, now, structures)
   const v = row?.[COLUMN[fact]]
   if (fact === 'line' || fact === 'avg20') return !Number.isFinite(v) ? null : Math.abs(v) < 0.05 ? (fact === 'line' ? 'At the line' : 'At the avg') : `${Math.abs(v).toFixed(1)}% ${v < 0 ? 'below' : 'above'}`
   if (fact === 'week') return Number.isFinite(v) ? `${v.toFixed(1)}× avg` : null

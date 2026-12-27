@@ -163,6 +163,16 @@ def test_an_old_buyout_set_is_served_and_the_leader_is_asked_for_a_new_one(pod, 
     query.refresh_what_was_asked_for()
 
 
+def test_a_name_a_release_adds_is_out_before_the_leader_saves_a_new_set(pod, monkeypatch):
+    # 2026-12-27: the leader saves nothing while company names are cold, so eight screens still listed CZR and XIFR.
+    query._save_deal_last({"PIN"})
+    monkeypatch.setattr(deal_status, "hand_list", lambda: frozenset({"BRK.B"}))
+    monkeypatch.setattr(deal_status, "mirror_list", lambda: frozenset({"PC"}))
+    pod("follower")
+    assert query._deal_excludes() == {"PIN", "BRK-B", "PC"}
+    assert set(query.deal_gate()["symbols"]) == {"PIN", "BRK-B", "PC"}
+
+
 def test_a_fresh_set_asks_for_nothing(pod):
     query._save_deal_last({"PIN"})
     pod("follower")

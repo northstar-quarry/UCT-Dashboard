@@ -1,4 +1,4 @@
-// The head structure's pivot, titled for it ("Flat base pivot"), and hidden once the row's bars
+// The row's pivot, titled for the pattern it belongs to ("Flat base pivot"), and hidden once the row's bars
 // are stale (setupLine.pivotLine). Primitives into the memo, so a tick never rebuilds the lines.
 import { useMemo } from 'react'
 import { useThemeInk } from '../../../lib/theme'
