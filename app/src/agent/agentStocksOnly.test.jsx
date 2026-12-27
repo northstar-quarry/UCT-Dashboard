@@ -10,6 +10,7 @@ registerBuiltins()
 const FIELDS = [
   { key: 'price', label: 'Price', type: 'range', unit: '$' },
   { key: 'dollar_volume', label: 'Dollar Volume', type: 'range', unit: '$' },
+  { key: 'sales_growth', label: 'Sales Growth', type: 'range', unit: '%' },
 ]
 const TYPE = { key: 'security_type', label: 'Type', type: 'enum' }
 const NO_ETFS = { key: 'security_type', op: 'not_in', values: ['ETF'] }
@@ -19,7 +20,7 @@ beforeEach(() => {
   globalThis.fetch = vi.fn(async (url, init = {}) => {
     const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json' } })
     if (url === '/api/screener/fields') return json({ fields })
-    if (url === '/api/screener/fields?options=1') return json({ options: { security_type: { values: ['Stock', 'ADR', 'ETF'], total: 3, with_value: 3 } } })
+    if (url === '/api/screener/fields?options=1') return json({ options: { security_type: { values: ['Stock', 'ADR', 'ETF'] } }   /* filters.preset_options, pinned in tests/test_uct_agent_scan_compose.py */ })
     if (url === '/api/screener/scan') { scans.push(JSON.parse(init.body)); return json({ total: 1, rows: [{ ticker: 'AAA', company: 'A', price: 12, chg_pct_1d: 1 }], snapshot_date: '2026-12-24' }) }
     return json({})
   })
@@ -59,6 +60,18 @@ describe('a screen of stocks', () => {
     fields = FIELDS
     await ask('stocks under $50')
     expect(typeFilters()).toEqual([])
+  })
+  it("a new request drops the last screen's conditions the model wrote back in, and says so", async () => {
+    await ask('stocks under $50 with heavy volume', { filters: [F('price', 'lt', 50), F('dollar_volume', 'gte', 5e7)] })
+    const a = await ask('find stocks with growing sales near their highs', { filters: [
+      F('price', 'lt', 50), F('dollar_volume', 'gte', 5e7), F('security_type', 'not_in', null, { values: ['ETF'] }), F('sales_growth', 'gt', 0)] })
+    expect(scans.at(-1).filters.map(f => f.key)).toEqual(['sales_growth', 'security_type'])
+    expect(a.text).toMatch(/Your last screen's conditions were left out \(Price < \$50 · Dollar Volume ≥ \$50M/)
+  })
+  it('a condition the request says again is kept', async () => {
+    await ask('stocks under $50 with heavy volume', { filters: [F('price', 'lt', 50), F('dollar_volume', 'gte', 5e7)] })
+    await ask('stocks under $50 with growing sales and heavy volume', { filters: [F('price', 'lt', 50), F('dollar_volume', 'gte', 5e7), F('sales_growth', 'gt', 0)] })
+    expect(scans.at(-1).filters.map(f => f.key)).toEqual(['price', 'dollar_volume', 'sales_growth', 'security_type'])
   })
   it('reads the words', () => {
     for (const s of ['stocks under $50', 'small companies near highs', 'Show me a stock with high ADR']) expect(stocksOnly(s)).toBe(true)
