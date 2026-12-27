@@ -71,7 +71,7 @@ describe('the Pine door reads the two regular-session names', () => {
   })
 
   it('⛔ the session names that need the chart\'s own session setting stay refused by name', () => {
-    for (const name of ['session.islastbar', 'session.ispremarket', 'session.ispostmarket']) {
+    for (const name of ['session.ispremarket', 'session.ispostmarket']) {
       const out = translatePine(`//@version=6\nindicator("x")\nplot(${name} ? 1 : 0)\n`)
       expect(out.ok, name).toBe(false)
       expect(out.outputs[0].refusal, name).toMatchObject({ guard: 'pine:builtin', token: name })

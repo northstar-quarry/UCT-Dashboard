@@ -132,7 +132,10 @@ def _coin(sym: str) -> Verdict:
     q = crypto_bars.quote(sym)
     if ev.coin_row(sym, q):
         return Verdict(OK)
-    if q.get("price") and q.get("state") == "fresh":
+    if q.get("price") and q.get("old"):
+        # quiet for an hour or more: its next trade is checked the moment it lands, unless the coin has stopped altogether
+        if time.time() - float(q.get("as_of") or 0) <= 86400:
+            return Verdict(OK)
         return Verdict(UNSUPPORTED, f"This alert can't be checked: {sym} has not traded in the last day.")
     return Verdict(UNKNOWN, f"We couldn't confirm a live price for {sym} just now, so the alert was not saved. Try again in a "
                             "minute.")

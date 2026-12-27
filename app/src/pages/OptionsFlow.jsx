@@ -49,7 +49,8 @@ const ASKED_NONE = Symbol("no-interaction-fetch-yet");
 import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetchUrl, shouldFetchVersion, inFlowMarketWindow, shouldRefetchRange, shouldSkipStaleParse, firstPassWaitMs, processedKey, shouldFetchTape, PREHYDRATE_FALLBACK_MS } from "./optionsFlow/flowLoadPolicy";
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
 import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
-import { buildLevelStrip, stripPosition, strikeCoverage } from "./optionsFlow/gexLevels";
+import { buildLevelStrip, stripPosition, strikeCoverage, tradeLevels,
+         nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent } from "./optionsFlow/gexLevels";
 import { matrixAbsMax, cellIntensity, formatGexShort, dteLabel, expiryLabel, spotRowIndex } from "./optionsFlow/gexHeatmap";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
 import { useTabLists } from "./optionsFlow/useTabLists";
@@ -656,9 +657,12 @@ function GexLevelStrip({ gexData }) {
   const levels = buildLevelStrip(gexData, { maxGamma: 3 });
   if (levels.length < 2) return null;            // a lone dot says nothing
   const cov = strikeCoverage(gexData);
-  const hexFor = (lv) => lv.kind === "spot" ? P.wh
-    : lv.kind === "gamma" ? "#dcbb5e"
-    : gexLevelHex(lv.role, lv.pctFromSpot >= 0 ? P.be : P.bu);
+  // The SAME tone rule the chart resolves (gexLevels.levelTone), so one level
+  // cannot be one colour on the card and another on the chart.
+  const hexFor = (lv) => {
+    const tone = levelTone(lv);
+    return tone === "spot" ? P.wh : tone === "gamma" ? "#dcbb5e" : gexLevelHex(tone);
+  };
   return (
     <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 16px 14px" }}>
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:14 }}>
@@ -3380,79 +3384,74 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // prop to the StockChart that renders the "AMD Chart with GEX Levels" panel.
   const gexPriceLines = useMemo(() => {
     if (!gexData || gexData.error) return [];
-    const cw = gexData.callWall;
-    const pw = gexData.putWall;
-    const zg = gexData.zeroGamma;
+    // ⛔ THE STRIP IS THE LEVEL SET (2026-12-26). This used to rank strikes on
+    // its own with `bestGex` (the dominant SIDE of a strike) and name the
+    // winners "Speed Bump" above spot / "Cushion" below. Two faults, both on
+    // screen for AMZN 12-26: the same strike carried a different dollar figure
+    // here than on the header card ($280 drew $127.7M against the card's
+    // $116.4M, because the card shows NET), and "Cushion" asserted SUPPORT
+    // from a number `bestGex` may have taken off the CALL side — so a
+    // call-heavy strike under spot drew as a floor that is not there. The
+    // strip ranks on NET gex and names derived levels "Large Gamma N", which
+    // claims a size and no direction.
+    const strip = buildLevelStrip(gexData, { maxGamma: 3 });
+    const levels = tradeLevels(strip);
+    if (!levels.length) return [];
     const sp = gexData.spot || 0;
+    const cw = gexData.callWall, pw = gexData.putWall;
     const fmtG = v => { const abs=Math.abs(v); if(abs>=1e9) return "$"+(abs/1e9).toFixed(1)+"B"; if(abs>=1e6) return "$"+(abs/1e6).toFixed(1)+"M"; if(abs>=1e3) return "$"+(abs/1e3).toFixed(0)+"K"; return "$"+abs.toFixed(0); };
-    const wallMax = Math.max(cw?.gex||0, Math.abs(pw?.gex||0));
-    const getLineWeight = (gexVal) => {
-      const ratio = wallMax > 0 ? Math.abs(gexVal) / wallMax : 0;
+    const peak = peakGex(strip);
+    const weightFor = (gexVal) => {
+      const ratio = Math.abs(gexVal || 0) / peak;
       if (ratio > 0.8) return { lw:4, ls:0, op:"" };
       if (ratio > 0.5) return { lw:3, ls:0, op:"CC" };
       if (ratio > 0.25) return { lw:2, ls:0, op:"80" };
       return { lw:1, ls:2, op:"59" };
     };
-    const L = gexData.levels || {};
-    const lines = [];
-    const _labeledPrices = []; // strikes already carrying a right-axis label — used to de-dupe secondary labels
-    // Primary walls + flip — names/colors from the backend classification
-    // `role` (Ceiling/Floor/Pin/Magnet ↑↓/Danger Line/Flip Line), falling
-    // back to spot geometry when the classification block is absent.
-    if (cw && pw && cw.strike === pw.strike) {
-      const combined = cw.gex + Math.abs(pw.gex);
-      lines.push({ price:cw.strike, color:gexLevelHex("wall"), lineWidth:4, lineStyle:0, title:"Pin "+fmtG(combined) });
-      _labeledPrices.push(cw.strike);
-    } else {
-      if (cw) {
-        const role = (L.call_wall && L.call_wall.role) || (cw.strike > sp ? "resistance" : "support");
-        lines.push({ price:cw.strike, color:gexLevelHex(role), lineWidth:4, lineStyle:0, title:gexLevelName(role,"Ceiling")+" "+fmtG(cw.gex) });
-        _labeledPrices.push(cw.strike);
-      }
-      if (pw) {
-        const role = (L.put_wall && L.put_wall.role) || (pw.strike < sp ? "support" : "magnet_up");
-        lines.push({ price:pw.strike, color:gexLevelHex(role), lineWidth:4, lineStyle:0, title:gexLevelName(role,"Floor")+" "+fmtG(Math.abs(pw.gex)) });
-        _labeledPrices.push(pw.strike);
-      }
-    }
-    if (zg) {
-      const role = (L.zero_gamma && L.zero_gamma.role) || "gamma_flip";
-      lines.push({ price:zg, color:gexLevelHex(role), lineWidth:1, lineStyle:2, title:gexLevelName(role,"Flip Line") });
-      _labeledPrices.push(zg);
-    }
-    const usedStrikes = new Set([cw?.strike, pw?.strike].filter(Boolean));
-    // Secondary levels — position-based: above spot = Speed Bump (a lesser
-    // ceiling, red), below spot = Cushion (a lesser floor, green). EVERY
-    // secondary gets its name + premium EXCEPT one that would print on top of a
-    // higher-priority line — we de-dupe by price PROXIMITY rather than the old
-    // strength floor, so isolated weak levels still get named while the label
-    // stacking that caused LWC crosshair lag (several tags in one band near
-    // spot) is avoided. Strongest secondaries claim a contested spot first
-    // (candidates are gamma-desc; walls/pin/flip seed the labelled set above).
-    const SECONDARY_LABEL_MIN_LW = 1;   // strength floor for a label (1 = label all); raise to thin labels
-    const LABEL_MIN_GAP_PCT = 0.0006;   // drop a label within ~0.06% of spot of an already-labelled line
-    const _labelGap = sp > 0 ? sp * LABEL_MIN_GAP_PCT : 0;
-    const _labelOk = (strike, lw) => {
-      if (lw < SECONDARY_LABEL_MIN_LW) return false;
-      if (_labeledPrices.some(p => Math.abs(p - strike) < _labelGap)) return false;
-      _labeledPrices.push(strike);
+    // Both walls on one strike: the strip already deduped them to a single
+    // entry, so relabel that one line "Pin" and give it the combined number
+    // rather than drawing two lines a reader would count as two levels.
+    const pinnedAt = (cw && pw && cw.strike === pw.strike) ? cw.strike : null;
+    const pinnedGex = pinnedAt != null ? (cw.gex + Math.abs(pw.gex)) : 0;
+
+    // Labels de-dupe by PRICE PROXIMITY — several tags in one band near spot
+    // stack up and were the cause of the LWC crosshair lag. Strongest level
+    // claims a contested slot, so the sort below is by size, not by price.
+    const LABEL_MIN_GAP_PCT = 0.0006;
+    const gap = sp > 0 ? sp * LABEL_MIN_GAP_PCT : 0;
+    const labelled = [];
+    const labelOk = (strike) => {
+      if (labelled.some(p => Math.abs(p - strike) < gap)) return false;
+      labelled.push(strike);
       return true;
     };
-    const bestGex = s => Math.max(s.callGex > 0 ? s.callGex : 0, s.putGex < 0 ? Math.abs(s.putGex) : 0);
-    const aboveCandidates = [...(gexData.strikes||[])].filter(s=>s.strike>sp&&!usedStrikes.has(s.strike))
-      .map(s=>({ strike:s.strike, gex:bestGex(s) })).filter(s=>s.gex>0).sort((a,b)=>b.gex-a.gex).slice(0,3);
-    aboveCandidates.forEach(s => {
-      usedStrikes.add(s.strike);
-      const {lw,ls,op} = getLineWeight(s.gex);
-      lines.push({ price:s.strike, color:gexLevelHex("resistance")+op, lineWidth:lw, lineStyle:ls, title:"Speed Bump "+fmtG(s.gex), axisLabelVisible:_labelOk(s.strike, lw) });
-    });
-    const belowCandidates = [...(gexData.strikes||[])].filter(s=>s.strike<sp&&!usedStrikes.has(s.strike))
-      .map(s=>({ strike:s.strike, gex:bestGex(s) })).filter(s=>s.gex>0).sort((a,b)=>b.gex-a.gex).slice(0,3);
-    belowCandidates.forEach(s => {
-      const {lw,ls,op} = getLineWeight(s.gex);
-      lines.push({ price:s.strike, color:gexLevelHex("support")+op, lineWidth:lw, lineStyle:ls, title:"Cushion "+fmtG(s.gex), axisLabelVisible:_labelOk(s.strike, lw) });
-    });
-    return lines;
+
+    return [...levels]
+      .sort((a, b) => Math.abs(b.gex || 0) - Math.abs(a.gex || 0))
+      .map((lv) => {
+        const isPin  = pinnedAt != null && lv.strike === pinnedAt;
+        const isFlip = lv.key === "zero_gamma";
+        const tone   = isPin ? "wall" : levelTone(lv);
+        const gexVal = isPin ? pinnedGex : lv.gex;
+        // The flip is a BOUNDARY, not a size — it carries no gex of its own,
+        // so it keeps a hairline rather than being weighted against the walls.
+        // The walls themselves are always drawn full: they are the levels
+        // people trade whatever their size RELATIVE to the biggest one, and
+        // AMZN's floor is 23% of its ceiling, which `weightFor` would have
+        // dropped to a dashed hairline.
+        const { lw, ls, op } = isFlip ? { lw:1, ls:2, op:"" }
+                             : lv.kind === "classified" ? { lw:4, ls:0, op:"" }
+                             : weightFor(gexVal);
+        const hex = tone === "gamma" ? "#dcbb5e" : gexLevelHex(tone);
+        return {
+          price: lv.strike,
+          color: hex + (isFlip ? "" : op),
+          lineWidth: lw,
+          lineStyle: ls,
+          title: (isPin ? "Pin" : lv.name) + (gexVal ? " " + fmtG(gexVal) : ""),
+          axisLabelVisible: labelOk(lv.strike),
+        };
+      });
   }, [gexData]);
 
   // ─── Shared detail panel renderer ─────────────────────────────────────────
@@ -4905,8 +4904,36 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   const wallsInverted = !cwAboveSpot || !pwBelowSpot;
                   const spotBetweenWalls = cwStrike === pwStrike || (sp >= Math.min(cwStrike,pwStrike) && sp <= Math.max(cwStrike,pwStrike));
                   const wallSpread = Math.abs(cwStrike - pwStrike);
-                  const pinSetup = (cwStrike === pwStrike) || (spotBetweenWalls && wallSpread <= Math.max(sp * 0.003, 5));
-                  const squeezeSetup = !pinSetup && spotBetweenWalls && wallSpread <= sp * 0.01;
+                  // ⛔ A PIN IS ONE LEVEL, A RANGE IS TWO (2026-12-26). The test was
+                  // `wallSpread <= Math.max(sp*0.003, 5)`, and that $5 floor is ONE
+                  // strike on AMZN but five on a $20 name — so AMZN's 270/275 pair,
+                  // 1.8% apart, classified as a pin. Everything downstream then had
+                  // to invent a single price for it: the summary named their rounded
+                  // midpoint ($273) "the pin strike this week" and told you to sell a
+                  // straddle there, while the Dec-28 book at 273 was the most
+                  // NEGATIVE cell in the chain. Measure in strikes: two walls are one
+                  // level only when they are the same strike or adjacent ones.
+                  const _adjacent = wallsAdjacent(gexData, cwStrike, pwStrike);
+                  const pinSetup = (cwStrike === pwStrike) || (spotBetweenWalls && _adjacent);
+                  // Hoisted above the branch test: a range is only a range when the
+                  // safety net is on, so the test needs this. Positive GEX AND above
+                  // the danger line — both, because one without the other is not a
+                  // dampening regime.
+                  const isPositive = tg > 0 && (!zg || sp >= zg);
+                  // ⛔ A RANGE NEEDS THE SAFETY NET ON (2026-12-27, caught on TSLA).
+                  // Widening this from `sp*0.01` to `sp*0.05` was tuned on AMZN,
+                  // where spot sat ABOVE the flip. TSLA sits BELOW it: spot 392.15,
+                  // walls 390/400, danger line 398.67, total GEX +$339.5M but
+                  // `isPositive` false. On `sp*0.05` alone TSLA became a squeeze and
+                  // the branch offered "sell weekly premium — iron condor" on the
+                  // same screen that reads "Below danger line — drops accelerate".
+                  // Below the flip dealers AMPLIFY, so two walls do not pin price
+                  // between them and the range is not tradeable as a range. It also
+                  // cost the correct "Path up is blocked" bullet, which this branch
+                  // gates off. Let a short-gamma name fall through to directional,
+                  // which already says "no safety net, size down, wider stops".
+                  const squeezeSetup = !pinSetup && spotBetweenWalls
+                                       && wallSpread <= sp * 0.05 && isPositive;
 
                   const cwRatio = pwGex > 0 ? (cwGex / pwGex).toFixed(1) : "∞";
                   const cwDominant = cwGex > pwGex * 1.5;
@@ -4914,7 +4941,6 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   const cwPct = Math.round(cwGex / (cwGex + pwGex) * 100);
                   const pwPct = 100 - cwPct;
 
-                  const isPositive = tg > 0 && (!zg || sp >= zg); // positive GEX AND above danger line
                   // Prefer the backend's gated flag — only true when spot is
                   // below the flip AND within the near threshold (stops the
                   // "below danger" warning firing any time zg sits above spot).
@@ -4957,7 +4983,20 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   const _clsL = gexData.levels || {};
                   const _atWallStrike = (_clsL.call_wall && _clsL.call_wall.role === "wall") ? cwStrike
                                       : (_clsL.put_wall && _clsL.put_wall.role === "wall") ? pwStrike : null;
-                  const clearAirAbove = (!firstResAbove || (firstResAbove.strike - sp) / sp > 0.005) && !firstBlockerAbove;
+                  // ⛔ "CLEAR AIR" MUST SEE THE CEILING (2026-12-26). This read
+                  // `firstResAbove` (built from topCalls, which EXCLUDES cwStrike by
+                  // construction) and `firstBlockerAbove` (which only scans strictly
+                  // BELOW cwStrike). Both are blind to the call wall itself, so AMZN
+                  // printed "Thin resistance above $274. Swing target $275 this week."
+                  // with $208.5M — the largest level in the chain, 4.3x the floor —
+                  // sitting 1.1 points overhead. Ask the strip instead: it carries the
+                  // ceiling, so the nearest level above spot cannot be skipped.
+                  const _stripLevels = buildLevelStrip(gexData, { maxGamma: 3 });
+                  const _nextAbove = nextLevelAbove(_stripLevels, sp);
+                  const _nextBelow = nextLevelBelow(_stripLevels, sp);
+                  const clearAirAbove = (!_nextAbove || (_nextAbove.strike - sp) / sp > 0.015)
+                                        && (!firstResAbove || (firstResAbove.strike - sp) / sp > 0.005)
+                                        && !firstBlockerAbove;
 
                   // Thin zone detection — gaps where price can accelerate
                   const allStrikesAbove = [...(gexData.strikes||[])].filter(s => s.strike > sp && (s.callGex > 0 || Math.abs(s.putGex) > 0)).sort((a,b)=>a.strike-b.strike);
@@ -5087,7 +5126,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
                   let setupTitle, setupText;
                   if (pinSetup) {
-                    const pinStrikeSetup = cwStrike === pwStrike ? cwStrike : Math.round((cwStrike+pwStrike)/2);
+                    // Same rule as the trade block below: the stronger wall, never a
+                    // rounded midpoint, so the two never name different "pins".
+                    const pinStrikeSetup = cwStrike === pwStrike ? cwStrike
+                                         : (_atWallStrike != null ? _atWallStrike
+                                           : (cwGex >= pwGex ? cwStrike : pwStrike));
                     const spotAbovePin = sp > pinStrikeSetup;
                     const spotBelowPin = sp < pinStrikeSetup;
                     if (cwStrike === pwStrike) {
@@ -5143,12 +5186,30 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
                   if (pinSetup) {
                     // Pin setup trades
-                    const pinStrike = cwStrike === pwStrike ? cwStrike : (_atWallStrike != null ? _atWallStrike : Math.round((cwStrike+pwStrike)/2));
+                    // Adjacent walls: the pin is the STRONGER of the two, which is a
+                    // strike that exists. `Math.round((cw+pw)/2)` was not — on a
+                    // 270/272.5 pair it returns 271, a price with no gamma behind it.
+                    const pinStrike = cwStrike === pwStrike ? cwStrike
+                                    : (_atWallStrike != null ? _atWallStrike
+                                      : (cwGex >= pwGex ? cwStrike : pwStrike));
                     const pinRange = cwStrike === pwStrike ? Math.round(sp*0.005) : wallSpread;
+                    // ⛔ FADE AT A LEVEL, NOT AT AN OFFSET. `pinStrike ± pinRange*3`
+                    // is arithmetic presented as structure: on AMZN it produced "$288
+                    // and $258 as swing fade levels", and $258 sits BELOW the $259.10
+                    // flip — the same panel's "below here drops snowball" line. Take
+                    // the next real level each way off the strip, and never offer the
+                    // flip itself as a place to buy a dip.
+                    const _fadeAboveLv = nextLevelAbove(_stripLevels, pinStrike);
+                    const _fadeBelowLv = nextLevelBelow(_stripLevels, pinStrike);
+                    const fadeHi = _fadeAboveLv ? _fadeAboveLv.strike : pinStrike + pinRange*3;
+                    const _belowIsFlip = !!(_fadeBelowLv && _fadeBelowLv.key === "zero_gamma");
+                    const fadeLo = (_fadeBelowLv && !_belowIsFlip) ? _fadeBelowLv.strike : pinStrike - pinRange*3;
                     const pinAboveSpot = pinStrike > sp;
                     const pinBelowSpot = pinStrike < sp;
                     if (isIntraday) {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — sell premium here (iron fly). Profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." });
+                      trades.push(isPositive
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — sell premium here (iron fly). Profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell premium against it." });
                       if (pinAboveSpot) {
                         trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Buy dips near $"+sp.toFixed(0)+" — support at $"+pinStrike+" catches pullbacks. Target $"+pinStrike+"." });
                       }
@@ -5158,11 +5219,13 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       if (pinBelowSpot) {
                         trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is support below. Buy dips toward it — "+fmtGex(cwGex+pwGex)+" catches any pullback." });
                       }
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+pinStrike+". Sell rallies above $"+(pinStrike+pinRange*3)+" and buy dips below $"+(pinStrike-pinRange*3)+"." });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above the pin — if price breaks above $"+(pinStrike+pinRange*3)+", it can run fast. Join the breakout, don't fade it." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below — if $"+(pinStrike-pinRange*3)+" breaks, price can slice through quickly. Protect downside." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+pinStrike+". Sell rallies into $"+fadeHi+(_belowIsFlip?".":" and buy dips into $"+fadeLo+".") });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above the pin — if price breaks above $"+fadeHi+", it can run fast. Join the breakout, don't fade it." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below — if $"+fadeLo+" breaks, price can slice through quickly. Protect downside." });
                     } else {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — sell weekly premium around it. Iron fly or short straddle with defined risk." });
+                      trades.push(isPositive
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — sell weekly premium around it. Iron fly or short straddle with defined risk." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell weekly premium against it." });
                       if (pinAboveSpot) {
                         trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Price below the $"+pinStrike+" pin — support catches pullbacks. Buy dips this week targeting $"+pinStrike+". "+fmtGex(cwGex+pwGex)+" wants price there." });
                       }
@@ -5172,25 +5235,34 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       if (pinBelowSpot) {
                         trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is weekly support below — "+fmtGex(cwGex+pwGex)+" catches pullbacks. Buy dips toward it." });
                       }
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Use $"+(pinStrike+pinRange*3)+" and $"+(pinStrike-pinRange*3)+" as swing fade levels. Enter on daily closes outside the range, target a snap back to $"+pinStrike+"." });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above the pin — a daily close above $"+(pinStrike+pinRange*3)+" can run fast. Join the breakout." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below — a daily close below $"+(pinStrike-pinRange*3)+" means fast downside. Cut longs." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:(_belowIsFlip
+                        ? "Fade daily closes above $"+fadeHi+" back toward $"+pinStrike+". Below the pin the next level is the $"+_fadeBelowLv.strike+" flip, so there is nothing to fade against down there."
+                        : "Use $"+fadeHi+" and $"+fadeLo+" as swing fade levels. Enter on daily closes outside them, target a snap back to $"+pinStrike+".") });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above the pin — a daily close above $"+fadeHi+" can run fast. Join the breakout." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below — a daily close below $"+fadeLo+" means fast downside. Cut longs." });
                     }
                   } else if (squeezeSetup) {
                     // Squeeze setup trades
                     const lo = Math.min(cwStrike,pwStrike), hi = Math.max(cwStrike,pwStrike);
-                    // Centre the squeeze on the wall price is actually sitting on
-                    // (backend role==="wall") rather than the geometric midpoint —
-                    // otherwise the Game Plan names a level the cards never show.
-                    const mid = _atWallStrike != null ? _atWallStrike : Math.round((lo+hi)/2);
+                    // ⛔ A RANGE HAS NO CENTRE (2026-12-26). `mid` was
+                    // `Math.round((lo+hi)/2)` — where AMZN's $273 came from, a price
+                    // with no gamma behind it, presented as the thing price returns
+                    // to. Snapping it to the NEARER wall only moves the fault: spot
+                    // 273.90 picks $275, and the panel then reads "fade daily closes
+                    // above $275 back toward $275". There is a single magnet ONLY
+                    // when price is sitting on a wall (backend role "wall") — which
+                    // is also the one case the level cards show. Otherwise name the
+                    // range itself and let the two walls speak for it.
+                    const mid = _atWallStrike;
+                    const band = "$"+lo+"–$"+hi;
                     if (isIntraday) {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+mid+" — sell premium here (iron fly). Profit if price stays between $"+(lo-Math.round(wallSpread))+"–$"+(hi+Math.round(wallSpread))+"." });
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+mid+". Sell rallies above $"+(hi+Math.round(wallSpread*0.5))+" and buy dips below $"+(lo-Math.round(wallSpread*0.5))+"." });
+                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:(mid != null ? "Price wants to stay at $"+mid+" — sell premium here (iron fly)." : "Price is boxed into "+band+" — sell premium against the range (iron condor).")+" Profit if price stays between $"+(lo-Math.round(wallSpread))+"–$"+(hi+Math.round(wallSpread))+"." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:(mid != null ? "Price keeps snapping back to $"+mid+"." : "Price keeps getting pulled back into "+band+".")+" Sell rallies above $"+(hi+Math.round(wallSpread*0.5))+" and buy dips below $"+(lo-Math.round(wallSpread*0.5))+"." });
                       if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above $"+hi+" — if price breaks the ceiling, it can run fast. Don't fade a breakout above $"+(hi+Math.round(wallSpread))+"." });
                       if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below $"+lo+" — if the floor breaks, price can slice through quickly. Tighten stops." });
                     } else {
                       trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+lo+"–$"+hi+" is the weekly range. Sell weekly premium — iron condor with wings outside $"+(lo-Math.round(wallSpread))+" and $"+(hi+Math.round(wallSpread))+"." });
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Swing entries: buy daily closes near $"+lo+", take profits near $"+hi+". Fade daily closes above $"+hi+" back toward $"+mid+"." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Swing entries: buy daily closes near $"+lo+", take profits near $"+hi+". Fade a daily close above $"+hi+" that fails back into "+band+"." });
                       if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above $"+hi+" — a daily close above it can run fast. Don't fade, join the move." });
                       if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below $"+lo+" — a daily close below it means fast downside. Cut longs." });
                     }
@@ -5251,11 +5323,14 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   // Blocked path — the inverse of clear air. Named explicitly so
                   // meaningful gamma between spot and the ceiling (often put-side)
                   // is reported instead of silently omitted. 2026-07-23.
-                  if (!clearAirAbove && cwAboveSpot && firstBlockerAbove && blockerGexAbove > 0) {
+                  // Gated on the branch like every other trailing block: a pin or a
+                  // range already states what is overhead, and ungated these two
+                  // appended a THIRD, contradicting read to the same list.
+                  if (!clearAirAbove && cwAboveSpot && firstBlockerAbove && blockerGexAbove > 0 && !pinSetup && !squeezeSetup) {
                     trades.push({ i:"↗", bg:P.dm+"33", c:P.mt, t:"Path up is blocked — "+fmtGex(blockerGexAbove)+" sits between $"+sp.toFixed(0)+" and the $"+cwStrike+" ceiling, first at $"+firstBlockerAbove.strike+". Expect it to slow there, not run clean." });
                   }
                   // Clear air / breakout potential
-                  if (clearAirAbove && cwAboveSpot) {
+                  if (clearAirAbove && cwAboveSpot && !pinSetup && !squeezeSetup) {
                     const intermediateRes = firstResAbove && firstResAbove.strike < cwStrike ? firstResAbove : null;
                     if (isIntraday) {
                       trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Not much blocking price above $"+sp.toFixed(0)+""+(intermediateRes ? " — if $"+intermediateRes.strike+" breaks" : "")+", could run quickly toward $"+cwStrike+"." });
@@ -5274,7 +5349,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   }
 
                   // Danger zone
-                  const dangerLevel = pwBelowSpot ? pwStrike : Math.round(sp * 0.97);
+                  // The floor when there is one, else the nearest level BELOW spot on
+                  // the strip. `Math.round(sp * 0.97)` was the last invented price in
+                  // this panel: a round -3% that no gamma sits on, printed as the line
+                  // whose break "means the floor is gone".
+                  const dangerLevel = pwBelowSpot ? pwStrike
+                                    : (_nextBelow ? _nextBelow.strike : Math.round(sp * 0.97));
                   if (thinBelow && !pinSetup && !squeezeSetup) {
                     trades.push({ i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:(isIntraday?"Thin air below $"+(firstSupBelow?firstSupBelow.strike:dangerLevel)+" — if support breaks, price can slice through fast. No cushion to slow the drop.":"Thin support below $"+(firstSupBelow?firstSupBelow.strike:dangerLevel)+" — a break means fast downside with nothing to catch it.") });
                   }

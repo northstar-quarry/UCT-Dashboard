@@ -93,10 +93,16 @@ def held() -> list:
     out = []
     with store.reading() as c:
         for k, r in rules().items() if c else ():
-            st = store.status(c, k)
-            if st.get("state") == "done" and st.get("last") and store.basis(c, k) >= store.BASIS:
-                out.append({"key": k, "rule": r, "last": st["last"]})
+            last = _held_to(c, k)
+            if last:
+                out.append({"key": k, "rule": r, "last": last})
     return out
+
+
+def _held_to(c, k: str) -> Optional[str]:
+    """The last session of a history that is whole and built as this code builds one, else None."""
+    st = store.status(c, k)
+    return st.get("last") if st.get("state") == "done" and store.basis(c, k) >= store.BASIS else None
 
 
 def ready() -> frozenset:
@@ -112,10 +118,11 @@ def ready() -> frozenset:
 
 
 def daily(series_id: str) -> tuple:
-    """(dates, values) of one column, oldest first."""
+    """(dates, values) of one column, oldest first; nothing while its history is not held. A runner older than the
+    `sum` measure stored how many stocks rose under the up-volume rule: such rows are never read as the column."""
     k = key_of(series_id)
     with store.reading() as c:
-        rows = store.series(c, k) if c and k else []
+        rows = store.series(c, k) if c and k and _held_to(c, k) else []
     return [d for d, _ in rows], [v for _, v in rows]
 
 

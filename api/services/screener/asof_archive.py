@@ -42,7 +42,8 @@ F64_COLUMNS = frozenset({
     "darkpool_notional_1d", "darkpool_notional_5d",
 })
 #: Never archived: identity and clock stamps.
-SKIP_COLUMNS = frozenset({"ticker", "snapshot_date", "built_at"})
+#: `base_pivots` is a different text on nearly every row; a past day shows the leading structure's pivot.
+SKIP_COLUMNS = frozenset({"ticker", "snapshot_date", "built_at", "base_pivots"})
 
 
 def session_key(session: int) -> str:

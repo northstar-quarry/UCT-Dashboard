@@ -41,7 +41,8 @@ RETRY_S = 30
 MIN_ANSWER_SHARE = 0.25
 FMP_TIMEOUT_S = 20
 SOURCES = {"list": "CoinGecko (rank, market value, 24h volume, logo; read daily)",
-           "price": "FMP (price and the move since 00:00 UTC)"}
+           "price": "FMP (price and the move since 00:00 UTC)",
+           "coingecko": "Data provided by CoinGecko (the price of a coin FMP does not carry)"}
 
 _now = time.time
 _lock = threading.Lock()
@@ -81,7 +82,7 @@ def _board_pairs() -> list:
     """The pairs the board shows (the matched coins of the top list), biggest first."""
     from api.services import crypto_markets as cm
     by_pair = cm.mapping()["by_pair"]
-    return [r["pair"] for r in sorted(by_pair.values(), key=lambda x: x["rank"])]
+    return [r["pair"] for r in sorted(by_pair.values(), key=lambda x: x["rank"]) if not r.get("gecko")]
 
 
 def refresh() -> bool:
@@ -203,8 +204,20 @@ def _ensure_pair_list() -> None:
         logger.warning("[crypto_board] pair list ensure failed: %s", type(e).__name__)
 
 
+def _gecko_row(r: dict) -> dict:
+    """The row of a coin FMP does not carry: CoinGecko's price as `crypto_gecko` holds it (looking at the board has it read)."""
+    from api import crypto_bars
+    q = crypto_bars.list_quote(r["pair"])
+    price = _num(q.get("price"))
+    return {**({"last_trade_at": q["as_of"]} if q.get("old") else {}), "rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"],
+            "name": r.get("name") or "", "image": r.get("image"), "market_cap": r.get("market_cap"), "volume_24h": r.get("volume_24h"),
+            "price": price or r.get("price"), "change_today_pct": _num(q.get("change_pct")) if price else None,
+            "price_source": "coingecko" if price else "coingecko_list" if r.get("price") is not None else None}
+
+
 def board() -> dict:
     """The board: every matched coin of the top list, biggest first. Never waits on a vendor."""
+    from api import crypto_bars
     from api.services import crypto_markets as cm
     now = _now()
     cm.ensure()
@@ -214,9 +227,13 @@ def board() -> dict:
     with _lock:
         quotes, q_at = _held["quotes"] or {}, _held["at"]
     old = q_at is None or now - float(q_at) > OLD_S
-    rows, recorded_at = [], []
+    rows, recorded_at, priced = [], [], 0
     for r in sorted(by_pair.values(), key=lambda x: x["rank"]):
-        q = quotes.get(r["pair"])
+        q = quotes.get(r["pair"]) if not r.get("gecko") else None
+        if r.get("gecko"):
+            rows.append(_gecko_row(r))
+            continue
+        priced += 1
         rec = _recorded(r["pair"]) if old or q is None else None
         if rec:
             q = rec
@@ -232,11 +249,12 @@ def board() -> dict:
                 pct = round((price - opened) / opened * 100.0, 4)
         else:
             price, pct, src = r.get("price"), None, ("coingecko_list" if r.get("price") is not None else None)
-        rows.append({"rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"], "name": r.get("name") or "",
+        idle = None if live else crypto_bars.old_since(r["pair"])       # not traded for an hour or more: no move of today
+        rows.append({**({"last_trade_at": idle} if idle else {}), "rank": r["rank"], "pair": r["pair"], "symbol": r["symbol"], "name": r.get("name") or "",
                      "image": r.get("image"), "market_cap": r.get("market_cap"),
-                     "volume_24h": r.get("volume_24h"), "price": price, "change_today_pct": pct,
+                     "volume_24h": r.get("volume_24h"), "price": price, "change_today_pct": None if idle else pct,
                      "price_source": src})
-    if old and rows and len(recorded_at) == len(rows) and None not in recorded_at:
+    if old and priced and len(recorded_at) == priced and None not in recorded_at:
         q_at = min(recorded_at)                   # every row is the record's: say its age, not the old batch's
     return {"rows": rows, "count": len(rows), "list_as_of": _list_as_of(),
             "quotes_as_of": None if q_at is None else float(q_at), "sources": SOURCES}

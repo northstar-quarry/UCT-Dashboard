@@ -177,8 +177,8 @@
       "id": "HN-4",
       "mutant": "a symbol kept in a `var` is written out where no reader answers it",
       "file": "app/src/components/chart/engine/ast/pineFixedVars.js",
-      "from": "/(^|\\.)security(_lower_tf)?$/.test(String(h[i - 2].value))) written.add(t.value)",
-      "to": "false) written.add(t.value)",
+      "from": "/(^|\\.)security(_lower_tf)?$/.test(String(h[i - 2].value))) asked.add(t.value)",
+      "to": "false) asked.add(t.value)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/engine152.test.js",
       "expectRed": "a symbol no reader can answer"
     }

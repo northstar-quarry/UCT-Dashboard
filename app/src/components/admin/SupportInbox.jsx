@@ -46,6 +46,18 @@
  *   - a reply says which message it answers (seen_message_id): one that would close over words he has not read comes
  *     back, and the drawer says so; each of his replies says what happened to its email (ReplyEmailLine.jsx).
  * ⛔ Nothing here sends by itself. A draft is only kept; a reply, a close and an email sent again are each his press.
+ *
+ * 2026-12-27, from using the live site:
+ *   - a reply to the member can carry pictures: pasted, dropped on the drawer, or chosen with "Add pictures" (up to
+ *     five, 5 MB each, the member side's own rules and words). The reply is posted once, then each picture is
+ *     uploaded under it. One that does not arrive is kept beside the box with "Try again", which uploads it to that
+ *     same reply: the words are never sent twice. A note takes no picture (a member lists every picture of their
+ *     conversation), and the kept draft stays words only;
+ *   - a row whose conversation holds pictures carries a small paperclip and how many;
+ *   - the open drawer holds the first-run stage (firstRunStage.js), so the one-time "Meet Compass" card waits and
+ *     never sits on the reply box;
+ *   - a reply's email is sent a moment after the reply is stored. The server now says "on its way" from the first
+ *     read, and the drawer looks once more a moment later, so the line under the reply is there at once.
  */
 import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -58,8 +70,16 @@ import { isAppVisible } from '../../lib/deskVisibility'
 import { failureDetail } from '../../lib/responseBody'
 import { parseServerTime } from '../../lib/serverTime'
 import { exactTime, stampDate } from '../../lib/supportTime'
-import { recordingHolder, recordingOf } from '../../lib/supportThread'
-import { SIGNED_OUT_SEND, isSignedOut } from '../../lib/supportWords'
+import {
+  ACCEPTED_IMAGE_TYPES, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, isAcceptedPicture, recordingHolder, recordingOf, releaseAll,
+  pictureRefusal, uploadEach,
+} from '../../lib/supportThread'
+import {
+  ADD_PICTURES, ADD_PICTURES_NAME, PICTURE_KIND_REFUSED, PICTURE_ONLY_WORDS, SIGNED_OUT_SEND, isSignedOut,
+  picturesNotUploaded, tooManyPictures,
+} from '../../lib/supportWords'
+import { claimFirstRunStage } from '../firstRun/firstRunStage'
+import { watchPictures } from '../help/pictureDrop'
 import ClipChip from '../help/recording/ClipChip'
 import BarCheck from './BarCheck'
 import HandoffPanel from './HandoffPanel'
@@ -391,6 +411,31 @@ const handoffStamp = (h) => (h
  *  until when a new reply sends none. A member's message carries their address in `email`; only ours are read. */
 const emailStamp = (th) => `${(th?.messages || []).map(m => (m.sender_role === 'admin' ? m.email || '' : '')).join('|')}|${th?.email_quiet_until || ''}`
 
+/** After a read that found a reply's email "on its way": how long until the one extra look. A send usually ends
+ *  inside a second or two; one that takes longer is found by the look every few seconds. */
+export const EMAIL_LOOK_AGAIN_MS = 1500
+
+// ── Pictures with a reply (2026-12-27) ───────────────────────────────────────
+// The rules and the words are the member side's own (lib/supportThread.js, lib/supportWords.js, pages/Support.jsx):
+// up to five, 5 MB each, JPEG, PNG, WebP or GIF; pasted, dropped on the drawer, or chosen with the button.
+const ONLY_IMAGES = 'Only images can be attached.'
+const overFiveMb = (name) => `"${name}" is over 5 MB.`
+export const DROP_PICTURES = 'Drop the pictures here'
+export const PICTURES_FOR_REPLY = 'Pictures for this reply'
+export const CHOOSE_PICTURES = 'Choose pictures for this reply'
+export const STUCK_PICTURES = 'Pictures that didn’t upload'
+/** Said first when the words went and a picture did not: he must never think the reply is still to send. */
+export const REPLY_WENT = 'Your reply was sent.'
+const TRIED_AGAIN = ' It didn’t work this time either.'
+export const PICTURES_ADDED = 'Added to your reply.'
+/** He tried to close the drawer, or open another conversation, while pictures were going up. */
+export const PICTURES_GOING = 'Your pictures are still going up. One moment.'
+/** The server stored the words and named no message to put the pictures under: they stay in the box. */
+export const PICTURES_LEFT = 'Your reply was sent without its pictures. They are still here, for your next reply.'
+/** How many pictures a conversation holds, as its row says it: "1 picture", "2 pictures". */
+export const pictureCount = (n) => `${n} ${n === 1 ? 'picture' : 'pictures'}`
+let pictureSeq = 0
+
 // A post that failed throws its status, and the server's own word for why when it gave one (`detail`).
 async function postJSON(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -425,6 +470,39 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
   const [wroteAgain, setWroteAgain] = useState(false)   // the member wrote while he was typing: said until he sends again
   const [savingAs, setSavingAs] = useState(null)  // null, or the name being typed for "Save as saved reply"
   const [outcome, setOutcome] = useState(kept?.outcome || '')   // "Close as": '' leaves it open; fixed | answered | planned | not_planned
+  // Pictures chosen for the next reply ([{ id, file, previewUrl }]). They live in this drawer only: a file is not
+  // kept on the device, so the kept draft stays words. Each list has a ref written with every change, so two
+  // pastes in a row count against the same five and a retry reads what is there now.
+  const [pics, setPicsState] = useState([])
+  const picsRef = useRef(pics)
+  const setPics = useCallback((next) => { picsRef.current = next; setPicsState(next) }, [])
+  const [picsError, setPicsError] = useState('')
+  // Pictures whose reply WAS sent and which did not upload, each with the reply it belongs to (`messageId`).
+  const [stuck, setStuckState] = useState([])
+  const stuckRef = useRef(stuck)
+  const setStuck = useCallback((next) => { stuckRef.current = next; setStuckState(next) }, [])
+  const [retrying, setRetrying] = useState(false)
+  const [triedAgain, setTriedAgain] = useState(false)
+  const [picsSaid, setPicsSaid] = useState('')    // one quiet line once the pictures went on a later try
+  const [dropping, setDropping] = useState(false) // a file is over the drawer and would be taken
+  const [sendingWord, setSendingWord] = useState('')
+  const fileRef = useRef(null)
+  const addPicsBtnRef = useRef(null)
+  const retryRef = useRef(null)
+  const retryBusy = useRef(false)                 // two presses of "Try again" are one try
+  // Pictures are going up (after a reply was stored, or on "Try again"). Until they have, the drawer stays: closed
+  // in between, or left for another conversation, the ones that failed were dropped with nothing said, and no
+  // "Try again" (2026-12-27 review). A few seconds, and the line under the box says why.
+  const picsGoing = useRef(false)
+  const leave = (go) => {
+    if (picsGoing.current) { setPicsSaid(PICTURES_GOING); return }
+    go?.()
+  }
+  // The previews are object URLs: let go when the drawer closes.
+  useEffect(() => () => { releaseAll(picsRef.current); releaseAll(stuckRef.current) }, [])
+  // The one-time "Meet Compass" card waits while this drawer is open: it would sit on the reply box. Holding the
+  // stage only makes the card wait (it shows on the next page); it never marks it seen.
+  useEffect(() => claimFirstRunStage(), [])
   const endRef = useRef(null)
   const threadRef = useRef(null)
   useEffect(() => { threadRef.current = thread }, [thread])
@@ -486,11 +564,22 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
           // The hand-off moves without a message: a coding session picks it up, records the fix, marks it live.
           || handoffStamp(d.handoff) !== handoffStamp(prev.handoff)
           // A reply's email goes out a moment after the reply: what happened to it arrives here.
-          || emailStamp(d) !== emailStamp(prev))) load(true)
+          || emailStamp(d) !== emailStamp(prev)
+          // A picture the member deleted, or one that arrived late, with no new message (the count is the server's).
+          || (d.ticket?.attachment_count ?? null) !== (prev.ticket?.attachment_count ?? null))) load(true)
       }).catch(() => {})
     }, 4000)
     return () => clearInterval(iv)
   }, [ticketId, load])
+  // A reply's email goes out a moment after the reply is stored, so the read that follows a send finds it "on its
+  // way". One more look a moment later brings "Emailed" (or that it didn't go) without waiting for the look above.
+  // One look for each new set of replies on their way: one still going after it is the look above's to find.
+  const onItsWay = (thread?.messages || []).filter(m => m.sender_role === 'admin' && m.email === 'pending').map(m => m.id).join('|')
+  useEffect(() => {
+    if (!onItsWay) return undefined
+    const timer = setTimeout(() => { if (isAppVisible()) load(true) }, EMAIL_LOOK_AGAIN_MS)
+    return () => clearTimeout(timer)
+  }, [onItsWay, load])
 
   // Escape closes the drawer. It is handled on the drawer itself (which takes focus when it opens), so it
   // needs no page-wide listener and cannot close it while focus is somewhere else on the page.
@@ -527,6 +616,88 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
   // After a hand-off tap that worked: this conversation is read again, then the list and its counts.
   const handoffChanged = useCallback(() => load(true).then(() => { onChanged?.() }), [load, onChanged])
 
+  // Pictures for the reply: the member side's checks, in its words (pages/Support.jsx, AttachmentPicker). One that
+  // is refused says why; the ones that fit are taken.
+  const addPics = useCallback((list) => {
+    setPicsSaid('')
+    let refused = ''
+    const room = Math.max(0, MAX_ATTACHMENTS - picsRef.current.length)
+    const taken = []
+    for (const f of list || []) {
+      if (!String(f?.type || '').startsWith('image/')) { refused = ONLY_IMAGES; continue }
+      // (a pasted or dropped file is not held to the button's list: one the server would refuse is said here)
+      if (!isAcceptedPicture(f)) { refused = PICTURE_KIND_REFUSED; continue }
+      if (f.size > MAX_ATTACHMENT_BYTES) { refused = overFiveMb(f.name); continue }
+      if (taken.length >= room) { refused = tooManyPictures(MAX_ATTACHMENTS); continue }
+      taken.push({ id: `p${++pictureSeq}`, file: f, previewUrl: URL.createObjectURL(f) })
+    }
+    setPicsError(refused)
+    if (taken.length) setPics([...picsRef.current, ...taken])
+  }, [setPics])
+  // Pasted while he types, or dropped anywhere on the drawer (pictureDrop.js: on the drawer's own element, never
+  // the page; pasted words stay the box's own; a dropped file never opens in the tab). Only for a reply to the
+  // member: a note takes no picture, and over a note a dragged file gets the "no" cursor.
+  useEffect(() => watchPictures(drawerRef.current, {
+    accepts: () => modeRef.current === 'reply' && Boolean(threadRef.current),
+    onFiles: (list) => addPics(list),
+    onOver: (on) => setDropping(on),
+  }), [addPics])
+  // Focus never falls to the page behind when the button that held it goes (Escape and Tab are the drawer's).
+  // (not while a reply is being sent: the pictures going with it were read off at the press, so one taken out
+  // now would leave the strip and be sent to the member all the same)
+  const removePic = (id) => {
+    if (sending) return
+    const gone = picsRef.current.find(p => p.id === id)
+    if (!gone) return
+    releaseAll([gone])
+    setPics(picsRef.current.filter(p => p.id !== id))
+    setPicsError('')
+    addPicsBtnRef.current?.focus()
+  }
+  // "Try again": each picture goes to the reply it was sent with. Nothing new is written to the member.
+  async function retryStuck() {
+    const mine = stuckRef.current
+    if (retryBusy.current || mine.length === 0) return
+    retryBusy.current = true
+    picsGoing.current = true
+    setRetrying(true)
+    setPicsSaid('')
+    try {
+      const still = []
+      const why = new Map()
+      for (const p of mine) still.push(...await uploadEach(ticketId, p.messageId, [p], (entry, r) => why.set(entry, pictureRefusal(r))))
+      if (!aliveRef.current) return
+      const done = mine.filter(p => !still.includes(p))
+      releaseAll(done)
+      // (each one still here says what the server said this time, or nothing when it was the connection)
+      setStuck(stuckRef.current.filter(p => !done.includes(p)).map(p => (still.includes(p) ? { ...p, why: why.get(p) || '' } : p)))
+      setTriedAgain(still.length > 0)
+      if (done.length) {
+        await load(true)
+        onChanged?.()
+      }
+      if (still.length === 0 && aliveRef.current) {
+        setPicsSaid(PICTURES_ADDED)
+        replyRef.current?.focus()
+      }
+    } finally {
+      retryBusy.current = false
+      picsGoing.current = false
+      setRetrying(false)
+      setPicsSaid(said => (said === PICTURES_GOING ? '' : said))
+    }
+  }
+  const removeStuck = (id) => {
+    if (retryBusy.current) return     // it is going up right now: taken out here, it would arrive all the same
+    const gone = stuckRef.current.find(p => p.id === id)
+    if (!gone) return
+    releaseAll([gone])
+    const left = stuckRef.current.filter(p => p.id !== id)
+    setStuck(left)
+    if (left.length) retryRef.current?.focus()
+    else { setTriedAgain(false); replyRef.current?.focus() }
+  }
+
   async function setField(patch) {
     const t = thread.ticket
     // The Status box never closes a conversation: "Close as" does, and says how it ended.
@@ -544,8 +715,13 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
   // with no words (nothing is added to the thread and no email goes out); Planned and Not planned need the line.
   // (A kept draft can carry Planned for a conversation that is not an idea any more: it closes nothing.)
   const closing = mode === 'reply' && thread?.ticket?.status !== 'resolved' && (isIdea || !NEEDS_A_LINE.has(outcome)) ? outcome : ''
-  const closesBare = Boolean(closing) && !NEEDS_A_LINE.has(closing) && !text.trim()   // the button reads "Close"
-  const canSend = Boolean(text.trim()) || closesBare
+  // Pictures go with a reply to the member, never with a note. While "Internal note" is chosen they wait, as the
+  // "Close as" choice does, and are back with "Reply to member".
+  const withPics = mode === 'reply' && pics.length > 0
+  const closesBare = Boolean(closing) && !NEEDS_A_LINE.has(closing) && !text.trim() && !withPics   // the button reads "Close"
+  // Pictures alone are a reply (it says what a member's own does: PICTURE_ONLY_WORDS). Planned and Not planned still
+  // need their line: it is what the member reads as the answer.
+  const canSend = Boolean(text.trim()) || closesBare || (withPics && !NEEDS_A_LINE.has(closing))
 
   // The line under the reply box says what will happen to this reply's email. The server says until when a new
   // reply sends none (they were emailed moments ago); a reply that closes as Fixed is emailed all the same. The
@@ -570,21 +746,54 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
   async function send() {
     const body = text.trim()
     if (!canSend || sending) return
+    const sentPics = withPics ? picsRef.current : []
+    const words = body || (sentPics.length ? PICTURE_ONLY_WORDS : '')
     setSending(true)
+    setSendingWord(words ? 'Sending…' : 'Closing…')
     setError('')
+    setPicsError('')
+    setPicsSaid('')
     setWroteAgain(false)
     // The newest message this drawer shows. The server will not CLOSE a conversation over one the member wrote
     // after it (409, member_wrote_again). An older server ignores the field.
     const shown = thread?.messages || []
     const seen = shown.length ? shown[shown.length - 1].id : null
     try {
-      await postJSON(`/api/auth/admin/tickets/${ticketId}/reply`, {
-        message: body, note: mode === 'note', resolve: false, ...(closing ? { outcome: closing } : null),
+      const answer = await postJSON(`/api/auth/admin/tickets/${ticketId}/reply`, {
+        message: words, note: mode === 'note', resolve: false, ...(closing ? { outcome: closing } : null),
         ...(seen != null ? { seen_message_id: seen } : null),
       })
       setText('')
       setOutcome('')
       clearDraft(draftOwner, ticketId)
+      if (sentPics.length) {
+        // The words are stored, once. Each picture now goes up under that reply. One that does not arrive is kept
+        // beside the box with "Try again", which uploads it to this same reply: the words are never sent again.
+        const under = answer?.id
+        if (under) {
+          const why = new Map()
+          let failed = sentPics
+          picsGoing.current = true
+          setSendingWord('Sending pictures…')
+          try {
+            failed = await uploadEach(ticketId, under, sentPics, (entry, r) => why.set(entry, pictureRefusal(r)))
+          } finally {
+            picsGoing.current = false
+            setPicsSaid(said => (said === PICTURES_GOING ? '' : said))
+          }
+          releaseAll(sentPics.filter(p => !failed.includes(p)))
+          // (a picture added while these went up is the next reply's)
+          setPics(picsRef.current.filter(p => !sentPics.includes(p)))
+          if (failed.length) {
+            setTriedAgain(false)
+            // `why`: the server's own sentence when it refused one for good (too big, not an image it reads,
+            // the reply is full), so "Try again" is not the only thing he is told
+            setStuck([...stuckRef.current, ...failed.map(p => ({ ...p, messageId: under, why: why.get(p) || '' }))])
+          }
+        } else {
+          setPicsError(PICTURES_LEFT)
+        }
+      }
       await load(true)
       onChanged?.()
     } catch (failed) {
@@ -594,10 +803,11 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
         await load(true)
       } else if (isSignedOut(failed?.status)) {
         setError(mode === 'note' ? 'You are signed out. Sign in again, then press Add note. Your words are kept.'
-          : body ? SIGNED_OUT_SEND : 'You are signed out. Sign in again, then press Close.')
+          : words ? SIGNED_OUT_SEND : 'You are signed out. Sign in again, then press Close.')
       } else {
+        // (pictures with no words are a reply too: nothing was stored, and they are still under the box)
         setError(mode === 'note' ? 'The note didn’t save. It is still in the box.'
-          : body ? 'The reply didn’t send. It is still in the box.' : 'That didn’t close. Try again.')
+          : words ? 'The reply didn’t send. It is still in the box.' : 'That didn’t close. Try again.')
       }
     } finally {
       setSending(false)
@@ -641,16 +851,19 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
 
   return (
     <>
-      <div className={s.backdrop} onClick={onClose} />
+      <div className={s.backdrop} onClick={() => leave(onClose)} />
       <aside ref={drawerRef} tabIndex={-1} className={`uct-sig ${s.drawer}`} role="dialog" aria-modal="true" aria-label="Conversation"
         onKeyDown={e => {
-          if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+          if (e.key === 'Escape') { e.stopPropagation(); leave(onClose); return }
           // It says it is modal, so Tab stays in it: past the last control it comes round to the first.
           keepTabInside(e, drawerRef.current)
         }}>
+        {/* A file is over the drawer and would be taken. It lies over the drawer and takes no room, so nothing under
+            the file moves; it is for the eye only (a drag is a pointer's). */}
+        {dropping && <div className={s.dropVeil} aria-hidden="true" data-picture-drop="">{DROP_PICTURES}</div>}
         <div className={s.drawerHead}>
           <span className={s.drawerKicker}>Conversation</span>
-          <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Close"><UIcon name="x" size={14} gold={false} /></button>
+          <button type="button" className={s.iconBtn} onClick={() => leave(onClose)} aria-label="Close"><UIcon name="x" size={14} gold={false} /></button>
         </div>
         {state === 'loading' && !thread ? (
           <p className={s.drawerNote}>Loading the conversation…</p>
@@ -681,7 +894,7 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
                 <ul>
                   {member.other_tickets.map(o => (
                     <li key={o.id}>
-                      <button type="button" className={s.linkBtn} onClick={() => onOpenTicket?.(o.id)}>
+                      <button type="button" className={s.linkBtn} onClick={() => leave(() => onOpenTicket?.(o.id))}>
                         {refNo(o.public_no) && <span className={s.no}>{refNo(o.public_no)}</span>}{o.subject}
                       </button>
                       <span className={s.faint}>{STATUS_LABEL[o.status] || o.status}{stampDate(o.created_at) ? ' · ' : ''}<SupportTime value={o.created_at} /></span>
@@ -787,6 +1000,34 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
 
             <div className={s.composer}>
               {wroteAgain && <p className={s.wroteAgain} role="alert">{WROTE_AGAIN}</p>}
+              {/* The reply went and a picture did not: said here, beside the box, in either mode (the reply is
+                  sent whatever he writes next). One button tries them again, under that same reply. */}
+              {stuck.length > 0 && (
+                <div className={s.stuck} role="group" aria-label={STUCK_PICTURES} data-stuck-pictures="">
+                  <p className={s.stuckLine} role="alert">
+                    {REPLY_WENT} {picturesNotUploaded(stuck.length)}{triedAgain ? TRIED_AGAIN : ''}
+                  </p>
+                  <ul className={s.picks}>
+                    {stuck.map(p => (
+                      <li key={p.id} className={s.pick}>
+                        <img src={p.previewUrl} alt="" />
+                        <span className={s.pickWords}>
+                          <span className={s.pickName}>{p.file.name}</span>
+                          {p.why ? <span className={s.pickWhy} data-picture-why="">{p.why}</span> : null}
+                        </span>
+                        <button type="button" className={s.pickRemove} onClick={() => removeStuck(p.id)} aria-label={`Remove ${p.file.name}`}
+                          aria-disabled={retrying ? 'true' : undefined}>
+                          <UIcon name="x" size={12} gold={false} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {/* aria-disabled, never `disabled`: the button keeps the focus it holds while it works */}
+                  <button ref={retryRef} type="button" className={s.btn} onClick={retryStuck} aria-disabled={retrying ? 'true' : undefined}>
+                    {retrying ? 'Trying…' : 'Try again'}
+                  </button>
+                </div>
+              )}
               {/* The saved replies sit beside the two tabs, not among them: a row of tabs holds tabs only. */}
               <div className={s.modeRow}>
               <div className={s.modeTabs} role="tablist" aria-label="Write" onKeyDown={tabListKeys}>
@@ -814,12 +1055,40 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
                 aria-describedby={showCloseAs && NEEDS_A_LINE.has(outcome) ? 'inbox-close-as-hint' : undefined}
                 onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }}
               />
+              {withPics && (
+                <ul className={s.picks} aria-label={PICTURES_FOR_REPLY} data-reply-pictures="">
+                  {pics.map(p => (
+                    <li key={p.id} className={s.pick}>
+                      <img src={p.previewUrl} alt="" />
+                      <span className={s.pickName}>{p.file.name}</span>
+                      <button type="button" className={s.pickRemove} onClick={() => removePic(p.id)} aria-label={`Remove ${p.file.name}`}
+                        aria-disabled={sending ? 'true' : undefined}>
+                        <UIcon name="x" size={12} gold={false} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {mode === 'reply' && picsError && <p className={s.error} role="alert" data-pictures-error="">{picsError}</p>}
+              {picsSaid && <p className={s.picsSaid} role="status" data-pictures-said="">{picsSaid}</p>}
               <p className={s.underBox}>
                 <span data-email-line="">{underBox}</span>
                 {draftKept && <span className={s.draftKept} data-draft-kept="">{DRAFT_KEPT}</span>}
               </p>
               {error && <p className={s.error} role="alert">{error}</p>}
               <div className={s.actions}>
+                {/* Before the other buttons, so Send stays the last stop of the drawer. The file box itself is
+                    hidden and is never a stop: the button opens it. */}
+                {mode === 'reply' && (
+                  <>
+                    <button ref={addPicsBtnRef} type="button" className={s.quiet} onClick={() => fileRef.current?.click()}
+                      aria-label={ADD_PICTURES_NAME} title={`Up to ${MAX_ATTACHMENTS}, 5 MB each. You can paste or drop them too.`}>
+                      <UIcon name="paperclip" size={13} gold={false} />{ADD_PICTURES}
+                    </button>
+                    <input ref={fileRef} type="file" multiple accept={ACCEPTED_IMAGE_TYPES} hidden tabIndex={-1} aria-label={CHOOSE_PICTURES}
+                      onChange={e => { addPics(Array.from(e.target.files || [])); e.target.value = '' }} />
+                  </>
+                )}
                 {mode === 'reply' && text.trim() && savingAs == null && (
                   <button type="button" className={s.quiet} onClick={() => setSavingAs('')}>Save as saved reply</button>
                 )}
@@ -847,7 +1116,7 @@ function ConversationDrawer({ ticketId, onClose, onChanged, onOpenTicket, onMiss
                 {/* "Close" alone is also the drawer's own X: a screen reader hears how this one closes it. */}
                 <button type="button" className={s.btnPrimary} onClick={() => send()} disabled={sending || !canSend}
                   aria-label={closesBare && !sending ? `Close as ${OUTCOME_LABEL[closing]}` : undefined}>
-                  {sending ? (text.trim() ? 'Sending…' : 'Closing…') : mode === 'note' ? 'Add note'
+                  {sending ? (sendingWord || 'Sending…') : mode === 'note' ? 'Add note'
                     : !closing ? 'Send reply' : closesBare ? 'Close' : 'Send and close'}
                 </button>
               </div>
@@ -1317,16 +1586,23 @@ export default function SupportInbox({ stats, onStatsChanged }) {
               const fresh = isNew(t)                 // the member wrote since it was last opened here
               const hasDraft = drafts.has(t.id)      // words of his are kept for it on this device
               const count = Number(t.message_count)
+              const shots = Number(t.picture_count) > 0 ? Number(t.picture_count) : 0   // an older server says nothing: no mark
               return (
               <li key={t.id}>
                 <button type="button" className={fresh ? `${s.row} ${s.rowNew}` : s.row} data-ticket={t.id} onClick={() => setOpenId(t.id)}
-                  aria-label={`Open: ${refNo(t.public_no) ? `${refNo(t.public_no)} ` : ''}${t.subject}${fresh ? ', new' : ''}${hasDraft ? ', draft' : ''}${mark ? `, ${mark.text}` : ''}`}>
+                  aria-label={`Open: ${refNo(t.public_no) ? `${refNo(t.public_no)} ` : ''}${t.subject}${fresh ? ', new' : ''}${hasDraft ? ', draft' : ''}${mark ? `, ${mark.text}` : ''}${shots ? `, ${pictureCount(shots)}` : ''}`}>
                   <span className={s.rowMain}>
                     <span className={s.rowSubject}>{refNo(t.public_no) && <span className={s.no}>{refNo(t.public_no)}</span>}{t.subject}</span>
                     <span className={s.rowSub}>
                       <span className={s.mono}>{t.email || 'unknown member'}</span>
                       <span>{CATEGORY_LABEL[t.category] || t.category}</span>
                       {Number.isFinite(count) && t.message_count != null && <span>{count} {count === 1 ? 'message' : 'messages'}</span>}
+                      {/* a paperclip and how many pictures the conversation holds; nothing for none */}
+                      {shots > 0 && (
+                        <span className={s.rowPics} role="img" aria-label={pictureCount(shots)} title={pictureCount(shots)} data-pictures={shots}>
+                          <UIcon name="paperclip" size={11} gold={false} />{shots}
+                        </span>
+                      )}
                       {t.rating ? <span className={t.rating === 1 ? s.bad : t.rating === 3 ? s.good : undefined}>Rated {RATING_LABEL[t.rating].toLowerCase()}</span> : null}
                     </span>
                   </span>

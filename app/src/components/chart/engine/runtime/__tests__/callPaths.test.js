@@ -9,6 +9,7 @@ import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 import { lowerIrProgram } from '../lowerIr.js'
 import { execute } from '../vm.js'
 import { separateCallPaths, MAX_CALL_PATHS } from '../callPaths.js'
+import { validateIr } from '../ir.js'
 import { taintCfg } from '../taintCfg.js'
 
 const capture = (n) => JSON.parse(readFileSync(resolve(process.cwd(), '..', `tests/fixtures/vendor/harness/hist-check-${n}-rddt-1d-2026-12-23.json`), 'utf8'))
@@ -103,6 +104,15 @@ describe('the table', () => {
     expect(sites[3].callBase).toBeUndefined()
     expect(sites[4].callBase).toBe(5)
     expect(sites.slice(5).map((s) => !!s.idle)).toEqual([false, true, false])
+  })
+  it('an idle number owns no ring, so none is asked of it (and one that runs is still checked)', () => {
+    const src = '//@version=5\nindicator("t")\nf(x) =>\n    s = 0.0\n    s := x * 2 + nz(s[3])\n    s\ng(x) =>\n    s = 0.0\n    s := x * 3 + nz(s[1])\n    s\nplot(f(close))\nplot(g(close))'
+    const { ir } = buildRuntimeIr(src, { bars: FEW, inputs: {} })
+    const f = ir.functions.findIndex((x) => x.name === 'f')
+    const shallow = ir.history.findIndex((h) => h.depth === 1)
+    const plus = (cs) => ({ ...ir, callSites: [...ir.callSites, { fn: f, persistBase: 0, historyBase: shallow, ...cs }] })
+    expect(validateIr(plus({ idle: true }))).toBe(true)
+    expect(() => validateIr(plus({}))).toThrow(/its ring was planned for depth 1/)
   })
   it('⛔ more paths than the table holds is said, not run', () => {
     const fns = [{ state: true }]

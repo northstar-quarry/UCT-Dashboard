@@ -326,9 +326,11 @@ function ThreadPage({ id, layout, onTicket }) {
         .then((d) => {
           if (stopped || !d) return
           const prev = latest.current.thread
+          // (attachment_count: a picture we attach to a reply arrives a moment after the reply, with no new message)
           const changed = !prev || d.messages?.length !== prev.messages?.length || d.ticket?.status !== prev.ticket?.status
             || d.ticket?.status_word !== prev.ticket?.status_word || d.ticket?.admin_seen_at !== prev.ticket?.admin_seen_at
             || d.ticket?.fix_confirmed !== prev.ticket?.fix_confirmed
+            || (d.ticket?.attachment_count ?? null) !== (prev.ticket?.attachment_count ?? null)
           if (changed) load({ quiet: true })
         })
         .catch(() => { /* the next look tries again */ })

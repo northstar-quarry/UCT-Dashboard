@@ -39,7 +39,7 @@ export default function PairHeadline({ pair }) {
       )}
       {pair.name !== sym && <span className={styles.part}>· {pair.name}</span>}
       <span className={styles.part} data-testid="security-headline-source">
-        · {view.source}{view.asOf ? `, as of ${view.asOf}` : ', no time sent'}{view.failed ? ' (last read failed)' : ''}
+        · {view.source}{view.lastTraded ? `. ${view.lastTraded}` : view.asOf ? `, as of ${view.asOf}` : ', no time sent'}{view.failed ? ' (last read failed)' : ''}
       </span>
     </div>
   )

@@ -11,11 +11,13 @@ import CellChartHeader from './CellChartHeader'
 import { useCellSession } from './useCellChart'
 import { mergeChartSettings } from '../chartDefaults'
 
+let more
 beforeEach(() => {
+  more = {}
   row.mockClear()
   globalThis.fetch = vi.fn(async (u) => ({ ok: true, status: 200, json: async () => (String(u).includes('/crypto/pairs')
     ? { source: 'FMP', pairs: [{ symbol: 'PEPEUSD', name: 'Pepe', base: 'PEPE', quote: 'USD' }] }
-    : { symbol: 'PEPEUSD', source: 'FMP', state: 'fresh', price: 0.000003612, change_pct: -2.01, prev_close: 0.000003686 }) }))
+    : { symbol: 'PEPEUSD', source: 'FMP', state: 'fresh', price: 0.000003612, change_pct: -2.01, prev_close: 0.000003686, ...more }) }))
 })
 const cs = mergeChartSettings(null)
 const draw = (sym) => render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -31,6 +33,14 @@ test("a coin's own name and change, and no clock", async () => {
   expect(last().showClock).toBe(false)
   expect(last().showChange).toBe(true)
   expect(last().sourceNote).toBe(null)
+})
+
+test('a coin that stopped trading: when it last did, in place of the change', async () => {
+  more = { state: 'stale', old: true, as_of: Math.floor(Date.now() / 1000) - 38 * 86400 - 60, change_pct: null, prev_close: null }
+  draw('PEPEUSD')
+  await waitFor(() => expect(last().sourceNote).toBeTruthy())
+  expect(last().sourceNote.text).toBe('38-day-old price')
+  expect([last().dayGain, last().showChange]).toEqual([null, false])
 })
 
 test('CONTROL: a stock keeps the stock change and the clock', () => {

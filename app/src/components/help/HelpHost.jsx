@@ -16,6 +16,7 @@ import { onNotebookDoor } from '../../pages/journal-2-0/lib/notebookDoors'
 import { HELP_DOORS, OPEN_FEEDBACK_EVENT, OPEN_REPORT_EVENT, markFeedbackMenuMounted, openReport } from '../feedbackDoor'
 import { DoorBody, DoorBoundary, lazyDoor } from '../lazyDoor'
 import UIcon from '../ui/UIcon'
+import { claimFirstRunStage } from '../firstRun/firstRunStage'
 
 const menuDoor = lazyDoor(() => import('./HelpMenu'))
 const panelDoor = lazyDoor(() => import('./ReportPanel'))
@@ -76,6 +77,12 @@ export default function HelpHost() {
   useLayoutEffect(() => { live.current = { menu, panel } })
 
   useEffect(() => markFeedbackMenuMounted(), [])
+
+  // While the Help menu or the panel is up it holds the first-run stage (components/firstRun/firstRunStage.js, a
+  // few lines the shell already loads), so a one-time tip waits for it to close. On the live site "Meet Compass"
+  // sat across the middle of the report panel (2026-12-27).
+  const helpOpen = menu != null || panel != null
+  useEffect(() => (helpOpen ? claimFirstRunStage() : undefined), [helpOpen])
 
   // the Help menu is transient: it closes on a change of page (a report being written stays)
   const [menuPath, setMenuPath] = useState(pathname)

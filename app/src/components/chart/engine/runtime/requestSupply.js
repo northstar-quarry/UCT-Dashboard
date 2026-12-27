@@ -27,7 +27,9 @@
 import { isoDay, requestAlignment, tfBucket, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
-  SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
+  SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel, SERIES_COIN } from '../otherSymbols.js'
+import { coinRequest, chartBarSpan } from './coinRequest.js'
+import { coinBarsAsk } from '../pineCrypto.js'
 import { newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRuntimeClock.js'
 import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
@@ -143,52 +145,84 @@ export function heikinAshiRows(rows) {
   return out
 }
 
-/** ⭐⭐ RENKO-OWN (2026-12-11) — the chart's own daily bars as "Traditional" renko bricks of `box`, one row per chart
- *  bar, `{...bar, o, h, l, c}` = the brick the bar SHOWS (`h`/`l` its ends; only `open` / `close` are read, see
- *  `pineRuntimeFrontend.js`). CAPTURED: `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` (#4882) R01/R02, equal on
- *  every bar of both symbols (685 and 8,526):
- *  - the grid starts at the FIRST bar's close rounded to the box (`round(close0 / box) * box`; SPY 43.94 -> 45);
- *  - from the close alone: an up brick when the close reaches the last brick's top + box, a down brick when it reaches
- *    its bottom - box (so a reversal needs two boxes from the last brick's close); several bricks on one bar;
- *  - a bar shows the brick BEFORE the newest one (`na` until two bricks have formed: RDDT 3 bars, SPY 605), and the
- *    newest bar of a FINISHED history shows the newest brick (`newestShowsLast`).
- *  Returns null when the grid's start is a tie (`close0 / box` exactly half-way), which no capture decides. */
-export function renkoRows(rows, box, { newestShowsLast = false } = {}) {
+/** ⭐⭐ RENKO-OWN (2026-12-11) — the chart's own daily bars as "Traditional" renko bricks of `box`, from the closes alone. CAPTURED:
+ *  `vw-chart-type-tickers-{rddt,spy}-1d-2026-12-11` (#4882) R01/R02 (685 and 8,526 bars) and `hist-check-866`, `-868`, `-869`, `-870`:
+ *  - the first close stands inside a brick of its own, from the box edge below it to the one above, which is no bar of the series (RDDT
+ *    50.44: 50 to 55, so the first bricks are at 60 or at 45; SPY 43.94: 40 to 45, the first at 50);
+ *  - an up brick when the close reaches the last brick's top + box, a down brick when it reaches its bottom - box (so a reversal
+ *    needs two boxes from the last brick's close); several bricks on one bar;
+ *  - ⭐ ENGINE 159: a brick's volume is what traded since the bar of the brick before it, shared evenly by the bricks of its own bar.
+ *  - ⭐ ENGINE 159, `request_wicks = true` (`hist-check-866`, 694 of 694 bars): the first brick of a bar reaches as far as the CLOSES since
+ *    the brick before it went past that brick's far end: an up brick's low, a down brick's high.
+ *  Returns `{ bricks: [{o, h, l, c, v, t}], newest }`, `newest[i]` the newest brick there is on chart bar `i` (-1: none yet). Null when the
+ *  first close is a box edge itself, which no capture decides. */
+export function renkoBricks(rows, box, wicks = false) {
   const n = rows.length
-  const out = new Array(n)
-  if (!n) return out
+  const newest = new Int32Array(n).fill(-1)
+  const bricks = []
+  if (!n) return { bricks, newest }
   const q = rows[0].c / box
-  if (Math.abs(q - Math.floor(q) - 0.5) < 1e-12) return null
-  const base = Math.round(q)
-  // bricks as grid levels: brick j spans [lo_j, lo_j + 1] in boxes, `up_j` its direction
-  const opens = []
-  const closes = []
+  if (Math.abs(q - Math.round(q)) < 1e-9) return null
+  // the last brick as grid levels, in boxes
+  let o = Math.floor(q)
+  let cl = o + 1
+  let volume = 0
+  let low = Infinity
+  let high = -Infinity
   for (let i = 0; i < n; i += 1) {
     const c = rows[i].c
+    volume += rows[i].v
+    low = Math.min(low, c)
+    high = Math.max(high, c)
+    const from = bricks.length
+    const [under, over] = [Math.min(o, cl) * box, Math.max(o, cl) * box]
     for (;;) {
-      const k = opens.length
-      if (k === 0) {
-        if (c >= (base + 1) * box) { opens.push(base); closes.push(base + 1); continue }
-        if (c <= (base - 1) * box) { opens.push(base); closes.push(base - 1); continue }
-        break
-      }
-      const o = opens[k - 1]
-      const cl = closes[k - 1]
-      const up = cl > o
-      if (up ? c >= (cl + 1) * box : c <= (cl - 1) * box) { opens.push(cl); closes.push(up ? cl + 1 : cl - 1); continue }
-      if (up ? c <= (o - 1) * box : c >= (o + 1) * box) { opens.push(o); closes.push(up ? o - 1 : o + 1); continue }
-      break
+      const step = cl - o
+      if ((c - (cl + step) * box) * step >= 0) { o = cl; cl += step } else if ((c - (o - step) * box) * step <= 0) cl = o - step
+      else break
+      bricks.push({ t: rows[i].t, o: o * box, h: Math.max(o, cl) * box, l: Math.min(o, cl) * box, c: cl * box, v: NaN })
     }
-    const back = i === n - 1 && newestShowsLast ? 1 : 2
-    const j = opens.length - back
-    const r = rows[i]
-    if (j < 0) out[i] = { ...r, o: NaN, h: NaN, l: NaN, c: NaN }
-    else {
-      const o = opens[j] * box
-      const c2 = closes[j] * box
-      out[i] = { ...r, o, h: Math.max(o, c2), l: Math.min(o, c2), c: c2 }
+    const made = bricks.length - from
+    if (made) {
+      for (let k = from; k < bricks.length; k += 1) bricks[k].v = volume / made
+      const first = bricks[from]
+      if (wicks && first.c > first.o && low < under) first.l = low
+      if (wicks && first.c < first.o && high > over) first.h = high
+      volume = 0; low = Infinity; high = -Infinity
     }
+    newest[i] = bricks.length - 1
   }
+  return { bricks, newest }
+}
+/** ⭐⭐ ENGINE 159 (`hist-check-867`, `-870`: 3 and 2 lines, 694 of 694 bars) — LINE BREAK: a new line when the close passes the last one's
+ *  own close, or turns past the ends of the last `lines` of them, from the last one's open. The first runs from the first close. */
+export function lineBreakBars(rows, lines) {
+  const newest = new Int32Array(rows.length).fill(-1)
+  const bricks = []
+  let volume = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    const c = rows[i].c
+    volume += rows[i].v
+    let from = null
+    if (!bricks.length) from = c !== rows[0].c ? rows[0].c : null
+    else {
+      const last = bricks[bricks.length - 1]
+      const up = last.c > last.o
+      const back = bricks.slice(-lines)
+      if (up ? c > last.c : c < last.c) from = last.c
+      else if (up ? c < Math.min(...back.map((b) => b.l)) : c > Math.max(...back.map((b) => b.h))) from = last.o
+    }
+    if (from !== null) { bricks.push({ t: rows[i].t, o: from, h: Math.max(from, c), l: Math.min(from, c), c, v: volume }); volume = 0 }
+    newest[i] = bricks.length - 1
+  }
+  return { bricks, newest }
+}
+/** Which brick each chart bar reads: the one BEFORE the newest, for the newest may still be built (the newest bar of a finished history reads
+ *  the newest); with look-ahead the newest one; with `gaps_on` a bar whose brick is the bar before's reads nothing. */
+export function brickIndex(newest, { newestShowsLast = false, ahead = false, gapsOn = false } = {}) {
+  const n = newest.length
+  const out = Int32Array.from(newest, (k, i) => (ahead || (i === n - 1 && newestShowsLast) ? k : Math.max(-1, k - 1)))
+  if (gapsOn) for (let i = n - 1; i > 0; i -= 1) if (out[i] === out[i - 1]) out[i] = -1
   return out
 }
 
@@ -610,6 +644,7 @@ export function requestTargetsUnservable(targets, count) {
         + 'so which bars it needs is unknown'
     }
     if (target.unread === true) return unreadOwnSentence(target, null)
+    if (target.unheld) continue   // (a symbol setting with no bars behind it: blank, and said)
     if (target.list === true) continue   // (a list of intraday bars was admitted when it was built: `lowerTfListRefusal`)
     // ⭐ RS RATING L11 — a daily read of another symbol below a weekly chart is the supply's, per chart
     if (target.below === true && ladderCode(target.code) === 'D' && target.ticker) continue
@@ -761,6 +796,37 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
 }
 
 /** The bars of `rows` before `since` are only lined up with: nothing the run reads (above). */
+/** ⭐⭐⭐ (2026-12-27) A READ OF A COIN (`pineCrypto.js`), placed by when the coin's bars and the chart's open and close (`coinRequest.js`).
+ *  `{runBars, index, moments}`, or `{pending}`, `{refusal, knownFrom?}` (`@` where the line goes), `{tail}` (the run is cut at the first bar whose
+ *  coin bar has not arrived: `cutAt`). */
+function coinRead(target, rows, ctx, chartCode) {
+  if (ctx && ctx.otherSymbolSupply === false) {
+    return { refusal: `This indicator reads \`${target.ticker}\`@, and this run is not handed another `
+      + 'symbol\'s bars (a server run holds only the chart symbol\'s own), so nothing is drawn rather than a blank line' }
+  }
+  const { ticker, decision } = decideOther(target, ctx)
+  const hit = (decision.refused || [])[0]
+  if (hit) return otherSymbolPending(hit) ? { pending: true } : { refusal: `This indicator reads ${otherSymbolLabel(hit.ticker)}: ${hit.code} — ${hit.reason}` }
+  if (target.gapsOn === true) {
+    return { refusal: `a \`request.security\`@ reads the coin \`${ticker}\` with gaps, which is not measured, so nothing is drawn rather than a guess` }
+  }
+  const bars = decision.symbols[ticker]
+  const { asked, coinChart } = bars[SERIES_COIN]
+  const code = target.code === null ? chartCode : String(target.code)
+  const n = rows.length
+  const forming = newestBarIsFormingFrom(ctx) === true
+  const read = coinRequest(bars, rows.map((b) => chartBarSpan(b.t, chartCode, coinChart)), { code, ahead: target.live === true || target.ahead === true, forming })
+  // (a page that filled its ask: the coin's older bars are not held. One that did not begins with the coin's first, and before it there is no price)
+  if (asked !== null && read.early > 0) {
+    if (coinBarsAsk(ticker.replace(/USD[TC]$/, 'USD'), chartCode, n) > asked && asked < BARS_ASK_MAX) return { pending: true }
+    return { refusal: `a \`request.security\`@ cannot be read on every bar — the \`${ticker}\` bars we hold begin after this chart does, so what `
+      + `the request reads before them is not known (a shorter chart history draws it).${CARRIES}`, knownFrom: read.early }
+  }
+  if (read.stale >= 0) {
+    return { tail: { guard: REQUEST_GUARD, message: tailCutSentence([ticker]), cutAt: read.stale, series: [ticker], tailWait: true, tailPending: true } }
+  }
+  return read
+}
 function supplyOver(requests, rows, ctx, since) {
   ctx = withChartNewestDay(ctx, rows)   // ⭐ RS RATING L11 PR 2: the bind reads no bars
   const out = { supply: null, refusal: null, pending: false, newestWithheld: false, newestWithheldSites: [], codes: [],
@@ -812,6 +878,23 @@ function supplyOver(requests, rows, ctx, since) {
         opts: { tf: ctx && ctx.tf } }).moments : null
       if (target.moments && !own) return refuse(momentsUnknown(site))
       supply.push({ ...read.supply, ...(own ? { moments: own } : {}), ...(target.barState ? { state: stateOf(true) } : {}) })
+      continue
+    }
+    // ⭐⭐⭐ (2026-12-27) a symbol setting that names a symbol we hold no bars of: a series with none, `na` on every bar
+    if (target.unheld) {
+      const none = { t: 0, o: NaN, h: NaN, l: NaN, c: NaN, v: NaN }
+      supply.push({ runBars: [none], index: new Int32Array(rows.length).fill(-1), ...(target.moments ? { moments: { open: [0], close: [0] } } : {}),
+        ...(target.barState ? { state: stateOf(false) || { realtime: false, unconfirmed: false } } : {}) })
+      continue
+    }
+    if (target.coin === true) {
+      const read = coinRead(target, rows, ctx, chartCode)
+      if (read.pending) { out.pending = true; return out }
+      if (read.tail) { out.refusal = read.tail; return out }
+      if (read.refusal) return refuse(`${read.refusal.replace('@', at(site))}`, read.knownFrom)
+      if (target.barState && stateOf(false) === null) return refuse(stateUnknown(site))
+      supply.push({ runBars: read.runBars, index: read.index, ...(target.moments ? { moments: read.moments } : {}),
+        ...(target.barState ? { state: stateOf(false) } : {}) })
       continue
     }
     // ⭐⭐ RS RATING L11 (Q-RS7) — a daily read of ANOTHER symbol below a weekly chart (`pine.js::
@@ -926,35 +1009,38 @@ function supplyOver(requests, rows, ctx, since) {
       // ⭐⭐ HA-OWN — the chart's own bars as Heikin-Ashi bars, bar for bar (`heikinAshiRows`). Which chart it is read on
       // is the reader's one decision (`pine.js::requestTargetOf`: a daily chart only); a chart type this supply does not
       // build is refused by name, never read as the chart's own bars.
-      if (target.chartType === 'renko') {
+      if (target.chartType === 'renko' || target.chartType === 'linebreak') {
+        const asBricks = target.chartType === 'renko' ? 'renko bricks' : 'line break bars'
         const style = target.chartParam && target.chartParam.style
-        const box = target.chartParam && target.chartParam.box
-        if (style !== 'Traditional') {
+        if (target.chartType === 'renko' && style !== 'Traditional') {
           return refuse(`a \`request.security\`${at(site)} reads this chart's own symbol as \`${String(style)}\` renko bricks. `
             + (style === 'ATR'
               ? 'TradingView sizes an "ATR" renko with ONE whole-number box per request, and no capture shows how that box '
                 + 'is derived, so nothing is drawn rather than a guessed grid'
               : 'Only the "Traditional" style is captured, so nothing is drawn bar by bar'))
         }
-        // the grid starts at the FIRST bar of the history: a chart that does not reach the listing has another grid
+        // they are made from the FIRST bar of the history on: a chart that does not reach the listing has other ones
         if (!(ctx && ctx.historyFromListing === true)) {
-          return refuse(`a \`request.security\`${at(site)} reads renko bricks, whose grid starts at the first bar of the `
+          return refuse(`a \`request.security\`${at(site)} reads ${asBricks}, which are built from the first bar of the `
             + 'symbol\'s history, and this chart\'s history does not reach the listing, so the bricks are not known')
         }
-        const finished = !!(ctx && ctx.newestBarIsForming === false)
-        const bricks = renkoRows(rows, box, { newestShowsLast: finished })
-        if (!bricks) {
-          return refuse(`a \`request.security\`${at(site)} reads renko bricks whose grid would start exactly half-way between `
-            + 'two boxes, which no capture decides, so nothing is drawn')
+        if (target.moments || target.barState) {
+          return refuse(`a \`request.security\`${at(site)} asks when ${asBricks} open and close, which is not measured`)
         }
-        supply.push({ runBars: bricks, index: Int32Array.from({ length: n }, (_, i) => i) })
+        const finished = !!(ctx && ctx.newestBarIsForming === false)
+        const built = target.chartType === 'renko' ? renkoBricks(rows, target.chartParam.box, target.chartParam.wicks === true) : lineBreakBars(rows, target.chartParam.lines)
+        if (!built) {
+          return refuse(`a \`request.security\`${at(site)} reads renko bricks, and the first close of the history is an edge `
+            + 'of the box itself, which no capture decides, so nothing is drawn')
+        }
+        supply.push({ runBars: built.bricks, index: brickIndex(built.newest, { newestShowsLast: finished, ahead: target.ahead === true, gapsOn: target.gapsOn === true }) })
         if (!finished && n) {
           // ⛔ the newest bar of a history still forming: which brick it shows is not captured (the capture is a finished day)
           out.newestWithheld = true
           out.newestWithheldSites.push(s)
           if (!out.codes.includes(REQUEST_GUARD)) {
             out.codes.push(REQUEST_GUARD)
-            out.sentences.push('which renko brick the newest bar shows while it is still forming is not known, so that '
+            out.sentences.push(`which of the ${asBricks} the newest bar shows while it is still forming is not known, so that `
               + "bar's values and drawings are withheld")
           }
         }

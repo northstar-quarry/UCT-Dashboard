@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "The company name (`syminfo.description`) is UCT's own name for the chart's symbol, tagged and disclosed; no name, or another symbol's, refuses.",
+  "mutants": [
+    {
+      "id": "CO1",
+      "mutant": "the chart's symbol loses its name on the way to the fold",
+      "file": "app/src/components/chart/engine/ast/bind.js",
+      "from": "'securityType', 'description'])",
+      "to": "'securityType'])",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/companyName.test.js",
+      "expectRed": "is the name UCT holds"
+    },
+    {
+      "id": "CO2",
+      "mutant": "two charts whose names differ share one run",
+      "file": "app/src/components/chart/engine/runtime/runtimeColumns.js",
+      "from": "`~${s.description}`",
+      "to": "''",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/companyName.test.js",
+      "expectRed": "two names"
+    },
+    {
+      "id": "CO3",
+      "mutant": "the name is disclosed as a classification",
+      "file": "app/src/components/chart/engine/ast/symbolSubstitution.js",
+      "from": "name === 'syminfo.description' ? COMPANY_NAME_NOTE : ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/companyName.test.js",
+      "expectRed": "the door says so"
+    },
+    {
+      "id": "CO4",
+      "mutant": "the Python fold does not settle the name",
+      "file": "api/services/ast_bind.py",
+      "from": "(\"industry\", \"sector\", \"description\")",
+      "to": "(\"industry\", \"sector\")",
+      "rail": "python -m pytest -q tests/test_ast_bind_classification.py",
+      "expectRed": "test_the_python_lane_agrees_with_the_pin"
+    },
+    {
+      "id": "CO5",
+      "mutant": "StockChart never hands the name over",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "      description: (tickerMeta && (tickerMeta.name || (tickerMeta.exchange ? sym : null))) || null,\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/bindSymbolFields.rail.test.js",
+      "expectRed": "StockChart builds the symbol object"
+    },
+    {
+      "id": "CO6",
+      "mutant": "a name nobody reads stops the script on a symbol without one",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      if (v.name === 'syminfo.description') return unread()\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/companyName.test.js",
+      "expectRed": "never reads it"
+    }
+  ]
+}

@@ -66,6 +66,10 @@ import { pushFunctionRecent, readFunctionRecents } from './recents'
 import { TERMINAL_CALENDAR_PATH, TERMINAL_PATH } from './terminalGate'
 import L0Strip from './L0Strip'
 import FirstRunCard from './FirstRunCard'
+import readPlain from './plainWords'
+import { fromShared } from './sharedBoard'
+import lazy from '../../utils/lazyWithRetry'
+import { toolGroups } from './panels/toolsModel'
 import BoardTabsChrome, { BOX_PLACEHOLDER, ToolsList } from './BoardTabsChrome'
 import BoardDividers from './BoardDividers'
 import { arrangementOf, arrangementsFor, gridVars, setArrangement, setTrackSizes, trackSizes } from './boardLayout'
@@ -82,8 +86,13 @@ import { buildStockBoard, stockBoardNotice, stockBoardRefusal, stockBoardTicker 
 import { brandedTitle } from '../../surfaces/brand'
 import styles from './TerminalShell.module.css'
 import { AgentDockButton } from '../../agent/AgentProvider'
+import { useAgentApp } from '../../agent/agentApp'
+import { sayToAgent } from '../../agent/sayQueue'
+import { handTable, setTableOpener } from '../../agent/tableSlot'
 import { useTerminalAgentHost } from './terminalAgentHost'
 import { sendQuestion } from './askQueue'
+
+const CommunityBoards = lazy(() => import('./CommunityBoards'))
 
 /** Pure: what a stored panel renders — the variant, the panel it names (a component, or a
  *  panel-set page), its security, the props its honoured args produce, and why not if it can't.
@@ -1889,6 +1898,37 @@ export default function TerminalShell() {
   })), [])
   const focusedCode = layout.panels[focus]?.code
   const recentTickers = useMemo(() => recentSecurities(layout, 8), [layout])
+  // The one box also reads plain words ("why is NVDA moving"): plainWords.js. Every real command is untouched by it.
+  const plainTools = useMemo(() => toolGroups({ auth }), [auth])
+  const linkedStock = stockBoardTicker(layout, syms)
+  const agentApp = useAgentApp()
+  const hasAgent = !!(agentApp?.allowed && agentApp.page && !agentApp.page.owned)
+  const openAgent = agentApp?.setOpen
+  const doIt = useCallback((text) => { sayToAgent(text); openAgent?.(true) }, [openAgent])
+  const plain = useCallback((text) => readPlain(text, { groups: plainTools, aliases, recent: recentTickers, linked: linkedStock, agent: hasAgent }),
+    [plainTools, aliases, recentTickers, linkedStock, hasAgent])
+  const runPlain = useCallback((text) => {
+    const r = plain(text)
+    return runTyped(r?.kind === 'tool' ? r.command : r?.kind === 'ask' ? `ASK ${r.question}` : text)
+  }, [plain, runTyped])
+  // "Open as a table" on a screen UCT Agent ran: the TABLE command, beside what is on the board and never over it. A phone's Agent covers the page, so it closes.
+  const openTableRef = useRef(null)
+  openTableRef.current = ({ id, spec }) => {
+    if (spec) handTable(spec)
+    runTyped(id ? `TABLE ${id}` : 'TABLE', { next: true })
+    if (isPhone) openAgent?.(false)
+  }
+  useEffect(() => (popoutToken ? undefined : setTableOpener((at) => openTableRef.current?.(at))), [popoutToken])
+  /** Open a board another member shared, through the one path every board takes. It is on this member's own stock, and nothing is saved
+   *  until they press "Save to my boards". Returns whether it opened. */
+  const openShared = useCallback((item) => {
+    const got = fromShared(layoutRef.current, item?.layout, auth)
+    if (!got) { setNotice({ kind: 'error', text: `${item?.name || 'That board'} could not be opened on this release; your board was not changed.` }); return false }
+    return openSnapshot(got.board, {
+      name: item.name, actions: [{ label: 'Save to my boards', id: 'save-starter', name: item.name }],
+      text: `Opened ${item.name}, shared by ${item.author}.${got.left ? ` ${got.left} ${got.left === 1 ? 'panel is' : 'panels are'} left out: your account cannot open ${got.left === 1 ? 'it' : 'them'}.` : ''} Your saved boards were not changed.`,
+    }) !== false
+  }, [auth, openSnapshot])
   const helpProps = { onResetRanking: resetRanking, hasStats: Object.keys(stats).length > 0 }
   const guarded = layoutStatus === 'unreadable' || layoutStatus === 'newer'
 
@@ -1983,11 +2023,12 @@ export default function TerminalShell() {
           box={(
             <CommandLine onSubmit={runTyped} inputRef={inputRef} aliases={aliases} stats={stats} boards={library.boards}
               recentTickers={recentTickers} history={commandHistory.history} onHistory={commandHistory.push}
-              placeholder={BOX_PLACEHOLDER}
+              placeholder={BOX_PLACEHOLDER} plain={plain} onDo={doIt}
               prompt={<span className={tabStyles.boxIcon}><UIcon name="search" size={14} gold={false} /></span>} />
           )}
           onAddBlock={() => setSheet('functions')}
           onOpenStarter={openStarter} onOpenStock={openStock} onOpenSaved={openNamed}
+          onCommunity={auth?.screenerLayoutGalleryEnabled ? () => setSheet('community') : null}
           onNotice={setNotice} onCurrent={onTabCurrent}
           onCount={setCount} onArrangement={onArrangement} onDensity={(d) => save(setDensity(layout, d))} onUndoClose={onUndoClose}
           hasRevert={hasRevert} onRevert={revertLayout}
@@ -2129,7 +2170,7 @@ export default function TerminalShell() {
           )}
         </div>
       )}
-      {!sheet && <FirstRunCard onTry={runTyped} />}
+      {!sheet && <FirstRunCard onTry={runTyped} onStarter={openStarter} plain={tabsOn ? runPlain : null} />}
       {!sheet && noticeEl}
       <div className={styles.body}>
         {!isPhone && !tabsOn && (
@@ -2268,6 +2309,13 @@ export default function TerminalShell() {
           onShareCurrent={() => `${window.location.origin}${shareHref(encodeShare(currentBoard || 'My terminal board', layout, syms))}`}
           onRestored={() => setNotice({ kind: 'info', text: 'Restored an earlier version of your terminal.' })}
         />
+      </Sheet>
+      <Sheet open={sheet === 'community'} onClose={() => setSheet(null)} title="Boards members shared" labelledByTitle maxWidth={640}>
+        {sheet === 'community' && (
+          <Suspense fallback={null}>
+            <CommunityBoards layout={layout} auth={auth} name={currentBoard || ''} onOpen={(item) => { const ok = openShared(item); if (ok) setSheet(null); return ok }} />
+          </Suspense>
+        )}
       </Sheet>
       <Sheet open={sheet === 'keys'} onClose={() => setSheet(null)} title="Keyboard">
         {sheet === 'keys' && (

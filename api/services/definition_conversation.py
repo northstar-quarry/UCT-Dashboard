@@ -8053,7 +8053,9 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     if macro:
         out["data_reads_macro"] = macro
     # ⭐⭐ (2026-11-30) and the FRED series by id, every turn (derived: `fred_data_reads`), whatever the words
-    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads() if code in r["charts"]]
+    from api.services.econ.fred import BY_WORDS
+    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads()
+            if code in r["charts"] and r["ticker"].split(":", 1)[1] not in BY_WORDS]
     if fred:
         out["data_reads_fred"] = fred
     # ⭐ fundamentals depth (2026-11-30): a measure the member names (CANSLIM C / A, EPS acceleration, margin
@@ -16589,9 +16591,12 @@ JS_STEP_FLAGS = (
     "reply_fidelity_checked",                          # (2026-12-25) `door_reply_wording`
     "last_bar_repaired", "last_bar_said",            # (2026-12-24) `door_last_bar_drawing`
     "level_labels_repaired", "level_labels_reply_kept",   # (2026-12-25) `door_level_labels`
+    "short_line_mended",                               # (2026-12-27) `door_short_line_mend`
+    "size_over_said",                                  # (2026-12-26) `door_trade_sizing.with_over_said`
     "reply_colour_words", "reply_colour_fixed_cut",    # (2026-12-26) `door_reply_colours`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
+    "reply_trade_book", "reply_why",                # (2026-12-22) `door_reply_facts.with_trade_book`, `script_reply.why_reply`
     "threw_repair", "threw_kept_draft", "threw_said",
     "title_kept",
 )

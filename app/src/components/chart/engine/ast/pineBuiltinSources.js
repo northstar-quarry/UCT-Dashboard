@@ -317,7 +317,7 @@ function settledTest(tokens, from, to, fn) {
   return named
 }
 /** ⭐ ENGINE 154 — where the reading of token `at`'s own line begins, when every block it stands in, up from the statement (or the body of `fn`)
- *  that starts at `start`, is chosen by the settings alone; -1 when it stands in no block, or in one that is not. */
+ *  that starts at `start`, is chosen by the settings alone (an arm of a `switch` may be named by a word given one written value, `RST7 =>`); -1 when it stands in no block, or in one that is not. */
 function settledPlace(tokens, indents, start, at, fn) {
   const lines = []
   let depth = 0
@@ -338,6 +338,8 @@ function settledPlace(tokens, indents, start, at, fn) {
     let up = n - 1
     while (up >= 0 && lines[up].deep >= lines[n].deep) up -= 1
     if (up < 0) return -1
+    // ⭐⭐ (2026-12-27) a line under an arm of a `switch` (`"PSAR" =>`, and its lines below it) stands where that arm does
+    if (isPunct(tokens[endOf(up) - 1], '=>')) { n = up; continue }
     const word = String((tokens[headAt(up)] || {}).value)
     if (word === 'switch') {
       const what = headAt(up) + 1
@@ -348,7 +350,7 @@ function settledPlace(tokens, indents, start, at, fn) {
         let arrow = lines[k].from
         while (arrow < endOf(k) && !isPunct(tokens[arrow], '=>')) arrow += 1
         if (!isPunct(tokens[arrow], '=>')) return -1
-        if (arrow > lines[k].from && !(asks ? arrow === lines[k].from + 1 && isWritten(tokens[lines[k].from]) : settledTest(tokens, lines[k].from, arrow, fn))) return -1
+        if (arrow > lines[k].from && !(asks ? arrow === lines[k].from + 1 && (isWritten(tokens[lines[k].from]) || (tokens[lines[k].from].kind === 'ident' && settledName(tokens, lines[k].from, fn))) : settledTest(tokens, lines[k].from, arrow, fn))) return -1
         if (k === last) from = arrow + 1
       }
     } else {

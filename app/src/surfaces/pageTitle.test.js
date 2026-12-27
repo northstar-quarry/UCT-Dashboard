@@ -9,7 +9,7 @@
 import { describe, it, test, expect } from 'vitest'
 import { MANIFEST } from './manifest.js'
 import { NAV_ITEMS } from '../components/NavBar.jsx'
-import { titleForPath, APP_BRAND, SURFACE_PATHS, noteDocumentTitle, EXPLICIT_TITLES, MEMBER_PAGE_TITLES } from './pageTitle.js'
+import { titleForPath, APP_BRAND, SURFACE_PATHS, noteDocumentTitle, EXPLICIT_TITLES, MEMBER_PAGE_TITLES, ADMIN_TITLE } from './pageTitle.js'
 import { NAV_SECTIONS } from '../components/mobile/MoreSheet.jsx'
 
 const NAV_LABEL_BY_PATH = new Map(NAV_ITEMS.map((i) => [i.to, i.label]))
@@ -119,6 +119,20 @@ describe('S5 (B11): Settings and the Notebook are named', () => {
   it('an open note is "{title} · Notebook · UCT Intelligence"', () => {
     expect(noteDocumentTitle('NVDA swing plan')).toBe('NVDA swing plan · Notebook · UCT Intelligence')
     expect(noteDocumentTitle('  ')).toBe('Untitled · Notebook · UCT Intelligence')
+  })
+})
+
+// 2026-12-27: the Admin page (manifest kind `admin`) had no title of its own, so a cold open or a reload showed
+// index.html's build title in the browser tab ("UCT Intelligence: Coming soon"), seen on the live site.
+describe('the Admin page is named', () => {
+  it('Admin, and every Admin section', () => {
+    expect(ADMIN_TITLE).toBe(`Admin — ${APP_BRAND}`)
+    expect(titleForPath('/admin')).toBe(ADMIN_TITLE)
+    expect(titleForPath('/admin', '?section=support')).toBe(ADMIN_TITLE)
+    expect(titleForPath('/admin')).not.toMatch(/coming soon/i)
+  })
+  it('CONTROL: a path that only starts with the same letters is not named', () => {
+    expect(titleForPath('/administrator')).toBeNull()
   })
 })
 

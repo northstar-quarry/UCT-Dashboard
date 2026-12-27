@@ -1,0 +1,60 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Economic series read by TradingView's names (engine 160): the value, its unit, its place, and what the member is told.",
+  "mutants": [
+    {
+      "id": "EC1",
+      "mutant": "a figure in billions is drawn as if in dollars",
+      "file": "api/services/pine_breadth.py",
+      "from": "(\"billion\", 1e9)",
+      "to": "(\"billion\", 1)",
+      "rail": "python -m pytest -q tests/test_pine_breadth.py",
+      "expectRed": "test_an_economic_series_reads_whole_dollars"
+    },
+    {
+      "id": "EC2",
+      "mutant": "today's figure is kept before the session is over",
+      "file": "api/services/pine_breadth.py",
+      "from": "for b in bars if b[\"t\"] < today or (b[\"t\"] == today and now.hour >= 17)]\n\n\ndef fetch_rows",
+      "to": "for b in bars]\n\n\ndef fetch_rows",
+      "rail": "python -m pytest -q tests/test_pine_breadth.py",
+      "expectRed": "test_an_economic_series_reads_whole_dollars"
+    },
+    {
+      "id": "EC3",
+      "mutant": "the Fed's balance sheet by its other name reads the money stock",
+      "file": "app/src/components/chart/engine/pineEconomy.js",
+      "from": "'ECONOMICS:USCBBS': 'FRED.WALCL'",
+      "to": "'ECONOMICS:USCBBS': 'FRED.M2SL'",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "every name reads one of the served series"
+    },
+    {
+      "id": "EC4",
+      "mutant": "the member is not told TradingView draws a month's figure early",
+      "file": "app/src/components/chart/engine/pineEconomy.js",
+      "from": "spec.every === 'day' ? ''",
+      "to": "true ? ''",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "the member is told where TradingView draws it"
+    },
+    {
+      "id": "EC5",
+      "mutant": "the St. Louis Fed's sentence is left out",
+      "file": "app/src/components/chart/engine/pineEconomy.js",
+      "from": "read \\`na\\`. ${FRED_NOTICE}`",
+      "to": "read \\`na\\`.`",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "the member is told where TradingView draws it"
+    },
+    {
+      "id": "EC6",
+      "mutant": "the old names of new highs read nothing",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (stand && TICKER_SHAPE.test(stand)) return",
+      "to": "if (false) return",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "the old Quandl names"
+    }
+  ]
+}

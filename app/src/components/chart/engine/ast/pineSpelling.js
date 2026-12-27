@@ -46,7 +46,7 @@ const QUOTES = new Set(['bid', 'ask'])
 const BEFORE_VALUE = new Set(['and', 'or', 'not', 'if', 'while', 'in', 'to', 'by', 'switch'])
 
 /** The arguments of the call whose `(` is at `at`: `{close, args: [[from, to), …]}`, or null when it does not close. */
-function argsOf(toks, at) {
+export function argsOf(toks, at) {
   let depth = 0
   let from = at + 1
   const args = []
@@ -122,7 +122,7 @@ function overloadsByCount(tokens) {
     if (!counts) return t
     const n = argsOf(tokens, k + 1)
     const at = n ? counts.indexOf(n.args.length) : -1
-    return at > 0 ? { ...t, value: `${t.value}__${n.args.length}` } : t
+    return at > 0 ? { ...t, value: `${t.value}__${n.args.length}`, overloadOf: t.value } : t
   })
 }
 

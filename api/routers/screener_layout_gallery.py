@@ -152,14 +152,14 @@ def _refusal(e: gallery.LayoutError) -> HTTPException:
 # ── every member the flag reaches ────────────────────────────────────────────────────────
 
 @router.get("/api/screener/layout-gallery", dependencies=GATE)
-def list_endpoint(boards: bool = False, user: dict = Depends(require_paid)) -> dict[str, Any]:
-    return gallery.list_for(user["id"], is_admin=_is_admin(user), boards=boards)
+def list_endpoint(boards: bool = False, kind: Optional[str] = None, user: dict = Depends(require_paid)) -> dict[str, Any]:
+    return gallery.list_for(user["id"], is_admin=_is_admin(user), boards=boards, kind=kind)
 
 
 @router.post("/api/screener/layout-gallery", dependencies=GATE)
 def publish_endpoint(body: dict[str, Any] = Depends(paid_body),
                      user: dict = Depends(require_paid)) -> dict[str, Any]:
-    """`{name, layout: {widgets}}`, or a board `{v: 2, for, widgets}`. Stored pending; an admin approves it before anyone else sees it."""
+    """`{name, layout: {widgets}}`, a Screener board `{v: 2, for, widgets}` or a Terminal board `{v: 3, count, arr, panels}`. Stored pending; an admin approves it before anyone else sees it."""
     _hit(PUBLISH_RATE, SCOPE_PUBLISH, user, PUBLISH_RATE_SENTENCE)
     day = _daily_take(user)
     try:

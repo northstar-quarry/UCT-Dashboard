@@ -21,9 +21,10 @@ import AgentHistory from './AgentHistory'
 import VoiceInputButton from '../pages/journal-2-0/components/VoiceInputButton'
 import compassMark from '../components/intro/assets/compass-mark.webp'
 import { HeadIcon, AgentAvatar, MemberAvatar, SenderLine, Hl } from './agentUi'
-import AgentResult, { Rows } from './AgentResult'
+import AgentResult, { OpenAsTable, Rows } from './AgentResult'
 import GuideOverlay from './guide/GuideOverlay'
 import { onGuideDoIt, guideState, endGuide } from './guide/guideStore'
+import { onSaid, takeSaid } from './sayQueue'
 import { receiptView } from './receiptView'
 import styles from './AgentPanel.module.css'
 // structured answers take the column's width (a single figure and prose stay as small as they are)
@@ -184,6 +185,7 @@ function Item({ it, agent, member, at, cont }) {
         <AgentSays at={at} cont={cont}>
           {String(it.text || '').trim() && <div className={styles.bubble}><Paragraphs text={it.text} /></div>}
           {it.table && <Rows table={it.table} />}
+          {it.link && <OpenAsTable link={it.link} />}
           {it.link && <OpenLink link={it.link} />}
           {it.sources?.length > 0 && (
             <div className={styles.sources}>
@@ -390,6 +392,13 @@ export default function AgentPanel({ host, gridMode, onClose, request = null, su
   // (false: the Agent is busy, and the card says so rather than dropping the click)
   useEffect(() => onGuideDoIt(() => { if (agent.busy) return false; agent.send('do it for me'); return true }), [agent])
 
+  // a line typed in the page's own box (sayQueue.js): sent as if typed here, once the Agent is free
+  useEffect(() => {
+    const take = () => { if (agent.busy || agent.restoring) return; const t = takeSaid(); if (t) agent.send(t) }
+    take()
+    return onSaid(take)
+  }, [agent])
+
   const submit = () => {
     const t = text.trim()
     if (!t || agent.busy) return
@@ -528,6 +537,7 @@ export default function AgentPanel({ host, gridMode, onClose, request = null, su
             <VoiceInputButton
               disabled={agent.busy}
               holdOnFailure
+              hintDeferred={agent.items.length > 0}   // the first-run tip floats over the newest answer's buttons and sources: only an empty chat shows it
               onTranscript={(t) => {
                 const said = String(t || '').trim()
                 if (said) agent.send(said, { voice: true })

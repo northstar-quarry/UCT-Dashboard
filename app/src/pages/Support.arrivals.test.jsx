@@ -210,6 +210,33 @@ describe('a reply arrives while the conversation is open', () => {
     expect(spoken().textContent).toBe('')
   })
 
+  // 2026-12-27: we can attach a picture to a reply. It goes up a moment after the reply, so a look can find the
+  // reply first and the picture later, with no new message and no change of status in between.
+  it('a picture that arrives after its reply: the next look reads the pictures again, and says nothing new', async () => {
+    ticket = { ...ticket, attachment_count: 0 }
+    open()
+    await opened()
+    const asked = () => globalThis.fetch.mock.calls.filter(([u]) => String(u) === '/api/auth/tickets/t1/attachments').length
+    const before = asked()
+    await look()
+    expect(asked()).toBe(before)                         // CONTROL: the same count, nothing is read again
+    ticket = { ...ticket, attachment_count: 1 }
+    await look()
+    await waitFor(() => expect(asked()).toBe(before + 1))
+    expect(spoken().textContent).toBe('')
+    expect(jump()).toBeNull()
+  })
+
+  it('CONTROL: a server that sends no count (an older one) never makes the page read again', async () => {
+    open()
+    await opened()
+    const asked = () => globalThis.fetch.mock.calls.filter(([u]) => String(u) === '/api/auth/tickets/t1/attachments').length
+    const before = asked()
+    await look()
+    await look()
+    expect(asked()).toBe(before)
+  })
+
   it('a look that finds nothing new changes nothing', async () => {
     open()
     await opened()

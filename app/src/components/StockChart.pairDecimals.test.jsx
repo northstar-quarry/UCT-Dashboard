@@ -20,7 +20,7 @@ vi.mock('lightweight-charts', () => {
     const o = { ...(opts || {}) }
     const s = {
       kind, paneIndex: paneIndex || 0, removed: false,
-      setData: () => {}, update: () => {},
+      setData: (d) => { s.rows = d }, update: () => {},
       applyOptions: (x) => { Object.assign(o, x || {}) },
       options: () => o,
       getPane: () => ({ getSeries: () => seriesLog.filter(t => !t.removed && t.paneIndex === s.paneIndex) }),
@@ -137,6 +137,28 @@ describe("a pair's price scale has the decimals its price needs", () => {
     await vi.waitFor(() => expect(axisFormat()?.precision).toBe(9), { timeout: 4000 })
     rerender(<StockChart sym="XRPUSD" tf="D" barsOverride={XRP} settingsOverride={CANDLES} roundTheClock />)
     await vi.waitFor(() => expect(axisFormat()?.precision).toBe(4), { timeout: 4000 })
+  })
+})
+
+// (2026-12-27, seen on /charts) CoinGecko has no volume per candle: the pane drew a line of zeros and "Volume 0"
+describe('a coin whose candles carry no volume', () => {
+  const listedAs = (source) => vi.stubGlobal('fetch', vi.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(
+    String(url).includes('/api/crypto/pairs') ? { source, pairs: [{ symbol: new URL(url, 'http://x').searchParams.get('symbol'), name: 'A coin' }] } : {}) })))
+  const volume = () => seriesLog.filter((s) => !s.removed && s.kind === 'hist' && s.rows?.length === XRP.length).at(-1)?.rows
+
+  it("CoinGecko's coin: the pane is there with no bar in it, not a row of zeros", async () => {
+    listedAs('CoinGecko')
+    render(<StockChart sym="ASTERUSD" tf="D" barsOverride={XRP.map((b) => ({ ...b, v: 0 }))} settingsOverride={CANDLES} volumePaneByDefault />)
+    await vi.waitFor(() => expect(volume()?.every((r) => r.time && !('value' in r))).toBe(true), { timeout: 4000 })
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Volume: none. Data provided by CoinGecko'), { timeout: 4000 })
+  })
+
+  it("CONTROL: FMP's coin draws its volume", async () => {
+    listedAs('FMP')
+    render(<StockChart sym="XRPUSD" tf="D" barsOverride={XRP} settingsOverride={CANDLES} volumePaneByDefault />)
+    await vi.waitFor(() => expect(volume()?.at(-1).value).toBe(1000), { timeout: 4000 })
+    await settle()
+    expect(volume().at(-1).value).toBe(1000)
   })
 })
 
