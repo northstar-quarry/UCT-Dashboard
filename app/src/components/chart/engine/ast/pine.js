@@ -14687,7 +14687,9 @@ export class Resolver {
       // ⭐⭐ (2026-12-27) the last bar of a session, by its clock (`interpret.js::lastBarNode`, `hist-check-917`). In a request of a day, a week or
       // a month every bar is one, as the plain one is on such a chart.
       if (name === 'session.islastbar' || name === 'session.islastbar_regular') {
-        return ['D', 'W', 'M'].includes(this.requestPeriod) ? cNum(1) : lastBarNode(name.endsWith('_regular'))
+        if (['D', 'W', 'M'].includes(this.requestPeriod)) return cNum(1)
+        this.refuseDayClockInRequest(name, node.tok)
+        return lastBarNode(name.endsWith('_regular'))
       }
       // ⭐⭐ KIND 5 — SETTLED BY THE BARS THIS TRANSLATION IS FOR. A number, so it
       // folds here; see `BUILTIN_TIMEFRAME_SCALAR` for why `this.basePeriod` is
@@ -16072,7 +16074,10 @@ export class Resolver {
         : `only a number of minutes, "D", and "W" and "M" on a daily chart, are measured, and this asks `
           + `for ${JSON.stringify(lit)}. The bare \`time_close\` — this bar’s own close — does translate`)
     }
-    if (this.strict) return dayCloseNode(this.pineVersion !== null)
+    if (this.strict) {
+      this.refuseDayClockInRequest('time_close("D")', node.tok)
+      return dayCloseNode(this.pineVersion !== null)
+    }
     const leaf = clockLeaf('dayclosetime')
     return this.pineVersion !== null ? cOp('*', [leaf, cNum(1000)]) : leaf
   }
@@ -16100,6 +16105,13 @@ export class Resolver {
    *  ⛔ `"3M"` AND `"12M"` STAY REFUSED — the capture measured them (Q03 / Q04: the
    *  close of the quarter's / year's last session) and this engine resamples only
    *  weeks and months (`interpret.js::TF_RESAMPLABLE`). An engine gap, named. */
+  /** (2026-12-27) the trees of a day's clock are blank on the bars of a request, so such a reading is left to the run, or refused by name */
+  refuseDayClockInRequest(what, tok) {
+    if (!this.requestPeriod || this.requestPeriod === 'D') return
+    throw new PineRefusal('pine:function', `${REFUSALS['pine:function']} — \`${what}\` read inside a \`request.security\` at `
+      + `\`${this.requestPeriod}\`: a formula column does not hold it there`, tok ? locate(tok) : null)
+  }
+
   periodCloseOf(period, tok) {
     const at = locate(tok)
     const spelled = { W: '"W"', M: '"M"', '3M': '"3M"', '12M': '"12M"' }[period]
@@ -19583,6 +19595,9 @@ export class Resolver {
         const tfCode = rawTf === null ? null : PINE_TF_SPELLING[String(rawTf).trim().toUpperCase()]
         const mins = rawTf === null ? null : minutesOfTf(rawTf)
         if (mins !== null && mins < 1440) return this.chartMinutesOf(mins, pineName, tok)
+        // ⚰️ (2026-12-27) the trees below hold their value on a DAY's bars and are blank on any other in a request: `request.security(…, "W", time("M"))` was
+        // blank on every bar, with nothing said (`hist-check-943` b17). The run reads it on the bars asked for (`hist-check-937`).
+        this.refuseDayClockInRequest(`${pineName}("${rawTf}")`, tok)
         if (tfCode === 'D' || mins === 1440) {
           // ⛔⛔ MILLISECONDS, BECAUSE PINE'S CLOCK IS — AND THE MERGE OF 2026-09-23
           // CREATED THIS MISMATCH OUT OF TWO CORRECT HALVES.

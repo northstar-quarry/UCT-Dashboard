@@ -33,8 +33,8 @@
       "id": "LB4",
       "mutant": "a requested week answers by the clock of its Monday",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "['D', 'W', 'M'].includes(this.requestPeriod) ? cNum(1) : lastBarNode",
-      "to": "['D', 'W', 'M'].includes(this.requestPeriod) ? cNum(0) : lastBarNode",
+      "from": "if (['D', 'W', 'M'].includes(this.requestPeriod)) return cNum(1)\n        this.refuse",
+      "to": "if (['D', 'W', 'M'].includes(this.requestPeriod)) return cNum(0)\n        this.refuse",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/ast/sessionIsLastBar.test.js",
       "expectRed": "asked for a day, a week or a month"
     },

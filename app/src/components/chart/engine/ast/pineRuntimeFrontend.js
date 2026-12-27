@@ -3940,6 +3940,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  was caught by a rail that drove two different bases; a rail that only ever
    *  drove the default would have passed. */
   const lanePeriod = basePeriodOf(opts)
+  /** (2026-12-27) the timeframe of the bars a line runs on: the one asked for inside a request, the chart's elsewhere. ⚰️ `ta.vwap` of an hourly
+   *  request on a daily chart asked the chart's, and answered each hour's own price (`hist-check-604` A9 is the day's running average). */
+  const periodHere = () => (inRequestValue && !atObjectDoor && regionPeriod !== null ? regionPeriod : lanePeriod)
 
   const slots = []
   const columns = []
@@ -5833,7 +5836,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (args === 2) return carried2Call(pushCarried2({ fn: 'vwapAnchorPine', n: 1, name: site }), val(given[1]), val(given[0]), chart('volume'))
         // ⭐⭐ ENGINE 154 — within the day the sums run over the call's own runs, and start again on its first run of a day, whether or not
         // that is the day's first bar (`hist-check-604` A9, A10, NYSE:RDDT 60 minutes)
-        if (args === 1 && !['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\d+/, ''))) {
+        if (args === 1 && !['D', 'W', 'M'].includes(String(periodHere()).replace(/^\d+/, ''))) {
           const day = binary('+', binary('+', binary('*', clock('year'), num(10000)), binary('*', clock('month'), num(100))), clock('dayofmonth'))
           return carried2Call(pushCarried2({ fn: 'vwapPine', n: 1, name: site }), day, val(given[0]), chart('volume'))
         }
@@ -9682,7 +9685,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  statement can read (its own `var`s are its call site's, read only through
    *  that call). Unknown — not compiled yet, deferred, recursive — is not pure. */
   const EFFECT_KINDS = new Set([STMT.EXPR, STMT.FIELD_SET, EXPR.ARRAY, EXPR.DRAWING])
-  const fnIsEffectFree = (fnIndex, seen = new Set()) => {
+  //  (2026-12-27: `lists`: one that only READS a list changes nothing either. ⚰️ `for j = 0 to count() - 1`, `count() => array.size(xs)`, was refused)
+  const fnIsEffectFree = (fnIndex, seen = new Set(), lists = false) => {
     const f = functions[fnIndex]
     if (!f || f.compiling || !f.body || seen.has(fnIndex)) return false
     seen.add(fnIndex)
@@ -9691,8 +9695,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (!ok || !n || typeof n !== 'object') return
       if (depth > 256) { ok = false; return }
       if (Array.isArray(n)) { for (const x of n) walk(x, depth + 1); return }
-      if (EFFECT_KINDS.has(n.kind)) { ok = false; return }
-      if (n.kind === EXPR.CALL && !fnIsEffectFree(n.fn, seen)) { ok = false; return }
+      if (EFFECT_KINDS.has(n.kind) && !(lists && n.kind === EXPR.ARRAY && arrayWrites(n.fn) === 'none')) { ok = false; return }
+      if (n.kind === EXPR.CALL && !fnIsEffectFree(n.fn, lists ? new Set(seen) : seen, lists)) { ok = false; return }
       for (const v of Object.values(n)) if (v && typeof v === 'object') walk(v, depth + 1)
     }
     walk(f.body, 0)
@@ -13896,6 +13900,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     for (const k of Object.keys(e)) if (k !== 'tok') { const f = fieldOfHeldIn(e[k], scope, depth); if (f) return f }
     return null
   }
+  /** does this expression read, by its plain name, something the scope or the script's first level holds? */
+  const namesHeld = (e, scope) => (Array.isArray(e) ? e.some((x) => namesHeld(x, scope)) : !!e && typeof e === 'object'
+    && ((e.type === 'name' && (scope.lookup(e.name) ?? outerSlot(e.name) ?? null) !== null) || Object.keys(e).some((k) => k !== 'tok' && namesHeld(e[k], scope))))
   /** ⭐ Fold ONE parsed expression to a compile-time whole number, or refuse.
    *
    *  Shared by history offsets (`x[n]`) and finite-window lengths
@@ -14006,6 +14013,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       // ⭐ ENGINE 153 — a call of the script's own function is no unknown built-in: what it gives is the bar's (`ta.sma(close, g(8))`)
       if (!atObjectDoor && err && err.guard === 'pine:function' && callsOwnFunction(e)) {
+        note('runtime:history-dynamic-offset')
+        throw new RuntimeRefusal('runtime:history-dynamic-offset', what, at)
+      }
+      // ⭐ (2026-12-27) nor is a name of the script's own that a function of Pine's shares, in any case: `barsAgo = bar_index - p`, then `atr[barsAgo]`
+      if (!atObjectDoor && err && ['pine:arity', 'pine:role-order', 'pine:function'].includes(err.guard) && scope && namesHeld(e, scope)) {
         note('runtime:history-dynamic-offset')
         throw new RuntimeRefusal('runtime:history-dynamic-offset', what, at)
       }
@@ -15472,10 +15484,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     try {
       // (read by the reader a request's own timeframe is read by, at the member's settings)
       if (tfReachesSlot(arg, scope)) return null
-      const reader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: lanePeriod })
+      const reader = new Resolver(env, TABLE, new Map(), { ...resolverOpts, basePeriod: periodHere() })
       if (inputs && typeof inputs === 'object') reader.inputValues = inputs
       const reach = { ...reader.requestTimeframeReach(), anyText }
-      return reader.ownTimeframeOf(arg, 0, reach) !== null ? lanePeriod : reader.timeframeLiteralOf(arg, 0, reach)
+      return reader.ownTimeframeOf(arg, 0, reach) !== null ? periodHere() : reader.timeframeLiteralOf(arg, 0, reach)
     } catch { return null }
   }
   const lowerExpr = (node, scope, opts) => {
@@ -15528,7 +15540,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       const held = hoistSink.length
       regionTried.add(node)
       try { return lowerExpr(node, scope, opts) } catch (err) {
-        if (!err || !/^runtime:call-/.test(String(err.guard))) throw err
+        // (2026-12-27: and the running `ta.max(x)`, `ta.stdev(x, n, false)`, which only the run holds: "takes 2 arguments, given 1")
+        if (!err || !(/^runtime:call-/.test(String(err.guard)) || (err.guard === 'runtime:statement' && perRunAlone(node)))) throw err
         hoistSink.length = held
         const own = perRunCall(node, scope, true)
         if (own === null) throw err
@@ -17381,7 +17394,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
           // read from the clock fields so the kernel never does date arithmetic.
           // ⭐⭐ ENGINE 154 — on daily bars and above a bar is a session, so the value is the bar's own source (`hist-check-601` A8). ⚰️ A daily
           // bar has no clock field here: `f(x) => ta.vwap(x * 2)` drew nothing on any daily chart, with nothing said (`hist-check-566` A1)
-          if (['D', 'W', 'M'].includes(String(lanePeriod).replace(/^\d+/, ''))) {
+          if (['D', 'W', 'M'].includes(String(periodHere()).replace(/^\d+/, ''))) {
             return binary('/', binary('*', lowerExpr(given[0], scope), series('volume')), series('volume'))
           }
           const key = binary('+', binary('+',
@@ -18369,7 +18382,9 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
             }
           }
           if (varSlot === null) varSlot = fieldPastSlot(srcNode, scope, node.name)
+          // (2026-12-27: a clock name or the bar's number, `ta.change(month)`, is one Pine holds: ⚰️ it read as a global of the script's)
           if (varSlot === null && inRequestValue && (chartSeriesName(srcNode.name, scope)
+            || (!atObjectDoor && !env.has(srcNode.name) && outerSlot(srcNode.name) === null && !(guardOuter && guardOuter.lookup(srcNode.name) !== null))
             || (env.has(srcNode.name) && env.get(srcNode.name).kind === 'expr'))) return changeWrittenOut(srcNode, n, node.tok, scope)
           if (varSlot === null) throw unaddressedNameRefusal(srcNode.name, `\`${node.name}\``, at)
           const prev = owner !== null
@@ -21843,7 +21858,15 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (!n || typeof n !== 'object') return
       if (d > 256) { heap.add('*'); return }
       if (Array.isArray(n)) { for (const x of n) calleeReads(x, d + 1, seen); return }
-      if (n.kind === EXPR.ARRAY) { heap.add('array'); heap.add('array-size'); boundArrayNames = null }
+      if (n.kind === EXPR.ARRAY) {
+        // (2026-12-27: `count() => array.size(xs)` reads how long a list of the script's first level is, and which)
+        heap.add('array-size')
+        if (n.fn !== 'array.size') heap.add('array')
+        const a0 = Array.isArray(n.args) ? n.args[0] : null
+        const s0 = a0 && a0.kind === EXPR.READ ? slots[a0.slot] : null
+        if (boundArrayNames && s0 && s0.owner === null && isPrivateArrayName(s0.name)) boundArrayNames.add(s0.name)
+        else boundArrayNames = null
+      }
       else if (n.kind === EXPR.FIELD) { heap.add('field'); fields.add(n.name) }
       else if (n.kind === EXPR.OBJECT_OP) heap.add('object')
       else if (n.kind === EXPR.CALL && !seen.has(n.fn)) {
@@ -21877,7 +21900,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       } else if (n.kind === EXPR.CALL) {
         calleeReads(n, d, new Set())
         const f = functions[n.fn]
-        if (!effect && (!f || !fnIsEffectFree(n.fn) || !(f.effects && f.effects.pure))) {
+        if (!effect && (!f || !fnIsEffectFree(n.fn, new Set(), !atObjectDoor) || !(f.effects && f.effects.pure))) {
           effect = 'the bound calls a function with an effect or a state of its own'
         }
         // ⭐ (review H2c) the globals it reads, through every callee
