@@ -454,6 +454,9 @@ _HOUSE_VOLUME = {
     "TVOL": ("Total Volume", "Total Vol", ("TOTAL VOLUME", "EXCHANGE VOLUME"),
              "The shares traded today in every %s stock of the census."),
 }
+HOUSE_SECTORS = {"MATR": "Basic Materials", "ENRG": "Energy", "FINL": "Financial Services", "INDU": "Industrials",
+                 "TECH": "Technology", "COMM": "Communication Services", "STPL": "Consumer Defensive",
+                 "REAL": "Real Estate", "UTIL": "Utilities", "HLTH": "Healthcare", "DISC": "Consumer Cyclical"}
 HOUSE_AVERAGES = (5, 20, 50, 100, 150, 200)
 _HOUSE_X = {"nyse": ("NYSE", "NYSE"), "nasdaq": ("NASDAQ", "Nasdaq"), "us": ("US", "US")}
 _HOUSE_INDEX = {"sp500": ("SP500", "S&P 500"), "ndx": ("NDX", "Nasdaq-100"), "dow": ("DOW", "Dow")}
@@ -480,17 +483,22 @@ def _house_volume_row(universe: str, kind: str) -> "Series":
         blocked_on="Published once its history is held (`breadth_house.ready`).")
 
 
-def _house_average_row(universe: str, n: int) -> "Series":
+def _house_average_row(universe: str, n: int, code: str = "", sector: str = "") -> "Series":
+    """`code` / `sector` = one sector of the index, among itself (`SP500:TECH:A20`)."""
     X, label = _HOUSE_INDEX[universe]
     return Series(
-        id=f"{X}:A{n}", family=FAM_BREADTH, source_type=SRC_BREADTH_DERIVED, status=ST_DORMANT,
+        id=f"{X}:{code}:A{n}" if code else f"{X}:A{n}", family=FAM_BREADTH, source_type=SRC_BREADTH_DERIVED, status=ST_DORMANT,
         frequency=FREQ_DAILY, unit=UNIT_PERCENT, domain=DOMAIN_PCT, universe=universe,
-        metric_name=f"% of Stocks Above {n}-Day MA", metric_short=f"% > {n}-Day",
-        synonyms=(f"PERCENT ABOVE {n} DAY", f"{label.upper()} ABOVE {n} DAY"),
+        metric_name=f"% of {sector or ''}{' ' if sector else ''}Stocks Above {n}-Day MA",
+        metric_short=f"{sector}{' ' if sector else ''}% > {n}-Day",
+        synonyms=(f"PERCENT ABOVE {n} DAY", f"{label.upper()} ABOVE {n} DAY") + (
+            (f"{sector.upper()} ABOVE {n} DAY", f"{sector.upper()} BREADTH") if sector else ()),
         presentation=PRES_LINE, reference_lines=(20.0, 50.0, 80.0),
-        methodology=f"The share of the {label}'s members that day whose price is above their own {n}-day simple moving "
-                    f"average, out of the members with a price. {_HOUSE_MEMBERS}",
-        methodology_version=f"breadth-creation-v1/a{n}",
+        methodology=f"The share of the {label}'s {sector + ' ' if sector else ''}members that day whose price is above their own {n}-day simple moving "
+                    f"average, out of the members with a price. {_HOUSE_MEMBERS}"
+                    + (" A stock's sector is the one it has today; a past member no longer listed has none and is left out."
+                       if sector else ""),
+        methodology_version=f"breadth-creation-v1/{code.lower() + '-' if code else ''}a{n}",
         history_start="2008-02-19" if universe == "dow" else "2008-01-02",
         observation_semantics=_SAME_SESSION, knowledge_semantics=_KNOWN_AT_CLOSE,
         provenance="The breadth creation engine over the point-in-time daily files (`breadth_house`).",
@@ -643,6 +651,7 @@ _ROWS: list[Series] = [
 
     *[_house_volume_row(u, k) for u in _HOUSE_X for k in _HOUSE_VOLUME],
     *[_house_average_row(u, n) for u in _HOUSE_INDEX for n in HOUSE_AVERAGES],
+    *[_house_average_row("sp500", 20, code, name) for code, name in HOUSE_SECTORS.items()],
 
     # ── Sentiment & Positioning ─────────────────────────────────────────────
     Series(
@@ -1092,7 +1101,8 @@ EXCHANGE_SERIES_IDS = frozenset(
 #: The breadth creation engine's rows: published exactly while their history is held (`breadth_house.ready`).
 HOUSE_SERIES_IDS = frozenset(
     [f"{x}:{k}" for x, _ in _HOUSE_X.values() for k in _HOUSE_VOLUME]
-    + [f"{x}:A{n}" for x, _ in _HOUSE_INDEX.values() for n in HOUSE_AVERAGES])
+    + [f"{x}:A{n}" for x, _ in _HOUSE_INDEX.values() for n in HOUSE_AVERAGES]
+    + [f"SP500:{code}:A20" for code in HOUSE_SECTORS])
 _LIVE_ROW: dict = {}
 
 

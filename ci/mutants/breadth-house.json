@@ -100,6 +100,24 @@
       "to": "",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k built_before_the_restatement",
       "expectRed": "built_before_the_restatement"
+    },
+    {
+      "id": "BH12",
+      "mutant": "a sector column is carried on without the sectors",
+      "file": "api/services/breadth_custom_backfill.py",
+      "from": "cube, q.get(\"meta\") or {}, after=r[\"last\"])",
+      "to": "cube, {}, after=r[\"last\"])",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_custom_backfill.py -k carried_on_with_the_sectors",
+      "expectRed": "carried_on_with_the_sectors"
+    },
+    {
+      "id": "BH13",
+      "mutant": "a sector the screener does not list yet stops every column of the site",
+      "file": "api/services/breadth_house.py",
+      "from": "        if \"among\" not in raw:\n            raise\n        return raw",
+      "to": "        raise",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_breadth_house.py -k keeps_its_key_when_the_screener",
+      "expectRed": "keeps_its_key_when_the_screener"
     }
   ]
 }

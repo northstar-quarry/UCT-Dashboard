@@ -20,6 +20,10 @@ _VOLUME = {"UVOL": _UP, "DVOL": _DOWN, "TVOL": None}
 _AVERAGES = {f"A{n}": n for n in (5, 20, 50, 100, 150, 200)}
 _EXCHANGES = {"NYSE": "nyse", "NASDAQ": "nasdaq", "US": "us"}
 _INDEXES = {"SP500": "sp500", "NDX": "ndx", "DOW": "dow"}
+#: the S&P 500's sectors, each among itself (a stock's sector is today's: the engine keeps no past ones)
+SECTORS = {"MATR": "Basic Materials", "ENRG": "Energy", "FINL": "Financial Services", "INDU": "Industrials",
+           "TECH": "Technology", "COMM": "Communication Services", "STPL": "Consumer Defensive", "REAL": "Real Estate",
+           "UTIL": "Utilities", "HLTH": "Healthcare", "DISC": "Consumer Cyclical"}
 #: (the same shares over NYSE, Nasdaq and every US stock are already stored: `NYSE:A50`, `US:A20` … in `breadth_symbols`)
 
 
@@ -34,6 +38,9 @@ SERIES: dict = {
     **{f"{x}:{k}": {"measure": "pct", "universe": u,
                     "when": {"cmp": [{"field": "price"}, ">", {"field": f"sma_{n}"}]}}
        for x, u in _INDEXES.items() for k, n in _AVERAGES.items()},
+    **{f"SP500:{c}:A20": {"measure": "pct", "universe": "sp500", "among": {"is": ["sector", [name]]},
+                          "when": {"cmp": [{"field": "price"}, ">", {"field": "sma_20"}]}}
+       for c, name in SECTORS.items()},
 }
 
 _lock = threading.Lock()
@@ -43,19 +50,30 @@ _ready: dict = {"at": 0.0, "ids": frozenset()}
 READY_TTL_S = 60
 
 
+def _checked(raw: dict) -> dict:
+    """The rule as the engine writes it. A sector the screener does not list right now keeps its own spelling."""
+    from api.services import breadth_custom as bc
+    try:
+        return bc.validate(raw)
+    except bc.RuleError:
+        if "among" not in raw:
+            raise
+        return raw
+
+
 def rules() -> dict:
     """{rule_key: rule}, validated by the engine."""
     global _rules
     if _rules is None:
         from api.services import breadth_custom as bc
-        _rules = {bc.rule_key(r): r for r in (bc.validate(r) for r in SERIES.values())}
+        _rules = {bc.rule_key(r): r for r in (_checked(r) for r in SERIES.values())}
     return _rules
 
 
 def key_of(series_id: str) -> Optional[str]:
     from api.services import breadth_custom as bc
     r = SERIES.get((series_id or "").strip().upper())
-    return bc.rule_key(bc.validate(r)) if r else None
+    return bc.rule_key(_checked(r)) if r else None
 
 
 def ensure() -> None:
