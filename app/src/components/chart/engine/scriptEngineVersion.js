@@ -1060,7 +1060,15 @@
  *  ⚰️ VERSIONS 1 TO 3 stepped a named built-in inside a request otherwise than version 4 does.
  *  ⛔ A LIST OF THE BARS INSIDE A DAY of an index, a breadth or economic series or a coin is refused by name: only US listings are held that way.
  *  Faults: requested-running-values, breadth-house, coins, economy, symbol-settings, company-name, sar-in-arms, session-last-bar .json. */
-export const SCRIPT_ENGINE_VERSION = 160
+/** 161 = WHAT A REQUEST RUNS, BAR BY BAR OF THE TIMEFRAME ASKED FOR (`hist-check-920` to `-948`, NYSE:RDDT 1D). Rails: requestShapes, requestedPeriods,
+ *  requestedBarsOwn, handedToLists, writtenChoiceDraws; faults in the manifests of the same names.
+ *  ⚰️ INSIDE A HIGHER TIMEFRAME'S REQUEST a helper called on only some of the bars looked back at the wrong one (it looks back over its own runs); a helper's own
+ *  parameter named `close` or `open` was ignored; a text, length or number worked out from `timeframe.*` was the chart's timeframe's; `ta.vwap` in an hourly request
+ *  began again every hour; `time("M")` and its kin in a weekly or monthly one drew blank with nothing said.
+ *  ⭐⭐ SERVED, refused before: calendar periods on requested bars, and when they end (`time_close("M")`); the last bar of a requested day; helpers that end on the
+ *  names they unpack, on a `var` line or on a loop; loops limited by a helper; a script's own names `barsAgo`, `change`, `max`; Heikin-Ashi inside a request; a
+ *  clock's arguments by name; `US10Y`, `US02Y` and `TVC:US03MY`, read as the Treasury's own daily yields and said so. */
+export const SCRIPT_ENGINE_VERSION = 161
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,
