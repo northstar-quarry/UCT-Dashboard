@@ -489,11 +489,19 @@ def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[s
     mode = proven_mode(mode)
     if mode == "1" and liquid is None:
         raise BuildError(f"{PROVEN_ENV}=1 needs the liquid ranking (--liquid-raw or --liquid-ref)")
-    base = identity.plan(records, have=indexes.keys())
+    runs = None
+    if identity.EVENTS_RUN_BOUND and mode != "0":
+        # (2026-12-27, DD) the events' own cuts start at the bars' run when the other company's claim ended by then
+        try:
+            runs = identity.current_runs(indexes, records)
+        except Exception as e:  # noqa: BLE001 - never fails the publish: the events' cuts at their event days
+            say(f"identity: the bars' runs could not be computed ({type(e).__name__}: {e}); "
+                "the events' cuts start at their event days")
+    base = identity.plan(records, have=indexes.keys(), runs=runs)
     if mode == "0":
         return base
     try:
-        runs = identity.current_runs(indexes, records)
+        runs = identity.current_runs(indexes, records) if runs is None else runs
         keep = identity.load_keep()
         full = identity.plan(records, have=indexes.keys(), holders=identity.load_holders(), runs=runs,
                              keep=keep, dark=identity.dark_symbols(indexes, records, runs=runs))

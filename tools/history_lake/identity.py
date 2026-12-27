@@ -126,6 +126,11 @@ KEEP_FILE = Path(__file__).resolve().parent / "same_company_keep.json"
 _SPAN_SERIES = ("1", "5", "15", "30", "60", "60e")
 #: The separator of a stitched entry's key, `<period>~<symbol>` (a period never holds it).
 STITCH_SEP = "~"
+#: (2026-12-27, DD) An EVENTS cut starts at the bars' run when every other company's claim ended by its first day
+#: (`_events_cut_day`). OFF until a reviewed change sets it True: the table (series_start.py) and both lake writers
+#: (publish.py on the PC, cloud_daily.py in the cloud) run this code, so one committed value keeps them agreeing.
+#: Rollback: set it back to False (the next publish cuts at the event day again; nothing is deleted).
+EVENTS_RUN_BOUND = False
 
 
 def et_midnight(day: str) -> int:
@@ -589,6 +594,7 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
     runs = runs or {}
     keep = keep or {}
     claims: Dict[str, list] = {}                     # symbol -> [(date, who, record ticker)]
+    ends: Dict[tuple, Optional[str]] = {}            # (symbol, date, record ticker) -> the day that claim ENDS (None: open)
     parsed = []
     by_ticker: Dict[str, dict] = {}
     for r in records:
@@ -597,8 +603,9 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
         if not ev:
             continue
         parsed.append((r, ev))
-        for d, s in ev:
+        for i, (d, s) in enumerate(ev):
             claims.setdefault(s, []).append((d, _who(r), r["ticker"]))
+            ends[(s, d, r["ticker"])] = next((d2 for d2, s2 in ev[i + 1:] if s2 != s), None)
 
     out: Dict[str, dict] = {}
     planned = set()
@@ -619,6 +626,8 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
         if not cut:
             proof = _proven(T, r, holders.get(T), run, dark, keep, since=since, doubts=doubts)
         cut_day = since
+        if cut and not proof:
+            cut_day = _events_cut_day(T, me, since, claims.get(T, ()), ends, run)
         if proof:
             cut = True
             # the run's first day; the event day when it falls inside the dark stretch (a when-issued date: the same
@@ -653,6 +662,9 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
             # a stitched window would end at the event day and overlap the run the bars start earlier: doubt
             proof, cut = None, False
             cut_day = since
+        elif cut and not proof and segments and cut_day != since:
+            # an events cut moved to the run's first day: a stitched window ending at the event day would overlap it
+            cut_day = since
         if cut or segments:
             out[T] = {"since": cut_day, "cut": cut, "segments": segments[::-1]}
             if proof:
@@ -665,6 +677,30 @@ def plan(records: Iterable[dict], have: Optional[Iterable[str]] = None,
         if proof:
             out[T] = {"since": et_day_of(run["first"]), "cut": True, "segments": [], "proof": proof}
     return dict(sorted(out.items()))
+
+
+def _events_cut_day(T: str, me: tuple, since: str, claims: Iterable[tuple], ends: Dict[tuple, Optional[str]],
+                    run: Optional[dict]) -> str:
+    """The day an EVENTS cut starts the series (2026-12-27, DD). The vendor dates the current company's run on `T` at
+    `since`, but it also re-dates a run on a reverse split or a rename of the SAME security: DD's record (DuPont de
+    Nemours, CIK 1666700) holds one event, 2026-06-24, the day of its 1-for-3 reverse split, while EIDP's records (CIK
+    30554) held DD only until 2019-06-03 and DuPont has traded as DD since that day without a break. Cutting at
+    `since` dropped seven years of DuPont's own bars from the lake while bars-api still served them.
+
+    So, when the BARS say the current run began earlier (`run`: the first own bar after the last stretch of
+    RUN_GAP_DAYS with no bars before `since`) and every other company's claim on `T` ENDED on or before that first
+    day (the claimer's next event names another symbol), the cut is that day: the bars from there are the current
+    run's, and no other company held the symbol over them. Anything else keeps `since` (no run known: the base plan,
+    no break separating the companies, an open claim, or a claim that ends inside the run: AA, MSGE, CR)."""
+    if not EVENTS_RUN_BOUND or run is None or run["first"] >= et_midnight(since):
+        return since
+    first_day = et_day_of(run["first"])
+    for d, w, t in claims:
+        if d < since and t != T and _same_company(w, me) is False:
+            end = ends.get((T, d, t))
+            if end is None or end > first_day:
+                return since
+    return first_day
 
 
 def _splits_in(table, lo: Optional[str], hi: Optional[str]) -> list:
