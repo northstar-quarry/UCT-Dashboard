@@ -15842,6 +15842,9 @@ export class Resolver {
       // here rather than only their bare forms is free.
       // ⭐ U-BUILTIN B1 — and `"1440"` as `"D"` (Q-BT2 R7: 86400 on every bar), `clockTfCodeOf`.
       code = lit === null ? null : clockTfCodeOf(lit)
+      // ⭐ ENGINE 159 — `""` is the chart's own where the build is for one chart (the run's: `chartConsts`), or a settled number is being read
+      // (`tf = str.tostring(timeframe.in_seconds("") / 600)`). The plot lane's build for every chart keeps the reading below.
+      if (lit === '' && !this.requestPeriod && (this.chartConsts || this.settlingNumber)) code = this.periodInForce(name, node && node.tok)
       // ⚰️ PHASE 1 (2026-10-30) BUILT AND WITHDREW `timeframe.in_seconds("")` AS
       // THE CHART'S OWN LENGTH, and the reason is the next thing to fix, not the
       // rule. Pine reads an empty timeframe as the chart's (it is what

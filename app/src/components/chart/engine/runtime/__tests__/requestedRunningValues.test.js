@@ -230,14 +230,29 @@ describe('helpers and names a request goes through', () => {
     expect(plotsOf(`array<int> n = array.new<int>()\nn.push(1)\n${at('    if na(a)\n        [na, na]\n')}\nplot(n.size())`, 5)[0]).toEqual(plotsOf('d = close - close[1]\nplot(d + d * 2)', 5)[0])
   })
   it('the first bar of another symbol is the first one its request reads, where a `var` of its lines starts', () => {
-    const r = run('plot(request.security("AAPL", "W", barstate.isfirst ? 1 : 0))\nplot(request.security("AAPL", "W", na(close[1]) ? 1 : 0))')
-    expect(r.ok, r.reason).toBe(true)
-    if (r.plots) expect(Array.from(r.plots[0])).toEqual(Array.from(r.plots[1]))
+    const at = (v) => {
+      const src = `//@version=6\nindicator("a")\nplot(request.security("MSFT", "W", ${v} ? 1 : 0))`
+      expect(buildRuntimeIr(src, { bars: BARS, inputs: {}, symbolAtBind: true }).refusal || null).toBe(null)
+      const r = paste(src, { bars: BARS, supply: { MSFT: walk(3, 260) } })
+      expect(r.ok, r.reason).toBe(true)
+      return Array.from(r.plots[0])
+    }
+    // (which bar was that symbol's first is not known from the bars held here, so both are left blank alike)
+    expect(at('barstate.isfirst')).toEqual(at('ta.cum(1) == 1'))
   })
   it.each([['vwma', 'vwma(close, 3)'], ['mom', 'mom(close, 3)'], ['roc', 'roc(close, 3)'], ['change', 'change(close, 3)']])(
     'a v3 window chosen by the chart\'s kind is read once: %s', (_, call) => {
       expect(plotsOf(`n = isintraday ? 5 : 3\nplot(${call.replace('3', 'n')})`, 3)[0]).toEqual(plotsOf(`plot(${call})`, 3)[0])
     })
+  it('an empty timeframe is the chart\'s own, and may choose the bars a list is read from', () => {
+    const at = (t) => `var n = 0\nn += 1\ntf = str.tostring(math.ceil(timeframe.in_seconds(${t}) / 600))\nlist = request.security_lower_tf("", tf, volume)\nplot(list.size() + n)\nplot(timeframe.in_seconds(${t}) + n)`
+    const asked = (t) => buildRuntimeIr(`//@version=5\nindicator("a")\n${at(t)}`, { bars: BARS, inputs: {}, symbolAtBind: true })
+    expect(asked('""').refusal || null).toBe(null)
+    const targets = (r) => JSON.stringify(r.ir.requests.map((q) => q.target))
+    expect(targets(asked('""'))).toBe(targets(asked('')))
+    expect(targets(asked('""'))).toMatch(/144/)
+    expect(plotsOf('n = 0\nn := nz(n[1]) + 1\nplot(timeframe.in_seconds("") + n)', 5)[0].slice(-1)).toEqual([86400 + 260])
+  })
   it('`while` is a name before Pine 4, and the statement from Pine 4 on', () => {
     expect(plotsOf('f(x, while) => while ? x : na\nplot(f(close, close > open))', 3)[0]).toEqual(plotsOf('plot(close > open ? close : na)', 3)[0])
     expect(plotsOf('s = 0\nwhile s < 3\n    s := s + 1\nplot(s)', 5)[0].slice(-1)).toEqual([3])

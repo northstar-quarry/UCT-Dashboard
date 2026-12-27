@@ -622,6 +622,15 @@
       "to": "cs.fn === walkingFn && Number.isInteger(cs.historyBase))\n              .map((cs) => p.history[cs.historyBase + e.slot])\n          for (const h of entries) {\n            if (!h || e.back > h.depth)",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/callPaths.test.js",
       "expectRed": "an idle number owns no ring"
+    },
+    {
+      "id": "RV71",
+      "mutant": "an empty timeframe is not read",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "if (lit === '' && !this.requestPeriod && (",
+      "to": "if (lit === '#' && !this.requestPeriod && (",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "an empty timeframe is the chart"
     }
   ]
 }
