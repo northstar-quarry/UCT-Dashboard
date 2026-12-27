@@ -132,6 +132,12 @@ test('custom criteria gets a pill only when it can be removed', async () => {
   const { specs } = JSON.parse(fetch.mock.calls[0][1].body)
   expect(specs[1].logic).toBeUndefined()
 })
+test('the volume rule is offered by its name', async () => {
+  fetch.mockImplementation(async (url, init) => ({ ok: true, json: async () => ({ counts: JSON.parse(init.body).specs.map(() => ({ count: 7 })) }) }))
+  const volume = { ...specOf([{ key: 'rs_rank', op: 'gte', min: 90 }]), logic: { any: [{ key: 'rvol_live', op: 'gte', min: 1.5 }, { all: [{ none: [{ key: 'rvol_live', op: 'gte', min: 0 }] }, { key: 'vol_ratio', op: 'gte', min: 1.5 }] }] } }
+  render(<EmptyState filterCount={2} lastChange={null} onUndo={vi.fn()} onOpenFilters={vi.fn()} spec={volume} meta={META} onRemoveFilter={vi.fn()} onRemoveLogic={vi.fn()} />)
+  expect(await screen.findByRole('button', { name: 'Remove Volume 1.5×+ its usual, 7 matches' })).toBeInTheDocument()
+})
 test('without a remover there are no pills and no request', () => {
   render(<EmptyState filterCount={3} lastChange={null} onUndo={vi.fn()} onOpenFilters={vi.fn()} spec={SPEC} meta={META} />)
   expect(screen.queryByText(/remove →/)).toBeNull()

@@ -105,6 +105,14 @@ test('the RS columns have plain names and their facts read as one sentence each'
   expect(focusChipLabel({ key: 'rs_rating_ibd', label: 'RS Rating (IBD-style)', presets: [] }, { op: 'gte', min: 90 })).toBe('RS rating (IBD-style): ≥ 90')
 })
 
+test('the shared volume rule is said as one, and a set with anything more in it is only "Custom criteria"', async () => {
+  const { logicWords } = await import('../plainWords')
+  const volume = { any: [{ key: 'rvol_live', op: 'gte', min: 1.5 }, { all: [{ none: [{ key: 'rvol_live', op: 'gte', min: 0 }] }, { key: 'vol_ratio', op: 'gte', min: 1.5 }] }] }
+  expect(logicWords(volume)).toBe('Volume 1.5×+ its usual')
+  expect(logicWords({ any: [...volume.any, { key: 'gap_pct', op: 'gte', min: 5 }] })).toBe('Custom criteria')
+  expect(logicWords({ any: [volume.any[0]] })).toBe('Custom criteria')
+})
+
 test('a distance from a line and the weekly rules read as a trader says them, and any other rule keeps its chip', async () => {
   const { focusChipLabel, wholeWords } = await import('../plainWords')
   const { checkLabel, whyItsHere } = await import('../whyItsHere')
@@ -146,7 +154,7 @@ test('a distance from a line and the weekly rules read as a trader says them, an
   // The other side of each keeps its chip: "down 25% or worse" is not "up", a list of two types is not one.
   for (const [k, spec] of [['dist_52w_high_pct', { op: 'gte', min: 0 }], ['dist_52w_high_pct', { op: 'lte', max: -10 }], ['dist_52w_low_pct', { op: 'lte', max: 5 }], ['eps_yoy_last', { op: 'gte', min: 0 }],
     ['eps_yoy_last', { op: 'lte', max: -25 }], ['eps_accel_reports', { op: 'gte', min: 1 }], ['dollar_vol_30d', { op: 'lte', max: 1e6 }], ['market_cap', { op: 'lte', max: 2e9 }], ['gap_pct', { op: 'lte', max: -2 }],
-    ['days_to_earnings', { op: 'between', min: 3, max: 7 }], ['close_cv_pct', { op: 'gte', min: 4 }], ['security_type', { op: 'not_in', values: ['ETF', 'ADR'] }], ['security_type', { op: 'in', values: ['ETF'] }]]) {
+    ['days_to_earnings', { op: 'between', min: 3, max: 7 }], ['close_cv_pct', { op: 'gte', min: 4 }], ['close_cv_pct', { op: 'between', min: 1, max: 1.5 }], ['chg_from_open_pct', { op: 'gt', min: 2 }], ['chg_from_open_pct', { op: 'lt', max: -2 }], ['security_type', { op: 'not_in', values: ['ETF', 'ADR'] }], ['security_type', { op: 'in', values: ['ETF'] }]]) {
     expect(wholeWords(k, spec), `${k} ${JSON.stringify(spec)}`).toBeNull()
   }
   // a yes/no rule is its name, never "…: Yes"

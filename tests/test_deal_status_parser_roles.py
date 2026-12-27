@@ -341,6 +341,7 @@ STILL_NOTHING = [
     ("Alpha Widgets to buy back stock for $10 a share in cash", ["AAA"]),
     ("Bravo Commences All-Cash Tender Offer for Alpha Widgets 2030 notes", ["AAA"]),
     ("Could Bravo buy Alpha Widgets for $5 a share in cash?", ["AAA"]),
+    ("Bravo to buy Alpha Widgets for $2 billion in cash", ["AAA"]),
 ]
 
 
@@ -351,7 +352,7 @@ def test_a_deal_by_the_unit_the_ads_or_without_a_deal_word_is_read(_more_names, 
 
 @pytest.mark.parametrize("title,tags", STILL_NOTHING)
 def test_a_price_or_cash_alone_is_not_a_takeover(_more_names, title, tags):
-    assert [e for e in ds.parse_headline(title, tags) if e[1] == "definitive"] == []
+    assert ds.parse_headline(title, tags) == []
 
 
 @pytest.fixture
