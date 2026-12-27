@@ -20,10 +20,14 @@
 //   SMA / WMA / VWMA / LSMA n: n. HMA n: n + ceil(sqrt n).
 //   EMA n: n (its SMA seed, movingAverages emaOfSeries) plus the rows after which the seed's weight is under e^-12
 //   (6e-6 of the price: no visible digit): ceil(SETTLE_LN / -ln(1 - alpha)), alpha = 2/(n+1) (about 6(n+1) rows).
-//   SMMA / RMA n: the same form with alpha = 1/n (about 12n). DEMA / TEMA: 2x / 3x the EMA's (two / three chained EMAs).
+//   SMMA n: the same form with alpha = 1/n (about 12n). DEMA / TEMA: 2x / 3x the EMA's (two / three chained EMAs).
 //   A presentation offset adds its bars.
-//   AVWAP anchored at the session: one whole session of the chart's timeframe (sessionRows: the regular session, or the
-//   extended day 04:00-20:00 ET when the chart shows extended hours); any other anchor: null.
+//   AVWAP anchored at the session: one whole session of the chart's timeframe, of the session KIND the caller names
+//   (sessionRows: 'rth' the regular session, 'extended' the 04:00-20:00 ET day, 'allDay' the 24-hour UTC day a coin's
+//   AVWAP resets on, indicators computeVWAP `utcDay`); any other anchor, or no kind: null.
+// ⛔ (review of #6578, F2) INPUTS ARE ALLOW-LISTED PER DEFINITION (DEF_INPUTS, the definitions' own inputs in
+// engine/nativeRegistry): an input either definition gains later (a smoothing length, an input timeframe, bands) is
+// unknown here until someone names it, so the module fails closed, not open.
 //   HVC (the 52-week volume high, chartDerived computeHVC): 252. The volume average (chartDerived volMaDataOf, an SMA):
 //   its period. The host's overlays (StockChart resolvedOverlays): EMA when their type says so, else SMA.
 // The marks anchored at the NEWEST row (the previous day's high / low / close, the pre-market levels) are not a lookback
@@ -62,18 +66,28 @@ const PRESENTATION_KEYS = new Set([
   'myTradeMarkers', 'scalePriceChartOnly',
 ])
 
+/** The inputs each known definition declares (engine/nativeRegistry: movingAverage, avwap). Any other input key: unknown. */
+const DEF_INPUTS = Object.freeze({
+  movingAverage: new Set(['source', 'period', 'maType', 'color']),
+  avwap: new Set(['anchor', 'color', 'lineStyle', 'lineWidth']),
+})
 /** Minutes per bar of each native intraday timeframe (barTime PERIOD_SECONDS' codes). */
 const TF_MINUTES = Object.freeze({ 1: 1, 5: 5, 15: 15, 30: 30, 60: 60 })
 /** The regular session's minutes (barTime: 09:30-16:00 ET) and the extended day's (04:00-20:00 ET: the regular session
  *  over its share of the day, barsBackfill RTH_VISIBLE_FRACTION). */
 const RTH_SESSION_MIN = RTH_CLOSE_MIN - RTH_OPEN_MIN
 const EXT_SESSION_MIN = Math.round(RTH_SESSION_MIN / RTH_VISIBLE_FRACTION)
+/** The minutes of each session kind: 'rth' (09:30-16:00 ET), 'extended' (04:00-20:00 ET), 'allDay' (24 hours: a coin,
+ *  whose day and AVWAP begin at 00:00 UTC). */
+export const SESSION_MINUTES = Object.freeze({ rth: RTH_SESSION_MIN, extended: EXT_SESSION_MIN, allDay: 24 * 60 })
 
-/** The rows one whole session holds at native intraday timeframe `tf` ('1' ... '60'), regular hours or `extended`
- *  (the most: an early close holds fewer); null for any other code (D / W / M, a custom timeframe, none). */
-export function sessionRows(tf, extended = false) {
+/** The rows one whole session of `kind` ('rth' | 'extended' | 'allDay') holds at native intraday timeframe `tf`
+ *  ('1' ... '60'): the most (an early close holds fewer). null for any other timeframe (D / W / M, a custom one, none)
+ *  or kind (none included: the caller must say which session its rows are). */
+export function sessionRows(tf, kind) {
   const m = TF_MINUTES[String(tf)]
-  return m ? Math.ceil((extended ? EXT_SESSION_MIN : RTH_SESSION_MIN) / m) : null
+  const min = Object.prototype.hasOwnProperty.call(SESSION_MINUTES, kind) ? SESSION_MINUTES[kind] : null
+  return m && min ? Math.ceil(min / m) : null
 }
 
 const _posInt = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null }
@@ -96,13 +110,16 @@ export function maLookback(maType, period) {
 }
 
 /** One indicator instance's lookback: 0 for a tombstone, null for what this module cannot say. */
-function _instanceLookback(inst, tf, extended) {
+function _instanceLookback(inst, tf, session) {
   if (!inst || typeof inst !== 'object') return null
   if (isInstanceTombstone(inst)) return 0   // (a deleted instance draws nothing)
   for (const k of Object.keys(inst)) if (!INSTANCE_KEYS.has(k)) return null
   const inp = inst.inputs
   if (!inp || typeof inp !== 'object') return null
-  if (inst.defId === 'avwap') return (inp.anchor ?? 'session') === 'session' ? sessionRows(tf, extended) : null
+  const known = DEF_INPUTS[inst.defId]
+  if (!known || !Object.prototype.hasOwnProperty.call(DEF_INPUTS, inst.defId)) return null
+  for (const k of Object.keys(inp)) if (!known.has(k)) return null
+  if (inst.defId === 'avwap') return (inp.anchor ?? 'session') === 'session' ? sessionRows(tf, session) : null
   if (inst.defId !== 'movingAverage') return null
   if (inp.source != null && !PRICE_SOURCES.has(String(inp.source))) return null
   const lb = maLookback(inp.maType ?? 'sma', inp.period)
@@ -121,12 +138,13 @@ function _overlayLookback(o) {
  * The rows back of the view's leftmost bar that the chart drawn with merged settings `cs` reads: a RAW number with no
  * bound, or null when this module cannot say (see the header).
  *   overlays  the host's resolved overlay list (StockChart `resolvedOverlays`)
- *   volumeMa  the volume average's period the chart draws (StockChart `volMaPeriodEff`); left out: `cs.volume.maPeriod`
+ *   volumeMa  the volume average's period the chart draws (StockChart `volMaPeriodEff`); left out (undefined):
+ *             `cs.volume.maPeriod`; an explicit 0 (or anything not a positive number): no volume average
  *   compare   a host comparison or index-pane symbol (any: null)
- *   tf        the timeframe the chart draws; extended: it shows extended hours (a session AVWAP's reach: sessionRows;
- *             a timeframe that has no session size makes such an AVWAP unknown)
+ *   tf        the timeframe the chart draws; session: the kind of session its rows are ('rth' | 'extended' | 'allDay',
+ *             sessionRows). Both size a session AVWAP's reach; a timeframe or kind with no session size makes it unknown
  */
-export function historyLookbackOf({ cs, overlays = [], volumeMa, compare = null, tf = null, extended = false } = {}) {
+export function historyLookbackOf({ cs, overlays = [], volumeMa, compare = null, tf = null, session = null } = {}) {
   if (!cs || typeof cs !== 'object' || compare) return null
   let lb = 0
   const take = (n) => { if (n == null) return false; if (n > lb) lb = n; return true }
@@ -146,7 +164,7 @@ export function historyLookbackOf({ cs, overlays = [], volumeMa, compare = null,
         break
       case 'indicatorInstances':
         if (!Array.isArray(v)) return null
-        for (const inst of v) if (!take(_instanceLookback(inst, tf, extended))) return null
+        for (const inst of v) if (!take(_instanceLookback(inst, tf, session))) return null
         break
       case 'volume':
         if (!v || typeof v !== 'object') return null
