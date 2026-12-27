@@ -53,6 +53,8 @@ from pydantic import BaseModel, Field
 
 from api.middleware import auth_middleware
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
+from api.services.auth_service import get_subscription
+from api.services.trial import is_account_in_trial
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -105,11 +107,47 @@ def members_enabled() -> bool:
     return str(os.environ.get(MEMBERS_ENV) or "").strip() == "1"
 
 
+#: WHICH paid accounts the open door lets in: a comma list of MEMBER_GROUPS. UNSET or blank = every paid account.
+#: There is one paid plan (`pro`), so the groups are how an account came to have it, from its subscription's status.
+#: Only narrows the door: UCT_AGENT_MEMBERS_ENABLED is asked first, and admins are never narrowed.
+MEMBER_GROUPS_ENV = "UCT_AGENT_MEMBER_GROUPS"
+MEMBER_GROUPS = frozenset({"paying", "trial", "comped"})
+_GROUP_OF_STATUS = {"active": "paying", "trialing": "trial", "comped": "comped"}
+
+
+def allowed_member_groups() -> Optional[frozenset]:
+    """None = no narrowing. A name that is not a group admits no one (a typo closes the door, never opens it)."""
+    raw = str(os.environ.get(MEMBER_GROUPS_ENV) or "").strip()
+    if not raw:
+        return None
+    return MEMBER_GROUPS & {g.strip().lower() for g in raw.split(",")}
+
+
+def member_group(user: dict) -> Optional[str]:
+    """The group this account is in, or None. A legacy card-free trial has no paid subscription row."""
+    sub = get_subscription(user["id"]) or {}
+    return _GROUP_OF_STATUS.get(sub.get("status")) or ("trial" if is_account_in_trial(user) else None)
+
+
+def member_let_in(user: dict) -> bool:
+    """The member door for ONE account already known to be paid (the caller's check). The routes and the auth payload
+    both ask this. The subscription is read only while UCT_AGENT_MEMBER_GROUPS is set; a failed read refuses."""
+    if not members_enabled():
+        return False
+    groups = allowed_member_groups()
+    if groups is None or user.get("role") == "admin":
+        return True
+    try:
+        return member_group(user) in groups
+    except Exception:  # noqa: BLE001 -- unknown group: closed
+        return False
+
+
 def require_admin_dark(user: dict = Depends(require_paid)) -> dict:
     """The Agent's door. The paid-plan check (require_paid, 402) ALWAYS holds; then admin-only (403) unless
-    UCT_AGENT_MEMBERS_ENABLED=1, which lets every paid member in. The name is kept: tests and the knowledge kinds
-    pin this dependency by identity."""
-    if members_enabled():
+    UCT_AGENT_MEMBERS_ENABLED=1, which lets paid members in (all of them, or only UCT_AGENT_MEMBER_GROUPS). The name
+    is kept: tests and the knowledge kinds pin this dependency by identity."""
+    if member_let_in(user):
         return user
     return auth_middleware.require_admin(user)
 
