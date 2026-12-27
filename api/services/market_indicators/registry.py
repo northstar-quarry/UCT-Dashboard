@@ -862,6 +862,29 @@ _ROWS += [Series(
               "indices above are. Commercial redisplay should be confirmed with Cboe.",
     reproduces_reference=True, has_ohlc=False)]
 
+#: the ratios of two kinds of option, from the volumes Cboe publishes for each (what a script's `USI:PCCE`, `USI:PCCI` read)
+_ROWS += [Series(
+    id=sid, family=FAM_SENTIMENT, source_type=SRC_VOLATILITY, status=ST_PUBLISHED,
+    frequency=FREQ_DAILY, unit=UNIT_RATIO, domain=DOMAIN_RATIO,
+    display=display, short=short, metric_name=display, metric_short=short,
+    synonyms=naming.search_tokens("PUT CALL", "PUT/CALL", "PUTCALL", sid.split(":")[1], "OPTIONS", "SENTIMENT"),
+    presentation=PRES_LINE, reference_lines=(1.0,),
+    methodology=f"Put volume over call volume in {what} traded on Cboe that session, from the volumes Cboe publishes for "
+                "each kind of option.",
+    methodology_version=version, history_start="2006-11-01",
+    observation_semantics=_SAME_SESSION,
+    knowledge_semantics="Cboe publishes a session's volumes that evening.",
+    provenance="Cboe's put/call archive files (cdn.cboe.com, 2006-11-01 to 2019-10-04) and its file for each session since, "
+               "held by `cboe_store.fill_put_call`. The serve path never calls Cboe.",
+    source_owner="Cboe Global Markets",
+    licensing="⚠️ Published on Cboe's public site for site visitors and subject to Cboe website terms, as the volatility "
+              "indices above are. Commercial redisplay should be confirmed with Cboe.",
+    reproduces_reference=True, has_ohlc=False)
+    for sid, display, short, what, version in (
+        ("CBOE:PCCE", "Cboe Stock and Fund Put/Call Ratio", "Stock+Fund P/C", "stock options and fund (ETF) options together",
+         "cboe-stock-fund-pc-v1"),
+        ("CBOE:PCCI", "Cboe Index Put/Call Ratio", "Index P/C", "index options", "cboe-index-pc-v1"))]
+
 
 # ── Positioning — CFTC Commitments of Traders ───────────────────────────────
 #

@@ -10,6 +10,7 @@
 //
 // ⛔ No bars, no drawings, no effects: a line that does not write a name asked for is not run.
 import { splitMethodName } from './ufcs.js'
+import { timeframeText } from '../runtime/text.js'
 
 export const NOT_KNOWN = Symbol('not known before the first bar')
 const NA = Symbol('na')
@@ -49,7 +50,7 @@ const givenBy = (h) => {
 
 /**
  * @param stmts the script's statements ({ header, sub })
- * @param parse tokens → an expression node (throws where it is none)
+ * @param parse (tokens, the name they are given to, if one) → an expression node (throws where it is none)
  * @param split a list of statements → the same with `a = 1, b = 2` as two
  * @param leaf  (node) → a number, a text or a yes/no fixed before the first bar, or undefined
  * @param sixth whole numbers divide as decimals (Pine v6)
@@ -67,6 +68,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
   // the names some line goes on changing: one kept from bar to bar is not one value then
   const changed = new Set()
   const kept = new Set()
+  const listsIn = new Set()   // (names a list of the script's is changed through)
   const look = (list, inDef) => {
     for (const st of list || []) {
       const h = st.header || []
@@ -79,6 +81,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
         if (m && CHANGES_A_LIST.test(m.method)) {
           const on = m.recv === 'array' || m.recv === 'map' || m.recv === 'matrix' ? (h[k + 2] && h[k + 2].kind === 'ident' ? base(h[k + 2]) : '') : m.recv.split('.')[0]
           changed.add(on)
+          listsIn.add(on)
           if (inDef) kept.add(on)
         }
       })
@@ -86,7 +89,41 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     }
   }
   look(all, false)
-  const goesOn = (n) => kept.has(n) && changed.has(n)
+  const goesOn = (n) => kept.has(n) && changed.has(n) && !(settling && settling.name === n)
+  /** ⭐⭐ ENGINE 159 — a kept name the lines write the same way on every bar (`var int n = 0`, `if pick == "5"`, `n := 5`) is one value: what
+   *  bar 0 leaves here and what the next bar leaves here agree. ⛔ Written by the script's own
+   *  top-level lines alone, and no list (its places change under every name that holds it). */
+  let settling = null
+  const settledKept = (name) => {
+    if (settling || listsIn.has(name)) return NOT_KNOWN
+    const all = facts.filter((f) => f.writes.has(name))
+    const first = all[0]
+    if (!first || first.at >= place || first.g.length !== 1 || all.some((f) => f.at <= asked && asked <= f.to)) return NOT_KNOWN
+    const g0 = givenBy(first.g[0].header || [])
+    if (!g0 || !g0.kept || g0.several || g0.names[0] !== name || all.slice(1).some((f) => f.g.some((st) => { const g = givenBy(st.header || []); return g && !WRITES.has(g.op) && g.names.includes(name) }))) return NOT_KNOWN
+    const [was, here] = [place, place]
+    settling = { name }
+    try {
+      /** the lines that write it, in order, from what the bar before left: what it is at the place asked from, and after the last of them */
+      const bar = (from) => {
+        const own = { names: new Map(from === undefined ? [] : [[name, from]]), up: null }
+        settling.first = from === undefined
+        let at
+        for (const f of from === undefined ? all : all.slice(1)) {
+          if (f.at >= here && at === undefined) at = own.names.get(name)
+          place = f.at
+          bring(new Set([...f.writes].filter((n) => n !== name)), own)
+          run(f.g, own)
+        }
+        const end = own.names.get(name)
+        return [at === undefined ? end : at, end]
+      }
+      const [a0, e0] = bar(undefined)
+      if (![a0, e0].every((v) => ['string', 'number', 'boolean'].includes(typeof v))) return NOT_KNOWN
+      // (nothing else a line reads moves from bar to bar, so the same twice is the same for ever)
+      return bar(e0)[0] === a0 ? a0 : NOT_KNOWN
+    } finally { settling = null; place = was }
+  }
 
   let left = 0
   const step = () => { left -= 1; if (left < 0) throw new Stop('long') }
@@ -117,7 +154,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     const mine = facts.filter((f) => f.writes.has(name) && f.at < place && !(f.at <= asked && asked <= f.to))
     if (inDef && facts.some((f) => f.writes.has(name) && f.at >= asked)) return NOT_KNOWN
     if (!mine.length) return undefined
-    if (goesOn(name)) return NOT_KNOWN
+    if (goesOn(name)) return settledKept(name)
     const key = `${name}|${mine[mine.length - 1].at}`
     if (top.has(key)) return top.get(key)
     if (reading.has(key)) return NOT_KNOWN
@@ -208,6 +245,8 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       case 'name': {
         if (node.name === 'na') return NA
         if (node.name === 'true' || node.name === 'false') return node.name === 'true'
+        // (engine 159: the first bar, then any after it, are what `settledKept` runs: `if barstate.isfirst` / `tf := pick()` is one value)
+        if (node.name === 'barstate.isfirst' && settling) return settling.first
         const at = find(scope, node.name)
         if (at) return at.names.get(node.name)
         const mine = node.name.includes('.') ? undefined : topValue(node.name)
@@ -226,6 +265,12 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     if (defs.has(name)) return callOf(defs.get(name), node, scope)
     if (/^(input|timeframe|syminfo)(\.|$)/.test(name)) {
       // (`timeframe.in_seconds(tf)` of a name these lines hold: asked of the text it holds here)
+      // (engine 159: and `timeframe.from_seconds(n)` of a number they work out)
+      if (name === 'timeframe.from_seconds' && args.length === 1) {
+        const n = value(args[0], scope)
+        const v = typeof n === 'number' ? timeframeText(n) : null
+        return typeof v === 'string' ? v : NOT_KNOWN
+      }
       const onChart = !args.length || (args[0] && args[0].type === 'name' && args[0].name === 'timeframe.period')
       const held = name === 'timeframe.in_seconds' && !onChart ? value(args[0], scope) : null
       const v = leaf(typeof held === 'string' ? { ...node, args: [{ ...node.args[0], value: { type: 'string', value: held, tok: node.tok } }] } : node)
@@ -367,9 +412,9 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       const word = wordOf(st)
       if (h.length === 1 && (word === 'break' || word === 'continue')) throw new Stop(word)
       const g = givenBy(h)
-      const of = (toks) => {
+      const of = (toks, name) => {
         const isBlock = toks[0] && toks[0].kind === 'ident' && BLOCK.test(toks[0].value)
-        try { return isBlock ? block(toks, st.sub, more, scope) : value(parse(toks), scope) } catch (e) {
+        try { return isBlock ? block(toks, st.sub, more, scope) : value(parse(toks, name), scope) } catch (e) {
           if (e instanceof Stop) throw e
           if (isBlock) { if (jumps(st.sub) && !/^(for|while)$/.test(toks[0].value)) throw new Stop('dark'); [st, ...more].forEach((x) => forget(x.sub, scope)) }
           return NOT_KNOWN
@@ -378,7 +423,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
       if (!g) { last = of(h); continue }
       if (g.several || g.names[0].includes('.')) { of(g.rhs); g.names.forEach((n) => scope.names.set(n.split('.')[0], NOT_KNOWN)); last = NOT_KNOWN; continue }
       const n = g.names[0]
-      let v = of(g.rhs)
+      let v = of(g.rhs, n)
       if (WRITES.has(g.op)) {
         const at = find(scope, n) || scope
         if (g.op !== ':=') v = binary(g.op[0], at.names.has(n) ? at.names.get(n) : NOT_KNOWN, v)
@@ -411,8 +456,9 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     }
   }
   /** What `node`, standing at `at`, is before the first bar: a number, a text or a yes/no; null where that is not known.
-   *  `lines`: those of the function it stands in. */
-  return (node, at, lines = null) => {
+   *  `lines`: those of the function it stands in, `params` what that function is handed (⛔ engine 159: never the script's own of the same name:
+   *  `h(bool u) =>` / `tf = u ? "M" : "W"` with a setting `u` read the setting). */
+  return (node, at, lines = null, params = []) => {
     if (!Number.isFinite(at)) return null
     left = STEPS
     top.clear()
@@ -420,6 +466,7 @@ export function linesBeforeBars({ stmts, parse, split, leaf, sixth }) {
     inDef = !!lines
     try {
       const scope = { names: new Map(), up: null }
+      for (const p of params) { const v = leaf({ type: 'name', name: p, tok: node.tok }); scope.names.set(p, v === undefined || v === null ? NOT_KNOWN : v) }
       if (lines) upTo(lines, scope)
       else { const f = facts.find((x) => x.at <= at && at <= x.to); if (f) { place = f.at; upTo(f.g, scope) } }
       place = at

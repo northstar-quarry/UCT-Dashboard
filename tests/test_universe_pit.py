@@ -250,10 +250,12 @@ def test_every_refusal_code_is_raised_by_exactly_one_function():
     assert all(len(v) == 1 for v in raised.values()), raised
 
 
-def test_the_pine_lanes_volume_refusal_points_at_the_formula_reads():
+def test_a_scripts_exchange_volume_is_that_exchanges_and_never_this_modules_universe():
+    """(owner 2026-12-26) `USI:UVOL` in a script reads UCT's count over NYSE listings, not `VOL:UVOL`."""
     from api.services import pine_breadth
-    r = pine_breadth.resolve("USI:UVOL")["refusal"]
-    assert "VOL:UVOL" in r and "not the exchange's official figure" in r
+    r = pine_breadth.resolve("USI:UVOL")
+    assert pine_breadth.series_of(r["universe"], r["metric"]) == "NYSE:UVOL"
+    assert "Not the exchange's official figure" in pine_breadth.definition(r["universe"], r["metric"])
 
 
 # ── one list, read everywhere ────────────────────────────────────────────────────────────────────────────────────

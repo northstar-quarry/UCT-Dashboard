@@ -248,14 +248,21 @@ def refresh(symbols=None, timeout: int = 60) -> dict:
 
 # ── The total put/call ratio (2026-12-27) ────────────────────────────────────────────────────
 #
-# ⭐ A script's `USI:PCC` reads Cboe's TOTAL ratio (index, fund and stock options); `UCTPC` is the stock-options one and
+# ⭐ A script's `USI:PCC` reads Cboe's TOTAL ratio (index, fund and stock options), its `USI:PCCE` the ratio of stock and fund
+# options together, its `USI:PCCI` the index options' alone (measured 2026-12-27 over 691 sessions: `USI:PCCE` sits 0.02
+# from stock and fund options, 0.14 from stock options alone). Cboe publishes the volumes of each kind, not those two
+# ratios: they are its put volume over its call volume. `UCTPC` is the stock-options ratio and
 # `breadth_putcall_backfill` keeps it that way. Cboe publishes the total as archive files to 2019-10-04 and as one file for
 # each session since, so the history is bundled (`api/data/cboe_total_put_call.csv`) and only the sessions after the newest
 # one held are asked for. ⛔ A session Cboe has not published is left out and asked again next time, never filled in.
 
 PUT_CALL = "CBOE:PCC"
 PUT_CALL_NAME = "TOTAL PUT/CALL RATIO"
-PUT_CALL_BOUNDS = (0.1, 5.0)          # 1995 to 2026 reads 0.30 to 1.91: outside is a bad print
+PUT_CALL_STOCK_FUND, PUT_CALL_INDEX = "CBOE:PCCE", "CBOE:PCCI"
+#: each series: its column in the bundled history (the two kinds from 2006-11-01)
+PUT_CALLS = {PUT_CALL: "value", PUT_CALL_STOCK_FUND: "stock_fund", PUT_CALL_INDEX: "index"}
+_KINDS = {PUT_CALL_STOCK_FUND: ("EQUITY OPTIONS", "EXCHANGE TRADED PRODUCTS"), PUT_CALL_INDEX: ("INDEX OPTIONS",)}
+PUT_CALL_BOUNDS = (0.1, 5.0)          # 1995 to 2026 reads 0.30 to 3.50 (index options, 2006): outside is a bad print
 _PUT_CALL_SEED = os.path.join(os.path.dirname(__file__), "..", "..", "data", "cboe_total_put_call.csv")
 
 
@@ -269,27 +276,42 @@ def _ratio_bars(pairs) -> list[dict]:
     return out
 
 
-def _put_call_of(day: str) -> Optional[float]:
-    """Cboe's total ratio of exactly ``day``; None = not published."""
+def _kind_ratio(doc: dict, kinds) -> Optional[float]:
+    """Put volume over call volume of those kinds together; None where one of them is not in the file."""
+    vols = [next((v for v in doc.get(k) or [] if v.get("name") == "VOLUME"), None) for k in kinds]
+    if any(v is None or v.get("put") is None or v.get("call") is None for v in vols):
+        return None
+    calls = sum(v["call"] for v in vols)
+    return round(sum(v["put"] for v in vols) / calls, 4) if calls else None
+
+
+def _put_call_of(day: str) -> Optional[dict]:
+    """{series: ratio} of exactly ``day`` out of Cboe's file for it; None = not published."""
     import requests
     from api.services import breadth_putcall_backfill as pc
     r = requests.get(pc.URL.format(d=day), timeout=12, headers=pc.HEADERS)
     if r.status_code != 200:
         return None
-    return _f({it.get("name"): it.get("value") for it in (r.json() or {}).get("ratios", [])}.get(PUT_CALL_NAME))
+    doc = r.json() or {}
+    return {PUT_CALL: _f({it.get("name"): it.get("value") for it in doc.get("ratios", [])}.get(PUT_CALL_NAME)),
+            **{sid: _kind_ratio(doc, kinds) for sid, kinds in _KINDS.items()}}
 
 
 def fill_put_call(fetch=_put_call_of, today=None, limit: int = 60) -> dict:
-    """The bundled history once, then every session after the newest one held (at most ``limit`` a run)."""
+    """The bundled history once, then every session after the newest one held (at most ``limit`` a run), for each of
+    ``PUT_CALLS``: a session is held once all of them are."""
     import csv as _csv
     import datetime as _dt
     from api.services import data_freshness as df
-    held = {b["t"] for b in bars(PUT_CALL)}
+    have = {sid: {b["t"] for b in bars(sid)} for sid in PUT_CALLS}
     out = {"seeded": 0, "filled": [], "unpublished": [], "errors": {}}
     with open(_PUT_CALL_SEED, encoding="utf-8") as fh:
-        seed = _ratio_bars((r["date"], r["value"]) for r in _csv.DictReader(fh) if r["date"] not in held)
-    out["seeded"] = upsert(PUT_CALL, seed)
-    held |= {b["date"] for b in seed}
+        rows = list(_csv.DictReader(fh))
+    for sid, column in PUT_CALLS.items():
+        seed = _ratio_bars((r["date"], r[column]) for r in rows if r[column] and r["date"] not in have[sid])
+        out["seeded"] += upsert(sid, seed)
+        have[sid] |= {b["date"] for b in seed}
+    held = set.intersection(*have.values())
     today = today or _dt.datetime.now(_dt.timezone.utc).date()
     day = _dt.date.fromisoformat(max(held))
     # (the newest ten sessions again: one Cboe published late, after the next, is not left out for good)
@@ -305,12 +327,13 @@ def fill_put_call(fetch=_put_call_of, today=None, limit: int = 60) -> dict:
             continue
         asked += 1
         try:
-            got = _ratio_bars([(d, fetch(d))])
+            got = {sid: _ratio_bars([(d, v)]) for sid, v in (fetch(d) or {}).items() if d not in have[sid]}
         except Exception as e:                      # noqa: BLE001 - one session's failure is its own
             out["errors"][d] = type(e).__name__
             continue
-        if got:
-            upsert(PUT_CALL, got)
+        if any(got.values()):
+            for sid, bar in got.items():
+                upsert(sid, bar)
             out["filled"].append(d)
         else:
             out["unpublished"].append(d)

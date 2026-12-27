@@ -728,6 +728,10 @@ export function foldBound(ast, consts = {}) {
       const inside = symbolConstsWithin(consts, node.value)
       if (inside !== consts) return { ...node, args: node.args.map((arg) => foldBound(arg, inside)) }
     }
+    if (node && TIMEFRAME_NODES.has(node.type) && Array.isArray(node.args)) {
+      const inside = timeframeConstsWithin(consts, node.value)
+      return { ...node, args: node.args.map((arg) => foldBound(arg, inside)) }
+    }
     if (!node || typeof node !== 'object' || !Array.isArray(node.args)) return node
     // ⭐⭐ e95 unit 2b — a knob ternary is the arm this binding picks (`pruneKnobArms`): the other arm is never bound
     if (node.type === 'op' && node.name === '?:' && node.args.length === 3) {
@@ -811,6 +815,22 @@ export function otherSymbolConsts(others) {
   }
   return out
 }
+/** The nodes whose value is read on the bars of a timeframe of their own. */
+const TIMEFRAME_NODES = new Set(['tf', 'tf_live', 'tf_merge', 'ltf'])
+/** ⭐⭐ ENGINE 159 — `timeframe.isweekly` IN A LENGTH ASKED OF ANOTHER TIMEFRAME IS THAT TIMEFRAME'S (`hist-check-885` A10, NYSE:RDDT 1D:
+ *  `request.security(sym, "W", ta.ema(close, timeframe.isweekly ? 4 : 12))` is the average of 4 weeks). ⚰️ The fold gave it the chart's: the
+ *  average of 12, with nothing said. A value beside it was right all along (the evaluator reads it on the requested bars).
+ *  ⛔ MIRRORED by `ast_bind.timeframe_consts_within`. */
+export function timeframeConstsWithin(consts, value) {
+  const unit = /^[0-9]*([SDWM]?)$/.exec(String(value == null ? '' : value).trim())
+  const out = { ...consts }
+  for (const name of BIND_TIME_CLOCK) {
+    delete out[name]
+    if (unit) out[name] = name === (UNIT_FLAG[unit[1]] || 'isintraday') ? 1 : 0
+  }
+  return out
+}
+const UNIT_FLAG = Object.freeze({ D: 'isdaily', W: 'isweekly', M: 'ismonthly' })
 const EXTENDED_SEEN = new WeakMap()
 /** ⭐ ENGINE 148 — DOES THE CHART SHOW EXTENDED HOURS (`syminfo.session`: `hist-check-304`, NYSE:RDDT on 15 minutes with and without them,
  *  and 1D)? Its bars say so: one that lies wholly outside 09:30 to 16:00 New York is there only on such a chart (an hour that opens at 09:00
