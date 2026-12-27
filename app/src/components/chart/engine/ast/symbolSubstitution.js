@@ -48,6 +48,9 @@ export function substitutedFor(source, symbol) {
 }
 
 const WHAT = Object.freeze({ 'syminfo.industry': 'industry', 'syminfo.sector': 'sector' })
+/** The company name is a text to print, not a classification to compare, so it has its own sentence. */
+const COMPANY_NAME_NOTE = 'This script prints the company name (`syminfo.description`). It uses the name UCT holds for the symbol, which '
+  + "can be worded differently from TradingView's. A symbol UCT holds no name for shows its ticker."
 
 /** ⭐⭐ (coordinator ruling 2026-11-20, the SPX data gap) — THE MEMBER DOOR'S DISCLOSURE FOR EVERY OTHER SYMBOL A
  *  SCRIPT READS. A `request.security` of another symbol is served from UCT's own bars for that symbol (RS RATING L8:
@@ -127,7 +130,7 @@ export function otherSymbolSourceNotesFor(otherSymbols) {
 export function substitutionNotesFor(source) {
   return classificationReadsOf(source).map((name) => ({
     name,
-    note: `This script reads \`${name}\`, and it uses UCT data for it: our own ticker metadata's `
+    note: name === 'syminfo.description' ? COMPANY_NAME_NOTE : `This script reads \`${name}\`, and it uses UCT data for it: our own ticker metadata's `
       + `${WHAT[name]}, wherever TradingView's own string has not been captured for that kind of symbol. `
       + `TradingView's classification may differ, so a comparison against one of its ${WHAT[name]} names can `
       + `answer differently here. A symbol our data does not classify is refused by name, never given a default.`,

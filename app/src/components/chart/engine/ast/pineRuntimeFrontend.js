@@ -4069,7 +4069,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     }
     return { ...node, args: [...given, ...added] }
   }
-  /** ⭐ A built-in this engine holds no value for (`syminfo.description`), handed to a parameter the function never reads: nothing the
+  /** ⭐ A built-in this engine holds no value for (`syminfo.isin`), or may hold none of for this symbol (the company name), handed to a parameter the function never reads: nothing the
    *  script draws can show it (`relative-volume`'s `f_fillCell2(…, _value)` prints the ticker), so it is `na` there. Read, it refuses by name. */
   const withoutUnreadArgs = (node, scope) => {
     const src = atObjectDoor ? null : fnSourceByName.get(node.name)
@@ -4083,10 +4083,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const args = node.args.map((a, k) => {
       const v = argNode(a)
       if (!v || v.type !== 'name' || env.has(v.name) || scope.lookup(v.name.split('.')[0]) !== null || a.name || !src.params[k] || reads(src.params[k])) return a
+      const unread = () => { changed = true; return { ...a, value: { type: 'name', name: 'na', tok: v.tok } } }
+      if (v.name === 'syminfo.description') return unread()
       try { makeResolver().resolve(v) } catch (e) {
         if (!(e instanceof PineRefusal) || e.guard !== 'pine:builtin') return a
-        changed = true
-        return { ...a, value: { type: 'name', name: 'na', tok: v.tok } }
+        return unread()
       }
       return a
     })

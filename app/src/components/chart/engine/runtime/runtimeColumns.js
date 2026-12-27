@@ -140,7 +140,8 @@ const symbolKey = (s) => {
   // aboveChartRead`): ⚰️ CAPTURED (ipocold-bgin), a run refused while the date was out was served from this key's memo
   // after the date landed, and the chart stayed refused. Absent both, the key is unchanged byte for byte.
   const listing = typeof s.firstTradeDate === 'string' ? `^${s.firstTradeDate}` : s.firstTradeDatePending === true ? '^?' : ''
-  return `${s.ticker}@${s.exchange}${cls.some((v) => v !== '') ? `#${cls.join('#')}` : ''}${listing}`
+  const named = s.description == null || s.description === '' ? '' : `~${s.description}`
+  return `${s.ticker}@${s.exchange}${cls.some((v) => v !== '') ? `#${cls.join('#')}` : ''}${named}${listing}`
 }
 
 /** ⭐ RT1 — the guard a fallback document carries on a chart whose history does

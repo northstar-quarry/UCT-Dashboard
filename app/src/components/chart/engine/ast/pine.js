@@ -2394,6 +2394,8 @@ export const BUILTIN_SYMBOL_SCOPED = Object.freeze({
   // by name from the fold.
   'syminfo.industry': 'industry',
   'syminfo.sector': 'sector',
+  // ⭐⭐ (2026-12-27) the company name: always our own ticker metadata's, disclosed (`classificationWith`)
+  'syminfo.description': 'description',
   // ⭐⭐ ENGINE NUMBER PENDING (syminfo-type) — by the symbol's instrument class, from a witnessed row only
   // (`symbolScope.json::instrument_type`, `bind.js::symbolConstantsWith`), else refused by name from the fold.
   'syminfo.type': 'type',

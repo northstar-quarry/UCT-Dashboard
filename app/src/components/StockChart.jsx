@@ -5825,6 +5825,8 @@ function StockChartBody({
       industry: (tickerMeta && tickerMeta.industry) || null,
       sector: (tickerMeta && tickerMeta.sector) || null,
       securityType: (tickerMeta && tickerMeta.security_type) || null,
+      // (once our metadata has answered: a listing it holds no name for shows its ticker)
+      description: (tickerMeta && (tickerMeta.name || (tickerMeta.exchange ? sym : null))) || null,
       ...(_firstTradeDate ? { firstTradeDate: _firstTradeDate } : {}),
       ...(_firstTradeDatePending ? { firstTradeDatePending: true } : {}),
     } : null
