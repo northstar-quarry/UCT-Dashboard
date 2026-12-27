@@ -184,7 +184,7 @@ describe('e89: a held withhold never pushes a script onto a document that draws 
     for (const r of S.refused) console.log('E89LANES REFUSED', r)
     for (const c of S.controlsBlind) console.log('E89LANES BLIND', c)
     for (const b of S.bad) console.log('E89LANES BAD', b)
-  }, 900000)
+  }, 1800000) // every committed script, minted more than once: it grows with the captures
   afterEach(() => { __ignoreHeldWithholdsForTests() })
   afterAll(() => { __ignoreHeldWithholdsForTests(); vi.unstubAllEnvs() })
 
