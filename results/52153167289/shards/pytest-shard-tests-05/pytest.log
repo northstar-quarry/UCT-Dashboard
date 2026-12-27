@@ -1,0 +1,395 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+...............................................sssssssssssssssssss...... [  2%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+....................................................F................... [ 10%]
+........................................................................ [ 12%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 19%]
+........................................................................ [ 20%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 24%]
+........................................................................ [ 25%]
+........................................................................ [ 26%]
+.................................................sssss.................. [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+.F.......................................................ssssssssssss... [ 33%]
+........................................................................ [ 35%]
+........................................................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+........................................................................ [ 42%]
+........................................................................ [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+...............................F........................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 59%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 64%]
+........................................................................ [ 65%]
+...........................................sss...sss...ss....ss....s.... [ 66%]
+.s.....s.....s.....ss....ss....s.....s.................................. [ 67%]
+........................................................................ [ 69%]
+...................................................................s.... [ 70%]
+.s.........................................sss...sss...s.....s.......... [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 74%]
+.................................s...................................... [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+........................................................................ [ 97%]
+........................................................................ [ 98%]
+..............................ssssssssss................................ [ 99%]
+...............................                                          [100%]
+=================================== FAILURES ===================================
+___ test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing ____
+
+conv = <module 'api.services.definition_conversation' from '/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/definition_conversation.py'>
+clean_env = None, model = <function model.<locals>.arm at 0x7f44d1ede980>
+lane = None
+
+    def test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing(conv, clean_env, model, lane):
+        client = model([emits(env(0, [], disposition="unsupported", reply="A formula cannot hold that.")),
+                        prose("I am not sure."), prose("Still not sure.")])
+        r = ask(conv, THE_REQUEST)
+        assert len(client.calls) >= 2
+>       assert r.get("gate") != sc.DECLINED_GATE and r.get("reply") == "A formula cannot hold that."
+E       AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+E        +  where 'script:shape' = <built-in method get of dict object at 0x7f44c6813600>('gate')
+E        +    where <built-in method get of dict object at 0x7f44c6813600> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+E        +  and   'script:unsupported' = sc.DECLINED_GATE
+E        +  and   None = <built-in method get of dict object at 0x7f44c6813600>('reply')
+E        +    where <built-in method get of dict object at 0x7f44c6813600> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+
+tests/test_both_declined_says_the_script_reason.py:42: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-27 19:01:29,370 INFO api.routers.calendar: Calendar: econ, FMP gave no rows; ForexFactory backup read, 2 events
+2026-12-27 19:01:29,371 WARNING api.services.industry_map: [industry_map] FINVIZ_API_KEY not set — bulk refresh skipped
+2026-12-27 19:01:29,371 INFO api.main: [dashboard-warm] calendar ok
+2026-12-27 19:01:29,371 INFO api.main: [dashboard-warm] earnings-previews ok
+2026-12-27 19:01:29,371 INFO api.main: [dashboard-warm] enrichment ok
+2026-12-27 19:01:29,395 INFO api.main: [dashboard-warm] flow-curated ok
+2026-12-27 19:01:29,426 INFO api.services.door_self_verify: [self-verify] not run: reason=no-change ms=0
+2026-12-27 19:01:29,426 INFO api.services.door_self_verify: [self-verify] not run: reason=no-change ms=0
+2026-12-27 19:01:29,426 INFO api.services.door_self_verify: [self-verify] not run: reason=no-change ms=0
+2026-12-27 19:01:29,436 INFO api.services.door_repair_log: [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+2026-12-27 19:01:29,437 INFO api.services.door_repair_log: [converse:script] repair call 2: untagged shape
+2026-12-27 19:01:29,443 INFO api.services.door_repair_log: [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+2026-12-27 19:01:29,443 WARNING api.services.script_conversation: [converse:script] script:shape refused: no script was written
+2026-12-27 19:01:29,444 INFO api.services.door_repair_log: [converse:script] script refused for good: script:shape empty -
+2026-12-27 19:01:29,444 INFO api.services.definition_conversation: [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 120, "s": 0.0, "speed": null, "tool": "emit_patch"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}], "calls": 3, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 700, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "script:shape", "output_tokens": 240, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}], "pod_up_s": 120, "repair_gate": null, "routes": "handed_off", "turn_s": 0.1, "usd": 0.0095, "user": "u1"}
+------------------------------ Captured log call -------------------------------
+INFO     api.routers.calendar:calendar.py:3145 Calendar: econ, FMP gave no rows; ForexFactory backup read, 2 events
+WARNING  api.services.industry_map:industry_map.py:108 [industry_map] FINVIZ_API_KEY not set — bulk refresh skipped
+INFO     api.main:main.py:1559 [dashboard-warm] calendar ok
+INFO     api.main:main.py:1559 [dashboard-warm] earnings-previews ok
+INFO     api.main:main.py:1559 [dashboard-warm] enrichment ok
+INFO     api.main:main.py:1559 [dashboard-warm] flow-curated ok
+INFO     api.services.door_self_verify:door_self_verify.py:327 [self-verify] not run: reason=no-change ms=0
+INFO     api.services.door_self_verify:door_self_verify.py:327 [self-verify] not run: reason=no-change ms=0
+INFO     api.services.door_self_verify:door_self_verify.py:327 [self-verify] not run: reason=no-change ms=0
+INFO     api.services.door_repair_log:door_repair_log.py:91 [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+INFO     api.services.door_repair_log:door_repair_log.py:50 [converse:script] repair call 2: untagged shape
+INFO     api.services.door_repair_log:door_repair_log.py:91 [converse:script] a script answer was refused: empty | came back nothing | left out disposition,reply,name,pine,estimates,not_built,use_built_in | unknown keys 0 | no tool answer
+WARNING  api.services.script_conversation:script_conversation.py:1696 [converse:script] script:shape refused: no script was written
+INFO     api.services.door_repair_log:door_repair_log.py:107 [converse:script] script refused for good: script:shape empty -
+INFO     api.services.definition_conversation:definition_conversation.py:16717 [converse] usage {"admin": true, "browser_codes": null, "call_times": [{"cache_new": 0, "cache_read": 0, "cut": false, "end": "tool_use", "first_s": null, "out": 120, "s": 0.0, "speed": null, "tool": "emit_patch"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}, {"cache_new": 0, "cache_read": 0, "cut": false, "end": "end_turn", "first_s": null, "out": 60, "s": 0.0, "speed": null, "tool": "emit_script"}], "calls": 3, "cap_usd": 10.0, "conversation": null, "event": "converse_turn", "examples": null, "input_tokens": 700, "input_wrapper": null, "max_calls": 2, "mended": null, "model": "claude-opus-5", "outcome": "script:shape", "output_tokens": 240, "per_call": [{"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 300, "output_tokens": 120, "usd": 0.0045}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}, {"cache_creation_tokens": 0, "cache_read_tokens": 0, "input_tokens": 200, "output_tokens": 60, "script": true, "usd": 0.0025}], "pod_up_s": 120, "repair_gate": null, "routes": "handed_off", "turn_s": 0.1, "usd": 0.0095, "user": "u1"}
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-27 19:01:29,600 WARNING index_bars: [index_bars] FMP daily ^RUT 1990-01-01..1994-12-30 failed: FMP_API_KEY not set
+__________ test_the_warm_loop_warms_uct_plus_the_participation_family __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f44d1d40620>
+
+    def test_the_warm_loop_warms_uct_plus_the_participation_family(monkeypatch):
+        """⭐ THE DELIBERATE WIDENING the previous rail asked for, and its new bound.
+    
+        That rail said the warm loop was UCT-only and that widening it "needs a
+        per-universe sealed-date probe and a throttle proven safe across four universes,
+        so update this rail deliberately". This is that update: a published PIT universe
+        is warmed for the PARTICIPATION FAMILY ONLY — seven series, the ones a member
+        opens a new universe to look at — and everything else stays lazy.
+    
+        ⛔ THE BOUND IS THIS LOOP'S OWN HISTORY. Warming the whole V1 catalogue across
+        three universes would be 54 cold builds per pass on the single web pod, which is
+        the shape of the churn that starved it once already.
+        """
+        seen = []
+        monkeypatch.setattr(bs, "_refresh_series",
+                            lambda sym, metric, *a, **k: seen.append(sym) or [])
+        monkeypatch.setattr(bs, "_WARM_GAP", 0)
+        monkeypatch.setenv("BREADTH_LIBRARY_UNIVERSES", "*")
+        bs.warm_breadth()
+        assert seen, "the warm loop did nothing at all"
+    
+        legacy = [x for x in seen if ":" not in x]
+        namespaced = [x for x in seen if ":" in x]
+        # UCT is untouched: the same 44, exactly as before
+        assert set(legacy) == set(bs.SYMBOLS)
+        # and every namespaced series is participation, for a published universe
+        assert namespaced, "a published PIT universe was not warmed at all"
+        # (2026-10-10) every family is warmed now; a pass REBUILDS at most WARM_PIT_MAX of them
+        # (the rest wait for the next pass, or are restored from their persisted series)
+>       assert len(namespaced) == bs.WARM_PIT_MAX, namespaced
+E       AssertionError: ['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...]
+E       assert 48 == 24
+E        +  where 48 = len(['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...])
+E        +  and   24 = bs.WARM_PIT_MAX
+
+tests/test_breadth_library_serve.py:197: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-27 19:03:23,172 INFO breadth_symbols: [breadth_symbols] warm pass done: {'refreshed': 45, 'fresh': 0, 'pit': {'refreshed': 24, 'fresh': 0, 'disk': 0, 'deferred': 84, 'failed': 0, 'symbols': 108}, 'indicators': {'fresh': 6, 'restored': 0, 'rebuilt': 6, 'deferred': 45}, 'intraday': {'warmed': 4, 'ms': 2}, 'pack': {'ok': False, 'reason': 'no breadth series built yet'}}
+------------------------------ Captured log call -------------------------------
+INFO     breadth_symbols:breadth_symbols.py:1812 [breadth_symbols] warm pass done: {'refreshed': 45, 'fresh': 0, 'pit': {'refreshed': 24, 'fresh': 0, 'disk': 0, 'deferred': 84, 'failed': 0, 'symbols': 108}, 'indicators': {'fresh': 6, 'restored': 0, 'rebuilt': 6, 'deferred': 45}, 'intraday': {'warmed': 4, 'ms': 2}, 'pack': {'ok': False, 'reason': 'no breadth series built yet'}}
+___________ test_span_over_the_session_cap_is_400_and_names_the_cap ____________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f44c41bdc40>
+stub_history = [{'anchor': 'le', 'days': 90, 'end': None}]
+
+    def test_span_over_the_session_cap_is_400_and_names_the_cap(monkeypatch, stub_history):
+        """⛔ The cap is what makes a cold deep read unreachable (D-042), so it is checked
+        BEFORE the read — a post-read rejection has already paid the 55 s it prevents."""
+        _on(monkeypatch)
+        r = _app().get(URL, params={"keys": "breadth_score", "from": "1990-01-01", "to": "2026-01-06"})
+        assert r.status_code == 400
+        assert str(rt.series_max_sessions()) in r.json()["detail"], "the cap must be in the message"
+>       assert not stub_history, "the reader ran before the cap rejected — the cap is decorative"
+E       AssertionError: the reader ran before the cap rejected — the cap is decorative
+E       assert not [{'anchor': 'le', 'days': 90, 'end': None}]
+
+tests/test_breadth_series_endpoint.py:203: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2026-12-27 19:05:44,333 INFO api.main: [dashboard-warm] earnings ok
+------------------------------ Captured log call -------------------------------
+INFO     api.main:main.py:1559 [dashboard-warm] earnings ok
+--------------------------- Captured stderr teardown ---------------------------
+2026-12-27 19:05:44,337 ERROR api.main: [dashboard-warm] breadth failed
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/breadth_monitor.py", line 907, in get_breadth_history
+    rec, tier, age = serve_with_tier(
+                     ^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/serve_stale.py", line 250, in serve_with_tier
+    value = stale.serve(key, fresh=_fresh, build=_build, good=good)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/serve_stale.py", line 157, in serve
+    built = build()
+            ^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/serve_stale.py", line 248, in _build
+    return build()
+           ^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/breadth_monitor.py", line 909, in <lambda>
+    build=lambda: _build_history_body(days, end, anchor,
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/breadth_monitor.py", line 743, in _build_history_body
+    body = _render_json(payload)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/breadth_monitor.py", line 828, in _render_json
+    return json.dumps(payload, ensure_ascii=False, allow_nan=False,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/json/__init__.py", line 238, in dumps
+    **kw).encode(obj)
+          ^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/json/encoder.py", line 200, in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/json/encoder.py", line 258, in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+ValueError: Out of range float values are not JSON compliant: nan
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1558, in _warm
+    fn()
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1595, in _breadth
+    get_breadth_history(days=90)
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/breadth_monitor.py", line 929, in get_breadth_history
+    raise HTTPException(status_code=503, detail=str(e))
+fastapi.exceptions.HTTPException: 503: Out of range float values are not JSON compliant: nan
+2026-12-27 19:05:44,368 ERROR api.main: [dashboard-warm] breadth-live failed
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1558, in _warm
+    fn()
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1603, in _breadth_live
+    log.info("[dashboard-warm] breadth-live %s", warm())
+                                                 ^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/breadth_live.py", line 2092, in warm
+    levels = reference_levels()
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/breadth_live.py", line 1610, in reference_levels
+    as_of_ts = last_completed_session(conn)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/breadth_live.py", line 457, in last_completed_session
+    row = c.execute(
+          ^^^^^^^^^^
+sqlite3.OperationalError: no such table: ohlcv
+2026-12-27 19:05:44,368 INFO api.main: [dashboard-warm] his-wire-archive ok
+---------------------------- Captured log teardown -----------------------------
+ERROR    api.main:main.py:1561 [dashboard-warm] breadth-live failed
+Traceback (most recent call last):
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1558, in _warm
+    fn()
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/main.py", line 1603, in _breadth_live
+    log.info("[dashboard-warm] breadth-live %s", warm())
+                                                 ^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/breadth_live.py", line 2092, in warm
+    levels = reference_levels()
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/breadth_live.py", line 1610, in reference_levels
+    as_of_ts = last_completed_session(conn)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/breadth_live.py", line 457, in last_completed_session
+    row = c.execute(
+          ^^^^^^^^^^
+sqlite3.OperationalError: no such table: ohlcv
+INFO     api.main:main.py:1559 [dashboard-warm] his-wire-archive ok
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_block_runs_server_lanes.py::test_the_backtest_route_replays_a_stored_definition_WITH_its_gates
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:491: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_boot_member_hold.py::test_switched_off_it_never_waits
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 153, in _paced_preload
+      with boot_pace.pace(f"cold-preload {name}"):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/contextlib.py", line 144, in __exit__
+      next(self.gen)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/boot_pace.py", line 137, in pace
+      _slot.release()
+  RuntimeError: release unlocked lock
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_breadth_chunk_invariance.py: 40 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7377: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_chunk_invariance.py: 40 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7380: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_breadth_history_tail_fastpath.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_history_tail_fastpath.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_breadth_history_tail_fastpath.py::test_exchange_fast_path_equals_the_full_read[1-new_52w_highs-nasdaq]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+tests/test_cadence_heartbeat.py::test_every_contract_has_an_emit_site_and_every_emit_site_has_a_contract
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_calendar_ics_token_v2.py::test_an_anonymous_scope_all_is_capped_and_says_so
+tests/test_calendar_ics_token_v2.py::test_under_the_cap_nothing_is_cut_and_no_notice_is_added
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_base_draw_lab_parity.py:98: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:106: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:150: UCT_LAB_BASE_DRAW unset
+SKIPPED [15] tests/test_base_draw_lab_parity.py:166: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:174: bars.db absent
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:80: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:91: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:120: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:137: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:163: durable grouped-daily frame cache not present on this machine
+SKIPPED [12] tests/test_breadth_live.py:1035: breadth_collector.py not on this machine
+SKIPPED [30] tests/test_bs_iv.py:49: price pinned to intrinsic floor; no recoverable vol
+SKIPPED [1] tests/test_built_in_names_census.py:409: the door does not read 'label Bollinger %B' as a built-in's name alone
+SKIPPED [3] tests/test_calendar_phone_header_layout.py:131: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [3] tests/test_calendar_phone_header_layout.py:148: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [3] tests/test_calendar_phone_header_layout.py:164: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+SKIPPED [1] tests/test_calendar_phone_header_layout.py:172: playwright not installed (set UCT_REQUIRE_BROWSER_RAILS=1 to make this a failure)
+FAILED tests/test_both_declined_says_the_script_reason.py::test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing - AssertionError: assert ('script:shape' != 'script:unsupported' and None == 'A formula cannot hold that.')
+ +  where 'script:shape' = <built-in method get of dict object at 0x7f44c6813600>('gate')
+ +    where <built-in method get of dict object at 0x7f44c6813600> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+ +  and   'script:unsupported' = sc.DECLINED_GATE
+ +  and   None = <built-in method get of dict object at 0x7f44c6813600>('reply')
+ +    where <built-in method get of dict object at 0x7f44c6813600> = {'allowance_left': 1.0, 'attempts': 2, 'cost_usd': 0.005, 'gate': 'script:shape', ...}.get
+FAILED tests/test_breadth_library_serve.py::test_the_warm_loop_warms_uct_plus_the_participation_family - AssertionError: ['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...]
+assert 48 == 24
+ +  where 48 = len(['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...])
+ +  and   24 = bs.WARM_PIT_MAX
+FAILED tests/test_breadth_series_endpoint.py::test_span_over_the_session_cap_is_400_and_names_the_cap - AssertionError: the reader ran before the cap rejected — the cap is decorative
+assert not [{'anchor': 'le', 'days': 90, 'end': None}]
+3 failed, 5855 passed, 77 skipped, 7374 warnings in 814.81s (0:13:34)

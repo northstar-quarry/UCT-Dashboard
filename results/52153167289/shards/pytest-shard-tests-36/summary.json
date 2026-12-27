@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3595,
+  "passed": 3582,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 12,
+  "wall_s": 719.24,
+  "failed_files": [
+    "tests/test_wm_source.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3582 passed, 12 skipped, 25 warnings in 719.24s (0:11:59)",
+  "ok": true
+}

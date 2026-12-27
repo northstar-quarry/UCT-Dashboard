@@ -1,0 +1,181 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  3%]
+........................................................................ [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 15%]
+........................................................................ [ 19%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 30%]
+........................................................................ [ 34%]
+........................................................................ [ 38%]
+........................................................................ [ 42%]
+........................................................................ [ 46%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 57%]
+................................F....................................... [ 61%]
+........................................................................ [ 65%]
+........................................................................ [ 69%]
+........................................................................ [ 73%]
+........................................................................ [ 77%]
+........................................................................ [ 80%]
+........................................................................ [ 84%]
+........................................................................ [ 88%]
+........................................................................ [ 92%]
+........................................................................ [ 96%]
+......................................s...............................   [100%]
+=================================== FAILURES ===================================
+________ test_member_b_notes_folders_kinds_and_properties_never_reach_a ________
+
+two = (<api.services.auth_db._PooledConnection object at 0x7fe1c1e1d250>, 'a526547e-1f26-45e0-9a7a-e045964d24e4', '5f4f8eb1-51c3-4fdc-92d2-a314ce12ca2d')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fe1bcc61100>
+
+    def test_member_b_notes_folders_kinds_and_properties_never_reach_a(two, monkeypatch):
+        """A's notes widget holds nothing of B's: B's notes (same days, folder name, kind name, tags
+        and ticker), B's folder and kind NAMES (even on an A note that names B's ids, inserted by hand),
+        and B's property definitions (a filter or a sum naming B's property id is the one unavailable
+        notice, and never narrows). Every folder, kind and property read is scoped to A (traced)."""
+        from api.services.journal_two import note_properties
+        from tests.test_widget_notes_source import add_folder, add_kind, add_n, add_prop
+        c, _acc_a, _acc_b = two
+        fa = add_folder(c, A, "Ideas")
+        fb = add_folder(c, B, "B-FOLDER-CANARY")
+        ka = add_kind(c, A, "Setup")
+        kb = add_kind(c, B, "B-KIND-CANARY")
+        pa = add_prop(c, A, "Conviction")
+        pb = add_prop(c, B, "Conviction")
+        a_ids = {r[0] for r in c.execute("SELECT id FROM j2_notes WHERE user_id = ?", (A,))}
+        assert len(a_ids) == 1                          # the fixture's check-in note (no folder, kind)
+        a_ids |= {add_n(c, A, created=f"{d}T15:00:00Z", folder=fa, kind=ka, tags=["shared"],
+                       ticker="NVDA", props={pa: 2, pb: 2}) for d in DAYS}
+        a_ids.add(add_n(c, A, created=f"{DAYS[0]}T16:00:00Z", folder=fb, kind=kb))   # B's ids, by hand
+        for d in DAYS:
+            add_n(c, B, created=f"{d}T15:00:00Z", folder=fb, kind=kb, tags=["shared"], ticker="NVDA",
+                  props={pb: 7777}, title="B-TITLE-CANARY")
+        seen: list[str] = []
+        c.set_trace_callback(seen.append)
+        try:
+            for mode in ("plain", "folder", "kind", "tag", "ticker", "list", "prop_b", "sum_b"):
+                raw = raw_plan(source="notes", measures=("notes",), range=RANGE)
+                if mode in ("folder", "kind", "tag", "ticker"):
+                    raw.update(split={"by": mode}, view={"type": "bar"})
+                elif mode == "list":
+                    raw["view"] = {"type": "list"}
+                elif mode == "prop_b":
+                    raw["filters"] = [{"field": "property", "op": "gte", "values": [100], "prop": pb}]
+                elif mode == "sum_b":
+                    raw["measures"] = [{"key": "notes"}, {"key": "property_sum", "prop": pb}]
+                sc, res = run(c, raw, uid=A)
+                assert {r["_tid"] for r in sc.rows} == a_ids, mode
+                assert res.count == 5 and res.total.cells[0].value == 5.0, mode
+                blob = repr([(g.key, g.label) for g in res.groups]) + repr(sc.rows)
+                for canary in ("B-FOLDER-CANARY", "B-KIND-CANARY", "B-TITLE-CANARY", "7777"):
+>                   assert canary not in blob, (mode, canary)
+E                   AssertionError: ('plain', '7777')
+E                   assert '7777' not in "[][{'_tid':...ed': False}]"
+E                     
+E                     '7777' is contained here:
+E                       -b614-0e167777d5e7', 'id': '0001792404000.000|0000001', 'day': '2026-10-19', 'created': '2026-10-19', 'created_hour': 6.0, 'updated': '2026-10-19', 'updated_hour': 6.0, 'weekday': 'Monday', 'month': '2026-10', 'folder': None, 'folder_name': None, 'tag': [], 'ticker': None, 'kind': None, 'kind_name': None, 'flagged': False}]
+E                     ?           ++++
+
+tests/test_widget_engine_isolation.py:634: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[auth] Migrated: added email_verified column to users
+[auth] Migrated: added last_login_at column to users
+[auth] Migrated: added referral_code column to users
+[auth] Migrated: added full_name column to users
+[auth] Migrated: added toolkit column to users
+[auth] Migrated: added user_agent column to sessions
+[auth] Migrated: added ip_address column to sessions
+[auth] Migrated: added last_seen_at column to sessions
+[auth] Migrated: added device_credential_id column to sessions
+[auth] Migrated: added drawing-alert columns to watchlist_alerts
+[auth] Database ready at /tmp/pytest-of-runner/pytest-0/test_member_b_notes_folders_ki0/iso.db
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_web_drain_503.py::test_a_hand_off_cancelled_by_the_drain_is_a_retryable_503
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_web_drain_503.py::test_a_hand_off_cancelled_by_the_drain_is_a_retryable_503
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+tests/test_web_jobs_census.py::test_every_registered_job_has_a_line_and_every_line_a_job
+tests/test_web_push.py::TestSubscriptions::test_table_has_no_name_column
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_web_leader_diagnostics.py::test_f1_the_leader_going_down_turns_leader_ok_false_within_the_stale_window
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-26 (<lambda>)
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 185, in <lambda>
+      t = threading.Thread(target=lambda: loop.run_until_complete(main()) if True else None, daemon=True)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+      return future.result()
+             ^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 183, in main
+      await holder["server"].serve_forever()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 370, in serve_forever
+      await self._serving_forever_fut
+  asyncio.exceptions.CancelledError
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_web_leader_diagnostics.py::test_f2_a_follower_carries_the_leaders_boot_and_bg_lane_with_their_age
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-27 (<lambda>)
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 185, in <lambda>
+      t = threading.Thread(target=lambda: loop.run_until_complete(main()) if True else None, daemon=True)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+      return future.result()
+             ^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_web_leader_diagnostics.py", line 183, in main
+      await holder["server"].serve_forever()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/asyncio/base_events.py", line 370, in serve_forever
+      await self._serving_forever_fut
+  asyncio.exceptions.CancelledError
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_weekly_flow.py::test_render_returns_png
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/weekly_flow.py:604: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+    for (r, g, b, a) in lg.getdata()])
+
+tests/test_widget_embed_builders_declared_attrs.py::test_every_server_widget_embed_builder_writes_only_declared_attributes
+  api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_widget_latency.py:123: seeding 50,000 trades is slow; set UCT_WIDGET_50K=1 to measure
+FAILED tests/test_widget_engine_isolation.py::test_member_b_notes_folders_kinds_and_properties_never_reach_a - AssertionError: ('plain', '7777')
+assert '7777' not in "[][{'_tid':...ed': False}]"
+  
+  '7777' is contained here:
+    -b614-0e167777d5e7', 'id': '0001792404000.000|0000001', 'day': '2026-10-19', 'created': '2026-10-19', 'created_hour': 6.0, 'updated': '2026-10-19', 'updated_hour': 6.0, 'weekday': 'Monday', 'month': '2026-10', 'folder': None, 'folder_name': None, 'tag': [], 'ticker': None, 'kind': None, 'kind_name': None, 'flagged': False}]
+  ?           ++++
+1 failed, 1868 passed, 1 skipped, 10 warnings in 442.77s (0:07:22)

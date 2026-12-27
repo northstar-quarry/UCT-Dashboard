@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1766,
+  "passed": 1760,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 5,
+  "wall_s": 483.65,
+  "failed_files": [
+    "tests/test_the_assistant_writes_strategies.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 1760 passed, 5 skipped, 1 xfailed, 86 warnings in 483.65s (0:08:03)",
+  "ok": true
+}

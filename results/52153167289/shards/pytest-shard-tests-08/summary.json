@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2846,
+  "passed": 2831,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 14,
+  "wall_s": 763.03,
+  "failed_files": [
+    "tests/test_dashboard_warm.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 2831 passed, 14 skipped, 71085 warnings in 763.03s (0:12:43)",
+  "ok": true
+}

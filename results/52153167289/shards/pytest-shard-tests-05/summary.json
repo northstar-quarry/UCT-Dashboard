@@ -1,0 +1,17 @@
+{
+  "suite": "pytest",
+  "collected": 5935,
+  "passed": 5855,
+  "failed": 3,
+  "errored": 0,
+  "skipped": 77,
+  "wall_s": 814.81,
+  "failed_files": [
+    "tests/test_both_declined_says_the_script_reason.py",
+    "tests/test_breadth_library_serve.py",
+    "tests/test_breadth_series_endpoint.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "3 failed, 5855 passed, 77 skipped, 7374 warnings in 814.81s (0:13:34)",
+  "ok": true
+}

@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 770,
+  "passed": 769,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 545.18,
+  "failed_files": [
+    "tests/test_support_handoff_door.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 769 passed, 2 warnings in 545.18s (0:09:05)",
+  "ok": true
+}
