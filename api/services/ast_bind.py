@@ -273,7 +273,7 @@ SYMBOL_MIN_CONTRACT = min_contract_table(_SYMBOL_SCOPE.get("min_contract"))
 
 #: RS Rating L3 -- the classification fields (``syminfo.industry`` / ``syminfo.sector``) and where a
 #: substituted one comes from. Mirrors ``bind.js::CLASSIFICATION_FIELD_NAMES`` / ``CLASSIFICATION_SOURCE``.
-CLASSIFICATION_FIELD_NAMES = ("industry", "sector")
+CLASSIFICATION_FIELD_NAMES = ("industry", "sector", "description")
 CLASSIFICATION_SOURCE = "uct:ticker_meta"
 
 

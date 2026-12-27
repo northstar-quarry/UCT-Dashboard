@@ -73,9 +73,14 @@ export const MEMBER_PAGE_TITLES = [
   // name is the menu's and the phone top bar's own (MobileNav ROUTE_TITLES).
   ['/calendar', brandedTitle('UCT Terminal')],
 ]
+/** The Admin page (2026-12-27). The manifest classes it `admin`, so nothing named its tab: opened cold, or reloaded,
+ *  it kept index.html's build-time title ("UCT Intelligence: Coming soon" while the pre-launch swap is on). The word
+ *  is the one the phone's top bar already shows there (MobileNav ROUTE_TITLES). */
+export const ADMIN_TITLE = brandedTitle('Admin')
 export const EXPLICIT_TITLES = [
   ['/journal/notebook', NOTEBOOK_TITLE],
   ['/settings', SETTINGS_TITLE],
+  ['/admin', ADMIN_TITLE],
   ...MEMBER_PAGE_TITLES,
 ]
 

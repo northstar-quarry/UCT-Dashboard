@@ -143,6 +143,36 @@ export function specializeSymbols(def, inputs) {
   return result
 }
 
+/** ⭐⭐⭐ (2026-12-27) A document drawn bar by bar names the symbols its run reads as the script came (`meta.otherSymbols`). Once the member moved
+ *  a setting, the symbol each setting names now is one more: a symbol setting's, and a text or menu setting's that started on a symbol (one
+ *  the run reads, or one written with its exchange). One too many is a wasted fetch, never a wrong value. */
+const _runDocs = new WeakMap()
+function runDocumentAt(def, inputs) {
+  if (!def || !def.compute || def.compute.kind !== 'runtime' || !isObj(inputs)) return def
+  const specs = (Array.isArray(def.inputs) ? def.inputs : []).filter((s) => s && typeof s.default === 'string' && !s.timeframe && s.type !== 'color' && s.source !== true)
+  const valueOf = (s) => (typeof inputs[s.key] === 'string' ? inputs[s.key] : s.default)
+  const moved = (Array.isArray(def.inputs) ? def.inputs : []).some((s) => s && Object.hasOwn(inputs, s.key) && inputs[s.key] !== s.default)
+  if (!moved) return def
+  const stored = Array.isArray(def.meta && def.meta.otherSymbols) ? def.meta.otherSymbols : []
+  const byDef = _runDocs.get(def) || new Map()
+  const memoKey = JSON.stringify(specs.map(valueOf))
+  if (byDef.has(memoKey)) return byDef.get(memoKey)
+  const kept = (out) => { if (byDef.size >= 32) byDef.clear(); byDef.set(memoKey, out); _runDocs.set(def, byDef); return out }
+  const read = new Set(stored.map((r) => String(r.ticker).toUpperCase()))
+  const rows = new Map(stored.map((r) => [String(r.ticker).toUpperCase(), new Set(r.spellings || [])]))
+  let added = false
+  for (const s of specs) {
+    const from = pineSymbolSpelling(s.default)
+    if (s.symbol !== true && !(from && (from.venue || read.has(from.ticker))) && !/^[A-Z_]+:\S+$/.test(s.default)) continue
+    const to = pineSymbolSpelling(valueOf(s))
+    if (!to || staticallyUnservable(to.ticker, to.venue)) continue
+    if (!rows.has(to.ticker)) rows.set(to.ticker, new Set())
+    if (!rows.get(to.ticker).has(to.venue)) { rows.get(to.ticker).add(to.venue); added = true }
+  }
+  if (!added) return kept(def)
+  return kept({ ...def, meta: { ...def.meta, otherSymbols: [...rows.keys()].sort().map((ticker) => ({ ticker, spellings: [...rows.get(ticker)].sort() })) } })
+}
+
 /** The other symbols a chart fetches for ONE instance: the document as that instance's symbol choices make it
  *  (a choice no binding can serve fetches nothing new: the compute refuses it by name). */
 export function instanceDocumentForFetch(def, inst) {
@@ -150,7 +180,7 @@ export function instanceDocumentForFetch(def, inst) {
   // (`knobBind.js::boundAtInputs`), so an arm the member did not pick is never fetched for (an unpicked arm's event
   // read or other symbol). The document itself when it holds no knob ternary.
   // ⭐⭐ (2026-12-13, rank 4) a JavaScript indicator's symbol settings, at the instance's own values
-  const bound = scriptDocumentAt(boundAtInputs(def, inst && inst.inputs), inst && inst.inputs)
+  const bound = runDocumentAt(scriptDocumentAt(boundAtInputs(def, inst && inst.inputs), inst && inst.inputs), inst && inst.inputs)
   if (!bound || !symbolInputEntries(bound).length) return bound
   const s = specializeSymbols(bound, inst && inst.inputs)
   return s.ok ? s.def : bound

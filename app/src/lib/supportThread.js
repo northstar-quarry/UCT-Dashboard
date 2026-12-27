@@ -86,16 +86,33 @@ export const isAcceptedPicture = (f) => ACCEPTED_IMAGE_TYPES.split(',').includes
 export const MAX_ATTACHMENTS = 5
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
+export const TOO_MANY_UPLOADS = 'Too many pictures this hour. Try again later.'
+/** Why the server would not take a picture, for a refusal that trying again at once cannot change: its own sentence
+ *  (too big, not an image it can read, the message is full), or the hourly limit. '' for a failure that may pass. */
+export function pictureRefusal({ status, detail } = {}) {
+  if (status === 429) return TOO_MANY_UPLOADS
+  if ((status === 400 || status === 413) && typeof detail === 'string' && detail.trim()) return detail.trim()
+  return ''
+}
+
 /** Upload picked files ([{ file }]) against one message, one by one. Resolves to the ones that did NOT go (the same
- *  entries it was handed), so a caller can keep them and try them again under the same message. */
-export async function uploadEach(ticketId, messageId, files) {
+ *  entries it was handed), so a caller can keep them and try them again under the same message. `onRefused(entry,
+ *  { status, detail })` is told about each one the server answered and did not take (not one the network lost). */
+export async function uploadEach(ticketId, messageId, files, onRefused) {
   const failed = []
   for (const p of files) {
     const fd = new FormData()
     fd.append('file', p.file)
     try {
       const r = await fetch(`/api/auth/tickets/${ticketId}/messages/${messageId}/attachments`, { method: 'POST', body: fd })
-      if (!r.ok) failed.push(p)
+      if (!r.ok) {
+        failed.push(p)
+        if (onRefused) {
+          let detail = null
+          try { detail = (await r.json())?.detail ?? null } catch { /* no body to read */ }
+          onRefused(p, { status: r.status, detail })
+        }
+      }
     } catch { failed.push(p) }
   }
   return failed

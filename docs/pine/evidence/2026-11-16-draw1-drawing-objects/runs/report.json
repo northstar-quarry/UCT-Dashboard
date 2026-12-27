@@ -1,27 +1,27 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1956,
-   "admitted": 1785,
-   "runtimeLane": 1118,
+   "scripts": 1960,
+   "admitted": 1789,
+   "runtimeLane": 1133,
    "hostLane": 486,
-   "refused": 181,
+   "refused": 170,
    "coreOnly": 99
   },
   "committed": {
    "scripts": 266,
    "admitted": 247,
-   "runtimeLane": 134,
-   "hostLane": 67,
-   "refused": 46,
+   "runtimeLane": 139,
+   "hostLane": 66,
+   "refused": 42,
    "coreOnly": 4
   },
   "reference": {
    "scripts": 271,
    "admitted": 260,
-   "runtimeLane": 111,
-   "hostLane": 116,
-   "refused": 33,
+   "runtimeLane": 116,
+   "hostLane": 115,
+   "refused": 29,
    "coreOnly": 7
   },
   "builtin": {
@@ -34,7 +34,7 @@
   }
  },
  "populationSizes": {
-  "capture": 1956,
+  "capture": 1960,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -1369,8 +1369,8 @@
   },
   {
    "capture": "boom-hunter-entry-point-screener-alerts-rddt-1d-2026-11-15",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "conditional-ta",
@@ -1387,8 +1387,8 @@
   },
   {
    "capture": "boom-hunter-entry-point-screener-alerts-spy-1d-2026-11-15",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "conditional-ta",
@@ -1843,7 +1843,7 @@
   },
   {
    "capture": "cumulative-volume-delta-6ba9ad54-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -1856,7 +1856,7 @@
   },
   {
    "capture": "cumulative-volume-delta-6ba9ad54-spy-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -13579,6 +13579,70 @@
    ]
   },
   {
+   "capture": "hist-check-917-rddt-15-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-single",
+    "if-block",
+    "realtime-state",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-917-rddt-1d-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-single",
+    "if-block",
+    "realtime-state",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-917-rddt-60-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-single",
+    "if-block",
+    "realtime-state",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-917-rddt-60x-2026-12-27",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "compound-assign",
+    "core",
+    "fn-single",
+    "if-block",
+    "realtime-state",
+    "request-other",
+    "ternary",
+    "var"
+   ]
+  },
+  {
    "capture": "hist-check-92-rddt-1d-2026-12-23",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -20102,8 +20166,8 @@
   },
   {
    "capture": "support-resistance-mtf-flux-charts-rddt-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -20133,8 +20197,8 @@
   },
   {
    "capture": "support-resistance-mtf-flux-charts-spy-1d-2026-11-14",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "collections:array",
@@ -21646,7 +21710,7 @@
   },
   {
    "capture": "volume-spikes-growing-volume-signals-with-alerts-scanner-rddt-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -21662,7 +21726,7 @@
   },
   {
    "capture": "volume-spikes-growing-volume-signals-with-alerts-scanner-spy-1d-2026-11-14",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -22141,7 +22205,7 @@
   },
   {
    "capture": "vw-bi-session-isfirstbar-btcusd-60-2026-11-19",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -22151,8 +22215,8 @@
   },
   {
    "capture": "vw-bi-session-isfirstbar-spy-1d-2026-11-19",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -22161,7 +22225,7 @@
   },
   {
    "capture": "vw-bi-session-isfirstbar-spy-5-2026-11-19",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -28279,7 +28343,7 @@
    "key": "committed:optimized-trend-tracker__ZhWiFvtpwE",
    "lane": null,
    "guard": "pine:function-def",
-   "declined": "pine:request",
+   "declined": "runtime:request-with-state",
    "caps": [
     "conditional-ta",
     "core",
@@ -28486,7 +28550,7 @@
   },
   {
    "key": "committed:supertrend-explorer__V4MsmtCeKs",
-   "lane": "host",
+   "lane": "runtime",
    "guard": null,
    "declined": null,
    "caps": [
@@ -29001,9 +29065,9 @@
   },
   {
    "key": "reference:best-rsi-divergences-screener-regular-and-hidden__F9uUIwmi9f",
-   "lane": null,
-   "guard": "pine:request",
-   "declined": "pine:request",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -29022,9 +29086,9 @@
   },
   {
    "key": "reference:best-rsi-divergences-screener__TmlpugZKr6",
-   "lane": null,
-   "guard": "pine:request",
-   "declined": "pine:request",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -30200,9 +30264,9 @@
   },
   {
    "key": "reference:halftrend-longshort-signal-engine-bigbeluga__07070e14d6",
-   "lane": null,
-   "guard": "pine:state",
-   "declined": "pine:request",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "compound-assign",
     "core",
@@ -30332,9 +30396,9 @@
   },
   {
    "key": "reference:interactive-atr-stop-loss__6d419f128f",
-   "lane": null,
-   "guard": "pine:input-kind",
-   "declined": "pine:builtin",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -30928,7 +30992,7 @@
    "key": "reference:most-screener__d7d9ae5349",
    "lane": null,
    "guard": "pine:state",
-   "declined": "pine:request",
+   "declined": "runtime:request-with-state",
    "caps": [
     "compound-assign",
     "conditional-ta",
@@ -31732,7 +31796,7 @@
   },
   {
    "key": "reference:screener-for-40-instruments__a009097811",
-   "lane": "host",
+   "lane": "runtime",
    "guard": null,
    "declined": null,
    "caps": [
@@ -35327,7 +35391,7 @@
   },
   {
    "key": "committed:boom-hunter-entry-point-screener-alerts__0fc5982548",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "conditional-ta",
     "core",
@@ -35584,7 +35648,7 @@
   },
   {
    "key": "committed:cumulative-volume-delta__c772250751",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "core",
     "if-block",
@@ -38272,7 +38336,7 @@
   },
   {
    "key": "committed:support-resistance-mtf-flux-charts__dd04862677",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "collections:array",
     "collections:map",
@@ -38892,7 +38956,7 @@
   },
   {
    "key": "committed:volume-spikes-growing-volume-signals-with-alerts-scanner__8e706f448f",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "core",
     "if-block",

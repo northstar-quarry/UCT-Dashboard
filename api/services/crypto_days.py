@@ -29,6 +29,7 @@ MEMO_S = 10.0
 _now = time.time
 _lock = threading.Lock()
 _memo: Dict[str, Tuple[float, Optional[dict]]] = {}
+_closes: Dict[str, Tuple[int, Optional[float], float]] = {}      # pair -> (yesterday's start, its close, when read)
 
 
 def _copy(pair: str, tf: str, rows: int) -> Optional[dict]:
@@ -130,28 +131,64 @@ def _held_day(pair: str) -> Optional[dict]:
     return day
 
 
+def _held_close(pair: str) -> Optional[float]:
+    """Where the daily chart's candle of yesterday closes (`ended`), or None while its candles are not all here. A day that
+    is whole does not change, so it is read once."""
+    now = _now()
+    start = int(now) - int(now) % DAY_S - DAY_S
+    with _lock:
+        got = _closes.get(pair)
+    if got and got[0] == start and (got[1] is not None or 0 <= now - got[2] < MEMO_S):
+        return got[1]
+    day = ended(pair, start)
+    close = day["c"] if day else None
+    with _lock:
+        if len(_closes) > 5000:
+            _closes.clear()
+        _closes[pair] = (start, close, now)
+    return close
+
+
 def quote_day(pair: str, q: dict) -> dict:
-    """The header / list quote `q` with its day fields the UTC day's, when the vendor's are not. Never raises."""
+    """The header / list quote `q` with its day fields the UTC day's, when the vendor's are not, and its move measured from
+    where the chart's candle of yesterday closes. Never raises.
+    (2026-12-27) FMP's previous close is its own day's open: ETH's header and its daily candle were 35 cents apart."""
     try:
         price, own = q.get("price"), _held_day(pair)
-        if not price or not own or not rolling(own, q.get("open"), q.get("day_high"), q.get("day_low")):
+        if not price:
             return q
-        return {**q, "open": own["o"], "prev_close": own["o"], "day_high": max(own["h"], price),
-                "day_low": min(own["l"], price), "change": price - own["o"],
-                "change_pct": (price - own["o"]) / own["o"] * 100.0}
+        if own and rolling(own, q.get("open"), q.get("day_high"), q.get("day_low")):
+            q = {**q, "open": own["o"], "prev_close": own["o"], "day_high": max(own["h"], price),
+                 "day_low": min(own["l"], price), "change": price - own["o"],
+                 "change_pct": (price - own["o"]) / own["o"] * 100.0}
+        close = _near_open(_held_close(pair), q.get("open"))
+        if close:
+            q = {**q, "prev_close": close, "change": price - close, "change_pct": (price - close) / close * 100.0}
+        return q
     except Exception:                             # noqa: BLE001 - the vendor's fields stand
         return q
 
 
+#: Yesterday's close and today's open are one moment of a market that never shuts: further apart, one is another span's.
+NEAR_OPEN_PCT = 5.0
+
+
+def _near_open(close: Optional[float], opened: Optional[float]) -> Optional[float]:
+    return close if close and opened and abs(close / opened - 1.0) * 100.0 <= NEAR_OPEN_PCT else None
+
+
 def open_of(pair: str, opened: Optional[float]) -> Optional[float]:
-    """The price today's move is measured from: `opened` (the vendor's) unless the day's own open is another."""
+    """The price today's move is measured from: yesterday's close as the daily chart draws it, else `opened` (the vendor's)
+    unless the day's own open is another."""
     try:
         own = _held_day(pair) if opened else None
-        return own["o"] if own and _off(opened, own["o"]) else opened
+        opened = own["o"] if own and _off(opened, own["o"]) else opened
+        return _near_open(_held_close(pair), opened) or opened
     except Exception:                             # noqa: BLE001
         return opened
 
 
 def _reset_for_tests() -> None:
     with _lock:
+        _closes.clear()
         _memo.clear()

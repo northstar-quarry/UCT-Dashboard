@@ -110,7 +110,7 @@ def test_a_volume_or_average_name_reads_the_series_uct_holds(monkeypatch):
     for uni, metric in pb.SPELLINGS.values():
         if metric.startswith("above_") or metric.endswith("_volume") and metric != "net_volume" or uni == "us":
             assert pb.series_of(uni, metric) in set(bh.SERIES) | library, (uni, metric)
-        assert pb.definition(uni, metric).startswith("The put/call ratio Cboe" if uni == "cboe" else "UCT breadth")
+        assert pb.definition(uni, metric).startswith({"cboe": "The put/call ratio Cboe", "fred": "FRED:"}.get(uni, "UCT breadth"))
 
 
 def test_a_put_call_name_reads_cboes_ratio_for_those_options(monkeypatch):
@@ -122,6 +122,24 @@ def test_a_put_call_name_reads_cboes_ratio_for_those_options(monkeypatch):
     assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCE"])] == [.6967]
     assert [r["c"] for r in pb.fetch_rows(*pb.SPELLINGS["USI:PCCI"])] == [.7387]
     assert all(registry.get(s) is not None for s in held)
+
+
+def test_an_economic_series_reads_whole_dollars_and_persons_as_published(monkeypatch):
+    """(2026-12-27) FRED states M2 in billions and payrolls in thousands; TradingView draws both in full, a rate as it is."""
+    from api.services import fred_series
+    units = {"M2SL": "Billions of Dollars", "WALCL": "Millions of U.S. Dollars", "PAYEMS": "Thousands of Persons", "JTSJOL": "Level in Thousands", "DGS10": "Percent"}
+    held = {"M2SL": 23623.4, "WALCL": 6749679.0, "PAYEMS": 159209.0, "JTSJOL": 7739.0, "DGS10": 5.02}
+    monkeypatch.setattr(fred_series, "read_doc", lambda sid: {"meta": {"units": units[sid]}, "rows": []})
+    monkeypatch.setattr(fred_series, "build_bars", lambda t, tf, n: {"bars": [{"t": "2026-12-23", "o": 1, "h": 1, "l": 1, "c": held[t[5:]]},
+                                                                              {"t": "2999-01-01", "o": 1, "h": 1, "l": 1, "c": 1}]})
+    got = {k: pb.fetch_rows(*pb.SPELLINGS[f"USI:FRED.{k}"]) for k in held}
+    assert {k: r[0]["c"] for k, r in got.items()} == {"M2SL": 23_623_400_000_000, "WALCL": 6_749_679_000_000, "PAYEMS": 159_209_000,
+                                                      "JTSJOL": 7_739_000, "DGS10": 5.02}
+    assert all(len(r) == 1 and r[0]["o"] is None for r in got.values())           # no unfinished session, and no invented open
+    # refused by its licence or not fetched yet: said so and asked again, never an empty history kept as one
+    monkeypatch.setattr(fred_series, "build_bars", lambda t, tf, n: {"bars": [], "note": "UCT does not hold FRED:M2 yet."})
+    doc = pb.refresh("fred", "M2", now=1_000)
+    assert (doc["state"], doc["rows"]) == ("unavailable", [])
 
 
 def test_a_series_not_built_yet_is_asked_for_again_soon(monkeypatch):

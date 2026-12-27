@@ -133,7 +133,7 @@ function timeframeSpecOf(name, node, def, label) {
 
 // ⭐ PHASE 3 WS-D — the same ruling, for the same reason, read for a symbol: a symbol setting
 // changes WHICH INSTRUMENT the script reads, and this pane is handed only the chart's own.
-const SYMBOL_SKIP = 'a symbol setting changes which instrument the script reads, and this pane is handed only '
+export const SYMBOL_SKIP = 'a symbol setting changes which instrument the script reads, and this pane is handed only '
   + "the chart's own — another symbol's bars are not made up; its default stays"
 
 /** `#RRGGBB` at a Pine TRANSPARENCY (0 = opaque, 100 = invisible): itself when opaque, else `#RRGGBBAA` with
@@ -692,7 +692,14 @@ function specOf(name, node, rhsToks, version, lookup, opts = {}) {
   const legacyType = call === 'input' ? argOf(node, 'type', 2) : undefined
   const legacy = legacyType && legacyType.type === 'name' ? legacyType.name : null
   // ⭐ PHASE 3 WS-D — a symbol setting is skipped for the timeframe ruling's reason, by name.
-  if (call === 'input.symbol' || legacy === 'input.symbol') return { skip: SYMBOL_SKIP }
+  // ⭐⭐⭐ (2026-12-27) and, like it, a setting where it is asked for (`withSymbolSettings`)
+  if (call === 'input.symbol' || legacy === 'input.symbol') {
+    const d = argOf(node, 'defval', 0)
+    if (opts.symbols !== true) return { skip: SYMBOL_SKIP }
+    if (!d || d.type !== 'string') return { skip: 'its default is not literal text' }
+    const t = argOf(node, 'title', 1)
+    return { spec: { key: name, type: 'string', default: d.value, label: t && t.type === 'string' && t.value ? t.value : name, symbol: true } }
+  }
   if (call === 'input.enum') return { skip: ENUM_SKIP }
   if (UNSERVED.has(call)) return { skip: `\`${call}\` is not a setting this pane can carry yet` }
   let type = TYPE_OF_CALL[call]
@@ -1026,6 +1033,31 @@ export function withTimeframeInputs(def) {
     .map((s) => ({ ...s, options: s.options.map((p) => [...p]), fromTimeframe: true, ...lock }))
   if (!add.length) return def
   return { ...def, inputs: [...have, ...add] }
+}
+
+const _symbolSpecs = new Map()
+/** The symbol settings (`input.symbol`, a text default) a script declares, memoised per source text. */
+export function symbolSettingsOf(source) {
+  if (typeof source !== 'string' || !/\binput\.symbol\b/.test(source)) return []
+  let specs = _symbolSpecs.get(source)
+  if (!specs) {
+    specs = runtimeInputSpecsOf(source, { symbols: true }).specs.filter((s) => s.symbol === true)
+    if (_symbolSpecs.size >= TIMEFRAME_SPECS_MEMO) _symbolSpecs.delete(_symbolSpecs.keys().next().value)
+    _symbolSpecs.set(source, specs)
+  }
+  return specs
+}
+/** ⭐⭐⭐ (2026-12-27) A RUNTIME document with its symbol settings (`input.symbol`) declared on load (`fromSymbol`, never stored:
+ *  `paramInputs.stripParamInputs`), as `withTimeframeInputs` does its timeframes and `symbolInputs.withSymbolInputs` a host document's
+ *  symbols. ⚰️ A script drawn bar by bar kept the author's symbol for good: `NSE:NIFTY` could not be changed to one we hold.
+ *  The run reads the choice as any text setting's (`applyMemberDefault`); the chart fetches it (`symbolInputs.instanceDocumentForFetch`). */
+export function withSymbolSettings(def) {
+  const compute = def && def.compute
+  if (!compute || compute.kind !== 'runtime') return def
+  const have = Array.isArray(def.inputs) ? def.inputs : []
+  const taken = new Set(have.map((i) => i && i.key))
+  const add = symbolSettingsOf(compute.source).filter((s) => !taken.has(s.key)).map((s) => ({ ...s, fromSymbol: s.key }))
+  return add.length ? { ...def, inputs: [...have, ...add] } : def
 }
 
 /** ⭐ UIE PHASE 3 (M4) — the colour input a `plot(…)` call on `line` names as its FIXED

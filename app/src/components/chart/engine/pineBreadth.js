@@ -23,6 +23,7 @@
 //
 // ⛔ This module imports nothing from `otherSymbols.js` (which imports it): the codes it names are passed in.
 
+import { ECONOMY_SPELLINGS, ECONOMY_NAMES, ECONOMY_RULING, isEconomyBase, economySourceNote } from './pineEconomy.js'
 import { BREADTH_BEFORE_RECORD_CODE, beforeRecordCodeOf } from './ast/interpret'
 import { eventBeforeRecordSentence, eventLabel } from './pineEvents.js'
 
@@ -156,6 +157,7 @@ export const BREADTH_SPELLINGS = Object.freeze({
   MMOH: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_100', what: '% above their 100-day average' }),
   MMOF: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_150', what: '% above their 150-day average', closeOnly: true }),
   MMTH: Object.freeze({ exchange: 'US', universe: 'us', metric: 'above_200', what: '% above their 200-day average' }),
+  ...ECONOMY_SPELLINGS,
 })
 /** The short spellings TradingView may answer as a long one (U05/U06, U09/U10 of the probe): each its own witness row,
  *  reading its long spelling's rows (one fetch), served only once the capture shows TradingView answers them alike. */
@@ -164,12 +166,19 @@ export const BREADTH_SPELLINGS = Object.freeze({
  *  so what is drawn is UCT breadth data and says so (`breadthSourceNote`), and never grades MATCH. ⛔ A name that is also a US listing (`ADV`, `ADD`) is that
  *  listing when written bare, and is not here. */
 export const BREADTH_NAMES = Object.freeze({
+  ...ECONOMY_NAMES,
+  // ⭐ (2026-12-27) the old Quandl names of the NYSE's own figures: TradingView has no bars for them any more (hist-check-916)
+  'QUANDL:URC/NYSE_ADV': 'ADVN.NY', 'QUANDL:URC/NYSE_DEC': 'DECL.NY', 'QUANDL:URC/NYSE_UNC': 'UNCH.NY', 'QUANDL:URC/NYSE_52W_HI': 'HIGN',
+  'QUANDL:URC/NYSE_52W_LO': 'LOWN', 'QUANDL:URC/NYSE_ADV_VOL': 'UVOL', 'QUANDL:URC/NYSE_DEC_VOL': 'DVOL',
   'ADVN': 'ADVN.NY', 'INDEX:ADVN': 'ADVN.NY', 'ADVN.NY': 'ADVN.NY', 'DECN': 'DECL.NY', 'INDEX:DECN': 'DECL.NY', 'DECL.NY': 'DECL.NY',
   'UNCH.NY': 'UNCH.NY', 'INDEX:UNCN': 'UNCH.NY', 'INDEX:ADDN': 'ADD',
   'ADVQ': 'ADVN.NQ', 'INDEX:ADVQ': 'ADVN.NQ', 'ADVN.NQ': 'ADVN.NQ', 'DECQ': 'DECL.NQ', 'DECLQ': 'DECL.NQ', 'INDEX:DECQ': 'DECL.NQ', 'DECL.NQ': 'DECL.NQ',
   'UNCH.NQ': 'UNCH.NQ', 'INDEX:UNCQ': 'UNCH.NQ', 'INDEX:ADDQ': 'ADDQ',
   'INDEX:HIGN': 'HIGN', 'INDEX:MAHN': 'HIGN', 'INDEX:LOWN': 'LOWN', 'INDEX:MALN': 'LOWN',
   'INDEX:HIGQ': 'HIGQ', 'INDEX:MAHQ': 'HIGQ', 'INDEX:LOWQ': 'LOWQ', 'INDEX:MALQ': 'LOWQ',
+  // (hist-check-904, -907: a bare `ADD` is `USI:ADD`; `ADVDEC.NY` is the advancing issues less the declining on all 694 bars;
+  // and a bare `ADV` the NYSE count, never the stock listed under those letters)
+  ADV: 'ADVN.NY', ADD: 'ADD', ADDQ: 'ADDQ', 'ADVDEC.NY': 'ADD', 'ADVDEC.NQ': 'ADDQ',
   // ⛔ a bare `DVOL` is a crypto volatility index on TradingView (77.73 where NYSE down volume read 329,473,126, hist-check-904)
   'INDEX:SBTW': 'SBTW', 'INDEX:SETW': 'SETW', 'INDEX:SFTW': 'SFTW', 'INDEX:SITW': 'SITW', 'INDEX:SKTW': 'SKTW', 'INDEX:SLTW': 'SLTW', 'INDEX:SPTW': 'SPTW', 'INDEX:SSTW': 'SSTW', 'INDEX:SUTW': 'SUTW', 'INDEX:SVTW': 'SVTW', 'INDEX:SYTW': 'SYTW',
   'INDEX:NYHL': 'NYHL', 'UVOL': 'UVOL', 'INDEX:NVLU': 'NVLU', 'INDEX:NVLD': 'NVLD', 'TVOL': 'TVOL', 'VOLD': 'VOLD', 'UVOLQ': 'UVOLQ', 'DVOLQ': 'DVOLQ', 'TVOLQ': 'TVOLQ', 'VOLDQ': 'VOLDQ', 'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ', 'UPVOL.US': 'UPVOL.US', 'DNVOL.US': 'DNVOL.US', 'ADVN.US': 'ADVN.US', 'DECL.US': 'DECL.US',
@@ -187,7 +196,7 @@ export function breadthNamed(venue, ticker) {
   const k = `${v ? `${v}:` : ''}${String(ticker == null ? '' : ticker).trim().toUpperCase()}`
   return Object.hasOwn(BREADTH_NAMES, k) ? BREADTH_NAMES[k] : null
 }
-export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', ADVQ: 'ADVN.NQ', DECLQ: 'DECL.NQ',
+export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', ADVQ: 'ADVN.NQ', DECLQ: 'DECL.NQ', 'ADVDEC.NY': 'ADD', 'ADVDEC.NQ': 'ADDQ',
   'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ' })
 /** UCT's first session per exchange (Exchange Breadth V1). A bar before it is withheld by name, per bar. */
 export const BREADTH_COVERAGE_FROM = Object.freeze({ NYSE: '2009-06-11', Nasdaq: '2008-01-02', US: '2008-01-02',
@@ -271,13 +280,15 @@ export function breadthSpreadRefusal(raw, codes) {
 }
 
 /** The sentence for a breadth spelling on an intraday chart: UCT holds one count per session. */
-export function breadthIntradayReason(ticker, tf) {
+export function breadthIntradayReason(ticker, tf, base = null) {
+  if (isEconomyBase(base)) return `\`${base.replace('.', ':')}\` on a \`${tf}\` chart: UCT holds one value of it per session, so what this indicator draws from it is not computed`
   return `\`USI:${String(ticker).trim().toUpperCase()}\` on a \`${tf}\` chart: UCT holds one breadth count per session `
     + '(daily), not intraday breadth, so what this indicator draws from it is not computed'
 }
 
 /** The sentence for a breadth spelling the door does not open to this member (B1 dark, or refused by the licence). */
-export function breadthNotAvailableReason(ticker, said) {
+export function breadthNotAvailableReason(ticker, said, base = null) {
+  if (isEconomyBase(base)) return `\`${base.replace('.', ':')}\` is not available on this chart yet${said ? ` (${said})` : ''}, so what this indicator draws from it is not computed`
   return `UCT breadth data is not available on this chart yet${said ? ` (${said})` : ''}, so what this indicator draws `
     + `from \`USI:${String(ticker).trim().toUpperCase()}\` is not computed`
 }
@@ -285,6 +296,7 @@ export function breadthNotAvailableReason(ticker, said) {
 /** The per-bar words for a bar before UCT's breadth record (`BREADTH_BEFORE_RECORD_CODE`). */
 export function breadthBeforeRecordSentence({ spelling, exchange, knownFrom, from }) {
   const at = from || knownFrom || 'the first session UCT counts'
+  if (isEconomyBase(spelling)) return `Not drawn before ${at}: the published record of \`${spelling.replace('.', ':')}\` that UCT holds starts there.`
   return `Not drawn before ${at}: UCT's ${exchange || ''}${exchange ? ' ' : ''}breadth counts start there, so what `
     + `\`USI:${spelling}\` reads on those bars is not known here.`
 }
@@ -296,7 +308,7 @@ export function breadthBeforeRecordSentence({ spelling, exchange, knownFrom, fro
 export const recordCode = (r) => beforeRecordCodeOf(r)
 export const recordBeforeSentence = (r) => (recordCode(r) === BREADTH_BEFORE_RECORD_CODE ? breadthBeforeRecordSentence(r)
   : eventBeforeRecordSentence(r))
-export const recordLabel = (r) => (recordCode(r) === BREADTH_BEFORE_RECORD_CODE ? `\`USI:${r.spelling || r.ticker}\``
+export const recordLabel = (r) => (recordCode(r) === BREADTH_BEFORE_RECORD_CODE ? `\`${isEconomyBase(r.spelling) ? r.spelling.replace('.', ':') : `USI:${r.spelling || r.ticker}`}\``
   : eventLabel(r.ticker))
 
 /** The member's note for a script that reads a breadth spelling (one per spelling, `symbolSubstitution.js`). */
@@ -326,6 +338,7 @@ export function breadthSourceNote(ticker, venue = BREADTH_VENUE) {
   const named = venue === BREADTH_VENUE ? null : breadthNamed(venue, t)
   const base = named || breadthBaseOf(t)
   const said = venue ? `${venue}:${t}` : t
+  if (isEconomyBase(base)) return economySourceNote(said, base)
   const spec = base ? BREADTH_SPELLINGS[base] : null
   const above = spec ? /^above_(\d+)(?:_[a-z]+)?$/.exec(spec.metric) : null
   if (spec && PUT_CALL_SAID[spec.metric]) {
@@ -377,7 +390,7 @@ export function breadthWitnessRow(ticker, alignment = BREADTH_DAILY_ALIGNMENT) {
     timeframes: ['D', 'W', 'M'], alignment, queue_row: BREADTH_QUEUE.daily, probe: BREADTH_PROBE,
     fetch: `/api/pine/breadth/USI:${base} (api/routers/pine_breadth.py, B1)`,
     witness: landed ? BREADTH_DAILY_WITNESS.witness : '', captured: landed ? BREADTH_DAILY_WITNESS.captured : '',
-    ...(landed ? {} : { ruled: BREADTH_RULING }),
+    ...(landed ? {} : { ruled: isEconomyBase(base) ? ECONOMY_RULING : BREADTH_RULING }),
     periods: { W: block('W'), M: block('M') },
   }
 }

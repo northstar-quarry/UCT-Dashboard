@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "`ta.sar` under an arm of a `switch` over a setting: it runs on every bar or on none. Any word or test the bars can move keeps it refused.",
+  "mutants": [
+    {
+      "id": "SA1",
+      "mutant": "a line under a switch arm is not read as standing in it",
+      "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+      "from": "    if (isPunct(tokens[endOf(up) - 1], '=>')) { n = up; continue }\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+      "expectRed": "plain call, bar for bar"
+    },
+    {
+      "id": "SA2",
+      "mutant": "any word may name an arm, settled or not",
+      "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+      "from": "(tokens[lines[k].from].kind === 'ident' && settledName(tokens, lines[k].from, fn))",
+      "to": "tokens[lines[k].from].kind === 'ident'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+      "expectRed": "is not settled"
+    },
+    {
+      "id": "SA3",
+      "mutant": "an arm named by a word is not read",
+      "file": "app/src/components/chart/engine/ast/pineBuiltinSources.js",
+      "from": " || (tokens[lines[k].from].kind === 'ident' && settledName(tokens, lines[k].from, fn))",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/taSar.test.js",
+      "expectRed": "plain call, bar for bar"
+    }
+  ]
+}

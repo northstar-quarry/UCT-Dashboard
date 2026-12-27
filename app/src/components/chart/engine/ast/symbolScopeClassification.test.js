@@ -32,7 +32,7 @@ const NVDA = Object.freeze({ ticker: 'NVDA', exchange: 'NASDAQ', securityType: '
 
 describe('L3 — the production table ships empty, by its own statement', () => {
   it('classification has a table per field and serves no row until Q-RS4 lands', () => {
-    expect([...CLASSIFICATION_FIELD_NAMES]).toEqual(['industry', 'sector'])
+    expect([...CLASSIFICATION_FIELD_NAMES]).toEqual(['industry', 'sector', 'description'])
     for (const f of CLASSIFICATION_FIELD_NAMES) {
       const served = SYMBOL_CLASSIFICATION[f]
       const file = SYMBOL_SCOPE.classification[f]
@@ -68,7 +68,8 @@ describe('L3 — the loader: a row missing any field serves nothing', () => {
   }
   it('an underscore key is commentary, never a row; a missing section serves nothing', () => {
     expect(classificationTable(raw({ by_class: { _x: ROW } })).industry.byClass).toEqual({})
-    expect(classificationTable(undefined)).toEqual({ industry: { byClass: {}, byOurs: {} }, sector: { byClass: {}, byOurs: {} } })
+    expect(classificationTable(undefined)).toEqual({ industry: { byClass: {}, byOurs: {} }, sector: { byClass: {}, byOurs: {} },
+      description: { byClass: {}, byOurs: {} } })
   })
 })
 

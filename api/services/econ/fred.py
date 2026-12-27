@@ -109,6 +109,15 @@ SERIES: dict[str, tuple[str, str]] = {
     "WALCL": ("W", "the Federal Reserve's total assets, millions of dollars"),
     "MORTGAGE30US": ("W", "the 30-year fixed mortgage rate average, percent"),
     "M2SL": ("M", "the M2 money stock, billions of dollars"),
+    # ⭐ (2026-12-27) named by members' scripts (`app/src/components/chart/engine/pineEconomy.js`)
+    "M2": ("W", "the M2 money stock, weekly, billions of dollars"),
+    "M1SL": ("M", "the M1 money stock, billions of dollars"),
+    "WTREGEN": ("W", "the Treasury's cash account at the Fed (weekly average)"),
+    "WRESBAL": ("W", "bank reserves held at the Fed (weekly average)"),
+    "CPIAUCSL": ("M", "the consumer price index (CPI), seasonally adjusted"),
+    "UNRATE": ("M", "the unemployment rate, percent"),
+    "FEDFUNDS": ("M", "the month's average effective federal funds rate, percent"),
+    "DCOILWTICO": ("D", "the WTI crude oil spot price, dollars a barrel"),
     # ⭐⭐ LANE D2 (2026-12-01) the economic series members see under Economic whose UCT history is an L-class backfill
     # (latest revised values, never a formula read): the same series from ALFRED's vintages, as each was published
     "GDP": ("Q", "nominal GDP (gross domestic product), billions of dollars, annual rate"),
@@ -122,6 +131,9 @@ SERIES: dict[str, tuple[str, str]] = {
     "JTSJOL": ("M", "JOLTS job openings, thousands"),
     "GACDISA066MSFRBNY": ("M", "the Empire State manufacturing survey (NY Fed, a regional PMI; ISM is not licensed)"),
 }
+#: (2026-12-27) held because members' scripts name them: a turn is handed one when its words point at it, not on every turn
+#: (`definition_conversation.data_turn_notes`, whose size is bounded)
+BY_WORDS = frozenset({"M2", "M1SL", "WTREGEN", "WRESBAL", "CPIAUCSL", "UNRATE", "FEDFUNDS", "DCOILWTICO"})
 
 #: Read as `SERIES` is, but not offered to formulas by name: the numbers the registry reads at the agencies, held for the days
 #: an agency's own stop arriving (`api/services/econ_standin.py`; the Labor Department's claims pages answer 403 to this service).

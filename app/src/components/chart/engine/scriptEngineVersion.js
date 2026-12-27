@@ -1051,7 +1051,16 @@
  *  ⚰️ A LENGTH INSIDE A REQUEST THAT ASKS ITS TIMEFRAME answered for the chart's timeframe. A version 1 or 2 count kept in its own declaration was drawn
  *  empty, and those versions' renko requests read one brick late. A local whose line could not be kept was read as a later line's value (an average of 7 bars
  *  for one of 3). A length below nothing stops the script on bar 0, and only where it is taken. */
-export const SCRIPT_ENGINE_VERSION = 159
+/** 160 = NAMES A STOCK SCRIPT MEETS THAT ARE NOT STOCKS, AND SETTINGS THAT START ON ONE UCT DOES NOT HOLD (`hist-check-904` to `-918`, NYSE:RDDT).
+ *  ⭐⭐ SERVED, refused before: a script whose SYMBOL SETTING starts on a symbol UCT holds no bars of opens with that read blank and a note, and reads the
+ *  symbol the member picks (a symbol written into the script still refuses); the bare names TradingView opens an index or a breadth series for (`SPX`, `NDX`,
+ *  `RUT`, `VIX`, `ADD`); a coin on a stock's chart, placed by when its bars close; economic series by TradingView's `FRED:` and `ECONOMICS:` names;
+ *  `syminfo.description`, UCT's own name for the company, said so; `session.islastbar` and `session.islastbar_regular`; `ta.sar`, pivot levels and random
+ *  numbers under an arm a setting chooses; a list the script built, asked for on another timeframe by a helper of its own.
+ *  ⚰️ VERSIONS 1 TO 3 stepped a named built-in inside a request otherwise than version 4 does.
+ *  ⛔ A LIST OF THE BARS INSIDE A DAY of an index, a breadth or economic series or a coin is refused by name: only US listings are held that way.
+ *  Faults: requested-running-values, breadth-house, coins, economy, symbol-settings, company-name, sar-in-arms, session-last-bar .json. */
+export const SCRIPT_ENGINE_VERSION = 160
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

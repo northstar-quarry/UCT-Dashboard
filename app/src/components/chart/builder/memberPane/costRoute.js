@@ -58,7 +58,7 @@ export function drawnSurfaceOf(built) {
 }
 
 /** Does the runtime answer draw exactly what the host answer draws? `{ok}` or `{ok: false, code, why}`. */
-export function sameDrawnSurface(host, run) {
+export function sameDrawnSurface(host, run, { moreDrawings = false } = {}) {
   const h = drawnSurfaceOf(host)
   const r = drawnSurfaceOf(run)
   const differ = []
@@ -72,7 +72,9 @@ export function sameDrawnSurface(host, run) {
   if (gone.length) differ.push(`the colour setting of its fills (${gone.join(', ')})`)
   if (h.hlines !== r.hlines) differ.push(`its horizontal lines (${h.hlines} against ${r.hlines})`)
   if (h.paints !== r.paints) differ.push(`its background and bar colours (${h.paints} against ${r.paints})`)
-  if (h.objects !== r.objects) differ.push('its drawings')
+  // (`moreDrawings`: a run that draws the script's drawings itself, whole, may stand for a formula lane that lost some of them)
+  const whole = moreDrawings && isObj(run.definition) && isObj(run.definition.compute) && run.definition.compute.objects === true
+  if (h.objects !== r.objects && !whole) differ.push('its drawings')
   if (!differ.length) return { ok: true }
   return { ok: false, code: COST_ROUTE_SURFACE, why: `the per-bar lane would draw a different picture: ${differ.join('; ')}` }
 }

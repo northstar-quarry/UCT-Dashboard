@@ -56,6 +56,9 @@ const RUN_REFUSED_BEFORE = RUNTIME_HISTORY_GUARD
 export function runStopOf(columnErrors) {
   for (const e of Object.values(columnErrors || {})) {
     const g = e && (e.guard || e.status)
+    // (2026-12-27: and a run that never started, the capture holding no bars of another symbol it reads: `volume-spikes-…`, whose
+    //  plots read INCONCLUSIVE for exactly that while its `bgcolor` read as a wrong colour. Any other refused request stays as it was.)
+    if (g === 'runtime:request' && /other-symbol:no-bars/.test(String(e.message))) return { code: g, reason: String(e.message).slice(0, 200) }
     if (RUN_STOP_GUARDS.has(g)) return { code: g, reason: (e && e.message) ? String(e.message).slice(0, 200) : null }
   }
   return null
@@ -218,7 +221,7 @@ export function gradePaints(capture, ours, { window = null } = {}) {
           // ⭐ e98 — our RUN STOPPED: withheld by the run's own name (INCONCLUSIVE), never a missing colour (DIVERGE)
           if (ours.paintRunStop && ours.paintRunStop.code) {
             rows.push({ ...base, state: 'withheld', by: 'run', code: ours.paintRunStop.code,
-              reason: ours.paintRunStop.code === RUN_REFUSED_BEFORE
+              reason: ours.paintRunStop.code === RUN_REFUSED_BEFORE || ours.paintRunStop.code === 'runtime:request'
                 ? `our run was withheld by name (${ours.paintRunStop.code}), so nothing is drawn for it`
                 : `our run stopped (${ours.paintRunStop.code}), so nothing is drawn for it`, displayed: v.displayed, vendorPainted })
             return

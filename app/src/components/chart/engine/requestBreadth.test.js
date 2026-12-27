@@ -27,15 +27,18 @@ import {
 import {
   BREADTH_SPELLINGS, BREADTH_ALIASES, BREADTH_DAILY_ALIGNMENT, BREADTH_DATA_WORDS, breadthWitnessRow, breadthKeyOf,
   BREADTH_DAILY_WITNESS, BREADTH_DIVERGENCE, BREADTH_RULING, BREADTH_NAMES, breadthSourceNote, breadthNamed,
-  isBreadthKey,
+  isBreadthKey, breadthIntradayReason, breadthNotAvailableReason, breadthBeforeRecordSentence, recordLabel,
 } from './pineBreadth'
+import { ECONOMY_SPELLINGS, ECONOMY_RULING, FRED_NOTICE, isEconomyBase } from './pineEconomy'
 import { SERIES_UNKNOWN_BEFORE_FIRST, SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE } from './ast/interpret'
 import WITNESSES from './requestWitnesses.json'
 import { memberPaneDefinition } from '../builder/memberPane/memberPaneDefinition'
 import { computeFor, columnErrors } from './nativeRegistry'
 import { computeRuntimeColumns, resetRuntimeSessions, resetRuntimeLedgers } from './runtime/runtimeColumns'
 import { ensureChartSources, exchangeLookupTickers } from './useSecondarySources'
-import { clearBreadth } from './breadthSupply'
+import { TICKER_SHAPE } from './ast/parse'
+import { openDoor, closeDoor } from './runtime/__tests__/memberDoorRun.js'
+import { clearBreadth, breadthUrl } from './breadthSupply'
 import { otherSymbolSourceNotesFor } from './ast/symbolSubstitution'
 import { setOffListingCurtainEnabled as __e102Curtain } from './runtime/runtimeColumns.js'
 import { beforeAll as __e102BeforeAll, afterAll as __e102AfterAll } from 'vitest'
@@ -82,6 +85,54 @@ const asWant = (col) => Array.from(col).map((v) => (Number.isNaN(v) ? W : v))
 
 afterEach(() => { setRequestWitnessRows(null); clearBreadth(); resetRuntimeSessions(); resetRuntimeLedgers(); vi.restoreAllMocks() })
 
+describe('⭐ (2026-12-27) economic series by TradingView\'s names', () => {
+  const D = ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-21'].map((t, i) => ({ t, o: 10 + i, h: 11 + i, l: 9 + i, c: 10 + i, v: 100 }))
+  const fed = (vals) => new Map([['USI~FRED.WALCL', { status: 'available', bars: D.map((b, i) => ({ t: b.t, o: NaN, h: NaN, l: NaN, c: vals[i], v: NaN })), knownFrom: '2026-12-16' }]])
+  const one = (line) => docOf(pine([line])).def
+  it('every name reads one of the served series, and each is asked of the breadth door', () => {
+    expect(Object.keys(ECONOMY_SPELLINGS)).toHaveLength(31)
+    expect([breadthNamed('FRED', 'WALCL'), breadthNamed('ECONOMICS', 'USCBBS'), breadthNamed('', 'USCBBS'), breadthNamed('ECONOMICS', 'USM2'), breadthNamed('ECONOMICS', 'USUR')])
+      .toEqual(['FRED.WALCL', 'FRED.WALCL', 'FRED.WALCL', 'FRED.M2SL', 'FRED.UNRATE'])
+    expect(breadthUrl('FRED.WALCL')).toBe('/api/pine/breadth/USI%3AFRED.WALCL')
+  })
+  it('⛔ a listed company\'s letters are never a series, and a series nobody measured is refused by name', () => {
+    expect([breadthNamed('', 'GDP'), breadthNamed('', 'M2'), breadthNamed('FRED', 'GFDEBTN'), breadthNamed('ECONOMICS', 'CNCBBS')]).toEqual([null, null, null, null])
+    expect(spellingUnservable('FRED:GFDEBTN')).toBeTruthy()
+    expect(spellingUnservable('ECONOMICS:CNCBBS')).toBeTruthy()
+  })
+  it('each bar of the chart reads the value of its own session, and its open is `na`', () => {
+    const read = (e) => asWant(computeRuntimeColumns({ id: 'e', meta: { runtimeHistory: 'listing' }, compute: { kind: 'runtime', fn: 'runtime:e',
+      source: `//@version=6\nindicator("a")\nplot(request.security("FRED:WALCL", "D", ${e}))`, outputs: { p0: 0 } } }, D,
+    { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: { ticker: 'RDDT', exchange: 'NYSE', securityType: 'CS' }, exchangeOf: () => null, secondary: fed([5, 5, 7, 7]) }).p0)
+    expect(read('close')).toEqual([5, 5, 7, 7])
+    expect(read('open')).toEqual([W, W, W, W])
+  })
+  it('the member is told where TradingView draws it, and sees the St. Louis Fed\'s own sentence', () => {
+    const week = breadthSourceNote('USCBBS', 'ECONOMICS')
+    expect(week).toMatch(/`ECONOMICS:USCBBS`[^]*the Federal Reserve's total assets[^]*after it was published[^]*from the week it measures, before it was published/)
+    expect(week).toContain(FRED_NOTICE)
+    expect(breadthSourceNote('DGS10', 'FRED')).not.toMatch(/it measures/)
+    expect(week).not.toMatch(/breadth/)
+  })
+  it('the words for a chart it cannot be read on name it, not the exchange\'s breadth', () => {
+    expect(breadthIntradayReason('WALCL', '5', 'FRED.WALCL')).toMatch(/^`FRED:WALCL` on a `5` chart/)
+    expect(breadthNotAvailableReason('WALCL', '', 'FRED.WALCL')).toMatch(/^`FRED:WALCL` is not available/)
+    expect(recordLabel({ code: BREADTH_BEFORE_RECORD_CODE, spelling: 'FRED.WALCL', ticker: 'WALCL' })).toBe('`FRED:WALCL`')
+    expect(breadthBeforeRecordSentence({ spelling: 'FRED.WALCL', from: '2011-07-08' })).toMatch(/2011-07-08: the published record of `FRED:WALCL`/)
+  })
+  it('a name longer than a ticker is read by the run', () => {
+    openDoor()
+    const built = memberPaneDefinition({ source: '//@version=6\nindicator("a")\nplot(request.security("FRED:BAMLH0A0HYM2", "D", close) - request.security("FRED:MORTGAGE30US", "D", close))', id: 'u_long', name: 'a' })
+    expect(built.ok, built.reason).toBe(true)
+    expect(fetchableOtherSymbols(built.definition)).toEqual(['USI~FRED.BAMLH0A0HYM2', 'USI~FRED.MORTGAGE30US'])
+    closeDoor()
+  })
+  it('the old Quandl names of the NYSE\'s figures read ours', () => {
+    expect(fetchableOtherSymbols(one('plot(request.security("QUANDL:URC/NYSE_52W_HI", "D", close))'))).toEqual(['USI~HIGN'])
+    expect(fetchableOtherSymbols(one('plot(request.security("QUANDL:URC/NYSE_ADV_VOL", "D", close))'))).toEqual(['USI~UVOL'])
+  })
+})
+
 describe('B2 R1 — the witness rows: one per served spelling and alias, each the template; W-B1 witnessed six', () => {
   it("every breadth row equals `breadthWitnessRow` at the alignment constant; exactly W-B1's six carry the capture", () => {
     const rows = Object.entries(WITNESSES.rows).filter(([, v]) => v && v.kind === 'breadth')
@@ -94,7 +145,7 @@ describe('B2 R1 — the witness rows: one per served spelling and alias, each th
       const landed = BREADTH_DAILY_WITNESS.spellings.includes(k.slice(4))
       expect(v.witness, k).toBe(landed ? BREADTH_DAILY_WITNESS.witness : '')
       expect(v.captured, k).toBe(landed ? '2026-11-22' : '')
-      expect(v.ruled, k).toBe(landed ? undefined : BREADTH_RULING) // (owner 2026-12-26)
+      expect(v.ruled, k).toBe(landed ? undefined : isEconomyBase(k.slice(4)) ? ECONOMY_RULING : BREADTH_RULING) // (owner 2026-12-26)
     }
     expect([...BREADTH_DAILY_WITNESS.spellings].sort()).toEqual(['ADD', 'ADVN.NQ', 'ADVN.NY', 'DECL.NQ', 'DECL.NY', 'UNCH.NY'])
     // ⛔ an alias is never witnessed by W-B1: TradingView answers it as another series
@@ -163,6 +214,8 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     for (const t of ['PCC', 'PCCE', 'PCCI']) expect(spellingUnservable(`USI:${t}`), t).toBeFalsy()
     expect(breadthNamed('', 'DVOL'), 'a listed fund').toBe(null)
     expect(breadthNamed('INDEX', 'NVLD')).toBe('NVLD')
+    expect([breadthNamed('', 'ADD'), breadthNamed('', 'ADVDEC.NQ')], 'advancing less declining issues').toEqual(['ADD', 'ADDQ'])
+    for (const s of ['ADD', 'ADVDEC.NY', 'USI:ADVDEC.NY', 'USI:ADVDEC.NQ']) expect(spellingUnservable(s), s).toBeFalsy()
   })
 
   it('⭐ (measured 2026-12-27) a name says how TradingView\'s own figure sits beside ours, and one quoted in millions is in millions', () => {
@@ -181,14 +234,18 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
       expect(breadthNamed(v, t), name).toBe(base)
       expect(Object.hasOwn(BREADTH_SPELLINGS, base), name).toBe(true)
       expect(spellingUnservable(name), name).toBeFalsy()
+      // (a name longer than the page lane reads, or not shaped like a ticker, has its own test above)
+      if (!TICKER_SHAPE.test(t)) continue
       const { def } = docOf(pine([`plot(request.security("${name}", "D", close))`]))
       expect(fetchableOtherSymbols(def), name).toEqual([`USI~${base}`])
       expect(breadthReadsOf(def), name).toEqual({ spellings: [name], words: BREADTH_DATA_WORDS })
     }
     expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVN"), "D", close))'])).def)).toEqual(['USI~ADVN.NY'])
     expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("USI", "DECL.NQ"), "D", close))'])).def)).toEqual(['USI~DECL.NQ'])
-    // ⛔ CONTROLS: the listings ADV and ADD keep their own bars; TradingView's combined count and an unheld name are not read
-    for (const t of ['ADV', 'ADD']) expect(breadthNamed('', t), t).toBe(null)
+    // measured (hist-check-904, -907): the bare letters ADV and ADD open breadth, though stocks are listed under them
+    expect([breadthNamed('', 'ADV'), breadthNamed('', 'ADD')]).toEqual(['ADVN.NY', 'ADD'])
+    // ⛔ CONTROLS: a bare DEC is the listing and keeps its own bars; TradingView's combined count and an unheld name are not read
+    expect(breadthNamed('', 'DEC')).toBe(null)
     expect(spellingUnservable('INDEX:ADVT')).toBeTruthy()
     expect(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVT"), "D", close))'])).t.otherSymbols || []).toEqual([])
   })

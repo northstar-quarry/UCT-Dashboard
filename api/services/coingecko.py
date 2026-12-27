@@ -28,6 +28,10 @@ figures below are Basic's. Two spenders share the plan, each with its own HARD d
       fastest (~10 s) is 8,640 updates = 864 credits; the cap stops the stream for the rest of
       the UTC day (charts fall back to FMP's bars, about 2 minutes behind).
 
+  COINS (`COIN_DAILY_CALL_CAP` = 2,400 calls, 2026-12-27): the prices and candles of the coins FMP does not carry
+      (`api/services/crypto_gecko.py`). It spends what the other two leave: ⛔ the three TOGETHER stay under
+      `DAY_CREDITS` (REST + STREAM), and `KEPT_FOR_OTHERS` of it is never the coins'.
+
   Worst month: 31 x (1,500 + 1,700) = 99,200 credits, under the 100,000 plan. The counts are
   kept on disk (`<DATA_DIR>/coingecko_budget.json`) so a deploy or restart does not reset them.
 
@@ -78,10 +82,10 @@ RATE_LIMITED_BACKOFF_S = 120
 #: plan; `COINGECKO_PLAN` names it here (`basic` when unset or unknown: the smaller one, never more).
 PLAN_BUDGETS = {
     # Basic (bought 2026-12-03): 31 x (1,500 + 1,700) = 99,200 <= 100,000
-    "basic": {"monthly_credits": 100_000, "rest_calls_per_day": 1_500, "stream_credits_per_day": 1_700},
+    "basic": {"monthly_credits": 100_000, "rest_calls_per_day": 1_500, "stream_credits_per_day": 1_700, "coin_calls_per_day": 2_400},
     # Analyst (500k a month): 31 x (2,000 + 14,000) = 496,000 <= 500,000. The REST side barely moves
     # (the strip is held 60 s); the rest goes to the live stream (140,000 updates a day).
-    "analyst": {"monthly_credits": 500_000, "rest_calls_per_day": 2_000, "stream_credits_per_day": 14_000},
+    "analyst": {"monthly_credits": 500_000, "rest_calls_per_day": 2_000, "stream_credits_per_day": 14_000, "coin_calls_per_day": 10_000},
 }
 PLAN_ENV = "COINGECKO_PLAN"
 DEFAULT_PLAN = "basic"
@@ -100,6 +104,10 @@ DAILY_CALL_CAP = PLAN_BUDGETS[PLAN]["rest_calls_per_day"]
 #: The live price stream (WebSocket, channel C1 `CGSimplePrice`): its cost and its daily ceiling.
 STREAM_CREDIT_PER_UPDATE = 0.1
 STREAM_DAILY_CREDIT_CAP = PLAN_BUDGETS[PLAN]["stream_credits_per_day"]
+#: The coins FMP does not carry (`crypto_gecko`), and what the three spenders may use together in one UTC day.
+COIN_DAILY_CALL_CAP = PLAN_BUDGETS[PLAN]["coin_calls_per_day"]
+DAY_CREDITS = DAILY_CALL_CAP + STREAM_DAILY_CREDIT_CAP
+KEPT_FOR_OTHERS = 300
 #: The plan's monthly credits; `budget()` proves the two daily ceilings fit inside it.
 PLAN_MONTHLY_CREDITS = PLAN_BUDGETS[PLAN]["monthly_credits"]
 STREAM_URL = "wss://stream.coingecko.com/v1"
@@ -118,7 +126,7 @@ _session = requests.Session()
 _state_lock = threading.Lock()      # guards _state
 _fetch_lock = threading.Lock()      # one request in flight per process
 _state: dict = {"quotes": None, "fetched_at": None, "retry_after": 0.0, "day": None, "calls": 0,
-                "stream_updates": 0, "ledger_loaded": False, "ledger_dirty": 0}
+                "stream_updates": 0, "coin_calls": 0, "ledger_loaded": False, "ledger_dirty": 0}
 
 #: The websockets library logs the opening handshake (headers included) at DEBUG. The stream is
 #: opened with THIS logger, which never emits, so no log level anywhere can print the key header.
@@ -268,13 +276,14 @@ def _ledger_roll(now: float) -> None:
                     _state["day"] = saved["day"]
                     _state["calls"] = max(_state["calls"], int(saved.get("calls") or 0))
                     _state["stream_updates"] = max(_state["stream_updates"], int(saved.get("stream_updates") or 0))
+                    _state["coin_calls"] = max(_state["coin_calls"], int(saved.get("coin_calls") or 0))
             except FileNotFoundError:
                 pass
             except Exception as e:                # noqa: BLE001 - an unreadable ledger starts at zero
                 _logger.warning("[coingecko] budget ledger unreadable: %s", type(e).__name__)
     day = time.strftime("%Y-%m-%d", time.gmtime(now))
     if _state["day"] != day:
-        _state["day"], _state["calls"], _state["stream_updates"] = day, 0, 0
+        _state["day"], _state["calls"], _state["stream_updates"], _state["coin_calls"] = day, 0, 0, 0
         _state["ledger_dirty"] = 1
 
 
@@ -290,22 +299,88 @@ def _ledger_save(force: bool = False) -> None:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"day": _state["day"], "calls": _state["calls"],
-                       "stream_updates": _state["stream_updates"]}, fh)
+                       "stream_updates": _state["stream_updates"], "coin_calls": _state["coin_calls"]}, fh)
         os.replace(tmp, path)
     except Exception as e:                        # noqa: BLE001 - memory still holds the counts
         _logger.warning("[coingecko] budget ledger save failed: %s", type(e).__name__)
+
+
+def _spent() -> float:
+    """Credits the three spenders used today. Caller holds `_state_lock` and rolled the ledger."""
+    return _state["calls"] + _state["coin_calls"] + _state["stream_updates"] * STREAM_CREDIT_PER_UPDATE
 
 
 def _charge_rest_call(now: float) -> bool:
     """Spend one REST call from today's `DAILY_CALL_CAP`; False (nothing spent) when it is used up."""
     with _state_lock:
         _ledger_roll(now)
-        if _state["calls"] >= DAILY_CALL_CAP:
+        if _state["calls"] >= DAILY_CALL_CAP or _spent() >= DAY_CREDITS:
             return False
         _state["calls"] += 1
         _state["ledger_dirty"] += 25          # a REST call is rare: write it at once
         _ledger_save()
         return True
+
+
+def _coin_calls_left() -> int:
+    return max(0, int(min(COIN_DAILY_CALL_CAP - _state["coin_calls"], DAY_CREDITS - KEPT_FOR_OTHERS - _spent())))
+
+
+def coin_calls_left(now: Optional[float] = None) -> int:
+    """Calls the coins FMP does not carry may still make today."""
+    with _state_lock:
+        _ledger_roll(_now() if now is None else now)
+        return _coin_calls_left()
+
+
+def _coin_call(path: str, params: dict, timeout: float = 10) -> Any:
+    """One call for those coins, counted first. Typed errors only."""
+    if not is_configured():
+        raise _ERR.not_configured(f"{_KEY_ENV} not set")
+    with _state_lock:
+        _ledger_roll(_now())
+        if _coin_calls_left() <= 0:
+            raise _ERR.rate_limited("CoinGecko daily coin call cap reached")
+        _state["coin_calls"] += 1
+        _state["ledger_dirty"] += 25
+        _ledger_save()
+    return _get_raw(path, params, timeout=timeout)
+
+
+def get_coin_prices(ids) -> dict:
+    """{coin id: {usd, last_updated_at}} for every id, in one call."""
+    raw = _coin_call("/simple/price", {"ids": ",".join(ids), "vs_currencies": "usd", "include_last_updated_at": "true",
+                                       "precision": "full"}, TIMEOUT_S * 2)
+    if not isinstance(raw, dict):
+        raise _ERR.transient("CoinGecko /simple/price: no answer")
+    return raw
+
+
+def get_category(category: str) -> list:
+    """The 250 biggest coins of one of CoinGecko's categories."""
+    raw = _coin_call("/coins/markets", {"vs_currency": "usd", "order": "market_cap_desc", "per_page": "250", "page": "1",
+                                        "category": category})
+    if not isinstance(raw, list) or not raw:
+        raise _ERR.transient("CoinGecko category: no list")
+    return raw
+
+
+def get_ohlc(coin_id: str, days: int, interval: Optional[str] = None) -> list:
+    """Candles [[CLOSE time in ms, o, h, l, c]]: `daily` up to 180 days and `hourly` up to 90 on Basic; without an interval
+    one day is in half hours."""
+    raw = _coin_call(f"/coins/{coin_id}/ohlc", {"vs_currency": "usd", "days": str(int(days)), "precision": "full",
+                                                **({"interval": interval} if interval else {})})
+    if not isinstance(raw, list):
+        raise _ERR.transient("CoinGecko ohlc: no list")
+    return raw
+
+
+def get_day_prices(coin_id: str) -> list:
+    """The last day's prices, one about every five minutes: [[time in ms, price]]."""
+    raw = _coin_call(f"/coins/{coin_id}/market_chart", {"vs_currency": "usd", "days": "1", "precision": "full"})
+    if not isinstance(raw, dict) or not isinstance(raw.get("prices"), list):
+        raise _ERR.transient("CoinGecko market_chart: no prices")
+    return raw["prices"]
 
 
 def stream_updates_cap() -> int:
@@ -317,7 +392,8 @@ def stream_allowance(now: Optional[float] = None) -> int:
     """Stream updates left today (0 = the stream must stay closed until the next UTC day)."""
     with _state_lock:
         _ledger_roll(_now() if now is None else now)
-        return max(0, stream_updates_cap() - _state["stream_updates"])
+        left = min(stream_updates_cap() - _state["stream_updates"], round((DAY_CREDITS - _spent()) / STREAM_CREDIT_PER_UPDATE))
+        return max(0, int(left))
 
 
 def charge_stream_update(n: int = 1, now: Optional[float] = None) -> bool:
@@ -329,7 +405,7 @@ def charge_stream_update(n: int = 1, now: Optional[float] = None) -> bool:
         _state["stream_updates"] += int(n)
         _state["ledger_dirty"] += int(n)
         _ledger_save()
-        return _state["stream_updates"] < stream_updates_cap()
+        return _state["stream_updates"] < stream_updates_cap() and _spent() < DAY_CREDITS
 
 
 def flush_ledger() -> None:
@@ -451,6 +527,7 @@ def budget() -> dict:
                 "stream_updates": _state["stream_updates"], "stream_updates_cap": stream_updates_cap(),
                 "stream_daily_credit_cap": STREAM_DAILY_CREDIT_CAP,
                 "stream_credits": round(_state["stream_updates"] * STREAM_CREDIT_PER_UPDATE, 1),
+                "coin_calls": _state["coin_calls"], "coin_calls_cap": COIN_DAILY_CALL_CAP, "day_credits_used": round(_spent(), 1),
                 "worst_month_credits": 31 * (DAILY_CALL_CAP + STREAM_DAILY_CREDIT_CAP),
                 "plan_monthly_credits": PLAN_MONTHLY_CREDITS}
 
@@ -458,4 +535,4 @@ def budget() -> dict:
 def _reset_for_tests() -> None:
     with _state_lock:
         _state.update({"quotes": None, "fetched_at": None, "retry_after": 0.0, "day": None, "calls": 0,
-                       "stream_updates": 0, "ledger_loaded": False, "ledger_dirty": 0})
+                       "stream_updates": 0, "coin_calls": 0, "ledger_loaded": False, "ledger_dirty": 0})

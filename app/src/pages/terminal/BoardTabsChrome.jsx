@@ -82,7 +82,7 @@ export function ToolsList({ auth = null, onPick }) {
 export default function BoardTabsChrome({
   apiRef, addBlockRef = null, layout, syms, layoutStatus, library, libraryWritable = true, save, setGroupSym, saveLibrary,
   isPhone = false, box = null, status = null, editing = false, onEditing,
-  onAddBlock, onOpenStarter, onOpenStock, onOpenSaved, onNotice, onCurrent,
+  onAddBlock, onCommunity = null, onOpenStarter, onOpenStock, onOpenSaved, onNotice, onCurrent,
   onCount, onArrangement, onDensity, onUndoClose, hasRevert = false, onRevert, onVersions, onBoards, onRecents,
   zoom = false, onShowAll,
 }) {
@@ -427,6 +427,11 @@ export default function BoardTabsChrome({
                 </ul>
               )}
           </section>
+          {onCommunity && (
+            <button type="button" className={styles.row} onClick={() => { setPlusOpen(false); onCommunity() }} data-testid="terminal-plus-community">
+              <span className={styles.rowName}>Boards members shared…</span>
+            </button>
+          )}
           <button type="button" className={styles.row} disabled={full} onClick={openBlank} data-testid="terminal-plus-blank">
             <span className={styles.rowName}>Blank</span>
           </button>

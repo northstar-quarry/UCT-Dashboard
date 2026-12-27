@@ -38,7 +38,13 @@ def _js_object_keys(name: str) -> set:
 
 def test_the_engine_serves_exactly_b1s_spellings():
     served = _js_object_keys("BREADTH_SPELLINGS")
-    assert {f"USI:{t}" for t in served} == set(pb.SPELLINGS)
+    economy = (ENGINE / "pineEconomy.js").read_text(encoding="utf-8")
+    ids = set(re.findall(r"S\('([A-Z0-9]+)',", economy))
+    assert ids == set(pb.ECONOMY) and len(ids) == len(pb.ECONOMY)
+    from api.services.econ import fred, licensing
+    assert ids <= set(fred.SERIES) | set(fred.BACKUPS)          # kept fresh by the econ service, never asked for by a chart alone
+    assert licensing.FRED_NOTICE in economy
+    assert {f"USI:{t}" for t in served} | {f"USI:FRED.{t}" for t in ids} == set(pb.SPELLINGS)
     aliases = re.search(r"export const BREADTH_ALIASES = Object\.freeze\(\{(.*?)\}\)", JS, re.S).group(1)
     js_aliases = dict(re.findall(r"'?([A-Z][A-Z.]*)'?: '([A-Z.]+)'", aliases))
     b1_usi_aliases = {k[4:]: v[4:] for k, v in pb.ALIASES.items() if k.startswith("USI:")}
@@ -62,7 +68,7 @@ def test_the_breadth_rows_name_b1s_door_and_are_pending():
 
 def test_new_highs_and_lows_are_our_own_series():
     assert pb.resolve("USI:HIGN")["metric"] == "new_52w_highs" and pb.resolve("USI:LOWQ")["universe"] == "nasdaq"
-    assert all(m in pb.WHAT or m in pb._VOLUME or m in pb._PUT_CALL or m in pb._MILLIONS or m.startswith("above_") for _, m in pb.SPELLINGS.values())
+    assert all(m in pb.WHAT or m in pb._VOLUME or m in pb._PUT_CALL or m in pb._MILLIONS or m.startswith("above_") or u == "fred" for u, m in pb.SPELLINGS.values())
     assert all(WITNESSES["rows"][k].get("ruled") for k in ("USI:HIGN", "USI:LOWN", "USI:HIGQ", "USI:LOWQ", "USI:ADV"))
 
 

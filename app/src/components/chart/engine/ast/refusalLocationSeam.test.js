@@ -78,8 +78,8 @@ const SPANNING = [
   // ⚰️ WAS `syminfo.mintick`, which the chart pane SERVES since 2026-09-28 (per
   // witnessed exchange). ⚰️ and `syminfo.pointvalue` since C29 (2026-09-30);
   // ⚰️ and `syminfo.type` since syminfo-type (ENGINE NUMBER PENDING, by witnessed instrument class);
-  // `syminfo.description` is still on the unserved roster.
-  ['pine:builtin', `plot(close${LF}     + high${LF}     + str.length(syminfo.description))${LF}`, 'syminfo.description'],
+  // `syminfo.isin` is still on the unserved roster.
+  ['pine:builtin', `plot(close${LF}     + high${LF}     + str.length(syminfo.isin))${LF}`, 'syminfo.isin'],
   ['pine:function', `plot(close${LF}     + high${LF}     + ta.notarealfunction(close, 5))${LF}`,
     'ta.notarealfunction'],
 ]

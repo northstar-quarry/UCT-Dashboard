@@ -112,7 +112,8 @@ describe('route by cost — the door', () => {
     runtimeView()
     const built = memberPaneDefinition({ source: script(PMAX), id: 'u_member-pane-cost' })
     expect(kindOf(built)).toBe('ast')
-    expect(built.costRoute).toMatchObject({ moved: false, code: 'pine:request' })
+    // (its twenty symbols are settings, so they open; what the run declines is the average it asks of each)
+    expect(built.costRoute).toMatchObject({ moved: false, code: 'runtime:request-with-state' })
   })
 
   it('⛔ a script not graded for the runtime lane keeps the host answer', () => {

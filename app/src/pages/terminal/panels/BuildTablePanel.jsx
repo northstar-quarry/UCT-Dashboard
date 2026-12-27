@@ -30,11 +30,12 @@ import ColumnPicker from '../../screener/shell/ColumnPicker'
 import FilterControl from '../../screener/shell/FilterControl'
 import IndicatorColumnsPicker from '../../screener/shell/IndicatorColumnsPicker'
 import VirtualResults from '../../screener/shell/VirtualResults'
-import { encodeSpec, SAVED_SCREEN_PARAM, SPEC_PARAM } from '../../screener/shell/specUrl'
+import { onTable, takeTable } from '../../../agent/tableSlot'
+import { decodeSpec, encodeSpec, SAVED_SCREEN_PARAM, SPEC_PARAM } from '../../screener/shell/specUrl'
 import { usePanelWriteBack } from './commandWriteBack'
 import {
-  FORMULA_ROWS_MAX, NAME_MAX, ROW_MAX, ROW_STEP, TABLE_CODE, addableFilters, chipFilters, missingTickers, newTable, orderRows, parseTableId,
-  parseTickers, readDraft, sameTable, savedGroups, scanBodyOf, scopeGroups, scopeOf, specOf, tableOf, withColumns, withFilter, withLogic, withScope, writeDraft,
+  FORMULA_ROWS_MAX, NAME_MAX, ROW_MAX, ROW_STEP, TABLE_CODE, addableFilters, chipFilters, handedDraft, missingTickers, newTable, orderRows, parseTableId,
+  parseTickers, putBackDraft, readDraft, sameTable, savedGroups, scanBodyOf, scopeGroups, scopeOf, specOf, tableOf, tableOfScreen, takeHanded, withColumns, withFilter, withLogic, withScope, writeDraft,
 } from './buildTableModel'
 import { AlertButton, DescribeButton, WatchlistButton } from './TableActions'
 import TableTest from './TableTest'
@@ -221,8 +222,9 @@ function TableRows({ table, onChange, label, onRetry }) {
   )
 }
 
-function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove }) {
+function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove, handed = false, onPutBack }) {
   const [table, setTableState] = useState(() => readDraft(id) || stored)
+  const [aside] = useState(() => (id ? null : handedDraft()))
   const [picker, setPicker] = useState(false)
   const pickerRef = useRef(null)
   const { meta, error: metaError, retry: retryMeta } = useScreenerMeta()
@@ -292,12 +294,18 @@ function TableEditor({ id, savedRec, saved, stored, onOpen, reload, remove }) {
         <DescribeButton table={table} onChange={setTable} />
         <SaveBar key={id || 'new'} id={id} saved={savedRec} table={table} changed={changed}
           onRevert={() => { setTable(stored); setAdding([]) }}
-          onSaved={async (newId, was) => { writeDraft(id, null); if (newId !== id) writeDraft(newId, null); await reload(was, newId); onOpen(newId) }}
+          onSaved={async (newId, was) => { writeDraft(id, null); if (!id) putBackDraft(); if (newId !== id) writeDraft(newId, null); await reload(was, newId); onOpen(newId) }}
           onDeleted={async () => { const r = await remove(id); if (r.ok) { writeDraft(id, null); onOpen(null) } return r }} />
         <AlertButton key={`alert-${id || 'new'}`} id={id} name={savedRec?.name || 'My table'} table={table} changed={changed} />
         <WatchlistButton name={savedRec?.name || 'My table'} table={table} />
         </> : null}
       </div>
+      {handed || aside ? (
+        <p className={styles.note} role="status" data-testid="terminal-table-handed">
+          {handed ? 'From UCT Agent. Change anything here, or press Save table to keep it.' : ''}
+          {aside ? <> <button type="button" className={styles.linkBtn} data-testid="terminal-table-put-back" onClick={onPutBack}>Go back to the table I was making</button></> : null}
+        </p>
+      ) : null}
       {metaError ? <p className={styles.note} role="status">The list of filters could not be read. <button type="button" className={styles.linkBtn} onClick={retryMeta}>Retry</button></p> : null}
       {showControls && open.length ? (
         <div className={own.filters} data-testid="terminal-table-filters">
@@ -333,6 +341,17 @@ export default function BuildTablePanel({ tableId = null }) {
   const [id, setId] = useState(() => parseTableId(tableId))
   // What a save just wrote, so the table is never compared with (or replaced by) the list as it was before the save.
   const [wrote, setWrote] = useState(null)
+  // A screen UCT Agent ran, handed to the table being made (never to a saved one): the table that was here is set aside.
+  const [handed, setHanded] = useState(0)
+  useEffect(() => {
+    if (id) return undefined
+    const take = () => {
+      const t = tableOfScreen(decodeSpec(takeTable()), (k) => !!COLUMN_DEFS[k])
+      if (t) { takeHanded(t); setHanded((n) => n + 1) }
+    }
+    take()
+    return onTable(take)
+  }, [id])
   const { meta } = useScreenerMeta()
   const rec = id ? lib.saved.find((s) => Number(s.id) === id) || null : null
   const viewColumns = (key) => (meta?.views || []).find((v) => v.key === key)?.columns || null
@@ -353,7 +372,7 @@ export default function BuildTablePanel({ tableId = null }) {
       action={<button type="button" className={styles.chip} onClick={() => open(null)}>Start a new table</button>}>It may have been deleted, or it belongs to someone else.</PanelState>)
   }
   return wrap(
-    <TableEditor key={id || 'new'} id={id} savedRec={rec} saved={lib.saved} stored={stored} onOpen={open} remove={lib.remove}
+    <TableEditor key={id || `new${handed}`} handed={!id && handed > 0} onPutBack={() => { putBackDraft(); setHanded(0) }} id={id} savedRec={rec} saved={lib.saved} stored={stored} onOpen={open} remove={lib.remove}
       reload={async (table, newId) => { setWrote({ id: newId, table }); await lib.refresh?.() }} />,
   )
 }

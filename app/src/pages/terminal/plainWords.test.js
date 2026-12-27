@@ -90,3 +90,20 @@ describe('a request to DO something, for an account with UCT Agent', () => {
     for (const f of FUNCTIONS) for (const line of [f.code, f.code.toLowerCase(), `NVDA ${f.code}`]) expect(kind(line), line).toBeNull()
   })
 })
+
+describe('a request, however it is started, and stocks held to a number', () => {
+  const read = (t, more = {}) => readPlain(t, { groups: toolGroups({}), agent: true, ...more })
+  it.each([
+    'build a table of stocks under $50 with heavy volume', 'find stocks under $50 with heavy volume', 'show me stocks above $10 up on heavy volume',
+    'can you build a table of stocks over $100', 'please make me a board for earnings week', 'i want a table of cheap stocks', "i'd like a list of software stocks near highs",
+    'give me stocks under 20 dollars breaking out', 'which stocks are up 5% today on volume', 'list stocks with big short interest under $30',
+  ])('%s: goes to UCT Agent whole', (t) => expect(read(t)).toMatchObject({ kind: 'do', question: t }))
+  it.each([
+    ['can you show me why NVDA is moving', 'NVDA MOVE'], ['why is $NVDA moving', 'NVDA MOVE'], ['alert me when NVDA is over $200', 'NVDA ALRT >200'],
+  ])('%s: still one tool, at once and free', (t, command) => expect(read(t)).toMatchObject({ kind: 'tool', command }))
+  it.each(['ALIAS X = $1 GP', '$NVDA', '$1 GP', 'NVDA ALRT >200'])('%s: a typed command, untouched', (t) => expect(read(t)).toBeNull())
+  it('without the Agent, such a line is a question, never a tool that drops the number', () => {
+    expect(read('find stocks under $50 with heavy volume', { agent: false })?.kind).toBe('ask')
+    expect(read('give me stocks under 20 dollars breaking out', { agent: false })?.kind).toBe('ask')
+  })
+})

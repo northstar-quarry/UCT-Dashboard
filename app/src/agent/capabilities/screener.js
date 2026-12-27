@@ -919,6 +919,16 @@ const carried = (wire, text) => {
     && !f.values.some(v => tok(shownValue(f.key, v)).trim().split(' ').some(w => w.length >= 3 && said.includes(` ${w.slice(0, 4)}`)))) || null
 }
 
+// "Stocks" means stocks. The Screener's rows also hold funds, so "stocks under $50 with heavy volume" was answered with
+// SQQQ, SCHD and USHY among them (live, 2026-12-27). A new screen whose own words say stocks and never mention a fund
+// leaves ETFs out, as a condition the member can see and change. A server without the Type field is asked as before.
+const SAYS_STOCKS = /\b(?:stocks?|companies|equities)\b/i
+const SAYS_FUNDS = /\b(?:etfs?|etns?|funds|leveraged|inverse|everything|any ticker)\b/i
+const TYPE_KEYS = ['security_type', 'is_etf', 'is_leveraged']
+const NO_ETFS = { key: 'security_type', op: 'not_in', values: ['ETF'] }
+/** true when `text` asks for stocks and says nothing about funds. Pure. */
+export const stocksOnly = (text) => SAYS_STOCKS.test(String(text || '')) && !SAYS_FUNDS.test(String(text || ''))
+
 /** The model's screen args → the Screener's wire spec (with "refine" building on the last screen). */
 function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, within = null, logic: logicArg = null, rank: rankArg = null, base = null }, { lenient = false, host = null } = {}) {
   if ((filters || []).length > MAX_FILTERS) return { error: `that's more than ${MAX_FILTERS} conditions at once` }
@@ -1019,6 +1029,9 @@ function buildSpec({ filters, sort_field: sortField, sort_dir: sortDir, mode, wi
   }
   if (!wire.length && !postF.length && !sort && !logic && !rank) return { error: 'which conditions? For example: ADR above 5% and price above $10' }
   if (logic && cache.meta?.logic === false) return { error: LOGIC_OFF }
+  // a new screen only: a saved one runs as saved, a refinement keeps what the last screen had, a watchlist is the member's own
+  if ((mode !== 'refine' || fresh) && !baseScreen && !wire.some(f => f.key === 'list') && wire.length < MAX_FILTERS && fieldOf('security_type')
+    && stocksOnly(said) && ![...wire, ...logicLeaves(logic)].some(f => TYPE_KEYS.includes(f.key))) wire = [...wire, NO_ETFS]
   const spec = settleClock({ filters: wire, post: postF, sort: sort || null, ...(logic ? { logic } : {}), ...(rank ? { rank } : {}) })
   const clash = clockClash(spec)
   return clash ? { error: clash } : { spec, notes, ...(baseScreen ? { name: baseScreen.s.name } : {}) }
@@ -1275,6 +1288,10 @@ export function registerScreenerCapabilities() {
 
   registerContextProvider({
     key: 'screener',
+    // A line handed over by the Terminal's box is sent the moment the panel opens: wait (within refreshContext's own bound) for the field
+    // list the model may screen on, never "loading". Read once; after that this returns at once.
+    refreshGroup: 'screener',
+    refresh: () => (cache.meta ? null : loadMeta()),
     build: (_host, refFor, { message = '', nl1 = false } = {}) => {
       // W1-C C-01: the conversation's last screen may live only on the server yet (a reload); start the one read
       // so the model sees `lastScreen` from the next turn on, and a refine in THIS turn awaits it in specFor

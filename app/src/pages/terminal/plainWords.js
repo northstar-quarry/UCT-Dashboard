@@ -67,6 +67,12 @@ const POPULAR = new Set(POPULAR_RESULTS.map((r) => r.ticker))
 // them: a single tool answers it, at once and free.
 const DO_WORDS = new Set('put add place move swap replace remove close clear arrange make build create set change turn hide sort find scan screen delete cancel undo open show'.split(' '))
 const ONE_TOOL = new Set(['open', 'show', 'find', 'set'])
+// How people start a request; what follows is what is asked for ("can you build me a table of ...").
+const POLITE = /^(?:please|can you|could you|would you|will you|i want to|i want|i need to|i need|i(?:'|’)?d like to|i(?:'|’)?d like|i would like to|i would like|help me|let(?:'|’)?s|give me|get me)\s+/i
+const A_NEW_LIST = /^(?:an? |the |my )?(?:new )?(?:table|board|list|screen|scan) (?:of|with|for|that)\b/i
+// Stocks held to a number ("stocks under $50", "names up 5% today"): only a screen answers that, and a tool would drop the number.
+const STOCKS = /\b(?:stocks?|names|tickers|companies|etfs)\b/i
+const HELD_TO = /\b(?:under|over|above|below|beneath|at least|at most|more than|less than|greater than|between|up|down)\s+(?:by\s+)?\$?\d/i
 
 /** The stocks a line names, in order: `$SYM`, a widely traded or recently viewed ticker, a well-known company's name, or a word in
  *  capitals inside a line that is not all capitals. */
@@ -98,7 +104,8 @@ const leftOver = (cmd) => {
 /** Is this line a command the parser should keep? */
 function isCommand(raw, cmd, phrases) {
   const words = raw.split(' ')
-  if (raw.includes('$') || /^[@?]/.test(raw) || RESERVED_WORDS.includes(words[0].toUpperCase())) return true
+  // `$` is a short name's blank (`ALIAS X = $1 GP`, a reserved word) or a lone `$NVDA`; in a sentence it is money or a stock.
+  if ((raw.includes('$') && words.length < 3) || /^[@?]/.test(raw) || RESERVED_WORDS.includes(words[0].toUpperCase())) return true
   if (!cmd.ok) return !!(cmd.absent || cmd.retired || cmd.type === 'list')
   if (cmd.type === 'ask') return !cmd.fallback
   if (cmd.type !== 'function' || cmd.alias) return true
@@ -145,7 +152,11 @@ export default function readPlain(text, { groups = [], aliases = {}, recent = []
     return tool({ code: 'REL', command: `${syms[0]} REL ${syms[1]}`, name: `Compare ${syms[0]} with ${syms[1]}`, about: '' }, [by.has('CMP') && { ...row('CMP'), command: `${syms[0]} CMP ${syms[1]}` }])
   }
 
-  const doing = agent && words.length >= 3 && DO_WORDS.has(words[0])
+  let lead = raw
+  while (POLITE.test(lead)) lead = lead.replace(POLITE, '')
+  const verb = spaced(lead).trim().split(' ')[0]
+  const screens = STOCKS.test(raw) && HELD_TO.test(raw) && !sym
+  const doing = agent && words.length >= 3 && (screens || DO_WORDS.has(verb) || A_NEW_LIST.test(lead))
   const rows = []
   const add = (r) => { if (r && !rows.some((x) => x.command === r.command)) rows.push(r) }
   // With a stock named, the tools that can be about it come first.
@@ -158,11 +169,11 @@ export default function readPlain(text, { groups = [], aliases = {}, recent = []
     const said = new Set(phrases.flatMap((p) => p.words.split(' ')))
     const extra = words.filter((w) => !said.has(w) && !EMPTY.has(w) && !syms.includes(w.replace(/^\$/, '').toUpperCase()) && !NAMES.has(w))
     const several = /\b(and|with|beside|next to|panels?|side by side|board)\b/i.test(raw)
-    if (doing ? ONE_TOOL.has(words[0]) && !several && extra.length <= 1 : !asks || !extra.length) return tool(rows[0], rows.slice(1))
+    if (screens ? false : doing ? ONE_TOOL.has(verb) && !several && extra.length <= 1 : !asks || !extra.length) return tool(rows[0], rows.slice(1))
   }
   const key = words.filter((w) => !EMPTY.has(w) && !syms.includes(w.toUpperCase()) && !NAMES.has(w))
   if (key.length) matchTools(groups, key.join(' ')).flatMap((g) => g.tools).slice(0, 4).forEach((t) => add(row(t.code)))
-  if (!doing && !asks && rows.length && words.length < 4) return tool(rows[0], rows.slice(1))
+  if (!doing && !screens && !asks && rows.length && words.length < 4) return tool(rows[0], rows.slice(1))
   if (doing) return { kind: 'do', question, others: rows.slice(0, 4) }
   // A short line that starts with a stock is a mistyped code (`NVDA GPX`): the parser's own answer names it.
   if (words.length === 1 || (words.length === 2 && sym && words[0].toUpperCase() === sym)) return null

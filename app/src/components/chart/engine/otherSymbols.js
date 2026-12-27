@@ -59,6 +59,8 @@ import REQUEST_WITNESSES from './requestWitnesses.json'
 // ⭐⭐ e98 (the 4h grid follows the chart's spec) — the ONE authority for where a custom intraday chart's bars start
 import { resampleSpec } from '../timeframes'
 // ⭐⭐ T4 B2 — TradingView's `USI:` breadth spellings, served from UCT's own breadth (`pineBreadth.js`)
+import { isEconomyBase } from './pineEconomy.js'
+import { coinRowOf, isCoinChart, coinHeldOf } from './pineCrypto.js'
 import { BREADTH_VENUE, BREADTH_SPELLINGS, BREADTH_COVERAGE_FROM, BREADTH_DATA_WORDS, breadthBaseOf, breadthNamed, breadthStaticRefusal, isBreadthSpread,
   breadthSpreadRefusal, breadthIntradayReason, breadthNotAvailableReason } from './pineBreadth.js'
 // ⭐⭐ T4 E2 — the chart's own corporate events (`request.earnings` / `request.dividends` / `request.splits`)
@@ -405,8 +407,11 @@ export function witnessRowOf(venue, ticker) {
   // ⭐ (owner 2026-12-26) a name UCT's own breadth series stands in for (`INDEX:ADVN`, a bare `ADVN`) is that series' row
   const stand = t ? breadthNamed(v, t) : null
   if (stand) return _witnessRows[`${BREADTH_VENUE}:${stand}`] || null
+  // ⭐ (2026-12-27) a bare name an index row lists among its aliases (`SPX`): TradingView opens that index for it
+  if (!v && t) return _witnessAliases[t] || coinRowOf('', t)
   if (!v || v === '?' || v.startsWith('@') || !t) return null
-  return _witnessRows[`${v}:${t}`] || _witnessAliases[`${v}:${t}`] || null
+  // ⭐⭐ (2026-12-27) and a coin's pair on a measured exchange is the coin's own series (`pineCrypto.js`)
+  return _witnessRows[`${v}:${t}`] || _witnessAliases[`${v}:${t}`] || coinRowOf(v, t)
 }
 
 /** ⭐ RS RATING L6b — a Pine seed's spelling, `SEED_<SOURCE>:<SYMBOL>`. */
@@ -508,6 +513,8 @@ function witnessTimeframeWhy(row, chartTf, code) {
  *  weekly chart: at `D`, as `SPX@D`), or null when it is fetched at the chart's own timeframe as itself.
  *  One answer for the chart's fetch (`useSecondarySources`), the binder's memo and the harness. */
 export function heldFetchOf(store, chartTf) {
+  const coins = coinHeldOf(store, chartTf)
+  if (coins.length) return coins[0]
   const s = String(store || '').trim().toUpperCase()
   const tf = chartTf == null ? '' : String(chartTf)
   for (const row of Object.values(_witnessRows)) {
@@ -524,6 +531,8 @@ export function heldFetchOf(store, chartTf) {
  *  held series (an intraday chart holds SP:SPX at its own timeframe under the plain key AND at D as `SPX@D`).
  *  [] when nothing is held. The one list the chart's fetch, the binder's signature and the harness read. */
 export function heldFetchesOf(store, chartTf) {
+  const coins = coinHeldOf(store, chartTf)
+  if (coins.length) return coins
   const first = heldFetchOf(store, chartTf)
   if (!first) return []
   const s = String(store || '').trim().toUpperCase()
@@ -659,7 +668,17 @@ export function heldSessionsRung(sessions) {
  *  cents. ⛔ Only the read of that spelling: the DJX chart, its alerts and every other reader keep the store's bars. One
  *  array per held array, so a reader that keeps its answer on the array still does. */
 const _scaled = new WeakMap()
+const _coined = new WeakMap()
 function scaledBarsOf(row, bars) {
+  // ⭐ (2026-12-27) a coin's volume is held in dollars; a script reads coins, as TradingView gives them
+  if (bars && row.kind === 'crypto') {
+    let coins = _coined.get(bars)
+    if (!coins) {
+      coins = bars.map((b) => (b && b.v > 0 && b.c > 0 ? { ...b, v: b.v / b.c } : b))
+      _coined.set(bars, coins)
+    }
+    return coins
+  }
   if (!bars || !(row.scale > 0)) return bars
   let out = _scaled.get(bars)
   if (!out) {
@@ -676,6 +695,24 @@ function weekdayBetween(a, b) {
     if (w !== 0 && w !== 6) return true
   }
   return false
+}
+/** ⭐⭐ (2026-12-27) what a coin's read is made from: its bars (days, or an intraday chart's own timeframe), which the run places by when each
+ *  opens and closes (`runtime/coinRequest.js`), never by the chart's sessions. `asked`: how many were asked for, where they fill that ask. */
+export const SERIES_COIN = 'coinBars'
+function coinDecision(row, ctx, secondary) {
+  const tf = ctx.tf == null ? '' : String(ctx.tf)
+  const code = ctx.requestCode == null ? null : String(ctx.requestCode)
+  const held = coinHeldOf(row.store, tf)
+  if (tf !== 'D' && !held.length) return { timeframe: true }
+  const minutes = tf !== 'D' && code !== 'D' && code !== 'W' && code !== 'M'
+  const from = tf === 'D' ? row.store : (minutes ? held[0] : held[held.length - 1]).key
+  const entry = secondary ? secondary.get(from) : null
+  const rows = entry && Array.isArray(entry.bars) ? entry.bars.filter((b) => b && (typeof b.t === 'number' || isoDay(b.t))) : null
+  if (!rows || !rows.length) return { entry }
+  const bars = scaledBarsOf(row, rows).slice()
+  const asked = Number.isInteger(entry.askedBars) && rows.length >= entry.askedBars ? entry.askedBars : null
+  Object.defineProperty(bars, SERIES_COIN, { value: Object.freeze({ asked, coinChart: isCoinChart(ctx.symbol) }), enumerable: false })
+  return { bars }
 }
 export function witnessedBarsOf(row, bars, own = null) {
   const keyed = []
@@ -1943,7 +1980,7 @@ export function markBreadthSeries(series, ticker, entry, row = null) {
   // ⭐⭐ H10 — and the door's freshness (`pine_breadth.read`'s block): a bar past the day the next session's counts were
   // due is withheld and named `data:late`. The series is this bind's own (`witnessedBarsOf`), so it is marked in place.
   const fresh = dataFreshnessRecordOf(String(ticker).trim().toUpperCase(), entry,
-    FORMULA_DATA_READS[base] || { family: 'breadth', words: `UCT breadth \`USI:${base}\`` })
+    FORMULA_DATA_READS[base] || { family: 'breadth', words: isEconomyBase(base) ? `\`${base.replace('.', ':')}\`` : `UCT breadth \`USI:${base}\`` })
   if (fresh) markDataFreshness(series, fresh, { inPlace: true })
   return series
 }
@@ -2267,9 +2304,23 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
         continue
       }
       const tf = ctx.tf == null ? '' : String(ctx.tf)
+      // ⭐⭐ (2026-12-27) a coin's pair: the coin's own bars, whatever this chart's timeframe
+      if (row.kind === 'crypto') {
+        const coin = coinDecision(row, ctx, secondary)
+        if (coin.bars) { symbols[ticker] = coin.bars; served.push(ticker); continue }
+        if (coin.timeframe) {
+          no(ticker, OTHER_SYMBOL_REFUSAL.WITNESS_TIMEFRAME, `\`${ticker}\` is a coin, whose bars are held for daily, weekly and monthly charts `
+            + `and for 1, 5, 15, 30 and 60 minute ones, not for a \`${tf}\` chart`)
+          continue
+        }
+        no(ticker, OTHER_SYMBOL_REFUSAL.NO_BARS, `\`${ticker}\`'s bars for this timeframe are not in hand`
+          + (coin.entry && coin.entry.status ? ` (${coin.entry.status})` : ''))
+        if (!coin.entry || String(coin.entry.status || '') === 'loading') refused[refused.length - 1].pending = true
+        continue
+      }
       // ⭐⭐ T4 B2 — a breadth spelling on an intraday chart: UCT holds one count per session, never intraday breadth
       if (row.kind === 'breadth' && /^\d+$/.test(tf)) {
-        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_INTRADAY, breadthIntradayReason(ticker, tf))
+        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_INTRADAY, breadthIntradayReason(ticker, tf, String(row.store).slice(BREADTH_VENUE.length + 1)))
         continue
       }
       // ⭐⭐ RS RATING L11 — WHICH READ OF THE ROW THIS CHART IS (`witnessReadOf`): the row's own
@@ -2284,7 +2335,7 @@ export function resolveOtherSymbols(def, ctx = {}, confirmed = SYMBOL_EXCHANGE_C
       const entry = secondary ? secondary.get(read.key) : null
       // ⭐⭐ T4 B2 — the breadth door dark for this member (B1's stage) or refusing it (the licence): named, never a wait
       if (row.kind === 'breadth' && entry && (entry.status === 'dark' || entry.status === 'refused')) {
-        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_NOT_AVAILABLE, breadthNotAvailableReason(ticker, entry.said || ''))
+        no(ticker, OTHER_SYMBOL_REFUSAL.BREADTH_NOT_AVAILABLE, breadthNotAvailableReason(ticker, entry.said || '', String(row.store).slice(BREADTH_VENUE.length + 1)))
         continue
       }
       const held = scaledBarsOf(row, entry && Array.isArray(entry.bars) ? entry.bars : null)
