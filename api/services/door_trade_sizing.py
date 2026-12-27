@@ -23,7 +23,9 @@ model call):
 * `said_line` / `with_said`: the plain sentence for a build that still ships that way, unless the reply says it;
 * `scale_out_unsized` (2026-12-25, its rig drive on X036): a build that DOES pass the size and then scales out with a
   pct that is not that size's share (``pct: 50`` sells the whole of a trade entered at 40) gets `SCALE_CODE` in the same
-  repair round, and `SCALE_SAID` when it still ships so.
+  repair round, and `SCALE_SAID` when it still ships so;
+* `book_fact` / `with_over_said` (2026-12-26): a run that took a trade larger than the account says so once, unless
+  the reply does (``DOOR_SIZE_OVER_ACCOUNT_SAID=off``: not said).
 
 Anything it cannot read plainly says nothing: an entry whose options are a variable, a size given as a number other
 than 100, no results read. ``DOOR_SIZING_NOT_APPLIED_SAID=off``: no line, no finding, no sentence. Never raises."""
@@ -45,6 +47,9 @@ CONTRACT_LINE = (
     "A size worked out from risk (shares from an account, a risk percent and the stop) reaches the results only as "
     "the trade's size, a percent of the account at that trade: bar.trade.enter(side, { stop, size: 100 * shares * "
     "fill / (account * bar.trade.equity / 100) }), fill the entry's price, entering only when shares > 0. "
+    "A tight stop can push that size past 100, a position larger than the account (borrowed money): the reply says "
+    "so in one plain sentence, naming the risk setting. Only if the member asks for no leverage (cash only), hold it "
+    "to 100 at most and say the risk is then smaller than asked. "
     "Keep that size in bar.state when the entry is taken: a part exit's pct is a percent of a FULL position, so half "
     "of this trade is bar.trade.exit({ pct: bar.state.size / 2 }) (pct: 50 is half a FULL position: all of a trade "
     "sized under 50), and a plain bar.trade.exit() closes all of it, whatever its size. A "
@@ -56,8 +61,9 @@ REPAIR = (
     "member's sized results. Pass the size to the entry as a percent of the account at that trade: "
     "bar.trade.enter(side, { ...its options, size: 100 * shares * fill / (account * bar.trade.equity / 100) }), where "
     "shares is the count it shows for this entry, fill the entry's price (bar.close, or the price it names) and account "
-    "the account setting; enter only when shares > 0. Say in `reply` that the results follow that size. Change nothing "
-    "else.")
+    "the account setting; enter only when shares > 0. Say in `reply` that the results follow that size, and that a "
+    "tight stop can make a position larger than the account (borrowed money), naming the risk setting; only if the "
+    "member asked for no leverage, hold it to 100 and say the risk is then smaller than asked. Change nothing else.")
 
 
 def on() -> bool:
@@ -374,6 +380,65 @@ def with_said(said: Any, source: Any, trace: Any = None) -> Any:
             return said
         if isinstance(trace, dict):
             trace["sizing_said"] = True
+        return f"{said} {line}".strip()
+    except Exception:                                  # noqa: BLE001
+        return said
+
+
+# ------------------------------------------------------------------------------ a position larger than the account
+#: ⭐⭐ (2026-12-26, the rig drive of the uncapped size, set x X079) A RISK SIZE WITH A TIGHT STOP CAN PASS THE ACCOUNT. With
+#: the cap gone, a trade's size is above 100 whenever the shares the risk buys cost more than the account holds; a grade
+#: faulted a reply that never said so. The self-check run's trade book carries each trade's size (`prelude.js`
+#: ``__trades``: ``size`` a share of a full position, 1 = the whole account; `script_server_lane.run`'s ``trades``):
+#: `book_fact` keeps the largest one above 100 as a fact, and `with_over_said` says it in one sentence when the reply
+#: is silent about it. ``DOOR_SIZE_OVER_ACCOUNT_SAID=off`` (or the module's switch off): no fact, no sentence.
+OVER_ENV = "DOOR_SIZE_OVER_ACCOUNT_SAID"
+OVER_FACT = "size_max_pct"
+OVER_SAID = ("UCT's check: some trades on this chart take a position larger than the account (up to {pct}% of it, so "
+             "the results assume borrowed money); a lower {risk} or a wider stop makes them smaller.")
+#: a reply that already says a position can be larger than the account (or capped at it)
+_SAYS_OVER = re.compile(r"(?i)\b(?:larger|bigger|more|greater)\s+than\s+(?:the|your)\s+(?:whole\s+)?account\b|"
+                        r"\bexceeds?\s+(?:the|your)\s+account\b|\blever(?:age|ed)\b|\bmargin\b|\bborrow\w*")
+#: the member's own risk setting, by its label (``riskPct: { ..., label: 'Risk per trade %' }``)
+_RISK_LABEL = re.compile(r"\blabel\s*:\s*(['\"])([^'\"\n]{0,40}\brisk\b[^'\"\n]{0,40})\1", re.I)
+
+
+def over_on() -> bool:
+    try:
+        return on() and (os.environ.get(OVER_ENV) or "on").strip().lower() not in {"0", "off", "false", "no"}
+    except Exception:                                  # noqa: BLE001
+        return True
+
+
+def book_fact(book: Any) -> Dict[str, int]:
+    """``{OVER_FACT: n}``, the largest trade size in the run's ``book`` as a whole percent of the account, when it is
+    above 100; ``{}`` otherwise (no book, every trade within the account, off). Never raises."""
+    try:
+        if not over_on() or not isinstance(book, dict):
+            return {}
+        trades = [t for t in (book.get("closed") or []) if isinstance(t, dict)]
+        if isinstance(book.get("open"), dict):
+            trades.append(book["open"])
+        sizes = [t["size"] for t in trades if isinstance(t.get("size"), (int, float)) and not isinstance(t["size"], bool)]
+        top = round(100 * max(sizes)) if sizes else 0
+        return {OVER_FACT: top} if top > 100 else {}
+    except Exception:                                  # noqa: BLE001
+        return {}
+
+
+def with_over_said(said: Any, facts: Any, source: Any = None, trace: Any = None) -> Any:
+    """``said`` with `OVER_SAID` after it when the run took a trade larger than the account and the reply does not say
+    so. ``size_over_said`` in the trace. Never raises."""
+    try:
+        pct = facts.get(OVER_FACT) if isinstance(facts, dict) else None
+        if not over_on() or not isinstance(said, str) or not isinstance(pct, int) or pct <= 100 \
+                or _SAYS_OVER.search(said):
+            return said
+        labels = [m.group(2).strip() for m in _RISK_LABEL.finditer(source)] if isinstance(source, str) else []
+        label = next((x for x in labels if not re.search(r"(?i)reward|\brr\b|r:r", x)), None)   # never a target's
+        line = OVER_SAID.format(pct=pct, risk=f"'{label}'" if label else "risk per trade")
+        if isinstance(trace, dict):
+            trace["size_over_said"] = True
         return f"{said} {line}".strip()
     except Exception:                                  # noqa: BLE001
         return said

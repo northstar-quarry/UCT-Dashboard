@@ -3713,6 +3713,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         # (2026-12-22) is anything it draws on the bars a member sees on open?
         v.facts = door_in_view.with_fact(v.facts, tf, rows, meta, cols, full.get("drawings"))
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
+        from api.services import door_trade_sizing   # (2026-12-26) a trade sized larger than the account
+        v.facts.update(door_trade_sizing.book_fact(full.get("trades")))
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         reached_drawn = full.get("drawings")           # (2026-12-25) ...and its drawings (`unseen_states`)
@@ -3743,6 +3745,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
                     v.facts = door_in_view.with_fact(v.facts, tf, longer, meta2, cols2, full2.get("drawings"))
                     v.facts.update(last_values(meta2, cols2, longer))
+                    v.facts.update(door_trade_sizing.book_fact(full2.get("trades")))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)
                     reached_drawn = full2.get("drawings")

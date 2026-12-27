@@ -1,6 +1,6 @@
 {
  "schema": "uct.ci-mutants/v1",
- "about": "door_trade_sizing (2026-12-25): a backtest that works out a share size from risk and enters every trade with no size gets one self-check repair telling the writer how to pass it, a line beside the trade tools on asks that name risk sizing, and, if it still ships that way, one plain sentence saying the results are for the whole account in each trade; nothing for a size passed, no sizing, no results the size changes, or what cannot be read plainly. (2026-12-25) And a sized trade's scale-out with a pct that is not that size's share (a part exit's pct is a percent of a full position) gets its own repair and sentence.",
+ "about": "door_trade_sizing (2026-12-25): a backtest that works out a share size from risk and enters every trade with no size gets one self-check repair telling the writer how to pass it, a line beside the trade tools on asks that name risk sizing, and, if it still ships that way, one plain sentence saying the results are for the whole account in each trade; nothing for a size passed, no sizing, no results the size changes, or what cannot be read plainly. (2026-12-25) And a sized trade's scale-out with a pct that is not that size's share (a part exit's pct is a percent of a full position) gets its own repair and sentence. (2026-12-26) A trade the self-check run sizes larger than the account is said once, unless the reply says it; the writer is told to say it and to cap at 100 only for no leverage.",
  "mutants": [
   {
    "id": "TS-1",
@@ -243,6 +243,78 @@
    "from": "\"sized under 50), and a plain bar.trade.exit() closes all of it, whatever its size. A \"",
    "to": "\"sized under 50). A \"",
    "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_WRITERS_LINE_only",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-28",
+   "mutant": "(2026-12-26) the writer's line no longer says a size past 100 is larger than the account",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "\"A tight stop can push that size past 100, a position larger than the account (borrowed money): the reply says \"",
+   "to": "\"A tight stop can push that size past 100: the reply says \"",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_WRITERS_LINE_says_a_size",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-29",
+   "mutant": "(2026-12-26) the repair no longer says a position can be larger than the account",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "\"tight stop can make a position larger than the account (borrowed money), naming the risk setting; only if the \"",
+   "to": "\"tight stop can change the size; only if the \"",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_WRITERS_LINE_says_a_size",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-30",
+   "mutant": "(2026-12-26) a size at the account counts as larger than it",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "return {OVER_FACT: top} if top > 100 else {}",
+   "to": "return {OVER_FACT: top} if top >= 100 else {}",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_FACT_is_the_largest",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-31",
+   "mutant": "(2026-12-26) the open trade's size is not read",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "            trades.append(book[\"open\"])\n",
+   "to": "            pass\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_FACT_is_the_largest",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-32",
+   "mutant": "(2026-12-26) a reply that already says it gets the sentence again",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "                or _SAYS_OVER.search(said):",
+   "to": "                or said.endswith(\"smaller.\"):",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k CONTROL_a_reply_that_says_it",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-33",
+   "mutant": "(2026-12-26) the over-account switch is not read",
+   "file": "api/services/door_trade_sizing.py",
+   "from": "return on() and (os.environ.get(OVER_ENV) or \"on\")",
+   "to": "return on() and (os.environ.get(\"NO_SUCH_ENV\") or \"on\")",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_SWITCH_off_no_fact",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-34",
+   "mutant": "(2026-12-26) the self-check no longer records the largest size from its run",
+   "file": "api/services/door_self_verify.py",
+   "from": "        v.facts.update(door_trade_sizing.book_fact(full.get(\"trades\")))\n",
+   "to": "\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_RUN_records",
+   "expectRed": "failed"
+  },
+  {
+   "id": "TS-35",
+   "mutant": "(2026-12-26) the lane no longer says a size past the account",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            said = door_trade_sizing.with_over_said(said, getattr(verdict, \"facts\", None), source, trace[\"js\"])\n",
+   "to": "\n",
+   "rail": "python -m pytest tests/test_door_trade_sizing.py -q -p no:cacheprovider -k THE_TURN_a_silent_reply_on_a_size",
    "expectRed": "failed"
   }
  ]
