@@ -805,12 +805,15 @@ def _deal_excludes() -> frozenset:
     set covers that window, and boot now starts the build too (`warm_deal_gate`).
 
     ⭐ A web FOLLOWER never builds it: it reads the set the leader saved and, when that is as old as the
-    leader would itself rebuild at, leaves the leader a note (`refresh_what_was_asked_for`)."""
+    leader would itself rebuild at, leaves the leader a note (`refresh_what_was_asked_for`). It adds the lists on
+    disk itself: the leader saves nothing while company names are cold, so for the first quarter hour after a
+    release the saved set is the previous release's (2026-12-27: CZR, XIFR and CRTO, listed in the release that had
+    just gone live, were still on eight screens)."""
     if shared_state.on_follower():
         saved, age = _deal_last()
         if age is None or age > DEAL_GATE_MAX_AGE_S:
             shared_state.ask(DEAL_GATE_ASK)
-        return saved
+        return saved | _listed_deals()
     from api.services import deal_status
     start = False
     with _DEAL_MEMO_LOCK:
@@ -828,8 +831,13 @@ def _deal_excludes() -> frozenset:
             syms = _DEAL_MEMO["syms"]          # an inline refresh (tests) has landed by now
     if syms is not None:
         return syms
-    return frozenset(deal_status._norm(s) for s in deal_status.hand_list() | deal_status.mirror_list()
-                     if s) | _load_deal_last()
+    return _listed_deals() | _load_deal_last()
+
+
+def _listed_deals() -> frozenset:
+    """The names that need no build: the owner's hand list and the PC's, read from their files."""
+    from api.services import deal_status
+    return frozenset(deal_status._norm(s) for s in deal_status.hand_list() | deal_status.mirror_list() if s)
 
 
 DEAL_GATE_ASK = "deal_gate"
