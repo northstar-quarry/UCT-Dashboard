@@ -124,7 +124,8 @@ test('a distance from a line and the weekly rules read as a trader says them, an
   }
   expect(says('pct_vs_40wk', { op: 'gt', min: 5 })).toContain('vs 40-week line')
   expect(checkLabel({ key: 'pct_vs_40wk', label: 'vs 40-week line', type: 'range', presets: [] }, { op: 'gt', min: 0 })).toBe('Above the 40-week line')
-  const { items } = whyItsHere({ filters: { weekly_vol_ratio: { op: 'gte', min: 1.5 } }, row: { weekly_vol_ratio: 2.01 },
-    metaFilters: [{ key: 'weekly_vol_ratio', label: 'Weekly Volume vs 10 Weeks', type: 'range', unit: 'x', presets: [] }] })
+  const { items } = whyItsHere({ filters: { weekly_vol_ratio: { op: 'gte', min: 1.5 }, weeks_up: { op: 'gte', min: 1 } }, row: { weekly_vol_ratio: 2.01, weeks_up: 2 },
+    metaFilters: [{ key: 'weeks_up', label: 'Up Weeks in a Row', type: 'range', presets: [] }, { key: 'weekly_vol_ratio', label: 'Weekly Volume vs 10 Weeks', type: 'range', unit: 'x', presets: [] }] })
   expect(items[0]).toMatchObject({ label: 'Weekly volume 1.5×+ its 10-week average', value: '2.01×' })
+  expect(items[1]).toMatchObject({ label: 'Closed up last week', value: '2 weeks' })
 })

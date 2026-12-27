@@ -63,6 +63,7 @@ export function fmtValue(def, v) {
   if (def?.unit === '$') return `$${n}`
   if (def?.unit === '%') return `${n}%`
   if (def?.unit === 'x') return `${n}×`
+  if (def?.key === 'weeks_up') return `${n} week${v === 1 ? '' : 's'}`
   return n
 }
 
