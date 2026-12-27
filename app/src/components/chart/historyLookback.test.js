@@ -40,11 +40,15 @@ describe('maLookback and sessionRows', () => {
   })
 
   it('a session holds the rows of its minutes at the timeframe', () => {
-    expect([1, 5, 15, 30, 60].map((t) => sessionRows(String(t)))).toEqual([390, 78, 26, 13, 7])
-    expect([1, 5, 15, 30, 60].map((t) => sessionRows(String(t), true))).toEqual([960, 192, 64, 32, 16])
-    expect(sessionRows('D')).toBeNull()
-    expect(sessionRows('240')).toBeNull()
-    expect(sessionRows(null)).toBeNull()
+    expect([1, 5, 15, 30, 60].map((t) => sessionRows(String(t), 'rth'))).toEqual([390, 78, 26, 13, 7])
+    expect([1, 5, 15, 30, 60].map((t) => sessionRows(String(t), 'extended'))).toEqual([960, 192, 64, 32, 16])
+    expect([1, 5, 15, 30, 60].map((t) => sessionRows(String(t), 'allDay')), 'a coin: the 24-hour day').toEqual([1440, 288, 96, 48, 24])
+    expect(sessionRows('D', 'rth')).toBeNull()
+    expect(sessionRows('240', 'rth')).toBeNull()
+    expect(sessionRows(null, 'rth')).toBeNull()
+    expect(sessionRows('5'), 'no kind').toBeNull()
+    expect(sessionRows('5', true), 'not a kind').toBeNull()
+    expect(sessionRows('5', 'constructor'), 'not a kind').toBeNull()
   })
 
   it('no bound: a number over any caller limit is returned as is', () => {
@@ -76,7 +80,7 @@ describe('historyLookbackOf: unknown (null)', () => {
     ['a key this module does not name', (cs) => ({ ...cs, somethingNew: { enabled: true } })],
     ['an instance key this module does not name', (cs) => ({ ...cs, indicatorInstances: [ma('a', 'sma', 50, { binding: 'x' })] })],
   ])('%s', (_, edit) => {
-    expect(historyLookbackOf({ cs: edit(base()), tf: '5' })).toBeNull()
+    expect(historyLookbackOf({ cs: edit(base()), tf: '5', session: 'rth' })).toBeNull()
   })
 
   it('no settings; a host overlay with no period', () => {
