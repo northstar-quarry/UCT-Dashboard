@@ -302,14 +302,14 @@ describe('⛔ the unserved fields refuse BY NAME, with their own sentences', () 
     // ⚰️ syminfo-type (ENGINE NUMBER PENDING): `type` left the roster — served by the symbol's instrument class
     // from witnessed rows (symbolInstrumentType.test.js).
     expect(Object.keys(BUILTIN_SYMBOL_UNSERVED).sort()).toEqual([
-      'syminfo.description',
+      'syminfo.isin',
     ])
   })
 
   // ⚰️ `mintick` left this loop 2026-09-28 — it is served per witnessed exchange
   // now, and `str.length(syminfo.mintick)` refuses `pine:text-value` naming the
   // FIELD (a number is not text); see syminfoMintick.test.js.
-  for (const field of ['description']) {
+  for (const field of ['isin']) {
     it(`⛔ \`syminfo.${field}\` — and the refusal does NOT say the grammar lacks it`, () => {
       const r = translatePine(`${HEAD}plot(close + str.length(syminfo.${field}))\n`)
       expect(r.ok).toBe(false)
@@ -338,11 +338,11 @@ describe('⛔ the unserved fields refuse BY NAME, with their own sentences', () 
   // fix that happened to work for text predicates and nowhere else fails here.
   const NESTED = [
     ['inside a served TEXT op',
-      'plot(close + str.length(syminfo.description))', 'syminfo.description', 'str.length'],
+      'plot(close + str.length(syminfo.isin))', 'syminfo.isin', 'str.length'],
     ['inside served ARITHMETIC',
-      'plot(close * 2 + str.length(syminfo.description))', 'syminfo.description', null],
+      'plot(close * 2 + str.length(syminfo.isin))', 'syminfo.isin', null],
     ['inside a TERNARY arm',
-      'plot(close > 1 ? syminfo.description : close)', 'syminfo.description', null],
+      'plot(close > 1 ? syminfo.isin : close)', 'syminfo.isin', null],
   ]
   for (const [label, body, inner, outer] of NESTED) {
     it(`⛔ the INNERMOST unserved name is the one refused — ${label}`, () => {
@@ -363,7 +363,7 @@ describe('⛔ the unserved fields refuse BY NAME, with their own sentences', () 
 
   it('⭐ …while the three symbol-scoped names DO resolve at the door', () => {
     expect(Object.keys(BUILTIN_SYMBOL_SCOPED).sort())
-      .toEqual(['syminfo.basecurrency', 'syminfo.country', 'syminfo.currency', 'syminfo.industry', 'syminfo.prefix', 'syminfo.root',
+      .toEqual(['syminfo.basecurrency', 'syminfo.country', 'syminfo.currency', 'syminfo.description', 'syminfo.industry', 'syminfo.prefix', 'syminfo.root',
         'syminfo.sector', 'syminfo.session', 'syminfo.ticker', 'syminfo.tickerid', 'syminfo.timezone', 'syminfo.type', 'syminfo.volumetype'])
     const r = translatePine(
       `${HEAD}isRatio = str.contains(syminfo.ticker, "/")\nplot(isRatio ? 0 : close)\n`)

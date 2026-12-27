@@ -1,0 +1,40 @@
+//@version=6
+indicator("Hist Check 647")
+t1 = request.security_lower_tf(syminfo.tickerid, "1", time)
+s1 = request.security_lower_tf(syminfo.tickerid, "1", ta.sma(close, 20))
+v5 = request.security_lower_tf(syminfo.tickerid, "5", volume)
+t5 = request.security_lower_tf(syminfo.tickerid, "5", time)
+t15 = request.security_lower_tf(syminfo.tickerid, "15", time)
+t30 = request.security_lower_tf(syminfo.tickerid, "30", time)
+missing(a) =>
+    n = 0
+    for x in a
+        n += na(x) ? 1 : 0
+    n
+var float run5 = 0.0
+run5 += v5.sum()
+var float add5 = 0.0
+add5 += nz(v5.sum())
+var int days = 0
+if v5.size() > 0
+    days += 1
+plot(t1.size(), "a1")
+plot(t1.size() > 0 ? (t1.first() - time) / 60000 : -1, "a2")
+plot(missing(s1), "a3")
+plot(na(t1) ? 1 : 0, "a4")
+plot(t5.size(), "a5")
+plot(t5.size() > 0 ? (t5.first() - time) / 60000 : -1, "a6")
+plot(t15.size(), "a7")
+plot(t30.size(), "a8")
+plot(v5.sum(), "b1")
+plot(run5, "b2")
+plot(add5, "b3")
+plot(days, "b4")
+plot(request.security(syminfo.tickerid, "1", close), "c1")
+plot(request.security(syminfo.tickerid, "5", close), "c2")
+plot(request.security(syminfo.tickerid, "5", bar_index), "c3")
+plot(request.security(syminfo.tickerid, "5", ta.sma(close, 50)), "c4")
+plot(request.security(syminfo.tickerid, "15", close), "c5")
+plot(request.security(syminfo.tickerid, "5", ta.cum(1)), "c6")
+plot(v5.avg(), "d1")
+plot(v5.size() == 0 ? 1 : 0, "d2")

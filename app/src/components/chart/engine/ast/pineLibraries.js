@@ -48,6 +48,7 @@
 // order the statements run in. `remapLibraryLocation` turns a library line back
 // into the member's import line plus "in library X, line L".
 
+import { argsOf } from './pineSpelling.js'
 import { pineLibraryEntry, pineLibraryHeld, libraryEntryProblem, libraryLicenceProblem, libraryDenied } from './pineLibraryStore.js'
 import {
   crossVersionDifference, crossVersionAdmitted, admissionTableOf, LIBRARY_VERSION, stampLibraryVersion,
@@ -172,7 +173,7 @@ function classify(stmt) {
       else if (isPunct(h[i], ')') || isPunct(h[i], ']')) {
         d -= 1
         if (d === 0) {
-          if (isPunct(h[i + 1], '=>')) return { kind: 'fn', name: String(first.value), h, exported }
+          if (isPunct(h[i + 1], '=>')) return { kind: 'fn', name: String(first.value), h, exported, ...(first.overloadOf ? { overloadOf: first.overloadOf } : {}) }
           break
         }
       }
@@ -419,6 +420,11 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
     return mangle(unit, spelled)
   }
 
+  /** ⭐ ENGINE 159 — A LIBRARY'S FUNCTION WRITTEN TWICE, by its number of parameters (`pineSpelling.js` names the second `f__3`): the call
+   *  `lib.f(a, b, c)` from outside is that one's. ⚰️ It was handed to the first ("`utils.f` takes 4 arguments, given 3"). The call at `i`, as `f__3`. */
+  const byCount = (name, toks, i) => { const call = isPunct(toks[i + 1], '(') ? argsOf(toks, i + 1) : null; return call ? `${name}__${call.args.length}` : null }
+  const overloadNamed = (unit, name, spelled) => unit.defs.find((d) => spelled !== null && d.kind === 'fn' && d.overloadOf === name && d.name === spelled) || null
+
   /** Grow `unit.keep` from `needed` (names) to everything those reach. */
   const reach = (unit, needed, stack) => {
     const byName = new Map()
@@ -464,7 +470,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
             if (unit.nested.has(parts[0]) && parts[1]) {
               const al = parts[0]
               if (!nestedNeeds.has(al)) nestedNeeds.set(al, new Set())
-              nestedNeeds.get(al).add(parts[1])
+              nestedNeeds.get(al).add(parts[1]).add(byCount(parts[1], all, i))
             }
           }
           for (const seg of t.member ? parts : parts.slice(1)) if (methodNames.has(seg)) queue.push(seg)
@@ -558,7 +564,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
             else if (values.has(head) && !isPunct(next, '(')) c.value = [mangleValue(unit, head), ...parts.slice(1)].join('.')
             else if (unit.nested.has(head) && parts[1] && unit.nested.get(head).unit) {
               const nunit = unit.nested.get(head).unit
-              c.value = rewriteAlias(nunit, parts.slice(1), next) || v
+              c.value = rewriteAlias(nunit, parts.slice(1), next, byCount(parts[1], stmtToks, i)) || v
             }
           }
         }
@@ -589,11 +595,13 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
 
   /** `X.rest` of a linked unit → its mangled spelling, or null when X is not an
    *  export of that unit (left alone; the lane refuses it by name). */
-  const rewriteAlias = (unit, parts, next) => {
+  const rewriteAlias = (unit, parts, next, spelled = null) => {
     const name = parts[0]
     const d = unit.defs.find((x) => x.name === name && x.exported && unit.keep.has(x))
     if (!d || d.kind === 'method') return null
     if (d.kind === 'fn' && (parts.length !== 1 || !isPunct(next, '('))) return null
+    const other = d.kind === 'fn' ? overloadNamed(unit, name, spelled) : null
+    if (other && other.exported && unit.keep.has(other)) return mangle(unit, other.name)
     return [mangle(unit, name), ...parts.slice(1)].join('.')
   }
 
@@ -603,7 +611,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
   for (const l of imports) aliasOf.set(l.imp.alias, l)
   const needs = new Map() // alias -> Set(names)
   const mainMethods = new Set()
-  for (const t of tokens) {
+  for (const [i, t] of tokens.entries()) {
     if (t.kind !== 'ident') continue
     for (const w of Array.isArray(t.typeArgs) ? t.typeArgs : []) {
       const [head, sub] = String(w).split('.')
@@ -612,7 +620,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
     const parts = String(t.value).split('.')
     if (!t.member && aliasOf.has(parts[0]) && parts[1]) {
       if (!needs.has(parts[0])) needs.set(parts[0], new Set())
-      needs.get(parts[0]).add(parts[1])
+      needs.get(parts[0]).add(parts[1]).add(byCount(parts[1], tokens, i))
     }
     for (const seg of t.member ? parts : parts.slice(1)) mainMethods.add(seg)
   }
@@ -700,9 +708,9 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
     const parts = String(t.value).split('.')
     const unit = unitOfAlias.get(parts[0])
     if (!unit || !parts[1]) continue
-    const v = rewriteAlias(unit, parts.slice(1), newTokens[i + 1])
+    const v = rewriteAlias(unit, parts.slice(1), newTokens[i + 1], byCount(parts[1], newTokens, i))
     if (v) {
-      names.set(mangle(unit, parts[1]), `${parts[0]}.${parts[1]}`)
+      names.set(v.split('.')[0], `${parts[0]}.${parts[1]}`)
       newTokens[i] = { ...t, value: v }
     }
   }
@@ -710,7 +718,7 @@ export function linkLibraries(lexed, opts, { lexPine, blockStatements, islandFam
     for (const d of u.defs) {
       if (!d.name) continue
       const spelled = d.kind === 'value' ? mangleValue(u, d.name) : mangle(u, d.name)
-      if (!names.has(spelled)) names.set(spelled, `${u.imp.alias}.${d.name}`)
+      if (!names.has(spelled)) names.set(spelled, `${u.imp.alias}.${d.overloadOf || d.name}`)
     }
   }
   for (const [tok, err] of refusedAt) {

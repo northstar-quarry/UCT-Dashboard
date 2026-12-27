@@ -42,8 +42,9 @@ it('the page is its own chunk: Screener.jsx only ever loads it lazily, through t
   const text = bare(fs.readFileSync(path.join(SRC, 'pages/Screener.jsx'), 'utf8'))
   expect(text).toMatch(/lazy\(\(\) => import\('\.\/screener\/workspace\/door'\)\.then\(m => m\.open\(\)\)\)/)
   expect(text).not.toContain('workspace/ScreenerWorkspace')
-  expect(importsOf('pages/screener/workspace/door.js')).toEqual([PAGE])
-  expect(bare(fs.readFileSync(path.join(SRC, 'pages/screener/workspace/door.js'), 'utf8'))).toMatch(/open = \(\) => import\(/)
+  // The Options boards' widgets come through it as well, on a pointer's way to the switch.
+  expect(importsOf('pages/screener/workspace/door.js')).toEqual([PAGE, 'pages/screener/workspace/options/widgets.jsx'])
+  expect(bare(fs.readFileSync(path.join(SRC, 'pages/screener/workspace/door.js'), 'utf8'))).toMatch(/open = \(\) => import\([\s\S]*options = \(\) => import\(/)
   expect(text).not.toMatch(/import [^\n]*from '\.\/screener\/workspace\/(?!workspaceFlag)/)
 })
 // A phone's page draws the same widgets in a frame of its own: the computer's frame would bring every Charts widget along.

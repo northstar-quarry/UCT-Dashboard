@@ -1,8 +1,8 @@
 {
-  "measured_at": "2026-12-25",
+  "measured_at": "2026-12-27",
   "scripts": 266,
-  "host_ok": 91,
-  "screener_ok": 71,
+  "host_ok": 93,
+  "screener_ok": 73,
   "threw": [],
   "rows": [
     {
@@ -18,14 +18,10 @@
     },
     {
       "file": "4c-nyse-market-breadth-ratio__722410befd.pine",
-      "host": false,
-      "screener": false,
-      "hostGuards": [
-        "pine:request"
-      ],
-      "screenerGuards": [
-        "pine:request"
-      ]
+      "host": true,
+      "screener": true,
+      "hostGuards": [],
+      "screenerGuards": []
     },
     {
       "file": "72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt.pine",
@@ -456,10 +452,10 @@
       "host": false,
       "screener": true,
       "hostGuards": [
-        "pine:timeout"
+        "pine:state"
       ],
       "screenerGuards": [
-        "pine:timeout"
+        "pine:state"
       ]
     },
     {
@@ -1717,10 +1713,10 @@
       "host": false,
       "screener": false,
       "hostGuards": [
-        "pine:timeout"
+        "pine:state"
       ],
       "screenerGuards": [
-        "pine:timeout"
+        "pine:state"
       ]
     },
     {
@@ -2300,14 +2296,10 @@
     },
     {
       "file": "sub__1xYROVYMlX.pine",
-      "host": false,
-      "screener": false,
-      "hostGuards": [
-        "pine:request"
-      ],
-      "screenerGuards": [
-        "pine:request"
-      ]
+      "host": true,
+      "screener": true,
+      "hostGuards": [],
+      "screenerGuards": []
     },
     {
       "file": "supertrend-explorer__V4MsmtCeKs.pine",

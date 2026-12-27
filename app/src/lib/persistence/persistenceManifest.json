@@ -1067,6 +1067,18 @@
       ]
     },
     {
+      "key": "whats_new_seen",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Help",
+      "kind": "state",
+      "label": "The newest What's new week already opened",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/components/help/useWhatsNew.js"
+      ]
+    },
+    {
       "key": "uct_bars_v1/bars",
       "store": "indexedDB",
       "scope": "device-local",
@@ -2145,6 +2157,18 @@
         "app/src/lib/persistence/memberScope.js",
         "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/DiscordActivity.jsx"
+      ]
+    },
+    {
+      "key": "uct.admin.supportDrafts.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Help",
+      "kind": "internal",
+      "label": "Support inbox replies being written (admin)",
+      "files": [
+        "app/src/components/admin/supportDrafts.js",
+        "app/src/hooks/useSupportUnread.js"
       ]
     },
     {
@@ -4852,6 +4876,18 @@
       ]
     },
     {
+      "key": "uct.support.drafts.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Help",
+      "kind": "work",
+      "label": "Support messages you were writing",
+      "files": [
+        "app/src/hooks/useSupportUnread.js",
+        "app/src/pages/support/supportDrafts.js"
+      ]
+    },
+    {
       "key": "uct.support.seen.*",
       "store": "localStorage",
       "scope": "device-local",
@@ -4860,7 +4896,7 @@
       "label": "Support replies you have read",
       "pattern": true,
       "files": [
-        "app/src/pages/Support.jsx"
+        "app/src/lib/supportThread.js"
       ]
     },
     {

@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 _log = logging.getLogger("setup_history_worker")
 
@@ -26,10 +26,28 @@ INDEX_LAG_DAYS = 7
 INDEX_WAIT_S = 900.0
 
 
+def _refresh_index(want: date) -> None:
+    """Read the S&P 500's daily closes again when the copy this machine holds stops short of `want`.
+
+    Here nothing else asks for them: the website's store is kept warm by its charts, the worker's was saved once
+    (2026-11-30) and never again, so the study built on 2026-12-26 knew no market phase after 11-27. MKTH reads that copy
+    and never a vendor, so this runs BEFORE MKTH is asked: a build on the old copy is not tried again within the wait."""
+    from api import index_bars
+    from api.services import setup_history as S
+    try:
+        held = index_bars.held_index_bars(S.INDEX_KEY, "D", bars=1)
+        if held and datetime.fromtimestamp(int(held[-1]["t"]), tz=timezone.utc).date() >= want:
+            return
+        index_bars._refresh(S.INDEX_KEY, "D")
+    except Exception as e:  # noqa: BLE001 -- no vendor: the held copy stands, and the child says how far it reaches
+        _log.warning("[setup-history] the S&P 500 closes were not refreshed: %s", type(e).__name__)
+
+
 def _index_ready(wait_s: float = INDEX_WAIT_S, sleep=time.sleep) -> bool:
     """True once MKTH's held declines reach the session. Asking starts MKTH's own build, in this process, when that is due."""
     from api.services import setup_history as S
     want, end = date.fromisoformat(S.evening_key(S.now_et())), time.monotonic() + wait_s
+    _refresh_index(want)
     while True:
         src = S.phase_source(S._market(5.0))
         last = src and src["info"].get("last")

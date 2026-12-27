@@ -281,3 +281,122 @@ def test_the_loop_and_the_worker_build_run_it():
     from api.services import ffseed
     src = inspect.getsource(ffseed._nightly)
     assert src.index("bars_daily_settle.before_build(asof)") < src.index("build_and_publish(asof=asof)")
+
+
+# ── (2026-12-26) the deep pass: a row older than the window is judged once a week ──────────────────────────────────────
+OLD = CAL[-40]                                                       # 40 sessions back: never in the 10-session window
+
+
+def _old_ticker(sq, v):
+    put(sq, "OLDT", "D", {d: bar(d) for d in CAL[-50:] + [20261210]})
+    v["extra"]["OLDT"] = lambda d: bar(d)[:4] + (1777,) if d == OLD else bar(d)
+
+
+def _loop(monkeypatch, v, how="1", deep="60"):
+    monkeypatch.setenv(st.ENV, how)
+    monkeypatch.setenv("BARS_DAILY_SETTLE_DEEP_SESSIONS", deep)
+    monkeypatch.setattr(dh, "quiet", lambda now: True)
+    monkeypatch.setattr(dh, "shared_session", lambda d, today: v["grouped"](d))
+    monkeypatch.setattr(st, "_split_pending", lambda: set())
+    monkeypatch.setattr("api.services.bars_rebuild.active", lambda s: False)
+
+
+def test_the_window_alone_never_reaches_a_row_older_than_it(env):
+    sq, v = env
+    _old_ticker(sq, v)
+    rec = go(v)
+    assert "OLDT" not in rec["tickers"] and rows(sq, "D", "OLDT")[OLD][4] == 1000
+
+
+def test_the_morning_deep_pass_settles_a_row_older_than_the_window_then_waits_a_week(env, monkeypatch):
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v)
+    rec = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert rec["deep"] == st.MAX_SESSIONS and rec["count"]["sessions"] == st.MAX_SESSIONS
+    assert rows(sq, "D", "OLDT")[OLD][4] == 1777, "the deep pass did not settle the row 40 sessions back"
+    assert rec["deep_on"] == "2026-12-10"
+    ev = st.tick(datetime(2026, 12, 10, 18, 0, tzinfo=ET))           # the evening: the window, deep_on carried
+    assert "deep" not in ev and ev["count"]["sessions"] == 10 and ev["deep_on"] == "2026-12-10"
+    v["extra"]["OLDT"] = lambda d: bar(d)[:4] + (1888,) if d == OLD else bar(d)
+    nxt = st.tick(datetime(2026, 12, 11, 6, 0, tzinfo=ET))           # the next morning: not due
+    assert "deep" not in nxt and rows(sq, "D", "OLDT")[OLD][4] == 1777
+    week = st.tick(datetime(2026, 12, 17, 6, 0, tzinfo=ET))          # seven days on: due again
+    assert week["deep"] == st.MAX_SESSIONS and rows(sq, "D", "OLDT")[OLD][4] == 1888
+
+
+def test_a_deep_pass_cut_short_is_taken_again_and_the_knob_turns_it_off(env, monkeypatch):
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v)
+    monkeypatch.setattr(dh, "quiet", lambda now: now.hour < 12 if now.tzinfo else True)
+    calls = {"n": 0}
+    real = v["grouped"]
+
+    def flaky(d):
+        calls["n"] += 1
+        if calls["n"] > 5:
+            dh.quiet = lambda now: False                              # the window closed during the pass
+        return real(d)
+    monkeypatch.setattr(dh, "shared_session", lambda d, today: flaky(d))
+    cut = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert cut["deep"] and cut["count"]["ended"] == "out of time" and "deep_on" not in cut
+    monkeypatch.setattr(dh, "quiet", lambda now: True)
+    monkeypatch.setattr(dh, "shared_session", lambda d, today: real(d))
+    again = st.tick(datetime(2026, 12, 11, 6, 0, tzinfo=ET))
+    assert again["deep"] and again["deep_on"] == "2026-12-11"
+    monkeypatch.setenv("BARS_DAILY_SETTLE_DEEP_SESSIONS", "0")
+    assert st.deep_sessions() == 0 and not st.deep_due(date(2027, 1, 30), {})
+    monkeypatch.delenv("BARS_DAILY_SETTLE_DEEP_SESSIONS")
+    assert st.deep_sessions() == 0, "the deep pass is armed by setting its knob, never by a merge"
+    monkeypatch.setenv("BARS_DAILY_SETTLE_DEEP_SESSIONS", "500")
+    assert st.deep_sessions() == st.MAX_SESSIONS
+
+
+def test_the_evening_pass_and_the_builds_pass_are_never_deep(env, monkeypatch):
+    """The evening pass runs before the night's packs (and the build's own pass is bounded by BUDGET_S): the window only."""
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v)
+    ev = st.tick(datetime(2026, 12, 10, 18, 0, tzinfo=ET))
+    assert "deep" not in ev and ev["count"]["sessions"] == 10 and rows(sq, "D", "OLDT")[OLD][4] == 1000
+    monkeypatch.setenv("DATA_DIR", str(sq._DB_PATH).rsplit("bars.db", 1)[0] + "b")
+    import os
+    os.makedirs(os.environ["DATA_DIR"], exist_ok=True)
+    rec = st.before_build(TODAY, now=datetime(2026, 12, 10, 20, 20, tzinfo=ET))
+    assert "deep" not in rec and rec["count"]["sessions"] == 10
+
+
+def test_a_merge_alone_never_starts_the_deep_pass(env, monkeypatch):
+    """BARS_DAILY_SETTLE is "1" on both tiers: with the knob unset the morning pass stays the window."""
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v, deep="")
+    rec = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert "deep" not in rec and rec["count"]["sessions"] == 10 and rows(sq, "D", "OLDT")[OLD][4] == 1000
+
+
+def test_a_capped_deep_pass_is_unfinished_and_runs_again_the_next_morning(env, monkeypatch):
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v)
+    monkeypatch.setenv("BARS_DAILY_SETTLE_ROWS", "1")
+    cap = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert cap["deep"] and cap["count"]["ended"] == "cap" and "deep_on" not in cap
+    monkeypatch.delenv("BARS_DAILY_SETTLE_ROWS")
+    again = st.tick(datetime(2026, 12, 11, 6, 0, tzinfo=ET))
+    assert again["deep"] and again["count"]["ended"] == "done" and again["deep_on"] == "2026-12-11"
+    assert rows(sq, "D", "OLDT")[OLD][4] == 1777
+
+
+def test_a_dry_deep_pass_reports_and_never_spends_the_live_passs_week(env, monkeypatch):
+    sq, v = env
+    _old_ticker(sq, v)
+    _loop(monkeypatch, v, how="dry")
+    dry = st.tick(datetime(2026, 12, 10, 6, 0, tzinfo=ET))
+    assert dry["deep"] and dry["count"]["ended"] == "done" and "OLDT" in dry["tickers"] and "deep_on" not in dry
+    assert rows(sq, "D", "OLDT")[OLD][4] == 1000
+    assert st.tick(datetime(2026, 12, 11, 6, 0, tzinfo=ET))["deep"]                 # dry again the next morning
+    monkeypatch.setenv(st.ENV, "1")
+    live = st.tick(datetime(2026, 12, 12, 6, 0, tzinfo=ET))                           # armed: the live deep pass at once
+    assert live["deep"] and live["deep_on"] == "2026-12-12" and rows(sq, "D", "OLDT")[OLD][4] == 1777

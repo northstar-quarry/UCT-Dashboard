@@ -25,6 +25,9 @@
 //   3f the chart behind an open position tool: the tool (chart/PositionPanel.jsx, marked data-report-private) is only
 //      on the page while the chart draws "Entry · 1,200 sh", "Stop · -$480" and "Target · +$960" on its canvas. That
 //      chart's plot is emptied in the copy and says CHART_HIDDEN instead.
+//   3g a chart that draws the member's own trades (Release 4): components/StockChart.jsx puts data-report-amounts
+//      on its own container exactly while the Journal's markers are on its canvas ("L 100 @ $12.34", "BUY 100",
+//      "SELL Win"). That chart's plot is emptied in the copy the same way and says CHART_HIDDEN_TRADES.
 // Always, whatever the switch says:
 //   4  [data-report-mask]                    blanked as in 1 (two-factor setup, a newly made API token, session IPs)
 //   5  email addresses                       in text and in fields, also when the address is split across elements
@@ -36,19 +39,24 @@
 // parts of one address, or a sign and its number, in elements of their own. So the rules read the copy's text as one
 // string (inline elements joined, a boundary mark between blocks) and write each match back into the nodes it
 // covers. A rule that looked at one text node at a time missed all of those.
-// ⛔ WHAT IT CANNOT REACH: what is drawn on a chart canvas with no mark in the page to say so (the old Journal's
-// trade labels, alert lines), and any new place that prints the member's money without one of these marks.
+// ⛔ WHAT IT CANNOT REACH: what is drawn on a chart canvas with no mark in the page to say so. Today that is the
+// trade markers a Journal page hands a chart itself through its `markers` prop (the trade and replay charts under
+// pages/journal-2-0: "BUY 100"): the chart cannot tell those from a public page's markers. Those pages take no
+// picture by themselves (shot/shotPolicy.js isPrivatePath); a member can still add one there. An alert line and the
+// Journal's entry and stop lines show a price level and no amount. And any new place that prints the member's
+// money without one of these marks.
 // reportMask.census.test.js holds the marks this file relies on in their files, and fails by name when a Terminal
 // panel that reads the member's book is in neither list.
-import { CHART_HIDDEN } from '../reportCopy'
+import { CHART_HIDDEN, CHART_HIDDEN_TRADES } from '../reportCopy'
 
 /**
  * TerminalShell.jsx puts data-code={panel.code} on each panel's <section>. These panels print the member's book:
  * SIZE position size, CHK the pre-trade check, PLAN the trade plan, PERF performance, MYH the member's own trades,
  * RISK portfolio risk, DROP what a market drop would cost the open positions, ALRT the member's price alerts (their
- * levels), RSCH the member's own research (position and trade counts, their figures).
+ * levels), RSCH the member's own research (position and trade counts, their figures), ASK the member's conversation (an
+ * answer about their own positions states them).
  */
-export const PRIVATE_PANEL_CODES = ['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH']
+export const PRIVATE_PANEL_CODES = ['SIZE', 'CHK', 'PLAN', 'PERF', 'MYH', 'RISK', 'DROP', 'ALRT', 'RSCH', 'ASK']
 /** Pages that are the member's book from top to bottom: every number in <main> is blanked. */
 export const NUMBER_BLANK_PATHS = ['/portfolio-heat']
 /** Rule 4. The second selector is the newly made token in the Journal's Personal API card: that file belongs to
@@ -56,6 +64,8 @@ export const NUMBER_BLANK_PATHS = ['/portfolio-heat']
 export const ALWAYS_MASKED = '[data-report-mask], [data-testid="personal-api-new-token"]'
 /** Rule 3's own mark, for a container outside the Terminal (chart/PositionPanel.jsx). */
 export const PRIVATE_MARK = 'data-report-private'
+/** Rule 3g's mark: on a StockChart's own container while its canvas draws the member's trades with their sizes. */
+export const AMOUNTS_MARK = 'data-report-amounts'
 /** The capture puts this on the image that stands for a <canvas> in the copy (the copy carries no tag to tell). */
 export const CANVAS_MARK = 'data-shot-canvas'
 /** Put on every private surface in the copy: the picture's style sheet empties ::before and ::after under it. */
@@ -376,7 +386,7 @@ function undraw(book, origOf) {
   return n
 }
 
-// ── the chart behind an open position tool (rule 3f) ────────────────────────────────────────────────────────────
+// ── the chart behind an open position tool (rule 3f), and a chart that draws the member's trades (rule 3g) ──────
 // (the words start at the left edge: the position tool's own panel lies over the right of its chart, and a centred
 // sentence ran under it, cut off, on the real screen)
 const BLOCK_STYLE = [
@@ -385,29 +395,39 @@ const BLOCK_STYLE = [
   ['font-size', '13px'], ['line-height', '1.4'], ['background-color', NEUTRAL.block], ['color', NEUTRAL.ink],
 ]
 
-/** For each marked container, the nearest element around it that holds a chart plot: that chart is hidden. */
+/**
+ * The charts whose canvas carries the member's own amounts are hidden: each plot under one is emptied and says why.
+ *   3f  for each marked container (the position tool), the nearest element around it that holds a chart plot
+ *   3g  each chart container that says it draws the member's trades (AMOUNTS_MARK)
+ * A plot is replaced once: a chart that is both keeps the first sentence.
+ */
 function hideCharts(root) {
   let n = 0
   const done = new Set()
-  for (const tool of all(root, '[' + PRIVATE_MARK + ']')) {
-    let chart = null
-    for (let el = tool; el && el.nodeType === 1; el = el === root ? null : el.parentElement) {
-      if (el.querySelector(CHART_PLOT)) { chart = el; break }
-    }
-    if (!chart || done.has(chart)) continue
+  const hide = (chart, words) => {
+    if (done.has(chart)) return
     done.add(chart)
     for (const plot of chart.querySelectorAll(CHART_PLOT)) {
+      if (plot.querySelector('[' + CHART_BLOCK_MARK + ']')) continue
       while (plot.firstChild) plot.removeChild(plot.firstChild)
       const block = (root.ownerDocument || document).createElement('div')
       block.setAttribute(CHART_BLOCK_MARK, '')
       for (const [prop, value] of BLOCK_STYLE) { try { block.style.setProperty(prop, value) } catch { /* not a style this DOM knows */ } }
-      block.textContent = CHART_HIDDEN
+      block.textContent = words
       plot.appendChild(block)
       n += 1
     }
     // anything else the chart drew on a canvas (a drawing layer beside the plot)
     for (const drawn of chart.querySelectorAll('canvas, [' + CANVAS_MARK + ']')) important(drawn, 'visibility', 'hidden')
   }
+  for (const tool of all(root, '[' + PRIVATE_MARK + ']')) {
+    let chart = null
+    for (let el = tool; el && el.nodeType === 1; el = el === root ? null : el.parentElement) {
+      if (el.querySelector(CHART_PLOT)) { chart = el; break }
+    }
+    if (chart) hide(chart, CHART_HIDDEN)
+  }
+  for (const chart of all(root, '[' + AMOUNTS_MARK + ']')) hide(chart, CHART_HIDDEN_TRADES)
   return n
 }
 

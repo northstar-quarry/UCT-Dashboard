@@ -54,11 +54,24 @@ def test_nothing_that_names_a_screen_a_stock_a_day_or_typed_words_is_stored():
     assert "opts" not in out["widgets"][kinds.index("chart")]
 
 
+def test_of_an_options_list_the_ready_made_settings_travel_and_the_members_own_stay():
+    own = {"stocks": [SECRET], "stock": SECRET, "rules": {"iv_min": 61}, "of": "named"}
+    kept = {"screenOptList": {"of": "stock", "set": "deep_calls", "sort": {"key": "ask", "dir": "asc"}},
+            "screenOptVolume": {"of": "list", "floor": 10000, "sort": {"key": "call_share", "dir": "desc"}},
+            "screenOptRank": {"end": "low", "floor": 1000, "sort": {"key": "iv", "dir": "asc"}},
+            "screenOptInterest": {"of": "stock", "by": "contracts", "side": "put"}}
+    for kind, opts in kept.items():
+        assert sb.validate(board(w(kind, 0, 0, 24, 20, opts=opts)))["widgets"][0]["opts"] == opts
+        assert "opts" not in sb.validate(board(w(kind, 0, 0, 24, 20, opts=own)))["widgets"][0]
+    bad = {"of": "stock", "set": SECRET, "sort": {"key": SECRET, "dir": "asc"}}
+    assert sb.validate(board(w("screenOptList", 0, 0, 24, 20, opts=bad)))["widgets"][0]["opts"] == {"of": "stock"}
+
+
 def test_the_settings_that_travel_do():
     look = {"bgMode": "gradient", "bg": "#101010", "bgGradient": {"top": "#112233", "bottom": "#000000"}, "textColor": "#ffffff", "upColor": "#00ff00",
             "downColor": "#ff0000", "fontSize": 12}
     sent = [
-        w("screenResults", 0, 0, 6, 20, opts={"rows": "table", "cols": ["rs_rank", "price"], "widths": {"rs_rank": 80}, "grid": "2x3", "nth": 1, "logos": True}),
+        w("screenResults", 0, 0, 6, 20, opts={"rows": "table", "cols": ["rs_rank", "price"], "widths": {"rs_rank": 80, "setup": 150}, "setup": True, "lineWidths": {"ticker": 90, "rs_rank": 28}, "grid": "2x3", "nth": 1, "logos": True}),
         w("screenNumber", 6, 0, 9, 4, opts={"figures": [{"stat": "count"}, {"stat": "avg", "field": "rs_rank"}, {"stat": "share", "field": "above_50sma"}]}),
         w("screenGroups", 6, 4, 9, 6, opts={"by": "theme", "stat": "median", "field": "adr_pct", "settings": look, "ownLook": True}),
         w("screenSpread", 6, 10, 9, 5, opts={"field": "adr_pct"}),
@@ -72,6 +85,7 @@ def test_the_settings_that_travel_do():
 
 @pytest.mark.parametrize("kind,opts,left", [
     ("screenResults", {"rows": "wide", "logos": 1, "nth": 0, "nth_": 2, "grid": "10x10"}, None),
+    ("screenResults", {"setup": 1, "lineWidths": {"ticker": 9000, "price": "60", "company": 80, "my_own_formula": 80}}, None),
     ("screenResults", {"cols": ["rs_rank", "my_own_formula", 7, "rs_rank"], "widths": {"rs_rank": 9000, "price": True}}, {"cols": ["rs_rank"]}),
     ("screenNumber", {"figures": [{"stat": "avg", "field": "sector"}, {"stat": "share", "field": "rs_rank"}, {"stat": "of_all"}, "count"]}, None),
     ("screenGroups", {"by": "rs_rank", "stat": "avg"}, None),
@@ -120,7 +134,7 @@ def _js(path):
 
 
 def test_the_client_and_the_server_name_the_same_options():
-    types = dict(re.findall(r"export const ([A-Z]+) = '(screen\w+)'", _js("workspace/widgetTypes.js")))
+    types = dict(re.findall(r"export const ([A-Z_]+) = '(screen\w+)'", _js("workspace/widgetTypes.js")))
     block = re.search(r"const TRAVELS = \{\n(.*?)\n\}", _js("workspace/sharedBoard.js"), re.S).group(1)
     named = {}
     for line in block.splitlines():
@@ -136,6 +150,10 @@ def test_the_client_and_the_server_name_the_same_options():
     assert set(re.findall(r"'(\w+)'", colors)) | {"fontSize"} == set(sb._LOOK)
 
 
+def test_the_ready_made_filters_are_the_clients():
+    assert tuple(s["key"] for s in json.loads(_js("workspace/options/sets.json"))) == sb.OPTION_SETS
+
+
 def test_the_words_an_option_can_be_are_the_clients():
     old, looks, asks = _js("focus/board/boardModel.js"), _js("workspace/widgetLook.js"), _js("workspace/analysis/asks.js")
     pairs = lambda src, name: tuple(re.findall(r"\[(?:'(\w+)'|\d+),", re.search(rf"export const {name} = (?:Object\.freeze\()?\[(.*?)\](?:\))?\n", src, re.S).group(1)))
@@ -146,6 +164,10 @@ def test_the_words_an_option_can_be_are_the_clients():
     assert {s for s in re.findall(r"\['(\w+)', '", re.search(r"export const STATS = (.*)\n", asks).group(1))} == set(sb.STATS)
     assert tuple(int(n) for n in re.findall(r"\[(\d+), '", re.search(r"export const LOOKS = (.*)\n", asks).group(1))) == match_days.LOOKS
     assert tuple(re.findall(r"\['(\w+)', '", re.search(r"export const DAY_SHOWS = (.*)\n", asks).group(1))) == sb.DAY_SHOWS
+    line = _js("workspace/lineColumns.js")
+    assert tuple(re.findall(r"^  (\w+): \{ label", line, re.M)) == sb.LINE_COLUMNS
+    least, most = min(int(n) for n in re.findall(r"min: (\d+)", line)), int(re.search(r"const MAX = (\d+)", line).group(1))
+    assert (least, most) == sb.LINE_WIDTHS
     assert int(re.search(r"export const MAX_FIGURES = (\d+)", asks).group(1)) == sb.MAX_FIGURES
 
 

@@ -195,7 +195,10 @@ def test_the_working_formula_reaches_the_door_from_the_route_through_every_call(
     from api.routers import user_definitions as ud
     from api.services import definition_conversation as dconv
     assert "working" in ud.ConverseIn.model_fields
-    assert "_converse_turn(body, user)" in inspect.getsource(ud.converse_definition)
+    # (2026-12-25) both doors (`/converse` and its stream twin) answer through the one `_converse_answer`
+    assert "_converse_answer(body, user)" in inspect.getsource(ud.converse_definition)
+    assert "_converse_answer(body, user)" in inspect.getsource(ud._converse_events)
+    assert "_converse_turn(body, user)" in inspect.getsource(ud._converse_answer)
     assert "working=body.working" in inspect.getsource(ud._converse_turn)
     assert "working" in inspect.signature(dconv.converse).parameters
     assert "working" in inspect.signature(dconv._converse_turn).parameters

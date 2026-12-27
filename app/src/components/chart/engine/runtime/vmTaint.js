@@ -26,18 +26,18 @@ import {
 import { makeObjectStore } from './objectStore.js'
 import { makeBroker, BrokerRefusal, BrokerStart, BROKER_ORDER_OPS } from './broker.js'
 import { isDrawingHandle } from './handles.js'
-import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES } from './limits.js'
+import { Budget, RuntimeLimitError, LIVE_OBJECT_BYTES, insideBarsOf } from './limits.js'
 import { workPulse } from '../workPulse.js'
 import { etClockAt } from '../../indicators.js'
 import { encodeState, cloneValues } from './vmState.js'
 import { MAX_COLLECTION_CAP as ITER_SLOTS } from '../ast/objectProgram.js'
 import { TAG, tRange as tRange$, branchTableOf as branchTableOf$, taintBranch as taintBranch$ } from './taintTags.js'
-import { ADD as ADD$, AND as AND$, CLOCK_GETTER as CLOCK_GETTER$, CUMULATIVE_LIMITS as CUMULATIVE_LIMITS$, DISARMED_NO_OPS as DISARMED_NO_OPS$, DIV as DIV$, DisarmedBrokerRead as DisarmedBrokerRead$, EQ as EQ$, GE as GE$, GT as GT$, LE as LE$, LT as LT$, MUL as MUL$, NE as NE$, NEG as NEG$, NOT as NOT$, NO_OUTPUT as NO_OUTPUT$, OP_HALT as OP_HALT$, OR as OR$, PW as PW$, SUB as SUB$, VmError as VmError$, chargedSince as chargedSince$, countsOf as countsOf$, handedCopy as handedCopy$, requestRegionScopeOf as requestRegionScopeOf$, runListRequest as runListRequest$, runNow as runNow$, runRequest as runRequest$, _regionScopeOff } from './vm.js'
+import { ADD as ADD$, AND as AND$, CLOCK_GETTER as CLOCK_GETTER$, CUMULATIVE_LIMITS as CUMULATIVE_LIMITS$, DISARMED_NO_OPS as DISARMED_NO_OPS$, DIV as DIV$, DisarmedBrokerRead as DisarmedBrokerRead$, EQ as EQ$, GE as GE$, GT as GT$, LE as LE$, LT as LT$, MUL as MUL$, NE as NE$, NEG as NEG$, NOT as NOT$, NO_OUTPUT as NO_OUTPUT$, OP_HALT as OP_HALT$, OR as OR$, PW as PW$, SUB as SUB$, VmError as VmError$, chargedSince as chargedSince$, countsOf as countsOf$, handedCopy as handedCopy$, insideRequest as insideRequest$, requestRegionScopeOf as requestRegionScopeOf$, runListRequest as runListRequest$, runNow as runNow$, runRequest as runRequest$, _regionScopeOff } from './vm.js'
 
 export { TAG }
 
 export function executeTainted(program, ctx, limits, opts) {
-  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, handedCopy = handedCopy$, requestRegionScopeOf = requestRegionScopeOf$, runListRequest = runListRequest$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$
+  const ADD = ADD$, AND = AND$, CLOCK_GETTER = CLOCK_GETTER$, CUMULATIVE_LIMITS = CUMULATIVE_LIMITS$, DISARMED_NO_OPS = DISARMED_NO_OPS$, DIV = DIV$, DisarmedBrokerRead = DisarmedBrokerRead$, EQ = EQ$, GE = GE$, GT = GT$, LE = LE$, LT = LT$, MUL = MUL$, NE = NE$, NEG = NEG$, NOT = NOT$, NO_OUTPUT = NO_OUTPUT$, OP_HALT = OP_HALT$, OR = OR$, PW = PW$, SUB = SUB$, VmError = VmError$, chargedSince = chargedSince$, countsOf = countsOf$, handedCopy = handedCopy$, insideRequest = insideRequest$, requestRegionScopeOf = requestRegionScopeOf$, runListRequest = runListRequest$, runNow = runNow$, runRequest = runRequest$, tRange = tRange$, branchTableOf = branchTableOf$, taintBranch = taintBranch$
   // ⛔ START-TAINT — the taint run is a top-level run from this chart's first bar, nothing resumed, probed or live
   if (opts && (opts.resume || opts.probe || opts.realtime || Number.isInteger(opts.checkpointAt) || opts.entry !== undefined)) {
     throw new VmError('runtime:taint — a taint run is a whole top-level run (no resume, probe, checkpoint, realtime or request entry)')
@@ -46,7 +46,7 @@ export function executeTainted(program, ctx, limits, opts) {
     throw new VmError('runtime:taint — a taint run does not trade a broker (the broker is part 5)')
   }
   const budget = (opts && opts.budget) || new Budget(limits)
-  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars)
+  if (!(opts && Number.isInteger(opts.entry) && opts.entry > 0)) budget.coverBars(ctx.bars, insideBarsOf(ctx.requestSupply))
   const entryPc = (opts && Number.isInteger(opts.entry)) ? opts.entry : 0
   const scope = entryPc > 0 && !_regionScopeOff ? requestRegionScopeOf(program, entryPc) : null
   const requested = (opts && opts.requested) || new Set()
@@ -75,6 +75,7 @@ export function executeTainted(program, ctx, limits, opts) {
     for (let i = 0; i < nOut; i += 1) outputs.push(new Float64Array(ctx.bars).fill(NaN))
   }
   const heldOut = (opts && opts.held) || null
+  const heldAt = (opts && opts.heldAt) || null
   if (heldOut) heldOut.forEach((on, k) => { if (on) outputs[k] = new Array(ctx.bars).fill(NaN) })
   const handed = (program.requests || []).some((r) => r.held && r.held.includes('object')) ? new WeakSet() : null
   /** ⭐⭐ ENGINE 153 — A LIST A `var` HOLDS, READ AT ANOTHER BAR (`hist-check-581`, NYSE:RDDT 1D; `-578` A3, A16). Three rules, at the end of a bar:
@@ -263,7 +264,8 @@ export function executeTainted(program, ctx, limits, opts) {
   let dynLowSeries = Infinity
   let dynLowCol = Infinity
   const resume = opts && opts.resume && entryPc === 0 && !broker ? opts.resume : null
-  const checkpointAt = opts && Number.isInteger(opts.checkpointAt) && entryPc === 0 && !broker ? opts.checkpointAt : -1
+  const checkpointAt = opts && Number.isInteger(opts.checkpointAt) && entryPc === 0 && !broker
+    && !(program.requests || []).some((r) => r.target && r.target.nested) ? opts.checkpointAt : -1
   let checkpoint = null
   let startBar = 0
   if (resume) {
@@ -917,7 +919,7 @@ export function executeTainted(program, ctx, limits, opts) {
         }
         case 40 /* OP.EMIT */: outT[a][bar] = rTop > 0 ? 2 : ((ts[sp - 1] === 0 ? 0 : 2)); {
           const v = stack[--sp]
-          if (heldOut !== null && heldOut[a]) { outputs[a][bar] = handedCopy(v, budget); break }
+          if (heldOut !== null && heldOut[a]) { if (heldAt === null || heldAt[bar]) outputs[a][bar] = handedCopy(v, budget); break }
           if (typeof v !== 'number') {
             throw new VmError(
               `pc ${pc - 1}: output ${a} must carry a number, got ${typeof v} — `
@@ -968,9 +970,11 @@ export function executeTainted(program, ctx, limits, opts) {
               `pc ${pc - 1}: request.security takes a symbol as text, got ${kindOf(symbol)}`)
           }
           const key = `${symbol}|${site.timeframe}`
-          let series2 = requestCache.get(`${a}::${key}`)
+          const kept = `${a}::${key}`   // (a site built inside a request stands in that one alone)
+          let series2 = requestCache.get(kept)
           if (series2 === undefined) {
-            const prepared = ctx.requestSupply ? ctx.requestSupply[a] : undefined
+            const given = ctx.requestSupply ? ctx.requestSupply[a] : undefined
+            const prepared = given && ctx.inside ? insideRequest(given, site, ctx.inside) : given
             const other = prepared || (ctx.requestBars && ctx.requestBars[key])
             if (!other || !(prepared ? prepared.runBars.length : other.length)) {
               budget.peak('REQUEST_COUNT', requested.size + 1)
@@ -988,16 +992,21 @@ export function executeTainted(program, ctx, limits, opts) {
               if (before) reqLog.push({ a, key, b, charged: chargedSince(before, budget.counts) })
               else if (reqLog) reqLog.push({ a, key, b, unprepared: true })
             }
-            requestCache.set(`${a}::${key}`, series2)
+            requestCache.set(kept, series2)
+            if (ctx.inside && other && other.lists) requestCache.set(`${kept} lists`, other.lists)
           }
           if (series2 === null) {
             for (let k = 0; k < b; k += 1) stack[sp++] = NaN
           } else if (site.target && site.target.list && !site.target.pick) {
-            const inside = ctx.requestSupply[a].lists[bar]
+            const inside = (ctx.inside ? requestCache.get(`${kept} lists`) : ctx.requestSupply[a].lists)[bar]
             if (!inside) throw new VmError(`request ${a}: the intraday bars inside bar ${bar} are not known`)
             budget.charge('ARRAY_OPERATIONS', Math.max(1, b * inside.length))
             budget.peak('ARRAY_ELEMENTS', inside.length)
-            for (let k = 0; k < b; k += 1) stack[sp++] = Array.from(inside, (j) => series2[k][j])
+            for (let k = 0; k < b; k += 1) {
+              const made = Array.from(inside, (j) => series2[k][j])
+              if (handed !== null) for (const v of made) if (typeof v === 'object') handed.add(v)
+              stack[sp++] = made
+            }
           } else {
             for (let k = 0; k < b; k += 1) {
               const v = series2[k][bar]

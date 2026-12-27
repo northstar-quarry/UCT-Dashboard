@@ -4,6 +4,23 @@ import { repackAroundMoved } from '../../charts/repackAroundMoved'
 import { COLS, ROWS, overlaps } from './boardModel'
 
 const WAY = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+// Up, down and Space step the list a chart follows while that chart has the keyboard, as on Charts: which list, and how far.
+// `bus`: the lists on the board; `active`: the one Charts' own lists take turns by (null: none yet); `own`: the colour of
+// the one chart that has this window to itself. Null: not a key for it.
+const OWN_KEYS = '[role="menu"], [role="dialog"], [role="listbox"], [role="slider"], [role="radiogroup"], input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+export function stepFrom(e, bus, active, own = null) {
+  const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' || (e.key === ' ' && !e.shiftKey) ? 1 : 0
+  if (!by || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && by)) return null
+  if (active != null && !bus.get(active)) return null // a watchlist of Charts' own was used last: the keys are its
+  const at = e.target
+  // Pressed nowhere in particular: the list used last. (A window's keys are sent to the page's document as well, those of a
+  // hidden Charts page's windows too: never for the page.)
+  const page = at === at?.ownerDocument?.body, chart = own ?? (page ? null : at?.closest?.('[data-chart-color]')?.dataset.chartColor)
+  if (!page && (!chart || !at.closest || at.closest(OWN_KEYS) || (e.key === ' ' && at.closest('button, a, [role="button"], [role="tab"]')))) return null
+  const id = chart ? bus.lead(chart) : bus.main(), list = bus.get(id)
+  return list && !list.day ? { id, by, list } : null // a past day's list has keys of its own
+}
+
 export const isArrow = key => Object.hasOwn(WAY, key)
 export const saidOf = (key, resize) => (resize
   ? { ArrowLeft: 'is narrower', ArrowRight: 'is wider', ArrowUp: 'is shorter', ArrowDown: 'is taller' }

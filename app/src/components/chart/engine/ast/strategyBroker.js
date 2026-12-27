@@ -45,6 +45,8 @@ export const DECLARATION_DEFAULTS = Object.freeze({
   // committed v2 / v3 report captures (w9-q-s1a-size-v2, w9-g1-v3-properties: "Default entry/order Qty Type" fixed,
   // "Qty Value" 1, "Initial Capital" 100000, "pyramiding" 1, commission percent 0, slippage 0), served behind the rule
   // B-V3 (`runtime/brokerRules.js`). Neither version has a margin input at all (`margin: null`, `marginUnread`).
+  // ⭐ ENGINE 158: and version 1 the same (`hist-check-864`), which is also what a script with no version line is (`hist-check-863`)
+  1: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: null }),
   2: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: null }),
   3: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: null }),
   4: Object.freeze({ qtyType: 'fixed', qtyValue: 1, initialCapital: 100000, margin: 100 }),
@@ -107,7 +109,7 @@ export function v4Margin0ShapeOf(named) {
  *   commission:{type:(string|null), value:number, typeDefaulted:boolean}, slippage:number}}  (W9-T5 costs)
  */
 export function readStrategyDeclaration(call, version, symbolCurrency = null) {
-  const v = Number(version)
+  const v = Number(version) || 1
   const d = DECLARATION_DEFAULTS[v] || null
   const named = new Map()
   ;(call.args || []).forEach((a, i) => {
@@ -122,7 +124,7 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
     processOrdersOnClose: false, calcOnOrderFills: false,
     // ⭐⭐ W9-T5: costs at their documented defaults. R6 `strategy()` `commission_type`: "The default is
     // strategy.commission.percent"; `commission_value`: "The default is 0"; `slippage`: "The default is 0".
-    commission: { type: 'percent', value: 0 }, slippage: 0,
+    commission: { type: 'percent', value: 0 }, slippage: 0, limitTicks: 0, closeAny: false,
   }
   let qtyType = d ? d.qtyType : null
   let qtyValue = d ? d.qtyValue : null
@@ -154,10 +156,8 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
       // [T6] the July-2026 "On history bar tick" menu: deferred (W9 design 4, Deferred)
       case 'calc_on_every_history_tick': need(key, n === 0, '= true (an execution on every historical tick) is not served'); break
       case 'use_bar_magnifier': need(key, n === 0, '= true (lower-timeframe fills) is not served'); break
-      // [W9-T6 r1 ruling] R6 states neither the fill price nor the boundary of "exceeds the limit by N ticks",
-      // and no capture is queued for it, so it is not built as a rule: refused by name, with the reason
-      case 'backtest_fill_limits_assumption': need(key, n === 0, 'other than 0 is not served (a limit that fills only '
-        + 'once the price passes its level by that many ticks: no TradingView capture is queued for it)'); break
+      // ⭐⭐ (engine 158) R6: a limit order fills only once the price passes it by that many ticks (`const int`), `hist-check-830`
+      case 'backtest_fill_limits_assumption': need(key, Number.isInteger(n) && n >= 0, 'is not a non-negative whole-number literal (ticks)'); cfg.limitTicks = n; break
       // ⭐⭐ W9-T5 — costs are READ, and the broker asks each one's rule when a run REACHES a fill that pays
       // it (B-COMM-PCT / -CONTRACT / -ORDER, B-SLIPPAGE, B-POC-COST): unpinned, the run stops by name.
       // R6 `slippage`: "Slippage expressed in ticks" (a `const int`); R6 `commission_value`: a `const int/float`.
@@ -165,13 +165,14 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
       case 'commission_value': need(key, Number.isFinite(n) && n >= 0, 'is not a non-negative literal'); cfg.commission.value = n; break
       case 'commission_type': {
         // read past, as before W9-T5, unless a non-zero `commission_value` makes the type matter (checked below)
-        const nm = nameOf(node)
+        // (engine 158: the constant's own text too, `commission_type = "percent"`: `hist-check-695` in v5, `-698` in v3)
+        const nm = nameOf(node) || (literalText(node) && `strategy.commission.${literalText(node)}`)
         cfg.commission.type = nm === 'strategy.commission.percent' || nm === 'strategy.commission.cash_per_contract'
           || nm === 'strategy.commission.cash_per_order' ? nm.slice('strategy.commission.'.length) : null
         break
       }
       case 'calc_bars_count': need(key, n === 0, 'other than 0 is not served'); break
-      case 'close_entries_rule': need(key, literalText(node) === 'FIFO', 'other than "FIFO" is not served'); break
+      case 'close_entries_rule': need(key, literalText(node) === 'FIFO' || literalText(node) === 'ANY', 'is neither "FIFO" nor "ANY"'); cfg.closeAny = literalText(node) === 'ANY'; break
       // ⭐ The account currency the symbol is quoted in converts nothing: `currency.USD` on NYSE:RDDT is the report without it, trade
       // for trade (`opt-currency-usd-rddt-1d-2026-12-10`, `s1b-v4-margin-g6-rddt-1d-2026-12-10`). ⛔ Any other one converts at a
       // rate this engine does not hold, and one on a symbol whose own currency is not known here cannot be told from it.
@@ -201,7 +202,8 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
   }
   // ⭐⭐ (2026-11-17) Pine v2 / v3 read back no margin setting: the broker serves a run only where a margin could not
   // change it (`broker.js` marginCheck, B-V3)
-  cfg.marginUnread = v === 2 || v === 3
+  // (engine 158: a version 1 one the same, and one with no version line, which is version 1: `hist-check-864` and `-863`)
+  cfg.marginUnread = v < 4
   // W9-T5: a commission whose TYPE is the default rests on B-DEFAULTS too (`brokerRules.js` commissionRulesOf)
   cfg.commission.typeDefaulted = !named.has('commission_type')
   // ⭐⭐ RULING D12b (coordinator, owner-delegated, 2026-11-17; docs/pine/W9-DECISIONS-2026-11-07.md D12) — the capture
@@ -235,25 +237,20 @@ export function readStrategyDeclaration(call, version, symbolCurrency = null) {
 // script executions. Irrespective of a risk management command's location, the command always applies to the
 // strategy unless the programmer removes the call from the code." Its arguments are `simple` (R6 `allowedTypeIDs`),
 // so the value is fixed for the run. ⛔ This reader serves only what a capture row's probe witnesses: a v6 call,
-// at the top level of the script (the probes' shape), with literal arguments, once per command.
+// at the top level of the script (the probes' shape), once per command. (Engine 158: v5 too, `hist-check-692` to `-695`,
+// and an argument a setting gives, `m = input.int(2)`.)
 //
 // Each command's rule is asked by `runtime/broker.js` when a run REACHES it (B-RISK-ALLOW, B-RISK-DDOWN,
-// B-RISK-INTRADAY-ORDERS; `runtime/brokerRules.js`). The three commands below have no probe that calls them, so
-// they refuse here, at build, by name (`runtime:strategy-option`): a pure hypothesis is not a rule.
+// and the five of engine 158; `runtime/brokerRules.js`).
 /** R6 `syntax` lines, v6: the parameters of the risk commands this reader serves. */
 const RISK_SIGNATURES = Object.freeze({
   'strategy.risk.allow_entry_in': ['value'],
   'strategy.risk.max_drawdown': ['value', 'type', 'alert_message'],
   'strategy.risk.max_intraday_filled_orders': ['count', 'alert_message'],
-})
-/** The risk commands no queued capture witnesses, and why (W9 design 5.2 names no probe that calls them). */
-const RISK_UNWITNESSED = Object.freeze({
-  'strategy.risk.max_intraday_loss': 'is not served: capture row W9-R1i\'s probe (`w9-r1-risk-intraday.pine`) calls '
-    + 'only `strategy.risk.max_intraday_filled_orders`, so no queued TradingView capture witnesses an intraday loss limit',
-  'strategy.risk.max_cons_loss_days': 'is not served: no TradingView capture row is queued for it (W9 design 5.2 '
-    + 'names W9-R1 for allow_entry_in and max_drawdown only)',
-  'strategy.risk.max_position_size': 'is not served: no TradingView capture row is queued for it (W9 design 5.2 '
-    + 'names W9-R1 for allow_entry_in and max_drawdown only)',
+  // ⭐⭐ ENGINE 158 — the other three, measured (`hist-check-692` and `-701`, `-693`, `-699`, `-700`, `-705`, `-706`, and `-702`)
+  'strategy.risk.max_intraday_loss': ['value', 'type', 'alert_message'],
+  'strategy.risk.max_cons_loss_days': ['count', 'alert_message'],
+  'strategy.risk.max_position_size': ['contracts'],
 })
 /** R6 `strategy.direction.*` constants, as the broker reads them. */
 const RISK_DIRECTIONS = Object.freeze({ 'strategy.direction.all': 'all', 'strategy.direction.long': 'long', 'strategy.direction.short': 'short' })
@@ -268,13 +265,13 @@ const RISK_DIRECTIONS = Object.freeze({ 'strategy.direction.all': 'all', 'strate
  * @param {(node: object) => string|null} settle the constant's name an argument comes to, once the settings are known
  * @param {object|null} cfg the declaration `readStrategyDeclaration` returned (null: none read yet)
  */
-export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n)) {
+export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n), settleNumber = () => NaN) {
   const tok = call && call.tok
-  if (Object.prototype.hasOwnProperty.call(RISK_UNWITNESSED, fn)) throw new StrategyOptionError(`\`${fn}()\` ${RISK_UNWITNESSED[fn]}`, tok)
   const sig = RISK_SIGNATURES[fn]
   if (!sig) throw new StrategyOptionError(`\`${fn}()\` is not a risk command this broker reads`, tok)
   // every W9-R1 / W9-R1i probe is v6. ⭐ ENGINE 150: `allow_entry_in` was read in v4 and v5 too (`hist-check-404`, `-403`)
-  if (Number(version) !== 6 && !(fn === 'strategy.risk.allow_entry_in' && (Number(version) === 4 || Number(version) === 5))) throw new StrategyOptionError(`\`${fn}()\` in Pine version ${version} (only the v6 reference was read)`, tok)
+  // (engine 158: and in v3, `-698`; every command in v5)
+  if (![5, 6].includes(Number(version)) && !(fn === 'strategy.risk.allow_entry_in' && [3, 4].includes(Number(version)))) throw new StrategyOptionError(`\`${fn}()\` in Pine version ${version} (only the v6 reference was read)`, tok)
   if (!cfg) throw new StrategyOptionError(`\`${fn}()\` before the strategy() declaration`, tok)
   const got = new Map()
   ;(call.args || []).forEach((a, i) => {
@@ -284,12 +281,13 @@ export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n)) 
     }
     got.set(key, a.value)
   })
-  // `alert_message` labels an alert and changes no broker value; a literal only (an expression could carry an effect)
-  if (got.has('alert_message') && got.get('alert_message').type !== 'string') {
-    throw new StrategyOptionError(`\`${fn}\`'s \`alert_message\` is not a text literal`, got.get('alert_message').tok)
+  // `alert_message` labels an alert and changes no broker value; a literal, or a name that holds one (an expression could carry an effect)
+  if (got.has('alert_message') && !['string', 'name'].includes(got.get('alert_message').type)) {
+    throw new StrategyOptionError(`\`${fn}\`'s \`alert_message\` is not a text literal or a name`, got.get('alert_message').tok)
   }
   const need = (ok, why, node) => { if (!ok) throw new StrategyOptionError(`\`${fn}\` ${why}`, (node && node.tok) || tok) }
   const risk = cfg.risk || (cfg.risk = {})
+  const number = (n) => { const v = numOf(n); return Number.isFinite(v) ? v : Number(settleNumber(n) ?? NaN) }
   const once = (key) => need(risk[key] === undefined, 'is called more than once (which call wins is not stated)')
   if (fn === 'strategy.risk.allow_entry_in') {
     once('allow')
@@ -297,23 +295,27 @@ export function readRiskCall(fn, call, version, cfg, settle = (n) => nameOf(n)) 
     const dir = RISK_DIRECTIONS[settle(v)] // (or a choice the settings settle: `d == "Long" ? strategy.direction.long : …`)
     need(!!dir, '`value` is not strategy.direction.all / long / short', v)
     risk.allow = dir
-  } else if (fn === 'strategy.risk.max_drawdown') {
-    once('maxDrawdown')
+  } else if (fn === 'strategy.risk.max_drawdown' || fn === 'strategy.risk.max_intraday_loss') {
+    const key = fn === 'strategy.risk.max_drawdown' ? 'maxDrawdown' : 'intradayLoss'
+    once(key)
     const v = got.get('value')
     const t = got.get('type')
-    const n = numOf(v)
-    const type = nameOf(t) === 'strategy.percent_of_equity' ? 'percent_of_equity' : (nameOf(t) === 'strategy.cash' ? 'cash' : null)
+    const n = number(v)
+    const named = nameOf(t) || (t ? settle(t) : null) // (or a choice the settings settle, as `allow_entry_in`'s)
+    const type = named === 'strategy.percent_of_equity' ? 'percent_of_equity' : (named === 'strategy.cash' ? 'cash' : null)
     need(!!t && type !== null, '`type` is not strategy.percent_of_equity / strategy.cash (it is a required parameter)', t)
     // R6 `value`: "For % of equity the range of allowed values is from 0 to 100."
-    need(Number.isFinite(n) && n > 0 && (type === 'cash' || n <= 100), type === 'cash' ? '`value` is not a positive literal'
-      : '`value` is not a literal above 0 and at most 100', v)
-    risk.maxDrawdown = { value: n, type }
+    need(Number.isFinite(n) && n > 0 && (type === 'cash' || n <= 100), type === 'cash' ? '`value` is not a positive number the settings give'
+      : '`value` is not a number above 0 and at most 100 the settings give', v)
+    risk[key] = { value: n, type }
   } else {
-    once('intradayOrders')
-    const v = got.get('count')
-    const n = numOf(v)
-    need(Number.isInteger(n) && n > 0, '`count` is not a positive whole-number literal', v)
-    risk.intradayOrders = n
+    const [key, arg] = { 'strategy.risk.max_intraday_filled_orders': ['intradayOrders', 'count'],
+      'strategy.risk.max_cons_loss_days': ['lossDays', 'count'], 'strategy.risk.max_position_size': ['maxPosition', 'contracts'] }[fn]
+    once(key)
+    const v = got.get(arg)
+    const n = number(v)
+    need((arg === 'contracts' ? Number.isFinite(n) : Number.isInteger(n)) && n > 0, `\`${arg}\` is not a positive ${arg === 'contracts' ? '' : 'whole '}number the settings give`, v)
+    risk[key] = n
   }
   return risk
 }
@@ -354,8 +356,8 @@ const SIGNATURES = Object.freeze({
 const V3_SIGNATURES = Object.freeze(Object.fromEntries(Object.entries(SIGNATURES[4])
   .map(([fn, names]) => [fn, Object.freeze(names.filter((n) => n !== 'alert_message'))])))
 const signatureOf = (version, fn) => {
-  const v = Number(version)
-  if (v === 2 || v === 3) return V3_SIGNATURES[fn] || null
+  const v = Number(version) || 1 // (no version line is version 1)
+  if (v < 4) return V3_SIGNATURES[fn] || null
   const table = v === 4 ? SIGNATURES[4] : (v === 5 || v === 6 ? SIGNATURES[5] : null)
   return table ? table[fn] || null : null
 }
@@ -385,7 +387,7 @@ export function orderArgsOf(fn, call, version) {
   const got = new Map()
   ;(call.args || []).forEach((a, i) => {
     const key = a.name || sig[i]
-    const v3 = Number(version) === 2 || Number(version) === 3
+    const v3 = (Number(version) || 1) < 4
     if (!key) {
       throw new StrategyOptionError(`\`${fn}\` argument ${i + 1}: more arguments than its parameters`, a.value && a.value.tok)
     }
@@ -419,7 +421,7 @@ export function orderArgsOf(fn, call, version) {
 /**
  * ⭐⭐ Engine 121 — can a fill land on a bar AFTER the script has run on it? `process_orders_on_close` (B-POC),
  * `calc_on_order_fills` (B-FILLS) and a close placed `immediately` (B-IMMEDIATELY) each fill on the bar's own close
- * tick. Asked by the front end before it serves the PAST of a broker value (`strategy.position_size[1]`): with none
+ * tick. ⭐ Engine 158: the first is measured and served. Asked by the front end before it serves the PAST of a broker value (`strategy.position_size[1]`): with none
  * of the three, the value the script read on a bar is the bar's last, so `[1]` is that value; with one, which of the
  * two TradingView keeps is not stated and not captured.
  * @param {{processOrdersOnClose?: boolean, calcOnOrderFills?: boolean}|null} decl  the declaration read
@@ -427,7 +429,7 @@ export function orderArgsOf(fn, call, version) {
  * @returns {string|null} what the strategy does, in words, or null when no fill can follow the run
  */
 export function brokerFillsAfterRun(decl, immediately) {
-  if (decl && decl.processOrdersOnClose === true) return 'sets `process_orders_on_close`'
+  // (ENGINE 158: under `process_orders_on_close` it is what the script read on that bar, before the fill: `hist-check-809`, 98 fills)
   if (decl && decl.calcOnOrderFills === true) return 'sets `calc_on_order_fills`'
   if (immediately === true) return 'passes `immediately` to a close'
   return null

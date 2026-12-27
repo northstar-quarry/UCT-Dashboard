@@ -79,7 +79,13 @@ def test_ticket_reply_and_status_are_logged(admin_client):
     t = create_ticket(member["id"], "Help", "hi", "question")
     assert client.post(f"/api/auth/admin/tickets/{t['id']}/reply", json={"message": "On it"}).status_code == 200
     assert client.post(f"/api/auth/admin/tickets/{t['id']}/status", json={"status": "resolved"}).status_code == 200
-    assert _log("ticket_replied") and "Help" in _log("ticket_replied")[0]["details"]
+    # the reply is logged under the member's own report number ("R-1001", 80c7c28c53), never the subject's words
+    conn = auth_db.get_connection()
+    try:
+        no = conn.execute("SELECT public_no FROM support_tickets WHERE id = ?", (t["id"],)).fetchone()[0]
+    finally:
+        conn.close()
+    assert no and [r["details"] for r in _log("ticket_replied")] == [f"R-{no}"]
     assert _log("ticket_status_changed") and "resolved" in _log("ticket_status_changed")[0]["details"]
 
 

@@ -67,7 +67,7 @@ const CHARTPANE_PREF_KEYS = ['chart_saved_colors', 'charts_vol_pane_pct']
 import useThemeIndexBars from '../../../hooks/useThemeIndexBars'
 import useBreadthSymbols, { canonicalBreadthSymbol } from '../../../hooks/useBreadthSymbols'
 import useMarketIndicators from '../../../hooks/useMarketIndicators'
-import { pairDayGain, pairQuoteView, pairSourceName, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
+import { pairDayGain, pairNote, pairNoteText, pairQuoteView, pairSourceTitle, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
 import useEtfSymbols from '../../../hooks/useEtfSymbols'
 import { useChartTickerMeta as useTickerMeta, useChartDelisted as useDelisted } from '../restedReaders'
 import { chordById, matchesChord } from '../../../pages/command/chords.js'
@@ -1820,7 +1820,8 @@ function ChartPane({
   // Owner 11-14: ONE row at every width (the ladder above fits it), never a second row.
   const oneRowHeader = oneRowMode
   // A host that forces every hour on (an after-hours trade's replay) leaves the switch nothing to do: not shown.
-  const sessionCfg = (compact || isEcon || isPair || stockChartProps?.forceExtendedHours === true) ? null : (isDWMtf
+  // (a ratio of two coins trades around the clock like a coin: no session to switch)
+  const sessionCfg = (compact || isEcon || isPair || (isRatio && ratioRoundTheClock(ratio)) || stockChartProps?.forceExtendedHours === true) ? null : (isDWMtf
     ? { mode: 'dwm', view: sessionView, onView: setSessionView, extEnabled, extLabel, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev }
     : { mode: 'intraday', extHoursOn, onExtHours: setExtHours, abbrev: oneRowMode || ownHeadScope || sessionForceAbbrev,
         ...(sessionClampApplies(sym) ? { overnightOn, onOvernight: setOvernight } : {}) })
@@ -1964,13 +1965,10 @@ function ChartPane({
           // (2026-12-24) A coin's header reads as a stock's does: the day change, in the same inks, and after it the price with
           // its source. The source is the FIRST thing a narrow row sheds (the change's hover text still names it): held on
           // to, it cut BTCUSD to "BTCU" and clipped the buttons. CoinGecko's price keeps its credit, which their plan requires.
-          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && pairView.source !== 'CoinGecko' ? null : {
-            text: pairView.kind === 'price'
-              ? `${pairView.price} · ${pairSourceName(pairView.source)}${pairView.asOf ? `, ${pairView.asOf}` : ''}`
-              : `${pair.source || 'FMP'} bars`,
+          // (2026-12-27) Nor does it shed the age of a price nobody has traded at for an hour or more.
+          sourceNote={isPair ? (rowLevel >= 1 && oneRowMode && !pairNoteText(pairView, true) ? null
             // whose price it is, and that the newest candle follows it (`cryptoPairs.pairSourceTitle`)
-            title: pairSourceTitle(pairView),
-          }) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
+            : pairNote(pairView, pairNoteText(pairView, rowLevel >= 1 && oneRowMode) || `${pair.source || 'FMP'} bars`)) : breadthProvisional ? BREADTH_PROVISIONAL_NOTE : null}
           dayGainColors={{
             up: _hdrInk.dayChangeUp,
             down: _hdrInk.dayChangeDown,

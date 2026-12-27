@@ -1,0 +1,24 @@
+/* One week of "What's new" (Release 6 spec B6). The Help menu's graphite (the --signature-* names), fixed on every app
+   theme, so the owner's preview and the member's list are the same picture. No gold, no green: a week is plain reading.
+   Breakpoints: 1024 only. */
+.week { display: flex; flex-direction: column; gap: 10px; font-family: var(--font-sans); color: var(--signature-text); }
+.week + .week { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--signature-line); }
+.weekTitle { margin: 0; font: 600 13.5px/1.3 var(--font-sans); letter-spacing: -0.005em; color: var(--signature-bright); }
+
+.group { display: flex; flex-direction: column; gap: 5px; }
+.groupTitle { margin: 0; font: 600 11px/1.3 var(--font-sans); color: var(--signature-faint); }
+.lines { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.line { font: 400 13px/1.45 var(--font-sans); color: var(--signature-text); overflow-wrap: anywhere; }
+
+/* "from a member's report": a quiet tag after the line, never a name */
+.credit {
+  display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--signature-raised);
+  font: 500 11px/1.5 var(--font-sans); color: var(--signature-dim); white-space: nowrap; vertical-align: 1px;
+}
+
+@media (max-width: 1024px) {
+  .weekTitle { font-size: 16px; }
+  .groupTitle { font-size: 12.5px; }
+  .line { font-size: 15px; }
+  .credit { font-size: 12px; }
+}

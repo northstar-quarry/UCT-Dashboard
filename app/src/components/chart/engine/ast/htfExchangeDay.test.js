@@ -205,7 +205,7 @@ describe('every case is its hand-written answer', () => {
 // bar dated by its trading day keeps its date, one dated by its evening open is keyed the next day, and a supply that
 // mixes the two is neither.
 describe('⭐⭐ the tripwire: a venue whose sessions fall on exchange closures is refused by name before any weekly read', () => {
-  for (const venue of ['BINANCE:BTCUSDT', 'BITSTAMP:BTCUSD', 'FX:EURUSD', 'CME_MINI:ES1!']) {
+  for (const venue of ['HTX:BTCUSDT', 'BITMEX:XBTUSD', 'FX:EURUSD', 'CME_MINI:ES1!']) {
     it(`request.security("${venue}", "W", high) is refused by name`, () => {
       const out = translatePine(['//@version=5', 'indicator("t")',
         `plot(request.security("${venue}", "W", high))`, ''].join('\n'))

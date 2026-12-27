@@ -115,7 +115,10 @@ MAP_RETRY_S = 1800
 #: "USDC", FMP "UNUS SED LEO" / CoinGecko "LEO Token"), checked against both vendors' lists. Kept equal
 #: to the other module's table (test_crypto_matching).
 _FIXED = {"BTCUSD": "bitcoin", "ETHUSD": "ethereum", "SOLUSD": "solana",
-          "USDCUSD": "usd-coin", "LEOUSD": "leo-token"}
+          "USDCUSD": "usd-coin", "LEOUSD": "leo-token",
+          # (2026-12-27) coins that changed their name or their ticker: each checked by coin id and by price that day
+          "POLUSD": "polygon-ecosystem-token", "FETUSD": "fetch-ai", "SUNUSD": "sun-token", "GTUSD": "gatechain-token",
+          "RNDRUSD": "render-token", "TONUSD": "the-open-network", "FTMUSD": "sonic-3"}
 
 _lock = threading.Lock()
 _viewed: Dict[str, float] = {}               # coin id -> last time a pair of it was asked for
@@ -436,6 +439,9 @@ def connecting(pair: str, now: Optional[float] = None) -> bool:
         from api.services import coingecko
         t = _now() if now is None else now
         feed = _fmp_feed()
+        if crypto_bars.gecko_id(crypto_bars.normalize(pair)):
+            from api.services import crypto_gecko
+            return crypto_gecko.connecting(crypto_bars.normalize(pair))
         if feed and feed.connecting(crypto_bars.normalize(pair), t):
             return True                           # FMP's first read of this pair is in flight
         if not active() or coingecko.stream_allowance(t) <= 0:
@@ -540,6 +546,11 @@ def _sane(price: float, ref: Optional[float], band: float = MAX_JUMP) -> bool:
     return abs(price - ref) / ref <= band
 
 
+#: The previous bar's close opens the next bar when it was heard at most this long before the boundary (a viewed coin
+#: is read every 1-2 s, a recorded one every 5 s).
+OPEN_CARRY_S = 10.0
+
+
 def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: float,
                      settle_s: float = 150.0, ref: Optional[float] = None,
                      band: Optional[float] = None) -> Tuple[List[dict], Optional[int]]:
@@ -553,6 +564,9 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
         live prices, close = the newest live price;
       * a bucket FMP does not hold yet: a provisional bar, open = the previous bar's close (the
         market never closes) or the first live price, high / low / close from the live prices.
+        ⭐ (2026-12-26) A close last heard more than `OPEN_CARRY_S` before the boundary is not carried over it when
+        the bar's own first price is nearer to it. After a real restart of web the minute's candle opened at the
+        price of 13 s earlier, $13 above FMP's own open, and that false open was also its high until FMP's bar landed.
         ⭐ VOLUME (2026-12-08): a bar that is not settled carries the volume FMP's quote feed counted in its
         bucket (`volume_in`: the change of the quote's day volume, which matched the minute's own bar within a
         few percent), never less than FMP's own number for the bar. It was 0 until FMP's bar landed, about two
@@ -570,9 +584,11 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
     if not rows:
         return series, None
     by_bucket: Dict[int, List[float]] = {}
+    heard: Dict[int, List[float]] = {}               # bucket -> [its first price's time, its last one's]
     for t, px in rows:
         b = int(t) - int(t) % step
         by_bucket.setdefault(b, []).append(px)
+        heard.setdefault(b, [t, t])[1] = t
     out = list(series)
     index = {b["t"]: i for i, b in enumerate(out[-3:], start=len(out) - 3 if len(out) >= 3 else 0)}
     stored = float(saved_at) if saved_at is not None else 0.0
@@ -593,7 +609,12 @@ def overlay_intraday(pair: str, series: List[dict], step: int, saved_at, now: fl
             if out and b < out[-1]["t"]:
                 continue                          # older than FMP's newest bar: FMP owns it
             prev = out[-1] if out else None
-            o = prev["c"] if prev and prev["t"] == b - step else pxs[0]
+            o = pxs[0]
+            if prev and prev["t"] == b - step:
+                # how long before the boundary the close was heard: FMP's own settled close is the boundary's
+                last = b if stored >= b + settle_s else heard[prev["t"]][1] if prev["t"] in heard else min(stored, b)
+                if b - last <= OPEN_CARRY_S or heard[b][0] - b >= b - last:
+                    o = prev["c"]
             bar = {"t": b, "o": o, "h": max(o, max(pxs)), "l": min(o, min(pxs)), "c": pxs[-1],
                    "v": volume_in(pair, b, b + step) or 0.0}
             out.append(bar)

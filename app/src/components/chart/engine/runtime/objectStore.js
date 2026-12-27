@@ -25,7 +25,7 @@
 //
 // ⛔ A WITHHELD FAMILY IS NOT DRAWN AT ALL, and the reason rides out with the run.
 // Correctness over coverage: a drawing that may be wrong is worse than none.
-import { POOL_LIMITS, resolveCapacity, collectsAbove, lastBarShift, countAtCapReason, COUNT_AT_CAP_FAMILIES, COUNT_AT_CAP_PREFIX, HISTORY_SETTLES_AT } from '../objectPool.js'
+import { POOL_LIMITS, resolveCapacity, collectsAbove, toCollect, lastBarShift, countAtCapReason, COUNT_AT_CAP_FAMILIES, COUNT_AT_CAP_PREFIX, HISTORY_SETTLES_AT } from '../objectPool.js'
 import { packedToObjectHex } from './colours.js'
 import { objectHandle, isDrawingHandle } from './handles.js'
 import { isUdtRecord, fieldGet } from './records.js'
@@ -493,8 +493,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
 
   /** ⭐⭐ C7 — Pine's batched collector, the host lane's measured rule:
    *  a create that takes a family past `cap + 5` deletes the OLDEST until `cap`
-   *  remain, sparing objects made on the running bar and objects a drawing
-   *  VARIABLE holds right now. An object held anywhere else (an array, a map, a
+   *  remain (`toCollect`), sparing objects a drawing VARIABLE holds right now. An object held anywhere else (an array, a map, a
    *  matrix, a record's field) is collected like any other (`objectPool.js`, engine 149). */
   function collect(fam, bar, heldNow) {
     let cap = limits[fam]
@@ -514,9 +513,7 @@ export function makeObjectStore({ pineVersion = 6, caps = {}, tableCap = 40, fil
     }
     const held = heldNow()
     let filledLineCollected = false
-    for (const inst of [...live.values()]) {
-      if (counts[fam] <= cap) break
-      if (inst.family !== fam || inst.createdBar === bar || held.vars.has(inst.id)) continue
+    for (const inst of toCollect([...live.values()].filter((o) => o.family === fam), counts[fam], cap, bar, lastBar, (id) => held.vars.has(id))) {
       if (fam === 'line' && [...(fillsOfLine.get(inst.id) || [])].some((fid) => live.has(fid))) filledLineCollected = true
       reap(inst)
       stats.collected += 1

@@ -60,7 +60,7 @@
    "id": "BR7",
    "mutant": "a served breadth series carries no record (bars before UCT's counts unnamed)",
    "file": "app/src/components/chart/engine/otherSymbols.js",
-   "from": "      if (row.kind === 'breadth') markBreadthSeries(symbols[ticker], ticker, entry)",
+   "from": "      if (row.kind === 'breadth') markBreadthSeries(symbols[ticker], ticker, entry, row)",
    "to": "",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
    "expectRed": "breadth"
@@ -159,7 +159,7 @@
    "id": "BR18",
    "mutant": "the member's note no longer says how far our counts are from TradingView's",
    "file": "app/src/components/chart/engine/pineBreadth.js",
-   "from": "  const gap = base && base === t ? BREADTH_DIVERGENCE[base] : null",
+   "from": "  const gap = !named && base && base === t ? BREADTH_DIVERGENCE[base] : null",
    "to": "  const gap = null",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
    "expectRed": "the member's words"

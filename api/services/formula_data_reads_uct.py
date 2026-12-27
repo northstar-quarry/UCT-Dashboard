@@ -82,7 +82,8 @@ def _market_indicator_reads() -> List[Dict[str, Any]]:
         # exactly while `breadth_exchange_authority` serves their universe (`registry._effective`, live for members since
         # 2026-10-07). This generator runs where no authority is installed, so filtering on the stored status dropped every
         # one of them. They are written here, and each read is gated where it is READ (`unserved_now`), on the runtime row.
-        if s.status != "published" and s.id not in mi.EXCHANGE_SERIES_IDS:
+        # (2026-12-26) and the breadth creation engine's rows (`mi.HOUSE_SERIES_IDS`), published once their history is held.
+        if s.status != "published" and s.id not in mi.EXCHANGE_SERIES_IDS | mi.HOUSE_SERIES_IDS:
             continue
         charts = ["D", "W"] if s.frequency == "weekly" else ["D"]
         shown = f" ({s.display_symbol})" if s.display_symbol else ""
@@ -99,6 +100,11 @@ EXCHANGE_NOT_VERIFIED = ("{ticker} ({display}) is UCT's own exchange breadth, pu
                          "reads it is computed (never an old value shown as today's)")
 
 
+#: (2026-12-26) the same refusal for a series of the breadth creation engine whose history is not held yet.
+HOUSE_NOT_HELD = ("{ticker} ({display}) is made by UCT's breadth creation engine and its history is not built yet, so "
+                  "nothing that reads it is computed")
+
+
 def unserved_now(ticker: Any) -> Optional[str]:
     """⭐⭐ (2026-12-01, lane D1) Why a read of the UCT vocabulary is NOT served right now (a clause the member reads), or
     None. The exchange breadth series are asked of the runtime registry row (``registry.get``, the same predicate
@@ -113,7 +119,7 @@ def unserved_now(ticker: Any) -> Optional[str]:
                     "now (UCT's Bitcoin chart is off), so nothing that reads it is computed")
         return None
     from api.services.market_indicators import registry as mi
-    if t not in mi.EXCHANGE_SERIES_IDS:
+    if t not in mi.EXCHANGE_SERIES_IDS | mi.HOUSE_SERIES_IDS:
         return None
     try:
         s = mi.get(t)
@@ -123,6 +129,8 @@ def unserved_now(ticker: Any) -> Optional[str]:
     if live:
         return None
     display = (s.display_symbol or s.display) if s is not None else t
+    if t in mi.HOUSE_SERIES_IDS:
+        return HOUSE_NOT_HELD.format(ticker=t, display=display)
     universe = {"NYSE": "NYSE", "NASDAQ": "Nasdaq"}.get(t.split(":", 1)[0], t.split(":", 1)[0])
     return EXCHANGE_NOT_VERIFIED.format(ticker=t, display=display, universe=universe)
 

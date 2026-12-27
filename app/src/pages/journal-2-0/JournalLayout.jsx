@@ -356,7 +356,7 @@ export default function JournalLayout() {
     return (
       <div className={styles.root} data-boards="">
         <h1 className="sr-only">{compactHeader ? 'Notebook' : 'Trade Journal'}</h1>
-        {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} className={styles.errorBanner} />}
+        {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} />}
         <TrialBanner />
         <J2PriceProvider><TileCardSkin.Provider value="signature">
           <div className={styles.content}>
@@ -549,7 +549,7 @@ export default function JournalLayout() {
       </div>
 
       {/* A failed settings read says so in member words with Try again (it printed the raw error text). */}
-      {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} className={styles.errorBanner} />}
+      {error && <LoadFailed what="your journal settings" error={error} onRetry={refreshSettings} />}
 
       {/* trial notice — renders only for users inside their trial window
           (null for free/paid/admin). A single slim chip, not a new control band. */}

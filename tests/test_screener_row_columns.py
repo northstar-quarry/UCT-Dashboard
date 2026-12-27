@@ -542,7 +542,7 @@ def test_the_build_reads_each_fund_once_and_writes_the_columns(tmp_path, monkeyp
         reports["ZZQA"] = {"report_date": rep, "label": "Q3"}
         return {}
     monkeypatch.setattr(BIF, "read_earnings_fields", earnings)
-    monkeypatch.setattr(BIF, "read_insider_fields", lambda t, failures=None, session=None, receipt=None: {})
+    monkeypatch.setattr(BIF, "read_insider_fields", lambda t, failures=None, session=None, today=None, receipt=None: {})
     monkeypatch.setattr(BIF, "read_fund_fields", lambda t, failures=None, receipt=None: {})
     monkeypatch.setattr(sb, "_read_store_columns", lambda targets, failures, session: ({}, {}))
     monkeypatch.setattr(VV, "index_context", lambda now=None: {"state": "not_held", "rows": 0, "ms": 0.0,

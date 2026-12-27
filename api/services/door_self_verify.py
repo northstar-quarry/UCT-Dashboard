@@ -238,6 +238,9 @@ class Verdict:
     #: (2026-12-23) the bars each shown background, bar colour and marker drew (`door_crowded_marks.marks`; None: not
     #: read), so a repair of `shading-most-bars` can be held to keeping its state seen (`door_crowded_marks.keep_draft`)
     marks: Optional[Dict[str, Any]] = None
+    #: (2026-12-22) the run's bar.trade book and the number of bars that run read, ``(book, bars)``, for the reply
+    #: (`door_reply_facts.with_trade_book`); None when no JavaScript run is behind this verdict
+    trade_book: Optional[tuple] = None
 
     @property
     def ok(self) -> bool:
@@ -261,6 +264,16 @@ def _skip(v: Verdict, reason: str, detail: str = "") -> Verdict:
 #: declares (`js_supply`), and a read whose source does not answer retries for as long as its client likes: a script
 #: written 22 s into the turn was lost to the 120 s ceiling while its check waited. Past this the build ships unchecked.
 CHECK_CEILING_S = 15.0
+#: ⭐⭐ (2026-12-25, speed census: 10 of 738 turns waited the full ceiling twice, 15-23 s of dead time) once one check of a
+#: turn ended at the ceiling or with no answer from the engine, the turn's later checks wait this long at most: what
+#: kept the first from answering (a read that does not answer, a busy engine) is still there. The member still reads
+#: `SELF_CHECK_UNFINISHED_LINE`. Only inside `one_turn()`; DOOR_CHECK_SHORT_CEILING=off: every check waits the full ceiling.
+STRUCK_CEILING_S = 3.0
+#: the skips that make the rest of the turn's checks short
+STRUCK_SKIPS = ("ceiling", "engine:no-answer")
+#: this turn's checks that ended in one of `STRUCK_SKIPS` (None outside `one_turn()`: nothing is remembered)
+_TURN_STRUCK: "contextvars.ContextVar[Optional[List[str]]]" = contextvars.ContextVar("door_check_turn_struck",
+                                                                                   default=None)
 #: checks left behind at the ceiling that have not ended yet; at this many, the next check is not started
 ABANDONED_MAX = 4
 _ABANDONED: List[tuple] = []                           # (thread, what it checks)
@@ -278,17 +291,43 @@ def unfinished(verdict: Any) -> bool:
     return isinstance(verdict, Verdict) and not verdict.ran and verdict.skipped in UNFINISHED
 
 
+def short_ceiling_on() -> bool:
+    return os.environ.get("DOOR_CHECK_SHORT_CEILING", "on").strip().lower() not in ("0", "false", "off", "no")
+
+
+class one_turn:
+    """The span of one door turn, for `_bounded`: after one check ends in `STRUCK_SKIPS`, the turn's later checks wait
+    `STRUCK_CEILING_S` at most. Outside it every check waits `CHECK_CEILING_S`, as before."""
+
+    def __enter__(self) -> "one_turn":
+        self._token = _TURN_STRUCK.set([])
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        _TURN_STRUCK.reset(self._token)
+
+
+def ceiling_now() -> float:
+    """How long the next check of this turn may hold it."""
+    struck = _TURN_STRUCK.get()
+    return STRUCK_CEILING_S if struck and short_ceiling_on() else CHECK_CEILING_S
+
+
 def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
-    """``check(*args)`` answered within `CHECK_CEILING_S`, else a `ceiling` skip; its thread is left to end by itself. The
+    """``check(*args)`` answered within `ceiling_now()`, else a `ceiling` skip; its thread is left to end by itself. The
     same build asked again while that thread still waits is answered at once (the formula lane asks three times a turn).
     Every verdict carries its ``seconds``, a skip's included, and a skip's are logged."""
     started = time.monotonic()
+    ceiling = ceiling_now()
 
     def closed(v: Verdict) -> Verdict:
         if not v.ran:
             v.seconds = round(time.monotonic() - started, 4)
             if v.skipped:
                 logger.info("[self-verify] not run: reason=%s ms=%d", v.skipped, int(v.seconds * 1000))
+            struck = _TURN_STRUCK.get()
+            if struck is not None and v.skipped in STRUCK_SKIPS:
+                struck.append(v.skipped)
         return v
 
     built = args[0].get("ops") if args and isinstance(args[0], Mapping) else args[:1]
@@ -302,12 +341,12 @@ def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
     worker = threading.Thread(target=contextvars.copy_context().run, name="door-self-verify", daemon=True,
                               args=(lambda: got.append(check(*args, **kw)),))
     worker.start()
-    worker.join(CHECK_CEILING_S)
+    worker.join(ceiling)
     if got:
         return closed(got[0])
     if worker.is_alive():
         _ABANDONED.append((worker, key))
-        return closed(_skip(Verdict(), "ceiling", f"past {CHECK_CEILING_S:.0f} s"))
+        return closed(_skip(Verdict(), "ceiling", f"past {ceiling:.0f} s"))
     return closed(_skip(Verdict(), "error"))
 
 
@@ -3534,6 +3573,8 @@ def unread(v: "Verdict", empty: set) -> None:
     if empty:
         v.findings = [f for f in v.findings if f.code not in SILENCE_CODES]
         v.facts = {**{k: x for k, x in v.facts.items() if k != "quiet"}, "events": [], "unread": sorted(empty)}
+        from api.services import door_table_blanks     # (2026-12-27) a table's cells on those reads are not counted
+        v.record = door_table_blanks.with_unread(v.record, empty)
 
 
 def unsupplied_data(meta: Any, given: Any) -> List[str]:
@@ -3677,7 +3718,10 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                    "drawn": drawn_fact(full.get("drawings"), rows)}
         # (2026-12-22) is anything it draws on the bars a member sees on open?
         v.facts = door_in_view.with_fact(v.facts, tf, rows, meta, cols, full.get("drawings"))
+        v.trade_book = (full.get("trades"), len(rows))
         v.facts.update(last_values(meta, cols, rows))   # ⭐⭐ (2026-12-19, dev ask M034) each plot's newest value
+        from api.services import door_trade_sizing   # (2026-12-26) a trade sized larger than the account
+        v.facts.update(door_trade_sizing.book_fact(full.get("trades")))
         v.record = run_record(meta, cols, full.get("drawings"))
         reached = (meta, cols)                         # (2026-12-19) the run the facts are of: the longer one where made
         reached_drawn = full.get("drawings")           # (2026-12-25) ...and its drawings (`unseen_states`)
@@ -3707,7 +3751,9 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                "results": result_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
                     v.facts = door_in_view.with_fact(v.facts, tf, longer, meta2, cols2, full2.get("drawings"))
+                    v.trade_book = (full2.get("trades"), len(longer))
                     v.facts.update(last_values(meta2, cols2, longer))
+                    v.facts.update(door_trade_sizing.book_fact(full2.get("trades")))
                     v.record = run_record(meta2, cols2, full2.get("drawings"))
                     reached = (meta2, cols2)
                     reached_drawn = full2.get("drawings")
@@ -3790,6 +3836,9 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                             spent=time.monotonic() - started, carried=probed[2]))
         if kept_newest:                                # (2026-12-22) more of a kind than the chart keeps: said
             v.facts = {**v.facts, door_dropped_drawings.FACT: kept_newest}
+        from api.services import door_last_bar_drawing   # (2026-12-24) a newest-bar drawing the newest bar never reaches
+        v.facts = door_last_bar_drawing.with_fact(v.facts, source, tf, rows, full.get("drawings"),
+                                                  lambda some: ssl.run(source, some, **supply(some)))
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")

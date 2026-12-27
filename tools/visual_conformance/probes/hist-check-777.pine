@@ -1,0 +1,24 @@
+//@version=6
+strategy("Hist Check 777", overlay = false, initial_capital = 100000, default_qty_type = strategy.fixed, default_qty_value = 50, pyramiding = 1)
+k = bar_index % 9
+if k == 0
+    strategy.entry("L", strategy.long)
+    strategy.exit("XL", "L", trail_points = close * 0.0123 / syminfo.mintick, trail_offset = close * 0.0217 / syminfo.mintick)
+if k == 4
+    strategy.entry("S", strategy.short)
+    strategy.exit("XS", "S", trail_points = close * 0.0123 / syminfo.mintick, trail_offset = close * 0.0217 / syminfo.mintick)
+if k == 8
+    strategy.close_all()
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.netprofit, "net")
+plot(strategy.openprofit, "open")
+plot(strategy.equity, "eq")
+plot(strategy.opentrades, "ot")
+plot(strategy.closedtrades, "ct")
+n1 = strategy.closedtrades - 1
+plot(n1 >= 0 ? strategy.closedtrades.entry_bar_index(n1) : na, "eb")
+plot(n1 >= 0 ? strategy.closedtrades.exit_bar_index(n1) : na, "xb")
+plot(n1 >= 0 ? strategy.closedtrades.entry_price(n1) : na, "ep")
+plot(n1 >= 0 ? strategy.closedtrades.exit_price(n1) : na, "xp")
+plot(n1 >= 0 ? strategy.closedtrades.size(n1) : na, "sz")

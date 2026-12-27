@@ -19,6 +19,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -88,16 +89,29 @@ def _dir() -> Path:
         return fb
 
 
+# What a stored file's name may start with: an account id (a UUID). Anything else is never written into a name.
+_NAME_PREFIX = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+
 def save_attachment(
     user_id: str,
     ticket_id: str,
     message_id: str,
     raw_bytes: bytes,
+    *,
+    filed_under: str | None = None,
 ) -> dict:
     """Convert to WebP, save, and insert the metadata row.
 
     Returns the row as a dict. Raises ValueError on validation failures
     (message > 2 MB, over 40 megapixels, unreadable image, per-message cap exceeded).
+
+    `user_id` is who uploaded it: the row's `user_id`, and the only account delete_attachment lets remove it.
+    `filed_under` (2026-12-27, the team's own picture under one of its replies): the account whose
+    conversation it is, when that is not the uploader. It only names the FILE, which otherwise starts with the
+    uploader's id. The member loads the picture by that name, so a name that began with a team member's
+    account id would hand it to them; and account deletion finds a member's leftover files by this prefix
+    (account_deletion.remove_member_files), so the team's pictures in their conversations go with the rest.
 
     Decodes and re-encodes the image, so it is slow and blocking: an async caller
     runs it in the threadpool (the upload route does).
@@ -146,7 +160,8 @@ def save_attachment(
 
         out_dir = _dir()
         att_id = str(uuid.uuid4())
-        filename = f"{user_id}_{ticket_id}_{message_id}_{uuid.uuid4().hex}.webp"
+        prefix = filed_under if filed_under and _NAME_PREFIX.fullmatch(filed_under) else user_id
+        filename = f"{prefix}_{ticket_id}_{message_id}_{uuid.uuid4().hex}.webp"
         out_path = out_dir / filename
 
         buf = io.BytesIO()

@@ -1,0 +1,26 @@
+//@version=5
+strategy("Hist Check 883", default_qty_type = strategy.cash, default_qty_value = 5000, initial_capital = 100000, pyramiding = 2)
+k = bar_index % 12
+lv = ta.valuewhen(k == 0, math.round(close * 0.98, 2), 0)
+hv = ta.valuewhen(k == 0, math.round(close * 1.02, 2), 0)
+if k >= 0 and k < 6
+    strategy.entry("L", strategy.long, limit = lv)
+    strategy.entry("L 2", strategy.long, limit = lv)
+if k >= 6
+    strategy.cancel("L")
+    strategy.cancel("L 2")
+    strategy.entry("S", strategy.short, limit = hv)
+    strategy.entry("S 2", strategy.short, limit = hv)
+strategy.exit("LX", "L", limit = hv, stop = lv * 0.94)
+strategy.exit("LX 2", "L 2", limit = hv, stop = lv * 0.94)
+strategy.exit("SX", "S", limit = lv, stop = hv * 1.06)
+strategy.exit("SX 2", "S 2", limit = lv, stop = hv * 1.06)
+plot(strategy.position_size, "size")
+plot(strategy.position_avg_price, "avg")
+plot(strategy.equity, "eq")
+plot(strategy.netprofit, "net")
+plot(strategy.closedtrades, "ct")
+plot(strategy.opentrades, "ot")
+plot(strategy.opentrades > 0 ? strategy.opentrades.entry_price(0) : na, "ep0")
+plot(strategy.opentrades > 0 ? strategy.opentrades.size(0) : na, "sz0")
+plot(strategy.closedtrades > 0 ? strategy.closedtrades.profit(strategy.closedtrades - 1) : na, "lp")

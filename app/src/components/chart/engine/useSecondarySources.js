@@ -23,7 +23,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { symbolsNeeded } from './sourceRef'
 import { fetchableOtherSymbols, isPineOriginDoc, heldKeyParts, heldDepthOf, OWN_DAILY_KEY, BARS_ASK_MAX, eventsNeeded, financialNeeded,
   financialSymbolsNeeded,
-  heldFetchOf, CHART_SESSION_KEY, chartSessionEntryOf } from './otherSymbols'
+  heldFetchOf, CHART_SESSION_KEY, chartSessionEntryOf, storeTickerOf } from './otherSymbols'
 import { resampleSpec } from '../timeframes'
 // ⭐⭐ T4 E2 — the chart's own corporate events: one door (`/api/pine/events/<symbol>`), never `/api/bars`
 import { EVENTS_KEY } from './pineEvents'
@@ -95,7 +95,7 @@ export function chartBarsWindows(keys, tf, barCount, chartSymbol = null, heldSes
     // filed under the formula's own ticker; with no chart symbol it is never asked for
     const symbol = ownDataFetchSymbol(k, chartSymbol)
     if (!symbol) continue
-    out.push({ key: k, symbol, tf, bars: barCount, opts: { extended: plainKeyExtended(k, tf, extended) }, ordinary: true })
+    out.push({ key: k, symbol, tf, bars: coinBarsAsk(symbol, tf, barCount), opts: { extended: plainKeyExtended(k, tf, extended) }, ordinary: true })
   }
   for (const k of list) {
     if (isBreadthKey(k) || k === EVENTS_KEY || k === FINANCIAL_KEY) continue
@@ -107,7 +107,7 @@ export function chartBarsWindows(keys, tf, barCount, chartSymbol = null, heldSes
     }
     const held = heldKeyParts(k)
     if (!held) continue
-    out.push({ key: k, symbol: held.symbol, tf: held.tf, bars: heldDepthOf(barCount, tf, heldSessions), opts: {} })
+    out.push({ key: k, symbol: held.symbol, tf: held.tf, bars: coinBarsAsk(held.symbol, held.tf, heldDepthOf(barCount, tf, heldSessions)), opts: {} })
   }
   return out
 }
@@ -173,7 +173,8 @@ export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = nu
   }
   return out
 }
-import { lowerTfWindowsNeeded } from './lowerTf'
+import { coinBarsAsk } from './pineCrypto.js'
+import { lowerTfWindowsNeeded, lowerTfKeyOf } from './lowerTf'
 import { isAppVisible } from '../../../lib/deskVisibility'
 
 /** ⭐⭐ RS RATING L11 PR 2 — how often a forming series is re-read (`secondaryBars.refreshSecondaryTail`). */
@@ -199,7 +200,7 @@ export function liveTailTick(keys, tf, barCount, fetcher, chartForming, chartSym
     const held = k === OWN_DAILY_KEY ? { symbol: String(chartSymbol).trim().toUpperCase(), tf: 'D' } : heldKeyParts(k)
     const symbol = held ? held.symbol : k
     const at = held ? held.tf : tf
-    const depth = held ? heldDepthOf(barCount, tf, heldSessions) : barCount
+    const depth = coinBarsAsk(symbol, at, held ? heldDepthOf(barCount, tf, heldSessions) : barCount)
     // ⭐ e98 — the session its entry was fetched on (`plainKeyExtended`), so the tail re-reads THAT entry
     const ext = held ? extended : plainKeyExtended(k, tf, extended)
     const e = cachedBars(symbol, at, depth, { extended: ext })
@@ -468,7 +469,7 @@ export function useLowerTfSources(instances, defOf, symbol, tf, barCount, fetche
   useEffect(() => {
     const sym = typeof symbol === 'string' ? symbol.trim().toUpperCase() : ''
     const windows = sym ? lowerTfWindowsNeeded(instances ? instances() : null, defOf, tf, barCount) : []
-    const key = `${sym}|${tf}|${windows.map((w) => `${w.tf}:${w.bars}`).join(',')}`
+    const key = `${sym}|${tf}|${windows.map((w) => `${lowerTfKeyOf(w)}:${w.bars}`).join(',')}`
     let alive = true
 
     const apply = () => {
@@ -477,8 +478,9 @@ export function useLowerTfSources(instances, defOf, symbol, tf, barCount, fetche
       if (windows.length) {
         map = new Map()
         for (const w of windows) {
-          const entry = ensureSecondaryBars(sym, w.tf, w.bars, fetcher)
-          if (entry) map.set(w.tf, entry)
+          // (another symbol's, engine 155: under its own name, `SPY@15`)
+          const entry = ensureSecondaryBars(w.symbol ? storeTickerOf(w.symbol) : sym, w.tf, w.bars, fetcher)
+          if (entry) map.set(lowerTfKeyOf(w), entry)
         }
       }
       setState((prev) => {

@@ -48,7 +48,13 @@ const ASKED_NONE = Symbol("no-interaction-fetch-yet");
 
 import { planDelta, adoptVersion, snapshotKey, getErCache, setErCache, baseFetchUrl, shouldFetchVersion, inFlowMarketWindow, shouldRefetchRange, shouldSkipStaleParse, firstPassWaitMs, processedKey, shouldFetchTape, PREHYDRATE_FALLBACK_MS } from "./optionsFlow/flowLoadPolicy";
 import { fetchPrehydrate } from "./optionsFlow/flowPrehydrate";
+import { gexWindow, gexWindowLabel } from "./optionsFlow/gexWindow";
+import { buildLevelStrip, stripPosition, strikeCoverage, tradeLevels,
+         nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent } from "./optionsFlow/gexLevels";
+import { matrixAbsMax, cellIntensity, formatGexShort, dteLabel, expiryLabel, spotRowIndex } from "./optionsFlow/gexHeatmap";
 import { fetchPartsBundle, SERVER_TOPPICKS_PARTS, TOP_PICK_RAW_PARTS, INTERACTION_PARTS } from "./optionsFlow/flowParts";
+import { useTabLists } from "./optionsFlow/useTabLists";
+import TabListsNote from "./optionsFlow/TabListsNote";
 import { topPicksUsable, topPickVariant, reviveTopPickVariant } from "./optionsFlow/flowTopPicksProduct";
 import { fetchSearchProduct } from "./optionsFlow/flowRecentWindow";  // wave 5: asks for a labelled recent window
 import { traceDataset, markFirstContent } from "./optionsFlow/flowKeyTrace";
@@ -91,6 +97,7 @@ import { loadFlow, processFlow, mergeToday, getLoadedKey, getLoadedMeta, setLoad
 // GitHub web UI and stale-tab saves have reverted shipped work four times.
 // A clobber that drops these call sites also drops this import -> CI fails.
 import { flowBaseFor, gexPayloadDte, gexDteLabel, applyStillOpenOverlay, capNoticeFor } from "./optionsFlow/flowViewPolicy";
+import "./OptionsFlow.desk.css";  // look only, every screen: rides on of-* hooks
 import "./OptionsFlow.mobile.css";  // phone layer — rides on .of-mroot, @media ≤640 only
 import MarketTidePanel from "./optionsAnalytics/MarketTidePanel";  // FT-056, dark: renders nothing until OPTIONS_MARKET_TIDE_ENABLED
 import { narrativeText } from "./optionsFlow/marketNarrative";  // D10: the server placeholder sentence is not a narrative
@@ -289,6 +296,47 @@ const GEX_ROLE = {
 };
 function gexLevelName(role, fallback) { return (GEX_ROLE[role] || {}).name || fallback || ""; }
 function gexLevelHex(role, fallback) { return (GEX_ROLE[role] || {}).hex || fallback || "#8a8f99"; }
+
+// GEX provenance line. The main GEX view carried NO timestamp at all before
+// 2026-12-25 (`fetchedAt` existed but rendered only inside the collapsible
+// Summary), so a member could not tell a live reading from a stale one on the
+// surface they set stops against.
+//
+// Reads `chainFetchedAt`, stamped inside the uncached vendor walk, NOT the
+// browser's receipt time: a chain served from the server's CHAIN_TTL_S cache
+// still reports when Massive was actually read.
+//
+// `spotSource === "fmp_index"` means SPX/NDX/RUT, whose level Massive does not
+// carry and our plan may not ask for; FMP serves it delayed, and saying so is
+// the point of the line.
+function GexProvenance({ gexData }) {
+  if (!gexData || gexData.error) return null;
+  const parts = [];
+  const t = Number(gexData.chainFetchedAt) || 0;
+  if (t > 0) {
+    parts.push("As of " + new Date(t * 1000).toLocaleString("en-US", {
+      timeZone: "America/New_York", month: "short", day: "numeric",
+      hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true,
+    }) + " ET");
+  }
+  if (gexData.spotSource === "fmp_index") parts.push("index level from FMP, delayed up to 15 min");
+  // A derived gamma is OURS, not the vendor's, so the member is told. Massive
+  // sends no greeks for index options at all, so on SPX/NDX this is every
+  // contract; measured against the vendor on SPY it lands within 10% for 95.4%
+  // of contracts, median absolute error 4.12%.
+  if (Number(gexData.gammaDerived) > 0) {
+    parts.push(gexData.gammaDerived + (Number(gexData.gammaDerived) === 1 ? " greek" : " greeks")
+               + " computed by us, not vendor-supplied");
+  }
+  if (gexData.chainTruncated) parts.push("chain truncated, levels may be incomplete");
+  if (!parts.length) return null;
+  return (
+    <div style={{ fontSize:10, color:P.mt, letterSpacing:0.2, marginTop:-2 }}>
+      {parts.join(" \u00b7 ")}
+    </div>
+  );
+}
+
 
 // ─── Formatting ────────────────────────────────────────────────────────────────
 function fmt(n) {
@@ -596,6 +644,222 @@ function ContractHistoryChart(props) {
   );
 }
 const GexStrikesChartLazy = lazy(() => import("./optionsFlow/FlowCharts").then(m => ({ default: m.GexStrikesChart })));
+// The key-levels strip: spot placed in PRICE ORDER among the levels.
+//
+// The header used to be five unordered boxes (Spot, Flip Line, Ceiling, Floor,
+// Total GEX), so "where am I in the structure?" had to be assembled in the
+// reader's head. One price-ordered line answers it at a glance.
+//
+// The ordering rule and the derived "Large Gamma" levels live in
+// optionsFlow/gexLevels.js, pure and tested. Colour is resolved here, because
+// gexLevelHex is this file's vocabulary.
+function GexLevelStrip({ gexData }) {
+  const levels = buildLevelStrip(gexData, { maxGamma: 3 });
+  if (levels.length < 2) return null;            // a lone dot says nothing
+  const cov = strikeCoverage(gexData);
+  // The SAME tone rule the chart resolves (gexLevels.levelTone), so one level
+  // cannot be one colour on the card and another on the chart.
+  const hexFor = (lv) => {
+    const tone = levelTone(lv);
+    return tone === "spot" ? P.wh : tone === "gamma" ? "#dcbb5e" : gexLevelHex(tone);
+  };
+  return (
+    <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 16px 14px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:14 }}>
+        <span style={{ fontSize:11, fontWeight:700, color:P.dm, textTransform:"uppercase", letterSpacing:1.5 }}>
+          Key levels
+        </span>
+        {cov && (
+          <span style={{ fontSize:10, color:P.mt }} title="Strikes we could price, out of every strike in the chain window.">
+            {cov.priced} of {cov.total} strikes priced ({Math.round(cov.pct * 100)}%)
+          </span>
+        )}
+      </div>
+      {/* the track */}
+      <div style={{ position:"relative", height:18, margin:"0 6px 12px" }}>
+        <div style={{ position:"absolute", top:8, left:0, right:0, height:2, background:P.bd, borderRadius:1 }} />
+        {levels.map((lv) => {
+          const left = stripPosition(lv.strike, levels) * 100;
+          const isSpot = lv.kind === "spot";
+          return (
+            <div key={lv.key} title={lv.name + " $" + lv.strike}
+                 style={{ position:"absolute", left:"calc(" + left + "% - " + (isSpot ? 6 : 4) + "px)", top: isSpot ? 3 : 5,
+                          width:isSpot ? 12 : 8, height:isSpot ? 12 : 8, borderRadius:"50%",
+                          background:hexFor(lv), border: isSpot ? "2px solid "+P.cd : "none",
+                          boxShadow: isSpot ? "0 0 0 2px "+P.wh : "none" }} />
+          );
+        })}
+      </div>
+      {/* the cards, same order as the track */}
+      <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
+        {levels.map((lv) => (
+          <div key={lv.key} style={{ flex:"1 1 110px", minWidth:102, background:P.bg || "transparent",
+                                     border:"1px solid "+P.bd, borderLeft:"3px solid "+hexFor(lv),
+                                     borderRadius:6, padding:"7px 9px" }}>
+            <div style={{ fontSize:10, color:P.dm, textTransform:"uppercase", letterSpacing:0.8,
+                          whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
+              <span style={{ display:"inline-block", width:5, height:5, borderRadius:"50%",
+                             background:hexFor(lv), marginRight:5, verticalAlign:"middle" }} />
+              {lv.name}
+            </div>
+            <div style={{ fontSize:14, fontWeight:800, color:hexFor(lv), marginTop:2 }}>
+              {/* never round: the card row showed $744.59 while this showed $745,
+                  which reads as two different levels */}
+              ${Number.isInteger(lv.strike) ? lv.strike : lv.strike.toFixed(2)}
+            </div>
+            <div style={{ fontSize:10, color:P.dm, marginTop:1 }}>
+              {lv.kind === "spot" ? (gexData.ticker || "")
+                : (lv.pctFromSpot >= 0 ? "+" : "") + lv.pctFromSpot.toFixed(2) + "%"}
+            </div>
+            {lv.gex != null && lv.gex !== 0 && (
+              <div style={{ fontSize:10, fontWeight:700, marginTop:1,
+                            color: lv.gex > 0 ? P.bu : P.be }}>
+                {fmtGex(lv.gex)}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      {/* Total GEX sums EVERY strike and expiry, so it is not a level and sits
+          apart from the cards rather than among them. */}
+      <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap",
+                    marginTop:12, paddingTop:10, borderTop:"1px solid "+P.bd,
+                    fontSize:10, color:P.dm }}>
+        <span style={{ textTransform:"uppercase", letterSpacing:0.8 }}>Total GEX</span>
+        <span style={{ fontSize:13, fontWeight:800, color:gexData.totalGex > 0 ? P.bu : P.be }}>
+          {fmtGex(gexData.totalGex)}
+        </span>
+        <span>
+          {(gexData.warnings ? gexData.warnings.below_danger_active
+                             : (gexData.zeroGamma && gexData.spot < gexData.zeroGamma))
+            ? <><FlowIcon name="warning"/> Below danger line</>
+            : gexData.totalGex > 0 ? "Safety net ON" : "Safety net OFF"}
+        </span>
+        <GexAssumptionNote adjusted={gexData.adjusted} />
+      </div>
+    </div>
+  );
+}
+
+// GEX heatmap, strike x expiration.
+//
+// The bar chart sums every expiry together, so one 0DTE expiry and a level
+// that repeats across months look identical there. This is the only view in
+// the app that separates them. Scaling lives in optionsFlow/gexHeatmap.js.
+function GexHeatmap({ gexData }) {
+  // Defined inside the component on purpose: at module scope it would land
+  // inside the TERM-029 tile region, which is bounded by `function GexHeatmap`.
+  const READING_HELP = [
+    "Read rows, not just cells.",
+    "",
+    "A strike coloured the same way across EVERY expiry column is structural: it is",
+    "hedged on every expiry, so it keeps acting as a ceiling or floor.",
+    "",
+    "A strike bright in ONE column belongs to that expiry alone. The bar chart sums",
+    "expiries together, so it shows up there as a large wall, but it goes when that",
+    "expiry does.",
+    "",
+    "Green is call-dominated and caps rallies. Red is put-dominated and cushions",
+    "declines. The nearest column drives today's session; a far column shows where",
+    "price may be drawn later.",
+  ].join("\n");
+  const [open, setOpen] = useState(true);
+  const mx = gexData?.matrix;
+  const cells = mx?.cells;
+  if (!mx || !Array.isArray(cells) || !cells.length || !Array.isArray(mx.expiries) || !mx.expiries.length) {
+    return null;
+  }
+  const absMax = matrixAbsMax(cells);
+  // Rows come up from the backend ascending; draw them descending so the
+  // price axis runs the way it does on every chart on this page.
+  const order = cells.map((_, i) => i).reverse();
+  const spotRow = spotRowIndex(mx.strikes, gexData?.spot);
+  const nCols = mx.expiries.length;
+
+  const tint = (v) => {
+    const t = cellIntensity(v, absMax);
+    if (t === null) return { background: "transparent", color: P.dm };
+    const a = Math.abs(t);
+    if (a === 0) return { background: "rgba(255,255,255,0.03)", color: P.dm };
+    // Same convention as the GEX bars on this page: call gamma green (P.bu),
+    // put gamma red (P.be). NOT the level-role ramp, where a ceiling is red:
+    // this grid shows signed gamma, not a classified role.
+    const rgb = t > 0 ? "47,175,104" : "223,70,70";
+    return { background: "rgba(" + rgb + "," + (0.10 + a * 0.70).toFixed(3) + ")",
+             color: a > 0.45 ? "#fff" : P.tx };
+  };
+
+  return (
+    <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:"12px 14px 14px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
+        <span style={{ fontSize:11, fontWeight:700, color:P.dm, textTransform:"uppercase", letterSpacing:1.5 }}>
+          GEX by strike and expiration
+          <span title={READING_HELP} aria-label={READING_HELP} role="img"
+                style={{ marginLeft:6, cursor:"help", color:P.mt, verticalAlign:"middle" }}>
+            <FlowIcon name="info" />
+          </span>
+        </span>
+        <button onClick={() => setOpen(!open)}
+                style={{ background:"none", border:"1px solid "+P.bd, borderRadius:4, color:P.mt,
+                         fontSize:10, padding:"2px 8px", cursor:"pointer" }}>
+          {open ? "Hide" : "Show"}
+        </button>
+      </div>
+      <div style={{ fontSize:10, color:P.mt, marginBottom:open ? 10 : 0 }}>
+        A level that repeats across expiries is structural. One bright column is a single expiry.
+        {mx.truncated ? " Trimmed to the strikes and expiries carrying the gamma." : ""}
+      </div>
+      {open && (
+        <div style={{ overflowX:"auto" }}>
+          <table style={{ borderCollapse:"separate", borderSpacing:1, fontSize:10, minWidth:"100%" }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign:"right", padding:"2px 6px", color:P.dm, fontWeight:600,
+                             position:"sticky", left:0, background:P.cd, whiteSpace:"nowrap" }}>Strike</th>
+                {mx.expiries.map((e, j) => (
+                  <th key={e} style={{ padding:"2px 4px", color:P.dm, fontWeight:600, whiteSpace:"nowrap",
+                                       minWidth:46, textAlign:"center" }}>
+                    <div>{expiryLabel(e)}</div>
+                    <div style={{ fontSize:10, color:P.mt }}>{dteLabel(mx.dtes?.[j])}</div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {order.map((i) => {
+                const k = mx.strikes[i];
+                const isSpotRow = i === spotRow;
+                return (
+                  <tr key={k}>
+                    <td style={{ textAlign:"right", padding:"2px 6px", whiteSpace:"nowrap",
+                                 position:"sticky", left:0, background:P.cd,
+                                 color:isSpotRow ? P.wh : P.tx, fontWeight:isSpotRow ? 800 : 600,
+                                 borderTop:isSpotRow ? "1px solid "+P.wh : "none" }}>
+                      {isSpotRow ? "\u25b8 " : ""}{k >= 100 ? Math.round(k) : k}
+                    </td>
+                    {Array.from({ length: nCols }).map((_, j) => {
+                      const v = cells[i]?.[j];
+                      const st = tint(v);
+                      return (
+                        <td key={j} title={"$" + k + "  " + expiryLabel(mx.expiries[j]) + "  " + formatGexShort(v)}
+                            style={{ padding:"3px 4px", textAlign:"center", borderRadius:2,
+                                     background:st.background, color:st.color,
+                                     borderTop:isSpotRow ? "1px solid "+P.wh : "none" }}>
+                          {v == null ? "" : formatGexShort(v)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GexStrikesChart(props) {
   return (
     <Suspense fallback={<div style={{ width:"100%", height:"100%" }} />}>
@@ -901,6 +1165,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   const [gexData, setGexData] = useState(null);
   const [gexLoading, setGexLoading] = useState(false);
   const [gexDte, setGexDte] = useState("all");
+  // Default OFF: the adaptive band is the point. This is the escape hatch
+  // back to the old fixed +/-12% for anyone who wants the whole picture.
+  const [gexShowAllStrikes, setGexShowAllStrikes] = useState(false);
   // Monotonic id so a slow earlier GEX reply can never overwrite a newer one.
   const _gexReq = useRef(0);
   const [gexAdjusted, setGexAdjusted] = useState(false); // false = naive OI GEX, true = trade-aware (dealer_positioning est_dealer_net)
@@ -1954,6 +2221,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     return () => { cancelled = true; };
   }, [D, servedTopPicks, top5Detail, etfGeneration, csvFile, dateFilter]);
 
+  // Every other tab's lists come when the tab is opened (`DEFERRED_KEYS_BY_SURFACE`).
+  const tabLists = useTabLists({ enabled: USE_PARTS, D, setD, tab, batch: batchMode, csvFile, dateFilter, versionRef: dataVersionRef });
+
   const FD = useMemo(() => {
     // ⛔ FD IS TRACED SEPARATELY. The last branch returns a PLAIN copy of D, and
     // once that happens every downstream `FD.x` read is invisible to the trace
@@ -2902,9 +3172,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       fetch("/api/watchlist/dates").then(r=>r.json()).then(d=>setWlDates(d));
     }).catch(()=>{});
     // NOTE: removed previous push of watchlist top 10 bull/bear to /api/top-flow/save.
-    // Watchlist saves are now decoupled from Tracker — Tracker is fed only from
-    // the cap-weighted Top 10 Flow Picks via the manual "💾 Save Top 10" button
-    // in Market Read.
+    // Watchlist saves are now decoupled from Tracker. The server saves the day's Top 10 Flow
+    // Picks there after each close (api/top_flow_tracker.py `save_top_ten`).
   };
 
   // ─── Discord Push ───────────────────────────────────────────────────
@@ -3097,9 +3366,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // NOTE: Auto-save of "top 20 per CSV date from D.CONV" was REMOVED. It
   // pulled from the broader confirmed-cluster list (D.CONV), which mixed in
   // weak picks and watchlist-bear noise — caused 700+ active contracts of
-  // mostly losing far-OTM puts. The Tracker is now fed exclusively from
-  // the cap-weighted "Top 10 Flow Picks" via the manual "💾 Save Top 10"
-  // button in Market Read. One click per trading day (or per backfill date).
+  // mostly losing far-OTM puts. The Tracker now gets the day's
+  // Top 10 Flow Picks, saved by the server after each close (api/top_flow_tracker.py).
 
   // Market data is FIRST-PAINT CONTENT now, so it no longer waits 800 ms.
   // ⛔ That delay was correct when this strip lived inside the `D &&` body: it
@@ -3116,79 +3384,74 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // prop to the StockChart that renders the "AMD Chart with GEX Levels" panel.
   const gexPriceLines = useMemo(() => {
     if (!gexData || gexData.error) return [];
-    const cw = gexData.callWall;
-    const pw = gexData.putWall;
-    const zg = gexData.zeroGamma;
+    // ⛔ THE STRIP IS THE LEVEL SET (2026-12-26). This used to rank strikes on
+    // its own with `bestGex` (the dominant SIDE of a strike) and name the
+    // winners "Speed Bump" above spot / "Cushion" below. Two faults, both on
+    // screen for AMZN 12-26: the same strike carried a different dollar figure
+    // here than on the header card ($280 drew $127.7M against the card's
+    // $116.4M, because the card shows NET), and "Cushion" asserted SUPPORT
+    // from a number `bestGex` may have taken off the CALL side — so a
+    // call-heavy strike under spot drew as a floor that is not there. The
+    // strip ranks on NET gex and names derived levels "Large Gamma N", which
+    // claims a size and no direction.
+    const strip = buildLevelStrip(gexData, { maxGamma: 3 });
+    const levels = tradeLevels(strip);
+    if (!levels.length) return [];
     const sp = gexData.spot || 0;
+    const cw = gexData.callWall, pw = gexData.putWall;
     const fmtG = v => { const abs=Math.abs(v); if(abs>=1e9) return "$"+(abs/1e9).toFixed(1)+"B"; if(abs>=1e6) return "$"+(abs/1e6).toFixed(1)+"M"; if(abs>=1e3) return "$"+(abs/1e3).toFixed(0)+"K"; return "$"+abs.toFixed(0); };
-    const wallMax = Math.max(cw?.gex||0, Math.abs(pw?.gex||0));
-    const getLineWeight = (gexVal) => {
-      const ratio = wallMax > 0 ? Math.abs(gexVal) / wallMax : 0;
+    const peak = peakGex(strip);
+    const weightFor = (gexVal) => {
+      const ratio = Math.abs(gexVal || 0) / peak;
       if (ratio > 0.8) return { lw:4, ls:0, op:"" };
       if (ratio > 0.5) return { lw:3, ls:0, op:"CC" };
       if (ratio > 0.25) return { lw:2, ls:0, op:"80" };
       return { lw:1, ls:2, op:"59" };
     };
-    const L = gexData.levels || {};
-    const lines = [];
-    const _labeledPrices = []; // strikes already carrying a right-axis label — used to de-dupe secondary labels
-    // Primary walls + flip — names/colors from the backend classification
-    // `role` (Ceiling/Floor/Pin/Magnet ↑↓/Danger Line/Flip Line), falling
-    // back to spot geometry when the classification block is absent.
-    if (cw && pw && cw.strike === pw.strike) {
-      const combined = cw.gex + Math.abs(pw.gex);
-      lines.push({ price:cw.strike, color:gexLevelHex("wall"), lineWidth:4, lineStyle:0, title:"Pin "+fmtG(combined) });
-      _labeledPrices.push(cw.strike);
-    } else {
-      if (cw) {
-        const role = (L.call_wall && L.call_wall.role) || (cw.strike > sp ? "resistance" : "support");
-        lines.push({ price:cw.strike, color:gexLevelHex(role), lineWidth:4, lineStyle:0, title:gexLevelName(role,"Ceiling")+" "+fmtG(cw.gex) });
-        _labeledPrices.push(cw.strike);
-      }
-      if (pw) {
-        const role = (L.put_wall && L.put_wall.role) || (pw.strike < sp ? "support" : "magnet_up");
-        lines.push({ price:pw.strike, color:gexLevelHex(role), lineWidth:4, lineStyle:0, title:gexLevelName(role,"Floor")+" "+fmtG(Math.abs(pw.gex)) });
-        _labeledPrices.push(pw.strike);
-      }
-    }
-    if (zg) {
-      const role = (L.zero_gamma && L.zero_gamma.role) || "gamma_flip";
-      lines.push({ price:zg, color:gexLevelHex(role), lineWidth:1, lineStyle:2, title:gexLevelName(role,"Flip Line") });
-      _labeledPrices.push(zg);
-    }
-    const usedStrikes = new Set([cw?.strike, pw?.strike].filter(Boolean));
-    // Secondary levels — position-based: above spot = Speed Bump (a lesser
-    // ceiling, red), below spot = Cushion (a lesser floor, green). EVERY
-    // secondary gets its name + premium EXCEPT one that would print on top of a
-    // higher-priority line — we de-dupe by price PROXIMITY rather than the old
-    // strength floor, so isolated weak levels still get named while the label
-    // stacking that caused LWC crosshair lag (several tags in one band near
-    // spot) is avoided. Strongest secondaries claim a contested spot first
-    // (candidates are gamma-desc; walls/pin/flip seed the labelled set above).
-    const SECONDARY_LABEL_MIN_LW = 1;   // strength floor for a label (1 = label all); raise to thin labels
-    const LABEL_MIN_GAP_PCT = 0.0006;   // drop a label within ~0.06% of spot of an already-labelled line
-    const _labelGap = sp > 0 ? sp * LABEL_MIN_GAP_PCT : 0;
-    const _labelOk = (strike, lw) => {
-      if (lw < SECONDARY_LABEL_MIN_LW) return false;
-      if (_labeledPrices.some(p => Math.abs(p - strike) < _labelGap)) return false;
-      _labeledPrices.push(strike);
+    // Both walls on one strike: the strip already deduped them to a single
+    // entry, so relabel that one line "Pin" and give it the combined number
+    // rather than drawing two lines a reader would count as two levels.
+    const pinnedAt = (cw && pw && cw.strike === pw.strike) ? cw.strike : null;
+    const pinnedGex = pinnedAt != null ? (cw.gex + Math.abs(pw.gex)) : 0;
+
+    // Labels de-dupe by PRICE PROXIMITY — several tags in one band near spot
+    // stack up and were the cause of the LWC crosshair lag. Strongest level
+    // claims a contested slot, so the sort below is by size, not by price.
+    const LABEL_MIN_GAP_PCT = 0.0006;
+    const gap = sp > 0 ? sp * LABEL_MIN_GAP_PCT : 0;
+    const labelled = [];
+    const labelOk = (strike) => {
+      if (labelled.some(p => Math.abs(p - strike) < gap)) return false;
+      labelled.push(strike);
       return true;
     };
-    const bestGex = s => Math.max(s.callGex > 0 ? s.callGex : 0, s.putGex < 0 ? Math.abs(s.putGex) : 0);
-    const aboveCandidates = [...(gexData.strikes||[])].filter(s=>s.strike>sp&&!usedStrikes.has(s.strike))
-      .map(s=>({ strike:s.strike, gex:bestGex(s) })).filter(s=>s.gex>0).sort((a,b)=>b.gex-a.gex).slice(0,3);
-    aboveCandidates.forEach(s => {
-      usedStrikes.add(s.strike);
-      const {lw,ls,op} = getLineWeight(s.gex);
-      lines.push({ price:s.strike, color:gexLevelHex("resistance")+op, lineWidth:lw, lineStyle:ls, title:"Speed Bump "+fmtG(s.gex), axisLabelVisible:_labelOk(s.strike, lw) });
-    });
-    const belowCandidates = [...(gexData.strikes||[])].filter(s=>s.strike<sp&&!usedStrikes.has(s.strike))
-      .map(s=>({ strike:s.strike, gex:bestGex(s) })).filter(s=>s.gex>0).sort((a,b)=>b.gex-a.gex).slice(0,3);
-    belowCandidates.forEach(s => {
-      const {lw,ls,op} = getLineWeight(s.gex);
-      lines.push({ price:s.strike, color:gexLevelHex("support")+op, lineWidth:lw, lineStyle:ls, title:"Cushion "+fmtG(s.gex), axisLabelVisible:_labelOk(s.strike, lw) });
-    });
-    return lines;
+
+    return [...levels]
+      .sort((a, b) => Math.abs(b.gex || 0) - Math.abs(a.gex || 0))
+      .map((lv) => {
+        const isPin  = pinnedAt != null && lv.strike === pinnedAt;
+        const isFlip = lv.key === "zero_gamma";
+        const tone   = isPin ? "wall" : levelTone(lv);
+        const gexVal = isPin ? pinnedGex : lv.gex;
+        // The flip is a BOUNDARY, not a size — it carries no gex of its own,
+        // so it keeps a hairline rather than being weighted against the walls.
+        // The walls themselves are always drawn full: they are the levels
+        // people trade whatever their size RELATIVE to the biggest one, and
+        // AMZN's floor is 23% of its ceiling, which `weightFor` would have
+        // dropped to a dashed hairline.
+        const { lw, ls, op } = isFlip ? { lw:1, ls:2, op:"" }
+                             : lv.kind === "classified" ? { lw:4, ls:0, op:"" }
+                             : weightFor(gexVal);
+        const hex = tone === "gamma" ? "#dcbb5e" : gexLevelHex(tone);
+        return {
+          price: lv.strike,
+          color: hex + (isFlip ? "" : op),
+          lineWidth: lw,
+          lineStyle: ls,
+          title: (isPin ? "Pin" : lv.name) + (gexVal ? " " + fmtG(gexVal) : ""),
+          axisLabelVisible: labelOk(lv.strike),
+        };
+      });
   }, [gexData]);
 
   // ─── Shared detail panel renderer ─────────────────────────────────────────
@@ -4397,11 +4660,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
         {dataMode==="gex" && (()=>{
           const quickTickers = ["SPY","QQQ","IWM","SPX","NDX","DIA"];
-          // Filter strikes to within ±12% of spot for readability
+          // The band is DERIVED from where the gamma is, not a fixed +/-12%.
+          // At +/-12% an IWM chart drew 73 strikes, nearly all of them flat, so
+          // the real structure was squeezed into a few pixels. See
+          // optionsFlow/gexWindow.js for the rule and why the walls always stay
+          // in frame.
           const spot = gexData?.spot || 0;
-          const visibleStrikes = gexData?.strikes ?
-            gexData.strikes.filter(s => spot > 0 ? Math.abs(s.strike - spot) / spot <= 0.12 : true)
-              .map(s => ({ ...s, label: "$"+s.strike })) : [];
+          const _gexWin = gexWindow(gexData?.strikes || [], spot, {
+            callWall: gexData?.callWall, putWall: gexData?.putWall,
+            showAll: gexShowAllStrikes,
+          });
+          const _gexHidden = Math.max(0, (gexData?.strikes?.length || 0) - _gexWin.strikes.length);
+          const visibleStrikes = _gexWin.strikes.map(s => ({ ...s, label: "$"+s.strike }));
           const hasError = gexData?.error;
           return (
           <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
@@ -4499,41 +4769,30 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     </div>
                   );
                 })()}
-                {/* Key Level Cards */}
-                <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:8 }}>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+P.wh }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>Spot</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:P.wh }}>${gexData.spot?.toFixed(2)}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{gexData.ticker}</div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+(gexData.zeroGamma ? gexLevelHex((gexData.levels&&gexData.levels.zero_gamma&&gexData.levels.zero_gamma.role)||"danger") : P.ac) }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>{gexData.zeroGamma ? gexLevelName((gexData.levels&&gexData.levels.zero_gamma&&gexData.levels.zero_gamma.role),"Danger Line") : "Danger Line"}</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.zeroGamma ? gexLevelHex((gexData.levels&&gexData.levels.zero_gamma&&gexData.levels.zero_gamma.role)||"danger") : P.ac }}>{gexData.zeroGamma ? "$"+gexData.zeroGamma.toFixed(2) : "—"}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>
-                      {gexData.zeroGamma && gexData.spot ? Math.abs((gexData.spot - gexData.zeroGamma)/gexData.zeroGamma*100).toFixed(2)+"% "+(gexData.spot>=gexData.zeroGamma?"above":"below") : ""}
-                    </div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+(gexData.callWall ? gexLevelHex((gexData.levels&&gexData.levels.call_wall&&gexData.levels.call_wall.role)||"resistance") : P.be) }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>{gexLevelName((gexData.levels&&gexData.levels.call_wall&&gexData.levels.call_wall.role),"Ceiling")}</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.callWall ? gexLevelHex((gexData.levels&&gexData.levels.call_wall&&gexData.levels.call_wall.role)||"resistance") : P.wh }}>{gexData.callWall ? "$"+gexData.callWall.strike : "—"}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{gexData.callWall ? fmtGex(gexData.callWall.gex) : ""}</div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid "+(gexData.putWall ? gexLevelHex((gexData.levels&&gexData.levels.put_wall&&gexData.levels.put_wall.role)||"support") : P.bu) }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>{gexLevelName((gexData.levels&&gexData.levels.put_wall&&gexData.levels.put_wall.role),"Floor")}</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.putWall ? gexLevelHex((gexData.levels&&gexData.levels.put_wall&&gexData.levels.put_wall.role)||"support") : P.wh }}>{gexData.putWall ? "$"+gexData.putWall.strike : "—"}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{gexData.putWall ? fmtGex(gexData.putWall.gex) : ""}</div>
-                  </div>
-                  <div style={{ background:P.cd, border:"1px solid "+P.bd, borderRadius:8, padding:14, borderLeft:"3px solid #dcbb5e" }}>
-                    <div style={{ fontSize:10, color:P.dm, marginBottom:3, textTransform:"uppercase", letterSpacing:1 }}>Total GEX</div>
-                    <div style={{ fontSize:18, fontWeight:900, color:gexData.totalGex>0?P.bu:P.be }}>{fmtGex(gexData.totalGex)}</div>
-                    <div style={{ fontSize:10, color:P.dm, marginTop:3 }}>{(gexData.warnings ? gexData.warnings.below_danger_active : (gexData.zeroGamma && gexData.spot < gexData.zeroGamma)) ? <><FlowIcon name="warning"/> Below danger line</> : gexData.totalGex > 0 ? "Safety net ON" : "Safety net OFF"}</div>
-                    <GexAssumptionNote adjusted={gexData.adjusted} />
-                  </div>
-                </div>
+                <GexLevelStrip gexData={gexData} />
+
+                <GexHeatmap gexData={gexData} />
+
+                <GexProvenance gexData={gexData} />
 
                 {/* GEX Bar Chart */}
-                <Card title={"GEX by Strike — "+gexData.ticker} sub={visibleStrikes.length+" strikes · ±12% of spot"}>
-                  <div style={{ height:Math.max(400, visibleStrikes.length*18) }}>
+                <Card title={"GEX by Strike — "+gexData.ticker} sub={
+                  <>
+                    {gexWindowLabel(_gexWin, _gexHidden)}
+                    {(_gexHidden > 0 || gexShowAllStrikes) && (
+                      <button onClick={()=>setGexShowAllStrikes(v=>!v)} style={{
+                        marginLeft:8, background:"transparent", border:"none", padding:0,
+                        color:P.ac, cursor:"pointer", font:"inherit", textDecoration:"underline",
+                      }}>{gexShowAllStrikes ? "focus" : "show all"}</button>
+                    )}
+                  </>
+                }>
+                  {/* Row height, not just the band, is why the old chart read as
+                      a barcode: TWO bars share each strike (callGex + putGex), so
+                      an 18px row left each about 6px. With the dead tail gone we
+                      can afford 30px a strike; past 40 strikes ("show all") fall
+                      back to 18 so the page does not become a mile long. */}
+                  <div style={{ height:Math.max(360, visibleStrikes.length * (visibleStrikes.length > 40 ? 18 : 30)) }}>
                     <GexStrikesChart visibleStrikes={visibleStrikes} gexData={gexData} />
                   </div>
                 </Card>
@@ -4645,8 +4904,36 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   const wallsInverted = !cwAboveSpot || !pwBelowSpot;
                   const spotBetweenWalls = cwStrike === pwStrike || (sp >= Math.min(cwStrike,pwStrike) && sp <= Math.max(cwStrike,pwStrike));
                   const wallSpread = Math.abs(cwStrike - pwStrike);
-                  const pinSetup = (cwStrike === pwStrike) || (spotBetweenWalls && wallSpread <= Math.max(sp * 0.003, 5));
-                  const squeezeSetup = !pinSetup && spotBetweenWalls && wallSpread <= sp * 0.01;
+                  // ⛔ A PIN IS ONE LEVEL, A RANGE IS TWO (2026-12-26). The test was
+                  // `wallSpread <= Math.max(sp*0.003, 5)`, and that $5 floor is ONE
+                  // strike on AMZN but five on a $20 name — so AMZN's 270/275 pair,
+                  // 1.8% apart, classified as a pin. Everything downstream then had
+                  // to invent a single price for it: the summary named their rounded
+                  // midpoint ($273) "the pin strike this week" and told you to sell a
+                  // straddle there, while the Dec-28 book at 273 was the most
+                  // NEGATIVE cell in the chain. Measure in strikes: two walls are one
+                  // level only when they are the same strike or adjacent ones.
+                  const _adjacent = wallsAdjacent(gexData, cwStrike, pwStrike);
+                  const pinSetup = (cwStrike === pwStrike) || (spotBetweenWalls && _adjacent);
+                  // Hoisted above the branch test: a range is only a range when the
+                  // safety net is on, so the test needs this. Positive GEX AND above
+                  // the danger line — both, because one without the other is not a
+                  // dampening regime.
+                  const isPositive = tg > 0 && (!zg || sp >= zg);
+                  // ⛔ A RANGE NEEDS THE SAFETY NET ON (2026-12-27, caught on TSLA).
+                  // Widening this from `sp*0.01` to `sp*0.05` was tuned on AMZN,
+                  // where spot sat ABOVE the flip. TSLA sits BELOW it: spot 392.15,
+                  // walls 390/400, danger line 398.67, total GEX +$339.5M but
+                  // `isPositive` false. On `sp*0.05` alone TSLA became a squeeze and
+                  // the branch offered "sell weekly premium — iron condor" on the
+                  // same screen that reads "Below danger line — drops accelerate".
+                  // Below the flip dealers AMPLIFY, so two walls do not pin price
+                  // between them and the range is not tradeable as a range. It also
+                  // cost the correct "Path up is blocked" bullet, which this branch
+                  // gates off. Let a short-gamma name fall through to directional,
+                  // which already says "no safety net, size down, wider stops".
+                  const squeezeSetup = !pinSetup && spotBetweenWalls
+                                       && wallSpread <= sp * 0.05 && isPositive;
 
                   const cwRatio = pwGex > 0 ? (cwGex / pwGex).toFixed(1) : "∞";
                   const cwDominant = cwGex > pwGex * 1.5;
@@ -4654,7 +4941,6 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   const cwPct = Math.round(cwGex / (cwGex + pwGex) * 100);
                   const pwPct = 100 - cwPct;
 
-                  const isPositive = tg > 0 && (!zg || sp >= zg); // positive GEX AND above danger line
                   // Prefer the backend's gated flag — only true when spot is
                   // below the flip AND within the near threshold (stops the
                   // "below danger" warning firing any time zg sits above spot).
@@ -4697,7 +4983,20 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   const _clsL = gexData.levels || {};
                   const _atWallStrike = (_clsL.call_wall && _clsL.call_wall.role === "wall") ? cwStrike
                                       : (_clsL.put_wall && _clsL.put_wall.role === "wall") ? pwStrike : null;
-                  const clearAirAbove = (!firstResAbove || (firstResAbove.strike - sp) / sp > 0.005) && !firstBlockerAbove;
+                  // ⛔ "CLEAR AIR" MUST SEE THE CEILING (2026-12-26). This read
+                  // `firstResAbove` (built from topCalls, which EXCLUDES cwStrike by
+                  // construction) and `firstBlockerAbove` (which only scans strictly
+                  // BELOW cwStrike). Both are blind to the call wall itself, so AMZN
+                  // printed "Thin resistance above $274. Swing target $275 this week."
+                  // with $208.5M — the largest level in the chain, 4.3x the floor —
+                  // sitting 1.1 points overhead. Ask the strip instead: it carries the
+                  // ceiling, so the nearest level above spot cannot be skipped.
+                  const _stripLevels = buildLevelStrip(gexData, { maxGamma: 3 });
+                  const _nextAbove = nextLevelAbove(_stripLevels, sp);
+                  const _nextBelow = nextLevelBelow(_stripLevels, sp);
+                  const clearAirAbove = (!_nextAbove || (_nextAbove.strike - sp) / sp > 0.015)
+                                        && (!firstResAbove || (firstResAbove.strike - sp) / sp > 0.005)
+                                        && !firstBlockerAbove;
 
                   // Thin zone detection — gaps where price can accelerate
                   const allStrikesAbove = [...(gexData.strikes||[])].filter(s => s.strike > sp && (s.callGex > 0 || Math.abs(s.putGex) > 0)).sort((a,b)=>a.strike-b.strike);
@@ -4827,7 +5126,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
                   let setupTitle, setupText;
                   if (pinSetup) {
-                    const pinStrikeSetup = cwStrike === pwStrike ? cwStrike : Math.round((cwStrike+pwStrike)/2);
+                    // Same rule as the trade block below: the stronger wall, never a
+                    // rounded midpoint, so the two never name different "pins".
+                    const pinStrikeSetup = cwStrike === pwStrike ? cwStrike
+                                         : (_atWallStrike != null ? _atWallStrike
+                                           : (cwGex >= pwGex ? cwStrike : pwStrike));
                     const spotAbovePin = sp > pinStrikeSetup;
                     const spotBelowPin = sp < pinStrikeSetup;
                     if (cwStrike === pwStrike) {
@@ -4883,12 +5186,30 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
                   if (pinSetup) {
                     // Pin setup trades
-                    const pinStrike = cwStrike === pwStrike ? cwStrike : (_atWallStrike != null ? _atWallStrike : Math.round((cwStrike+pwStrike)/2));
+                    // Adjacent walls: the pin is the STRONGER of the two, which is a
+                    // strike that exists. `Math.round((cw+pw)/2)` was not — on a
+                    // 270/272.5 pair it returns 271, a price with no gamma behind it.
+                    const pinStrike = cwStrike === pwStrike ? cwStrike
+                                    : (_atWallStrike != null ? _atWallStrike
+                                      : (cwGex >= pwGex ? cwStrike : pwStrike));
                     const pinRange = cwStrike === pwStrike ? Math.round(sp*0.005) : wallSpread;
+                    // ⛔ FADE AT A LEVEL, NOT AT AN OFFSET. `pinStrike ± pinRange*3`
+                    // is arithmetic presented as structure: on AMZN it produced "$288
+                    // and $258 as swing fade levels", and $258 sits BELOW the $259.10
+                    // flip — the same panel's "below here drops snowball" line. Take
+                    // the next real level each way off the strip, and never offer the
+                    // flip itself as a place to buy a dip.
+                    const _fadeAboveLv = nextLevelAbove(_stripLevels, pinStrike);
+                    const _fadeBelowLv = nextLevelBelow(_stripLevels, pinStrike);
+                    const fadeHi = _fadeAboveLv ? _fadeAboveLv.strike : pinStrike + pinRange*3;
+                    const _belowIsFlip = !!(_fadeBelowLv && _fadeBelowLv.key === "zero_gamma");
+                    const fadeLo = (_fadeBelowLv && !_belowIsFlip) ? _fadeBelowLv.strike : pinStrike - pinRange*3;
                     const pinAboveSpot = pinStrike > sp;
                     const pinBelowSpot = pinStrike < sp;
                     if (isIntraday) {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — sell premium here (iron fly). Profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." });
+                      trades.push(isPositive
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — sell premium here (iron fly). Profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell premium against it." });
                       if (pinAboveSpot) {
                         trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Buy dips near $"+sp.toFixed(0)+" — support at $"+pinStrike+" catches pullbacks. Target $"+pinStrike+"." });
                       }
@@ -4898,11 +5219,13 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       if (pinBelowSpot) {
                         trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is support below. Buy dips toward it — "+fmtGex(cwGex+pwGex)+" catches any pullback." });
                       }
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+pinStrike+". Sell rallies above $"+(pinStrike+pinRange*3)+" and buy dips below $"+(pinStrike-pinRange*3)+"." });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above the pin — if price breaks above $"+(pinStrike+pinRange*3)+", it can run fast. Join the breakout, don't fade it." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below — if $"+(pinStrike-pinRange*3)+" breaks, price can slice through quickly. Protect downside." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+pinStrike+". Sell rallies into $"+fadeHi+(_belowIsFlip?".":" and buy dips into $"+fadeLo+".") });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above the pin — if price breaks above $"+fadeHi+", it can run fast. Join the breakout, don't fade it." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below — if $"+fadeLo+" breaks, price can slice through quickly. Protect downside." });
                     } else {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — sell weekly premium around it. Iron fly or short straddle with defined risk." });
+                      trades.push(isPositive
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — sell weekly premium around it. Iron fly or short straddle with defined risk." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell weekly premium against it." });
                       if (pinAboveSpot) {
                         trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Price below the $"+pinStrike+" pin — support catches pullbacks. Buy dips this week targeting $"+pinStrike+". "+fmtGex(cwGex+pwGex)+" wants price there." });
                       }
@@ -4912,25 +5235,34 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       if (pinBelowSpot) {
                         trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is weekly support below — "+fmtGex(cwGex+pwGex)+" catches pullbacks. Buy dips toward it." });
                       }
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Use $"+(pinStrike+pinRange*3)+" and $"+(pinStrike-pinRange*3)+" as swing fade levels. Enter on daily closes outside the range, target a snap back to $"+pinStrike+"." });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above the pin — a daily close above $"+(pinStrike+pinRange*3)+" can run fast. Join the breakout." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below — a daily close below $"+(pinStrike-pinRange*3)+" means fast downside. Cut longs." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:(_belowIsFlip
+                        ? "Fade daily closes above $"+fadeHi+" back toward $"+pinStrike+". Below the pin the next level is the $"+_fadeBelowLv.strike+" flip, so there is nothing to fade against down there."
+                        : "Use $"+fadeHi+" and $"+fadeLo+" as swing fade levels. Enter on daily closes outside them, target a snap back to $"+pinStrike+".") });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above the pin — a daily close above $"+fadeHi+" can run fast. Join the breakout." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below — a daily close below $"+fadeLo+" means fast downside. Cut longs." });
                     }
                   } else if (squeezeSetup) {
                     // Squeeze setup trades
                     const lo = Math.min(cwStrike,pwStrike), hi = Math.max(cwStrike,pwStrike);
-                    // Centre the squeeze on the wall price is actually sitting on
-                    // (backend role==="wall") rather than the geometric midpoint —
-                    // otherwise the Game Plan names a level the cards never show.
-                    const mid = _atWallStrike != null ? _atWallStrike : Math.round((lo+hi)/2);
+                    // ⛔ A RANGE HAS NO CENTRE (2026-12-26). `mid` was
+                    // `Math.round((lo+hi)/2)` — where AMZN's $273 came from, a price
+                    // with no gamma behind it, presented as the thing price returns
+                    // to. Snapping it to the NEARER wall only moves the fault: spot
+                    // 273.90 picks $275, and the panel then reads "fade daily closes
+                    // above $275 back toward $275". There is a single magnet ONLY
+                    // when price is sitting on a wall (backend role "wall") — which
+                    // is also the one case the level cards show. Otherwise name the
+                    // range itself and let the two walls speak for it.
+                    const mid = _atWallStrike;
+                    const band = "$"+lo+"–$"+hi;
                     if (isIntraday) {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+mid+" — sell premium here (iron fly). Profit if price stays between $"+(lo-Math.round(wallSpread))+"–$"+(hi+Math.round(wallSpread))+"." });
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+mid+". Sell rallies above $"+(hi+Math.round(wallSpread*0.5))+" and buy dips below $"+(lo-Math.round(wallSpread*0.5))+"." });
+                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:(mid != null ? "Price wants to stay at $"+mid+" — sell premium here (iron fly)." : "Price is boxed into "+band+" — sell premium against the range (iron condor).")+" Profit if price stays between $"+(lo-Math.round(wallSpread))+"–$"+(hi+Math.round(wallSpread))+"." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:(mid != null ? "Price keeps snapping back to $"+mid+"." : "Price keeps getting pulled back into "+band+".")+" Sell rallies above $"+(hi+Math.round(wallSpread*0.5))+" and buy dips below $"+(lo-Math.round(wallSpread*0.5))+"." });
                       if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above $"+hi+" — if price breaks the ceiling, it can run fast. Don't fade a breakout above $"+(hi+Math.round(wallSpread))+"." });
                       if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below $"+lo+" — if the floor breaks, price can slice through quickly. Tighten stops." });
                     } else {
                       trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+lo+"–$"+hi+" is the weekly range. Sell weekly premium — iron condor with wings outside $"+(lo-Math.round(wallSpread))+" and $"+(hi+Math.round(wallSpread))+"." });
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Swing entries: buy daily closes near $"+lo+", take profits near $"+hi+". Fade daily closes above $"+hi+" back toward $"+mid+"." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Swing entries: buy daily closes near $"+lo+", take profits near $"+hi+". Fade a daily close above $"+hi+" that fails back into "+band+"." });
                       if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above $"+hi+" — a daily close above it can run fast. Don't fade, join the move." });
                       if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below $"+lo+" — a daily close below it means fast downside. Cut longs." });
                     }
@@ -4991,11 +5323,14 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   // Blocked path — the inverse of clear air. Named explicitly so
                   // meaningful gamma between spot and the ceiling (often put-side)
                   // is reported instead of silently omitted. 2026-07-23.
-                  if (!clearAirAbove && cwAboveSpot && firstBlockerAbove && blockerGexAbove > 0) {
+                  // Gated on the branch like every other trailing block: a pin or a
+                  // range already states what is overhead, and ungated these two
+                  // appended a THIRD, contradicting read to the same list.
+                  if (!clearAirAbove && cwAboveSpot && firstBlockerAbove && blockerGexAbove > 0 && !pinSetup && !squeezeSetup) {
                     trades.push({ i:"↗", bg:P.dm+"33", c:P.mt, t:"Path up is blocked — "+fmtGex(blockerGexAbove)+" sits between $"+sp.toFixed(0)+" and the $"+cwStrike+" ceiling, first at $"+firstBlockerAbove.strike+". Expect it to slow there, not run clean." });
                   }
                   // Clear air / breakout potential
-                  if (clearAirAbove && cwAboveSpot) {
+                  if (clearAirAbove && cwAboveSpot && !pinSetup && !squeezeSetup) {
                     const intermediateRes = firstResAbove && firstResAbove.strike < cwStrike ? firstResAbove : null;
                     if (isIntraday) {
                       trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Not much blocking price above $"+sp.toFixed(0)+""+(intermediateRes ? " — if $"+intermediateRes.strike+" breaks" : "")+", could run quickly toward $"+cwStrike+"." });
@@ -5014,7 +5349,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   }
 
                   // Danger zone
-                  const dangerLevel = pwBelowSpot ? pwStrike : Math.round(sp * 0.97);
+                  // The floor when there is one, else the nearest level BELOW spot on
+                  // the strip. `Math.round(sp * 0.97)` was the last invented price in
+                  // this panel: a round -3% that no gamma sits on, printed as the line
+                  // whose break "means the floor is gone".
+                  const dangerLevel = pwBelowSpot ? pwStrike
+                                    : (_nextBelow ? _nextBelow.strike : Math.round(sp * 0.97));
                   if (thinBelow && !pinSetup && !squeezeSetup) {
                     trades.push({ i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:(isIntraday?"Thin air below $"+(firstSupBelow?firstSupBelow.strike:dangerLevel)+" — if support breaks, price can slice through fast. No cushion to slow the drop.":"Thin support below $"+(firstSupBelow?firstSupBelow.strike:dangerLevel)+" — a break means fast downside with nothing to catch it.") });
                   }
@@ -6072,7 +6412,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     </div>
                     <div style={{ display:"flex", alignItems:"center", gap:10 }}>
                       <span style={{ fontSize:10, color:P.dm }}>{top5Filter==="Unusual"?"Cap-weighted · sweep required":top5Filter==="Standout"?"Single-strike sweeps · ignores ticker balance":"Ranked by net premium · sweep required"}</span>
-                      <button className="of-fetchpl" onClick={()=>fetchPrices(allContracts)} disabled={fetchLoading}
+                      <button className="of-fetchpl of-live" onClick={()=>fetchPrices(allContracts)} disabled={fetchLoading}
                         style={{ padding:"3px 10px", borderRadius:6, border:"none", cursor:fetchLoading?"not-allowed":"pointer",
                           fontSize:10, fontWeight:700, fontFamily:"inherit", background:fetchLoading?P.bd:P.sw, color:fetchLoading?P.dm:P.bg }}>
                         {fetchLoading?"Fetching…":<><FlowIcon name="bolt"/> Fetch Live P/L</>}
@@ -6381,6 +6721,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             range (see flowBootstrap.test.js). The panel is self-contained — it
             fetches /api/options/market-tide, renders nothing until
             OPTIONS_MARKET_TIDE_ENABLED, and reads no flow (D/FD) state. */}
+        <TabListsNote lists={tabLists} />
         {tab==="Market Tide" && (
           <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
             <MarketTidePanel />
@@ -7193,7 +7534,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>All confirmed clean flow ranked by conviction score across all timeframes. Grade + Hits + Premium weighted. Click any row for full detail.</div>
                 </div>
                 <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                  <button onClick={()=>fetchPrices(ranked.map(c=>({sym:c.sym,cp:c.cp,strike:c.K,exp:c.exp})))} disabled={fetchLoading}
+                  <button className="of-live" onClick={()=>fetchPrices(ranked.map(c=>({sym:c.sym,cp:c.cp,strike:c.K,exp:c.exp})))} disabled={fetchLoading}
                     style={{ padding:"6px 16px", borderRadius:6, border:"none", cursor:fetchLoading?"not-allowed":"pointer",
                       fontSize:10, fontWeight:700, fontFamily:"inherit", background:fetchLoading?P.bd:P.sw, color:fetchLoading?P.dm:P.bg }}>
                     {fetchLoading?"Fetching…":<><FlowIcon name="bolt"/> Fetch Live Prices</>}
@@ -7265,7 +7606,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                         onMouseLeave={e=>e.currentTarget.style.background=r._rank<=3?(P.ac+"06"):"transparent"}>
                         <td style={{ padding:"5px 5px", fontWeight:800, color:r._rank<=3?P.ac:P.dm, fontSize:12 }}>{r._rank}</td>
                         <ChartHoldCell sym={r.sym} onOpen={tickerActions.openMenu}
-                          style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{r.sym}{r.er && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#ff6d0033", color:"#ff6d00", verticalAlign:"super" }}>ER</span>}{_isExit && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}{(r.patterns||[]).map((p,pi)=><span key={pi} style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, verticalAlign:"super", background:p.type==="IV_SURGE"?"#dcbb5e22":p.type==="SIDE_FLIP"?"#ff980022":p.type==="HEAVY"?"#2faf6822":"#29b6f622", color:p.type==="IV_SURGE"?"#dcbb5e":p.type==="SIDE_FLIP"?"#ff9800":p.type==="HEAVY"?"#2faf68":"#29b6f6" }}>{p.type==="IV_SURGE"?"IV↑":p.type==="SIDE_FLIP"?"FLIP":p.type==="HEAVY"?"HEAVY":"PX↑"}</span>)}</ChartHoldCell>
+                          style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{r.sym}{r.er && <span className="of-after" style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#ff6d0033", color:"#ff6d00", verticalAlign:"super" }}>ER</span>}{_isExit && <span className="of-after" style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}{(r.patterns||[]).map((p,pi)=><span key={pi} style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"0px 4px", borderRadius:2, verticalAlign:"super", background:p.type==="IV_SURGE"?"#dcbb5e22":p.type==="SIDE_FLIP"?"#ff980022":p.type==="HEAVY"?"#2faf6822":"#29b6f622", color:p.type==="IV_SURGE"?"#dcbb5e":p.type==="SIDE_FLIP"?"#ff9800":p.type==="HEAVY"?"#2faf68":"#29b6f6" }}>{p.type==="IV_SURGE"?"IV↑":p.type==="SIDE_FLIP"?"FLIP":p.type==="HEAVY"?"HEAVY":"PX↑"}</span>)}</ChartHoldCell>
                         <td style={{ padding:"5px 5px", fontWeight:700, color:P.wh }}>{r.exp}</td>
                         <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>${r.K}</td>
                         <td style={{ padding:"5px 5px" }}><Tag c={r.cp==="C"?P.bu:P.be}>{r.cp}</Tag></td>
@@ -8712,7 +9053,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     </div>
                   </div>
                   <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
-                    <button onClick={_fetchAllSearchOI} disabled={fetchLoading}
+                    <button className="of-live" onClick={_fetchAllSearchOI} disabled={fetchLoading}
                       style={{ padding:"6px 16px", borderRadius:6, border:"none", cursor:fetchLoading?"not-allowed":"pointer",
                         fontSize:10, fontWeight:700, fontFamily:"inherit", background:fetchLoading?P.bd:P.sw, color:fetchLoading?P.dm:P.bg }}>
                       {fetchLoading?"Fetching…":<><FlowIcon name="bolt"/> Fetch Live OI &amp; Prices</>}
@@ -8778,17 +9119,16 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 />
               </div>
               <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-                <button onClick={()=>{
+                <button className="of-live" onClick={()=>{
                   // 2026-07-04: honor the Stocks tab. watchMap doesn't carry
                   // stocketf, so fall back to ticker-symbol check only.
                   const _tabOk = (w) => {
                     const isEtf = isETF(w.S, "");
                     return dataMode === "stocks" ? !isEtf : isEtf;
                   };
-                  // ⛔ WATCH is a DEFERRED part that no fetch site requests on the
-                  // parts path (same gap as ALL_SYMS), so `D.WATCH` is undefined
-                  // and a bare `.filter` crashed the OI Check tab on open. Guard so
-                  // the tab renders empty instead of throwing until WATCH is wired.
+                  // ⛔ WATCH arrives when this tab is opened (useTabLists), so
+                  // `D.WATCH` is undefined until it lands and a bare `.filter`
+                  // would crash the tab in that moment.
                   const visible = oiSearch ? (D.WATCH||[]).filter(w=>(w.S||"").includes(oiSearch)&&w.OI>=5).filter(_tabOk).sort((a,b)=>b.P-a.P).slice(0,40)
                     : (D.WATCH||[]).filter(w=>w.OI>=5&&(capFilter==="All"||w.cap===capFilter)).filter(_tabOk).slice(0,100);
                   fetchPrices(visible.map(w=>({sym:w.S,cp:w.CP,strike:w.K,exp:w.E})));
@@ -8807,9 +9147,8 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 const isEtf = isETF(w.S, "");
                 return dataMode === "stocks" ? !isEtf : isEtf;
               };
-              // ⛔ WATCH is never fetched on the parts path (see the button guard
-              // above) — this render-time `.filter` is what actually blanked the
-              // OI Check tab on open. Guard against the undefined deferred key.
+              // ⛔ Undefined until this tab's list lands (see the button guard
+              // above): a bare `.filter` here once crashed the tab on open.
               const watchAll = oiSearch ? (D.WATCH||[]).filter(w=>(w.S||"").includes(oiSearch)&&w.OI>=5).filter(_tabOk).sort((a,b)=>b.P-a.P).slice(0,40)
                 : (D.WATCH||[]).filter(w=>w.OI>=5&&(capFilter==="All"||w.cap===capFilter)).filter(_tabOk).slice(0,100);
               // Enrich with live OI data
@@ -9034,7 +9373,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <div style={{ width:3, background:P.ac, borderRadius:2, alignSelf:"stretch", flexShrink:0 }} />
                 <div style={{ flex:1 }}>
                   <div style={{ fontSize:13, fontWeight:700, color:P.ac, marginBottom:5 }}>Top Flow Tracker</div>
-                  <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>Tracks performance of Top Flow conviction picks over time. Picks are auto-saved when new flow data loads. Daily snapshots at 4:30 PM ET update prices. Expired contracts auto-archive.</div>
+                  <div style={{ fontSize:11, color:P.dm, lineHeight:1.7 }}>Follows the Top 10 Flow Picks after the day they were picked. Each day's ten are saved here after the close, and prices update every trading day at 4:30 PM ET. Expired contracts auto-archive.</div>
                 </div>
               </div>
               <div style={{ display:"flex", gap:4, marginTop:10, flexWrap:"wrap", alignItems:"center" }}>
@@ -9074,7 +9413,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     })}
                   </div>
                   <div style={{ display:"flex", alignItems:"center" }}>
-                    <button onClick={()=>{
+                    <button className="of-live" onClick={()=>{
                       const contracts = cappedActive.map(p=>({sym:p.sym,cp:p.cp,strike:p.strike,exp:p.exp}));
                       fetchPrices(contracts).then(()=>{
                         fetch("/api/top-flow/snapshot",{method:"POST"}).then(()=>fetch("/api/top-flow/history").then(r=>r.ok?r.json():null).then(d=>{if(d)setTopFlowPicks(d);})).catch(()=>{});
@@ -9154,7 +9493,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                           style={{ borderBottom:"1px solid "+P.bd+"10", textAlign:"center", cursor:"pointer" }}
                           onMouseEnter={e=>e.currentTarget.style.background=P.ac+"08"}
                           onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-                          <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{p.sym}{isExit && <span style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"1px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}</td>
+                          <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>{p.sym}{isExit && <span className="of-after" style={{ fontSize:10, fontWeight:800, marginLeft:3, padding:"1px 4px", borderRadius:2, background:"#df464633", color:"#df4646", verticalAlign:"super" }}>EXIT</span>}</td>
                           <td style={{ padding:"5px 5px", fontWeight:700, color:P.wh }}>{p.exp}</td>
                           <td style={{ padding:"5px 5px", fontWeight:800, color:P.wh }}>${p.strike}</td>
                           <td style={{ padding:"5px 5px" }}><Tag c={p.cp==="C"?P.bu:P.be}>{p.cp}</Tag></td>
@@ -9163,7 +9502,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                           <td style={{ padding:"5px 5px", fontWeight:700, color:P.ac }}>{p.entry>0?"$"+p.entry.toFixed(2):"—"}</td>
                           <td style={{ padding:"5px 5px", fontWeight:700, color:now>0?P.wh:P.mt }}>{now>0?"$"+now.toFixed(2):"—"}</td>
                           <td style={{ padding:"5px 5px", fontWeight:800, color:pnlC }}>{now>0?(pnl>=0?"+":"")+pnl.toFixed(1)+"%":"—"}</td>
-                          <td style={{ padding:"5px 5px", fontWeight:700, color:peakPnl>0?(peakRetrace?"#FFB300":P.bu):P.dm, fontSize:peakRetrace?9:10 }}>{peakPrice>0?"↑"+(peakPnl>=0?"+":"")+peakPnl.toFixed(1)+"%":"—"}</td>
+                          <td style={{ padding:"5px 5px", fontWeight:700, color:peakPnl>0?(peakRetrace?"#FFB300":P.bu):P.dm, fontSize:peakRetrace?9:10 }}>{peakPrice>0?(peakPnl>0?"↑+":"")+peakPnl.toFixed(1)+"%":"—"}</td>
                           <td style={{ padding:"5px 5px", fontSize:14, fontWeight:800, color:trendC }}>{trend}</td>
                           <td style={{ padding:"5px 5px", color:P.dm, fontSize:10 }}>{p.dateSaved||"—"}</td>
                         </tr>
@@ -9740,7 +10079,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         })()}
 
         <div style={{ marginTop:16, padding:"10px 0", borderTop:"1px solid "+P.bd, display:"flex", justifyContent:"space-between" }}>
-          <span style={{ fontSize:10, color:P.mt }}>Options Flow Dashboard · {D.dateRange}</span>
+          <span style={{ fontSize:10, color:P.mt }}>Options Flow Dashboard{D ? " · "+D.dateRange : ""}</span>
         </div>
         </>)}
 

@@ -190,7 +190,8 @@ import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
-import { pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { quoteDollarVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
@@ -237,6 +238,7 @@ import { menuThemeVars } from '../utils/dividerColor'
 import useTickerTags from '../hooks/useTickerTags'
 import useWatchlistAlerts from '../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../lib/priceAlert'
+import { stockPagePath, terminalNextOpen } from './terminal/terminalGate'
 import { subscribeChartReadouts, getChartReadout, hasFreshReadouts } from '../lib/chartReadoutStore'
 import useTagColors from '../hooks/useTagColors'
 import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromIDB, prewarmVisibleList, prefetchBarsToIDB, createNeighborHold, abortUrgentFamily, warmers, listPrewarmDisabled } from '../utils/barsWarm'
@@ -293,7 +295,7 @@ import { chordById, matchesChord } from './command/chords.js'
 // skipped and the consumer throws on an error object. See utils/jsonFetcher.js.
 import fetcher from '../utils/jsonFetcher'
 import ErrorState from '../components/ErrorState'
-import { showAppToast } from '../lib/appToast'
+import { showAppToast, FAILED_TOAST } from '../lib/appToast'
 import { readSuccessBody } from '../lib/responseBody'
 import { nextSort } from '../lib/presentation/dataGrid'
 import { saveFileOrSay } from '../lib/saveFile'
@@ -434,8 +436,7 @@ const colDerived = {
   },
   // Dollar volume: today's live price × today's cumulative volume (a $ turnover figure).
   dolvol: (q) => {
-    const p = q?.price, v = q?.volume
-    return (Number.isFinite(p) && Number.isFinite(v)) ? p * v : null
+    return quoteDollarVolume(q)
   },
 }
 
@@ -614,6 +615,10 @@ const WatchRow = React.memo(function WatchRow({
   // Audit #5: the price server says this symbol stopped updating. Its price and change dim, and the spoken label says so:
   // an old number is never shown as live.
   stale = false,
+  // (2026-12-27) A coin that has not traded for an hour or more: "Last traded 38 days ago" (its row dims the same way).
+  lastTraded = null,
+  // the credit a price's source requires (CoinGecko's, for a coin only it prices), said on hover
+  priceCredit = undefined,
   displayName = null,
   // Entity Master UC-2: "renamed from X" / "delisted" beside the current symbol. Null (the
   // default, and always while WATCHLIST_ENTITY_KEYS_ENABLED is off) renders nothing.
@@ -898,7 +903,8 @@ const WatchRow = React.memo(function WatchRow({
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
-      data-stale={stale || undefined}
+      data-stale={stale || !!lastTraded || undefined}
+      title={lastTraded || priceCredit}
       data-chrome-row=""
       onClick={activateRow}
       // touch-menu: rowMenuBind (useLongPress) on the sym cell opens the row menu on touch
@@ -916,7 +922,7 @@ const WatchRow = React.memo(function WatchRow({
       role="button"
       tabIndex={0}
       // Audit #14: the row is read as ONE element, "NVDA, 181.20, up 2.30 percent", the words a Today row uses (watchlist/rowSpokenLabel.js)
-      aria-label={rowSpokenLabel({ sym, price, changePct, flagged, isGroup, expanded, stale })}
+      aria-label={rowSpokenLabel({ sym, price, changePct, flagged, isGroup, expanded, stale, lastTraded })}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
@@ -1473,9 +1479,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const hubCtx = useChartsSym()
   const { setSym: setHubSym, tf: hubTf, tfs: hubTfs, group: hubGroup } = hubCtx
   // ⭐ (2026-12-18, lever 2 S3) THE HUB'S SYMBOL, AS A STORE. A host that hands its symbol as a store (`symStore`, the /charts
-  // board's WatchlistWidget: ChartsSymContext) tells this list of a change without rendering it; the list's selection,
-  // its rows and the selection's effects follow it, and this body does not run for a switch. A host with a plain `sym`
-  // (the breadth drill, the scanner, a subscribed list) renders the list as before: `hub` is then what this render saw.
+  // board's WatchlistWidget and, since 2026-12-26, the scanner-family hosts: listSymTracker.js) tells this list of a change
+  // without rendering it; the list's selection, its rows and the selection's effects follow it, and this body does not run
+  // for a switch. A host with a plain `sym` (the breadth drill, a subscribed list, a list host off the /charts board) renders
+  // the list as before: `hub` is then what this render saw.
   const hubStore = hubCtx.symStore || null
   const plainHubRef = useRef(null)
   if (!hubStore) {
@@ -1860,7 +1867,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     return wrote
   }
 
-  const { user, watchlistCopyOrLinkEnabled } = useAuth()
+  const { user, watchlistCopyOrLinkEnabled, cohorts } = useAuth()
   const isTouch = useIsTouch()
   const { flagged, toggle: toggleFlag, remove: removeFlagged, isFlagged, isShared, toggleShare, flaggedName, renameFlagged } = useFlagged()
   // ⚡ (2026-11-29, the speed rig's cold /charts open) ONE read of the member's lists per open: a member's own lists are
@@ -3375,7 +3382,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: quotePrice(q.price, { decimals: pxDigits(sym, q.price) }) }
     if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: quotePercent(q.change_pct), sign: Math.sign(q.change_pct) }
     if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
-    if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(2)}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
+    if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(pxDigits(sym, q.price))}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
     return null
   }
   const shown = (key) => orderedKeys.includes(key)
@@ -3741,7 +3748,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const onRowSwipeRemove = useCallback((sym, wlId) => {
     const r = rowStateRef.current
     if (!wlId) return
-    const failed = () => showAppToast(`Couldn't remove ${sym}. Check your connection and try again.`)
+    const failed = () => showAppToast(`Couldn't remove ${sym}. Check your connection and try again.`, 'error', FAILED_TOAST)
     Promise.resolve(r.handleRemoveSym(wlId, sym))
       .then((ok) => { if (ok) r.setSwipeUndo({ sym, listId: wlId, at: Date.now() }); else failed() })
       .catch(failed)
@@ -4073,6 +4080,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         price={q?.price ?? null}
         changePct={q?.change_pct ?? null}
         stale={!!staleSymbols?.has?.(String(sym).toUpperCase())}
+        lastTraded={q?.old ? lastTradedText(q.observed_at) : null}
+        priceCredit={q?.source === 'CoinGecko' ? COINGECKO_CREDIT : undefined}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
         volume={q?.volume ?? null}
         dchg={colDerived.dchg(q)}
@@ -5192,6 +5201,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               data-menu-id="research"
               onClick={() => { navigate(`/research/${ctxMenu.sym}`); setCtxMenu(null) }}
             ><UIcon name="book" size={14} className={styles.ctxIcon} />Full Research</button>
+            {terminalNextOpen(cohorts) && stockPagePath(ctxMenu.sym) ? (
+              <button
+                className={styles.ctxItem}
+                data-menu-id="terminal"
+                onClick={() => { navigate(stockPagePath(ctxMenu.sym)); setCtxMenu(null) }}
+              ><UIcon name="board" size={14} className={styles.ctxIcon} />Open in Terminal</button>
+            ) : null}
             <button
               className={styles.ctxItem}
               data-menu-id="ai"
@@ -5284,7 +5300,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                 const id = ctxMenu.id
                 setCtxMenu(null)
                 downloadExport(`/api/exports/watchlists/${encodeURIComponent(id)}`, { format: 'xlsx' })
-                  .catch(() => showAppToast("The export didn't download. Try again."))
+                  .catch(() => showAppToast("The export didn't download. Try again.", 'error', FAILED_TOAST))
               }}>Export Excel</button>
             )}
             {ctxMenu.isOwner && ctxMenu.id !== 'flagged' && !isLinkedList(myLists?.find(w => w.id === ctxMenu.id)) && (

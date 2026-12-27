@@ -58,6 +58,8 @@ const flagOf = (rel) => (fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8
   .match(/source\.(VITE_[A-Z0-9_]+)\s*===\s*'1'/) || [])[1]
 vi.stubEnv(flagOf('src/components/chart/engine/objectsOnlyPaneGate.js'), '1')
 vi.stubEnv(flagOf('src/components/chart/engine/runtimePaneGate.js'), '1')
+// (2026-12-25) bars inside the day: on in production since that day, so the assistant is told they are read
+vi.stubEnv('VITE_PINE_LOWER_TF_ENABLED', '1')
 // WHAT IS GENERATED MUST NOT DEPEND ON BOX LOAD EITHER: a recipe stopped by the wall clock on a busy runner
 // would be written (or compared) as one that does not run. Every run in this file reads a stepping clock.
 let runClock = null
@@ -483,7 +485,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     const meta = chart.slice(chart.indexOf('const symbolMeta = useMemo(() => ('), chart.indexOf('), [sym, tickerMeta'))
     expect(meta.length, 'CONTROL: the memo slice ends at its deps').toBeLessThan(2000)
     const fields = [...meta.matchAll(/^\s{6}([a-zA-Z]+):/gm)].map((m) => m[1])
-    expect(fields).toEqual(['ticker', 'exchange', 'industry', 'sector', 'securityType'])
+    expect(fields).toEqual(['ticker', 'exchange', 'industry', 'sector', 'securityType', 'description'])
     for (const kind of RECIPE_CHARTS) {
       for (const history of RECIPE_HISTORIES) {
         const ctx = recipeContext(kind, history)
@@ -826,9 +828,9 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
   }, 300_000)
   it('names the engine refuses are listed apart, never among what is served', () => {
     const ref = build()
-    // syminfo-type (feat/time-session-iana-zone): syminfo.type is served by witnessed class now; description stays refused
+    // syminfo-type (feat/time-session-iana-zone): syminfo.type is served by witnessed class now; isin stays refused
     // RULING-ISNEW-CLOSED (2026-12-11): barstate.isnew is a column now
-    expect(ref.refusedNames).toEqual(expect.arrayContaining(['syminfo.description']))
+    expect(ref.refusedNames).toEqual(expect.arrayContaining(['syminfo.isin']))
     expect(ref.refusedNames).not.toContain('barstate.isnew')
     expect(ref.barstate).toContain('barstate.isnew')
     for (const name of ref.refusedNames) {

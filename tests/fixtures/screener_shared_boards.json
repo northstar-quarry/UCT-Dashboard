@@ -216,13 +216,13 @@
     "x": 6,
     "y": 0,
     "w": 18,
-    "h": 4
+    "h": 3
    },
    {
     "type": "screenGroups",
     "color": "A",
     "x": 6,
-    "y": 4,
+    "y": 3,
     "w": 8,
     "h": 8
    },
@@ -230,7 +230,7 @@
     "type": "screenPlot",
     "color": "A",
     "x": 14,
-    "y": 4,
+    "y": 3,
     "w": 10,
     "h": 8
    },
@@ -241,17 +241,17 @@
      "field": "adr_pct"
     },
     "x": 6,
-    "y": 12,
+    "y": 11,
     "w": 8,
-    "h": 8
+    "h": 9
    },
    {
     "type": "chart",
     "color": "A",
     "x": 14,
-    "y": 12,
+    "y": 11,
     "w": 10,
-    "h": 8
+    "h": 9
    }
   ]
  },
@@ -453,6 +453,118 @@
     "y": 7,
     "w": 14,
     "h": 13
+   }
+  ]
+ },
+ "opt-contracts": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenOptList",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 11,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 11,
+    "y": 0,
+    "w": 13,
+    "h": 12
+   },
+   {
+    "type": "screenOptContract",
+    "color": "A",
+    "x": 11,
+    "y": 12,
+    "w": 13,
+    "h": 8
+   }
+  ]
+ },
+ "opt-volume": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenOptVolume",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 8,
+    "y": 0,
+    "w": 16,
+    "h": 12
+   },
+   {
+    "type": "screenOptInterest",
+    "color": "A",
+    "opts": {
+     "of": "stock"
+    },
+    "x": 8,
+    "y": 12,
+    "w": 9,
+    "h": 8
+   },
+   {
+    "type": "news",
+    "color": "A",
+    "x": 17,
+    "y": 12,
+    "w": 7,
+    "h": 8
+   }
+  ]
+ },
+ "opt-volatility": {
+  "v": 2,
+  "for": "wide",
+  "widgets": [
+   {
+    "type": "screenOptRank",
+    "color": "A",
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 20
+   },
+   {
+    "type": "chart",
+    "color": "A",
+    "x": 7,
+    "y": 0,
+    "w": 17,
+    "h": 11
+   },
+   {
+    "type": "screenOptList",
+    "color": "A",
+    "opts": {
+     "of": "stock"
+    },
+    "x": 7,
+    "y": 11,
+    "w": 10,
+    "h": 9
+   },
+   {
+    "type": "screenOptContract",
+    "color": "A",
+    "x": 17,
+    "y": 11,
+    "w": 7,
+    "h": 9
    }
   ]
  },

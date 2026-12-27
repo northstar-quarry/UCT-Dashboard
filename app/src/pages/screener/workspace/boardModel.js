@@ -19,6 +19,7 @@ import { fillGaps } from '../../charts/placement/arrange'
 import { BASE_GROUPS, EXTRA_GROUPS, NOT_LINKED } from '../../charts/colorGroups'
 import { closeWidgetTab } from '../../charts/widgetTabs'
 import { redrawn } from './presets'
+import { leadOf, onSide, sideFor, sideOf } from './sides'
 
 export const WORKSPACE_PREF = 'screener_workspace'
 // A tablet keeps boards of its own: arranging the tablet must never disturb the desktop.
@@ -47,6 +48,8 @@ export const DEFAULT_COLOR = 'A'
 export const MAX_DELETED = 10
 // Where deleted boards wait, newest first: `settings.deleted = [{ at, board }]`, so the server's check needs no change.
 export const DELETED = 'deleted'
+// The board last in front on each side: `settings.last = { stocks: id, options: id }`.
+export const LAST = 'last'
 
 const COLORS = [...BASE_GROUPS, ...EXTRA_GROUPS, NOT_LINKED]
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -248,6 +251,9 @@ export function addWidget(state, type, seed, types, extra = null, chosen = null)
 }
 // Closing a widget moves nothing else: its space is left empty (Charts' rule, an owner decision).
 export const removeWidget = (state, id) => onCurrent(state, board => (board.widgets.some(w => w.id === id) ? edited(board, board.widgets.filter(w => w.id !== id)) : board))
+/** The tab of a widget that is in front: the widget itself, or one of its tabs. */
+export const inFront = w => w.wtabs?.[(w.activeWtab || 0) - 1] || w
+
 // A widget put in another's tabs, as the last one and in front. Tabs of its own come along, in their order.
 export function tabInto(state, id, into, seed) {
   return onCurrent(state, board => {
@@ -353,29 +359,28 @@ const withNewBoard = (state, board) => ({ ...state, boards: [...state.boards, bo
 export function addBoard(state, name, seed) {
   const n = freeName(state, name)
   if (!n || state.boards.length >= MAX_BOARDS) return state
-  return withNewBoard(state, { id: newId('b-', seed, boardIds(state)), name: n, preset: null, changed: false, widgets: [] })
+  return withNewBoard(state, { id: newId(leadOf(sideOf(currentBoard(state))), seed, boardIds(state)), name: n, preset: null, changed: false, widgets: [] })
 }
 export function addPresetBoard(state, preset, seed, types) {
   if (!preset || state.boards.length >= MAX_BOARDS) return state
-  const board = boardFromPreset(preset, newId('b-', seed, boardIds(state)), types)
+  const board = boardFromPreset(preset, newId(leadOf(sideFor(preset, sideOf(currentBoard(state)))), seed, boardIds(state)), types)
   return withNewBoard(state, { ...board, name: freeName(state, board.name) })
 }
 export function duplicateBoard(state, id, seed) {
   const src = state.boards.find(b => b.id === id)
   if (!src || state.boards.length >= MAX_BOARDS) return state
-  return withNewBoard(state, { ...src, id: newId('b-', seed, boardIds(state)), name: freeName(state, src.name) })
+  return withNewBoard(state, { ...src, id: newId(leadOf(sideOf(src)), seed, boardIds(state)), name: freeName(state, src.name) })
 }
 export const renameBoard = (state, id, name) => withBoard(state, id, board => {
   const n = freeName(state, name, id)
   return n && n !== board.name ? { ...board, name: n } : board
 })
-// The last board is never deleted: the page always has one to show. A deleted one can be brought back.
+// The last board of a side is never deleted: the page always has one to show. A deleted one can be brought back.
 export function deleteBoard(state, id, at = 0) {
-  const i = state.boards.findIndex(b => b.id === id)
-  if (i < 0 || state.boards.length <= 1) return state
-  const boards = state.boards.filter(b => b.id !== id)
-  const next = { ...state, boards, boardId: state.boardId === id ? boards[Math.max(0, i - 1)].id : state.boardId }
-  const board = state.boards[i]
+  const board = state.boards.find(b => b.id === id), side = board ? onSide(state.boards, sideOf(board)) : []
+  if (side.length <= 1) return state
+  const i = side.indexOf(board), boards = state.boards.filter(b => b !== board)
+  const next = { ...state, boards, boardId: state.boardId === id ? side[i ? i - 1 : 1].id : state.boardId }
   return board.widgets.length ? setSetting(next, DELETED, [{ at, board }, ...deletedBoards(next)].slice(0, MAX_DELETED)) : next
 }
 // A board back on the page (Undo) is not a deleted one, whatever the settings still say.
@@ -388,13 +393,31 @@ export function restoreBoard(state, id, types) {
   const rest = all.filter(d => d.board.id !== id)
   return setSetting(withNewBoard(state, { ...board, name: freeName(state, board.name) }), DELETED, rest.length ? rest : undefined)
 }
+// `to`: its place among the boards of its own side, which is what the tabs show.
 export function moveBoard(state, id, to) {
-  const at = state.boards.findIndex(b => b.id === id)
-  const dest = Math.max(0, Math.min(int(to), state.boards.length - 1))
+  const board = state.boards.find(b => b.id === id), side = board ? onSide(state.boards, sideOf(board)) : []
+  const at = side.indexOf(board), dest = Math.max(0, Math.min(int(to), side.length - 1))
   if (at < 0 || Number.isNaN(dest) || dest === at) return state
-  const boards = state.boards.filter(b => b.id !== id)
-  boards.splice(dest, 0, state.boards[at])
-  return { ...state, boards }
+  side.splice(dest, 0, ...side.splice(at, 1))
+  const turns = side.values()
+  return { ...state, boards: state.boards.map(b => (sideOf(b) === sideOf(board) ? turns.next().value : b)) }
+}
+/** The other set of boards in front: the one that was open there last, else its first. A side with none yet gets its
+ *  ready-made ones (`presets`). The same state back: it is in front already, or the list of boards is full. */
+export function openSide(state, side, presets = [], types = {}) {
+  const from = currentBoard(state), here = sideOf(from)
+  if (here === side) return state
+  let next = state
+  if (!onSide(state.boards, side).length) {
+    for (const p of presets.filter(x => x.starter)) {
+      if (next.boards.length >= MAX_BOARDS) break
+      const made = boardFromPreset(p, newId('b-', p.id, boardIds(next)), types)
+      next = { ...next, boards: [...next.boards, { ...made, name: freeName(next, made.name) }] }
+    }
+    if (next === state) return state
+  }
+  const there = onSide(next.boards, side), last = isObj(state.settings[LAST]) ? state.settings[LAST] : {}
+  return setSetting({ ...next, boardId: (there.find(b => b.id === last[side]) || there[0]).id }, LAST, { ...last, [here]: from.id })
 }
 // Back to the preset a board came from. Its name stays.
 export const resetBoard = (state, id, presets, types) => withBoard(state, id, board => {
@@ -432,9 +455,11 @@ export function takeBoards(state, { open, set, moved }, types, at = 0) {
 
 // Undo goes back through what a member did to their BOARDS. What a widget wrote about itself since
 // (the screen it has open, its timeframe) and the page's settings are not steps to undo, so they stay
-// as they are now: undoing a move must not also put back the screen that was open before it.
+// as they are now: undoing a move must not also put back the screen that was open before it. Nor does it take away the
+// boards of a side that was first opened since.
 export function undoTo(prev, now) {
-  const boards = prev.boards.map(b => asWritten(b, now.boards.find(x => x.id === b.id)))
+  const since = [...new Set(now.boards.map(sideOf))].filter(side => !onSide(prev.boards, side).length)
+  const boards = [...prev.boards.map(b => asWritten(b, now.boards.find(x => x.id === b.id))), ...now.boards.filter(b => since.includes(sideOf(b)))].slice(0, MAX_BOARDS)
   const boardId = boards.some(b => b.id === now.boardId) ? now.boardId : prev.boardId
   return { ...prev, boards, boardId, settings: now.settings }
 }

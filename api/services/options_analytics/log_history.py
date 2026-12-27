@@ -12,8 +12,8 @@
   number.
 ⛔ A SESSION THE LOG DID NOT RECORD IS A GAP, NEVER INTERPOLATED. A daily-move pair needs two
   CONSECUTIVE trading sessions both logged; a missed day breaks the pair, it is not bridged.
-⛔ Computed values say so (`label`); the inputs (ATM IV, straddle mids, underlying price) are the
-  vendor's, recorded by `options_universe_log.py` at 16:30 ET.
+⛔ Computed values say so (`label`); the inputs (straddle mids, underlying price, and the quotes the ATM IV is
+  worked out from) are the vendor's, recorded by `options_universe_log.py` at 16:30 ET.
 ⛔ Blocking reads (R2 mirror, gzip): callers are plain `def` routes. The sessions come from IVH's mirror once this
   process's first refresh has finished (`iv_history.mirror_sessions`, speed pass 3): no listing of the bucket on the
   request then; before it, the store's own listing as before.
@@ -75,7 +75,7 @@ def _nth_trading_after(start: str, n: int) -> Optional[str]:
 # ── FT-009 straddle history ────────────────────────────────────────────────────
 
 STRADDLE_METHOD = ("The front straddle: first expiry after the session, strike closest to the "
-                   "underlying with a two-sided quote on both legs, call mid + put mid, recorded "
+                   "underlying with a two-sided quote on both legs (ordinary contracts only), call mid + put mid, recorded "
                    "at 16:30 ET. As a percent of the underlying it is the market's priced move to "
                    "that expiry. Its days to expiry changes session to session and is shown.")
 

@@ -329,7 +329,7 @@
    "id": "DG5",
    "mutant": "the run reads a window where the day is not served",
    "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
-   "from": "      minutes === 0 ? num(0) : column(",
+   "from": "      minutes === 0 || minutes > 1440 ? num(0) : column(",
    "to": "      true ? num(0) : column(",
    "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/clockAndRecords.test.js -t \"the window known only\"",
    "expectRed": "btcusd"

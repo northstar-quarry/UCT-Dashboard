@@ -360,6 +360,8 @@ def confirmed_sessions(S: C.Series, earnings) -> set:
 def covered(earnings, ord_k: int) -> bool:
     """True when confirmed dates span calendar ordinal ord_k (first - 100 d .. last + 100 d): the calendar is known
     there, so a session that is not a confirmed reaction is NOT an earnings session, whatever the volume says."""
+    if C.coin():
+        return True                     # a coin reports nothing: no session of it is ever a guess at a report
     reps = _report_dates(earnings)
     if not reps:
         return False
@@ -519,7 +521,7 @@ def _since(S: C.Series) -> str:
     """'in 5 years of data' when the full read is loaded, else 'since Mar 2025' (the first bar we hold: an IPO or a
     short history). The HVE claim is only ever as long as the bars behind it (judge 12/07, defect 8)."""
     if S.n >= C.N_BARS:
-        return "in %d years of data" % round(S.n / 252.0)
+        return "in %d years of data" % round(S.n / C.year_len())
     d = _date(S.t(0))
     return "since %s %d" % (("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
                              "Dec")[d.month - 1], d.year)

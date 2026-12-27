@@ -215,6 +215,12 @@ _SPLIT_SIZE_TOL = 0.25
 #: way (BSNLF, PCIMF: the vendor adjusted at its listed date), and one that moved no volume is still healed.
 #: Rail: tests/test_split_heal_guards.py.
 _OWN_MOVE_VOLUME = 50
+#: F3e (2026-12-26): on ANY day, the split's own included, the step is the stock's own move when the day OPENED where the
+#: last one closed (their gap within this share of the split's size, in logs) and the volume rose as above: a split
+#: moves the price overnight, before the open.
+#: ⚰️ PRODUCTION: GCTK's 1-for-2 of 2026-10-26 was in the store (0.8064). That day opened at 0.84 and closed at 1.61 on
+#: 95 times the volume, the split's exact size, so every daily bar before it was served x2 while W and M were right.
+_RAN_ON_OPEN = 0.25
 
 
 def adjudicable(ratio: float, tol: float = _SPLIT_TOL) -> bool:
@@ -612,6 +618,17 @@ def _own_move(bars: list[dict], prev_live: list, anchor: int, j: int, i: int, ra
         return False
 
 
+def _ran_on_from_open(prev: dict, cur: dict, ratio: float) -> bool:
+    """F3e: did `cur` open where `prev` closed, and make its step during the day on far more volume? See `_RAN_ON_OPEN`.
+    No open (session closes carry none), unknown volume or an unreadable day: no."""
+    try:
+        gap = math.log(float(cur["o"]) / float(prev["c"]))
+        return (abs(gap) <= _RAN_ON_OPEN * abs(math.log(ratio))
+                and float(cur["v"]) >= _OWN_MOVE_VOLUME * float(prev["v"]) > 0)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return False
+
+
 def unadjusted_splits(bars: list[dict],
                       splits: list[tuple[str, float]],
                       *, window: int = _SPLIT_BOUNDARY_WINDOW,
@@ -647,6 +664,7 @@ def unadjusted_splits(bars: list[dict],
         that TRADED (a filler carries the prior close, so a split right after one is still seen); `v`
         absent is unknown, not zero (session closes built from intraday bars carry none).
       * F3d (2026-12-23): not the stock's own move, days after a split already in the series (`_own_move`).
+      * F3e (2026-12-26): nor one made during a day that opened where the last one closed (`_ran_on_from_open`).
     """
     if not splits or len(bars) < 2:
         return []
@@ -702,7 +720,7 @@ def unadjusted_splits(bars: list[dict],
                 if best_declined is None or err < best_declined[0]:
                     best_declined = (err, bar_dates[i], observed)
                 continue
-            if _own_move(bars, prev_live, anchor, j, i, ratio):
+            if _own_move(bars, prev_live, anchor, j, i, ratio) or _ran_on_from_open(bars[j], bars[i], ratio):
                 continue
             if best is None or err < best[0]:
                 best = (err, bar_dates[i], ratio)
@@ -1208,7 +1226,7 @@ def sanitize_daily_bars(ticker: str, bars: list[dict], tf: str) -> list[dict]:
     # price the previous close) is no bar, as on TradingView (api/services/bars_fillers.py, the price-data unit's D4 test)
     try:
         from api.services import bars_fillers as _fill
-        served = _fill.drop(served, tf)
+        served = _fill.drop(served, tf, ticker)      # (the ticker: a mutual fund's days all look like fillers)
     except Exception as e:  # noqa: BLE001 - never blank a chart
         _log.warning("no-trade filler drop failed for %s: %s", ticker, e)
     return served

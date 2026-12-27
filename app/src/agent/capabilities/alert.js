@@ -24,6 +24,7 @@ import { mutate as globalMutate } from 'swr'
 import { kindServed, readQuoteMap } from './marketDataFacts'
 import { indicatorAlertBook } from './indicatorAlerts'
 import { alertFast } from './alertPhrases'
+import { priceDecimalsFor } from '../../lib/priceDecimals'
 import { parseRatio, isRatioSymbol, expandRatioTickers } from '../../lib/ratioSymbol'
 
 const ROUTE = '/api/watchlist-alerts'
@@ -44,7 +45,7 @@ async function json(r, what) {
 }
 const upper = (s) => String(s || '').trim().toUpperCase().replace(/^\$/, '')
 const isSymbol = (s) => TICKER.test(s) || isRatioSymbol(s)
-const money = (n) => `$${Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 })}`
+const money = (n) => `$${Number(n).toLocaleString('en-US', { maximumFractionDigits: n < 0.1 ? priceDecimalsFor(n) : 4 })}`   // (a coin at 0.0000036 read $0)
 const when = (dir) => (dir === 'below' ? 'at or below' : 'at or above')
 export const alertPhrase = (a) => `${a.sym} ${when(a.direction)} ${isRatioSymbol(a.sym) ? money(a.price).slice(1) : money(a.price)}`   // (a ratio has no currency)
 
@@ -264,7 +265,7 @@ export function registerAlertCapabilities() {
   // ── alert.list (QUERY) ──
   registerCapability({
     name: 'alert.list',
-    surfaces: ['charts'],
+    surfaces: ['charts', 'terminal'],
     target: 'alertLibrary', query: true,
     summary: 'Show the member\'s price alerts from UCT\'s real alert list: which are active, which went off (and when). Use this (disposition apply) for "show my alerts", "do I have an alert on NVDA?", "which alerts went off today?".',
     hints: 'target = the ref of the alertLibrary entry. symbol: one ticker to filter by, or null. status: active | triggered | all, or null (= all). '
@@ -312,7 +313,7 @@ export function registerAlertCapabilities() {
   // ── alert.create ──
   registerCapability({
     name: 'alert.create',
-    surfaces: ['charts'],
+    surfaces: ['charts', 'terminal'],
     target: 'alertLibrary',
     risk: 'confirm',
     createsResource: true,
@@ -380,7 +381,7 @@ export function registerAlertCapabilities() {
   // ── alert.delete ──
   registerCapability({
     name: 'alert.delete',
-    surfaces: ['charts'],
+    surfaces: ['charts', 'terminal'],
     target: 'alert',
     risk: 'confirm', reversible: false,
     summary: 'Delete one of the member\'s price alerts (permanent — UCT cannot restore a deleted alert).',

@@ -67,9 +67,17 @@ export function startSentenceOf(startTime) {
 /** The kinds of order the broker logs (`broker.js`, "THE ORDER LOG"). */
 // 'margin_call' (2026-11-17, [B-MARGIN-CALL], Q-S1i): the order TradingView's emulator places itself when a margin
 // call falls due (w9-q-s1i-short-v6); no script command places it, so its `id` is null like a close's
-export const ORDER_KINDS = Object.freeze(['entry', 'order', 'exit', 'close', 'close_all', 'margin_call'])
+// 'risk' (engine 158): the order a limit of `strategy.risk.*` sends when it is reached; its text is the one the tester lists (`RISK_CLOSE_LABELS`)
+export const ORDER_KINDS = Object.freeze(['entry', 'order', 'exit', 'close', 'close_all', 'margin_call', 'risk'])
 /** the kinds of order whose id TradingView generates (the row's `id` is null) */
-const GENERATED_ID_KINDS = Object.freeze(['close', 'close_all', 'margin_call'])
+const GENERATED_ID_KINDS = Object.freeze(['close', 'close_all', 'margin_call', 'risk'])
+/** The text TradingView's list of trades shows for each (`hist-check-692` to `-708`, NYSE:RDDT 1D, 2026-12-25), by the rule that sent it. */
+export const RISK_CLOSE_LABELS = Object.freeze({
+  'B-RISK-DAY-LOSS': 'Close Position (Max intraday Loss)',
+  'B-RISK-DDOWN-HALT': 'Close Position (Max Drawdown)',
+  'B-RISK-LOSS-DAYS': 'Close Position (Max consecutive loss days)',
+  'B-RISK-DAY-ORDERS': 'Close Position (Max number of filled orders in one day)',
+})
 export const ORDER_STATUSES = Object.freeze(['placed', 'filled', 'cancelled', 'rejected'])
 /** Why an order ended without a fill. `cancelled`: `strategy.cancel` / `cancel_all`, its OCA group (cancel, or
  *  reduced to 0), the trade its bracket covered closed by another order, or a market close that met no
@@ -78,9 +86,13 @@ export const ORDER_STATUSES = Object.freeze(['placed', 'filled', 'cancelled', 'r
  *  position to close ([B-RISK-ALLOW]). */
 export const ORDER_END_REASONS = Object.freeze({
   cancelled: Object.freeze(['strategy.cancel', 'strategy.cancel_all', 'oca-cancel', 'oca-reduce', 'trade-closed',
-    'nothing-to-close']),
+    'nothing-to-close',
+    // engine 158: a limit of `strategy.risk.*` reached, an exit called again with every level na, and a waiting entry called again when the
+    // position is full or the funds are short ([B-EXIT-NA-CANCEL], [B-PYR-CALL], [B-FUNDS-CALL])
+    'risk', 'na', 'pyramiding', 'funds']),
   // 'funds' (2026-11-16, [B-FUNDS], Q-S1i): an entry the equity cannot carry at its fill price (w9-q-s1a-size-v6)
-  rejected: Object.freeze(['pyramiding', 'risk-allow-entry-in', 'funds']),
+  // 'risk' (engine 158): no room left under `strategy.risk.max_position_size`
+  rejected: Object.freeze(['pyramiding', 'risk-allow-entry-in', 'funds', 'risk']),
 })
 /** ⭐⭐ ONE AUTHORITY: the id a trade's exit carries, from the order (row) that closed it. R6 states it for an
  *  exit command (`strategy.exit` `id`: "corresponds to an exit ID in the strategy's trades after an order
@@ -106,9 +118,8 @@ export function exitIdOf(row) {
  *   - ⭐ (2026-11-17) a trade a MARGIN CALL closed (`broker.js` [B-MARGIN-CALL]): `Close position order`, the
  *     close-all's id, with the exit COMMENT `Margin call` (the order row's own comment): 13 labels
  *     `S>Close position order:Margin call` on w9-q-s1i-short-v6-rddt-1d-2026-11-16, pinned with the event itself.
- *  ⛔ NOT here, because no capture this broker can run shows it: the exit of a risk halt (`Close Position
- *  (Max number of filled orders in one day)`, seen on w9-r1-risk-intraday-range; a halt is never modelled,
- *  W9-R1i). ⛔ The record's own `exitId` (`exitIdOf`) is unchanged: it stays `null` where R6 states no id. */
+ *   - ⭐ (engine 158) a trade a limit of `strategy.risk.*` closed: its own text, `RISK_CLOSE_LABELS`.
+ *  ⛔ The record's own `exitId` (`exitIdOf`) is unchanged: it stays `null` where R6 states no id. */
 export const WITNESSED_EXIT_ID_RULES = Object.freeze({
   close: 'B-TXT-CLOSE-ID',
   close_all: 'B-TXT-CLOSE-ALL-ID',
@@ -120,6 +131,12 @@ export function witnessedExitIdOf(row) {
   if (row.kind === 'close' && typeof row.from === 'string') return { text: `Close entry(s) order ${row.from}`, rule: WITNESSED_EXIT_ID_RULES.close }
   if (row.kind === 'close_all') return { text: 'Close position order', rule: WITNESSED_EXIT_ID_RULES.close_all }
   if (row.kind === 'margin_call') return { text: 'Close position order', rule: WITNESSED_EXIT_ID_RULES.margin_call }
+  // engine 158: a reached limit's order names itself, as its id and as its comment (`L>Close Position (Max number of filled orders in one day):Close
+  // Position (Max number of filled orders in one day)`, w9-r1-risk-intraday-range)
+  if (row.kind === 'risk') {
+    const by = Object.keys(RISK_CLOSE_LABELS).find((k) => RISK_CLOSE_LABELS[k] === row.comment)
+    return by ? { text: row.comment, rule: by } : null
+  }
   if (row.kind === 'entry' && typeof row.id === 'string') {
     // ⭐ ENGINE 153 — its id too when it carries a comment (`hist-check-535`: `Sho`, placed with `in`, closes `Lo2` under the id `Sho`)
     return { text: row.id, rule: row.comment === null && row.commentRecorded === true ? WITNESSED_EXIT_ID_RULES.entry : 'B-TXT-ENTRY-CLOSE-COMMENT' }
@@ -243,6 +260,8 @@ export function strategyRecordOf({ summary, decl, barTimes, historyWindowBars, c
       // `{ type, value }`, R6 defaults percent / 0; `slippage` in ticks
       commission: commissionOf(cfg),
       slippage: Number.isInteger(cfg.slippage) && cfg.slippage >= 0 ? cfg.slippage : 0,
+      // (engine 158) ticks past its level before a limit fills; stated only where the script sets it
+      ...(cfg.limitTicks > 0 ? { backtest_fill_limits_assumption: cfg.limitTicks } : {}),
       bar_detalization: null,
       currency: null,
     },
@@ -405,7 +424,9 @@ export function strategyRecordShapeErrors(rec) {
     need(t.open || typeof t.exitRule === 'string', `trades[${i}].exitRule`)
     if (!Object.prototype.hasOwnProperty.call(unserved, 'orders')) {
       const op = opener.get(t.n)
-      need(!!op && op.id === t.entryId && op.fillTime === t.entryTime, `trades[${i}] has no opening order`)
+      // (ENGINE 158: a close whose units a margin call at the same point had already taken opens a trade of its own, under TradingView's name for it, `hist-check-853`)
+      const openedBy = !op ? null : op.kind === 'risk' ? op.comment : op.kind === 'close' ? `Close entry(s) order ${op.from}` : op.kind === 'close_all' ? 'Close position order' : op.id
+      need(!!op && openedBy === t.entryId && op.fillTime === t.entryTime, `trades[${i}] has no opening order`)
       const cl = closer.get(t.n)
       need(t.open ? !cl : !!cl && cl.fillTime === t.exitTime, `trades[${i}] has no closing order`)
       if (!Object.prototype.hasOwnProperty.call(unserved, 'trades.exitId')) {

@@ -17,12 +17,13 @@ import { SCREENS, TWO_BOARDS, screenerStandIn, widget as W } from './qa/capabili
 import { ARRANGE, CHANGES, offerName } from '../pages/screener/workspace/boardAgent'
 import * as model from '../pages/screener/workspace/boardModel'
 import { presetsFor } from '../pages/screener/workspace/presets'
-import { MENU_TYPES, PHONE_TYPES, RESULTS, typeName, typesFor } from '../pages/screener/workspace/widgetTypes'
+import { MENU_TYPES, PHONE_TYPES, RESULTS, isOptionType, typeName, typesFor } from '../pages/screener/workspace/widgetTypes'
 
 registerBuiltins()
 const NAMES = ['screener.board', 'screener.openBoard', 'screener.addWidget', 'screener.changeWidget', 'screener.arrangeBoard', 'screener.create']
 const WRITES = NAMES.slice(1)
 const T = 'screenerBoard'
+const STOCKS = MENU_TYPES.filter(t => !isOptionType(t))
 let st
 beforeEach(() => { st = world() })
 function world(opts) {
@@ -85,11 +86,23 @@ describe('what it reads', () => {
       { n: 1, widget: 'Results', shows: 'Breakouts', inUse: true, place: 'left', link: 'gold' }, { n: 2, widget: 'Chart', place: 'top', link: 'gold' },
       { n: 3, widget: typeName('screenGroups'), place: 'bottom', link: 'gold' }, { n: 4, widget: typeName('news'), place: 'bottom right', link: 'gold' }])
     expect(s).toMatchObject({ name: 'Morning', boards: ['Morning', 'Swing'], writable: true })
-    expect(s.canAdd).toEqual(MENU_TYPES.map(offerName))
+    expect(s.canAdd).toEqual(STOCKS.map(offerName))
     expect(s.notHere).toContain('Fundamentals')
     expect(s.wider).toBeUndefined()
     expect(s.notHere.filter(l => s.canAdd.some(c => c === l || c.startsWith(`${l} (`))), 'never both').toEqual([])
+    expect(new Set(s.canAdd).size, 'no two widgets by one name').toBe(STOCKS.length)
+  })
+  it('the widgets about options are offered, and added, only where the page has them', () => {
+    const [without] = getTargetKind(T).list(st.host)
+    for (const t of MENU_TYPES.filter(isOptionType)) {
+      expect(without.canAdd, t).not.toContain(offerName(t))
+      expect(plan(add(offerName(t))).ok, t).toBe(false)
+    }
+    st = world({ options: true })
+    const [s] = getTargetKind(T).list(st.host)
+    expect(s.canAdd).toEqual(MENU_TYPES.map(offerName))
     expect(new Set(s.canAdd).size, 'no two widgets by one name').toBe(MENU_TYPES.length)
+    for (const t of MENU_TYPES.filter(isOptionType)) expect(plan(add(offerName(t))).ok, t).toBe(true)
   })
   it('says it in words, tabs included', () => {
     st.state.boards[0].widgets[1].wtabs = [{ id: 't-1', type: 'news', color: 'A', opts: {} }]

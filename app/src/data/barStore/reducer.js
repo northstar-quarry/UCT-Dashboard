@@ -839,15 +839,28 @@ function finalize(prev, next, ctx) {
 function closeDeveloping(state, bars) {
   const d = state.developing
   if (!d) return { bars, developing: null }
-  const row = devToRow(d)
-  return { bars: mergeRows({ ...state, bars }, [row]), developing: null }
+  return { bars: _closedInto(state, bars, d), developing: null }
+}
+
+/** ⛔ (2026-12-26) A COIN'S CANDLE THAT CLOSED IS STILL ONLY WHAT THE LAST POLL SAW OF IT. Its answers carry no `series_rev`,
+ *  so their rows have no rev, while their forming candle has one (the time of the answer): closed with it, the candle
+ *  outranked every later answer's row, and the vendor's finished candle never landed until the page was loaded again. It
+ *  closes with no rev, and never over the row the same answer brought for it (`bars` holds none older: S3). */
+function _closedInto(state, bars, d) {
+  let row = devToRow(d)
+  if (row.src === 'rest' && pairCandidate(state.sym)) {
+    const k = _idx(bars, d.t)
+    if (k < bars.length && bars[k].t === d.t && bars[k].src === 'rest') return bars
+    row = freezeBar({ ...row, rev: null })
+  }
+  return mergeRows({ ...state, bars }, [row])
 }
 
 /** Keep `developing` strictly after the newest closed row (S3). */
 function settleDeveloping(state, bars, dev) {
   const last = bars.length ? bars[bars.length - 1] : null
   if (dev && last && dev.t <= last.t) {
-    return { bars: mergeRows({ ...state, bars }, [devToRow(dev)]), developing: null }
+    return { bars: _closedInto(state, bars, dev), developing: null }
   }
   return { bars, developing: dev }
 }

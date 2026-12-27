@@ -60,7 +60,11 @@ def parse_form_index(text: str) -> list[dict]:
 
 
 def daily_index(day: dt.date, *, get=None) -> list[dict] | None:
-    """The day's form index, or None if SEC has not posted one (not yet, weekend, or holiday)."""
+    """The day's form index, or None if SEC has not posted one (not yet, weekend, or holiday).
+
+    The SEC client reports an answer it gave up on as SecError, never as HTTPError. SEC may answer a day it has no index
+    for with 403, the same status as a refusal, so a 403 reads as "no index" only on a day it was closed (Christmas Day,
+    a one-off closure like 2026-12-24). On any other day it is raised: a refusal must not look like a day without filings."""
     get = get or SEC.get_bytes
     q = (day.month - 1) // 3 + 1
     url = f"{SEC.WWW}/Archives/edgar/daily-index/{day.year}/QTR{q}/form.{day:%Y%m%d}.idx"
@@ -70,10 +74,19 @@ def daily_index(day: dt.date, *, get=None) -> list[dict] | None:
         if e.code in (403, 404):
             return None
         raise
+    except SEC.SecError as e:
+        if e.status == 404 or (e.status == 403 and _sec_closed(day)):
+            return None
+        raise
     except Exception as e:
         if "404" in str(e) or "Not Found" in str(e):
             return None
         raise
+
+
+def _sec_closed(day: dt.date) -> bool:
+    from api.services.econ.calendar import federal_closed
+    return federal_closed(day)
 
 
 def sweep_company(cik: int, floor: dt.datetime, *, pages_fn=None) -> list[dict]:

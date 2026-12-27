@@ -23,7 +23,7 @@ import { execute } from '../vm.js'
 import { makeBroker } from '../broker.js'
 import { BROKER_RULE_IDS, BROKER_RULES, COMMISSION_RULE, COMMISSION_TYPE_RULES, commissionRulesOf } from '../brokerRules.js'
 import RESOLVED from '../brokerPins.resolved.json'
-import { strategyScorecardWording } from '../../ast/strategyScorecard.js'
+import { pinnedBrokerRules, strategyScorecardWording } from '../../ast/strategyScorecard.js'
 import { computeRuntimeColumns } from '../runtimeColumns.js'
 import { registerStrategyBrokerGate } from '../../strategyBrokerGateRegistry.js'
 import { strategyRecordOf, strategyRecordShapeErrors } from '../strategyRecord.js'
@@ -41,13 +41,13 @@ const FILL = (n, row) => Array.from({ length: n }, () => row)
 const A = barsOf([...HEAD, [103.5, 105, 102.5, 104], ...FILL(5, [104, 105, 103.5, 104.5])])
 const at = (i) => T0 + i * DAY
 
-const attempt = (src, { bars = A, pins = ALL } = {}) => {
+const attempt = (src, { bars = A, pins = ALL, minContract } = {}) => {
   const built = buildRuntimeIr(src, { bars, inputs: {}, symbol: SYMBOL, strategyBroker: true })
   if (!built.ok) return { refused: built.refusal }
   const program = lowerIrProgram(built.ir, { historyFromListing: true })
   const series = ['o', 'h', 'l', 'c', 'v'].map((k) => Float64Array.from(bars.map((b) => b[k])))
   const ctx = { bars: bars.length, series, columns: program.columns, confirmed: true, barTimes: bars.map((b) => b.t),
-    historyWindowBars: 5000 }
+    historyWindowBars: 5000, ...(minContract ? { minContract } : {}) }
   try {
     const res = execute(program, ctx, undefined, pins === 'ledger' ? undefined : { brokerPinned: pins })
     return { res, program, bars, cols: res.outputs.map((o) => Array.from(o)), trades: res.broker.record.trades, used: res.broker.record.rulesUsed }
@@ -143,14 +143,15 @@ describe('W9-T5 the commission types (W9-K1..K3): a fee at each fill; a trade\'s
     close12(cols[1][4], -1)
     close12(cols[0][4], 7 - 0.407 - 0.207)
   })
-  it('a per-order commission on ONE order that fills two trades refuses by name (W9-K3): a reversal, a close of two', () => {
+  it('a per-order commission on ONE order that fills two trades is one fee, shared by units (engine 158, `hist-check-755`)', () => {
     const rev = `${DECL('commission_type = strategy.commission.cash_per_order, commission_value = 5')}${ENTER}`
       + 'if bar_index == 3\n    strategy.entry("S", strategy.short)\nplot(strategy.position_size)\n'
-    expect(unsettled(rev, 'W9-K3').message).toMatch(/divides the fee/)
+    // L 1 @ bar 2 pays 5; the reversal of 2 units pays 5, half to the trade it closes and half to the one it opens
+    expect(served(rev).trades.map((t) => t.commission)).toEqual([7.5, 2.5])
     const two = DECL('commission_type = strategy.commission.cash_per_order, commission_value = 5').replace('pyramiding = 1', 'pyramiding = 2')
       + 'if bar_index == 1 or bar_index == 2\n    strategy.entry("L", strategy.long)\n' + CLOSE3 + 'plot(strategy.position_size)\n'
-    unsettled(two, 'W9-K3')
-    // a percent or per-contract fee is linear in size, so the same two cases are served
+    // two entries of 5 each, and one close of both: 5 + 2.5 a trade
+    expect(served(two).trades.map((t) => t.commission)).toEqual([7.5, 7.5])
     served(two.replace('cash_per_order, commission_value = 5', 'cash_per_contract, commission_value = 1'))
   })
   it('[B-COMM-PCT] the cash volume includes the point value: pointvalue 50 (a future) makes the fee 50 times larger', () => {
@@ -322,19 +323,24 @@ describe('W9-T5 costs at the close under process_orders_on_close (W9-P1, B-POC-C
 
 describe('W9-T5 named refusals beside the hypotheses', () => {
   it('a T7 order kind with a cost refuses at its call (no capture combines them)', () => {
-    unsettled(`${DECL('commission_type = strategy.commission.percent, commission_value = 0.1')}if bar_index == 1\n`
-      + '    strategy.order("L", strategy.long, qty = 1)\nplot(strategy.position_size)\n', 'W9-K1')
+    // ⚰️ `strategy.order` with a percent commission stood here until `hist-check-795` (engine 158)
+    served(`${DECL('commission_type = strategy.commission.percent, commission_value = 0.1')}if bar_index == 1\n`
+      + '    strategy.order("L", strategy.long, qty = 1)\nplot(strategy.position_size)\n')
+    unsettled(`${DECL('commission_type = strategy.commission.cash_per_contract, commission_value = 1')}if bar_index == 1\n`
+      + '    strategy.order("L", strategy.long, qty = 1)\nplot(strategy.position_size)\n', 'W9-K2')
     unsettled(`${DECL('slippage = 1')}${ENTER}    strategy.exit("x", "L", trail_points = 200, trail_offset = 100)\n`
       + 'plot(strategy.position_size)\n', 'W9-K4')
     unsettled(`${DECL('commission_type = strategy.commission.cash_per_order, commission_value = 1')}${ENTER}`
       + 'if bar_index == 3\n    strategy.close("L", qty = 1)\nplot(strategy.position_size)\n', 'W9-K3')
   })
-  it('a cash / percent default size with a cost refuses by name (whether the size allows for it is not stated)', () => {
-    const src = '//@version=5\nstrategy("t", initial_capital = 100000, default_qty_type = strategy.cash, '
-      + 'default_qty_value = 1000, pyramiding = 1, margin_long = 0, margin_short = 0, commission_type = '
+  it('a cash default size leaves no room for a fee, a percent one pays it out of its money (engine 158, [B-QTY-FEE], `hist-check-755` to `-762`)', () => {
+    const src = (kind, value) => '//@version=5\nstrategy("t", initial_capital = 100000, default_qty_type = strategy.' + kind + ', '
+      + `default_qty_value = ${value}, pyramiding = 1, margin_long = 0, margin_short = 0, commission_type = `
       + 'strategy.commission.cash_per_contract, commission_value = 1)\n' + ENTER + 'plot(strategy.position_size)\n'
-    expect(unsettled(src, 'W9-K2').message).toMatch(/allows for it/)
-    unsettled(src.replace('commission_type = strategy.commission.cash_per_contract, commission_value = 1', 'slippage = 2'), 'W9-K4')
+    // called on bar 1 at a close of 100: 1,000 of cash is 10; 1 % of 100,000 with 1 a contract is floor(1,000 / 101) = 9
+    const size = (s) => attempt(s, { minContract: 1 }).cols[0][2]
+    expect(size(src('cash', 1000))).toBe(10)
+    expect(size(src('percent_of_equity', 1))).toBe(9)
   })
   it('a cost on an extra execution\'s fill (calc_on_order_fills) refuses by name (W9-P2)', () => {
     // the entry fills at bar 2's open; that fill runs the script there (B-FILLS), which places a close that
@@ -477,8 +483,8 @@ describe('W9-T5 pin before serve (D1): nothing T5 adds serves without its own pi
       expect(err, err && err.message).toBeUndefined()
     })
   }
-  it('the D7 scorecard stays derived: 98 of every named rule (the size is pinned once, strategiesAreRuled.test.js)', () => {
+  it('the D7 scorecard stays derived: of every named rule, derived (the size is pinned once, strategiesAreRuled.test.js)', () => {
     for (const r of T5_RULES) expect(BROKER_RULE_IDS).toContain(r)
-    expect(strategyScorecardWording()).toMatch(new RegExp(`^98 of ${BROKER_RULE_IDS.length} broker rules are pinned`))
+    expect(strategyScorecardWording()).toMatch(new RegExp(`^${pinnedBrokerRules().length} of ${BROKER_RULE_IDS.length} broker rules are pinned`))
   })
 })

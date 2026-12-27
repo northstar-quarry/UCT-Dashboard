@@ -29,7 +29,7 @@ describe('L3 classification agreement — JS lane against the pinned fixture', (
       expect(r.substituted).toEqual(c.substituted)
       // and the binding carries exactly those values for the classification names
       const consts = symbolConstantsWith({}, c.symbol, null, null, null, table)
-      const got = Object.fromEntries(Object.entries(consts).filter(([k]) => /^syminfo\.(industry|sector)$/.test(k)))
+      const got = Object.fromEntries(Object.entries(consts).filter(([k]) => /^syminfo\.(industry|sector|description)$/.test(k)))
       expect(got).toEqual(c.values)
     })
   }

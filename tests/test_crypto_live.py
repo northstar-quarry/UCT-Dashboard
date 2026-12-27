@@ -334,7 +334,7 @@ def test_the_forming_bar_moves_with_each_live_price(fmp, inline, keyed, clock):
     _, before = crypto_bars.serve_bars("BTCUSD", "1", 100)
     fmp_last = before["bars"][-1]
     ref = fmp_last["c"]
-    rec(ref + 0.5, cur - 50)                             # the minute before (FMP has not sent it)
+    rec(ref + 0.5, cur - 2)                              # the minute before (FMP has not sent it)
     rec(ref + 1.0, cur + 5)
     rec(ref + 3.0, cur + 15)
     rec(ref - 1.0, cur + 25)
@@ -489,5 +489,7 @@ def test_only_the_pair_module_and_the_adapter_import_the_live_feed():
                     importers.append(os.path.relpath(path, REPO).replace(os.sep, "/"))
     # crypto_markets (2026-12-05) borrows the live feed's name rule and its coin names list
     # crypto_days (2026-12-25) reads the recorded prices of the UTC day under way
+    # crypto_gecko (2026-12-27) borrows the name rule for the coins FMP does not carry
     assert sorted(set(importers)) == ["api/crypto_bars.py", "api/services/coingecko.py",
-                                      "api/services/crypto_days.py", "api/services/crypto_markets.py"]
+                                      "api/services/crypto_days.py", "api/services/crypto_gecko.py",
+                                      "api/services/crypto_markets.py"]

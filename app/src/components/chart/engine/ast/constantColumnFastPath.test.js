@@ -108,7 +108,11 @@ function servedDocs() {
 }
 
 describe('every runtime-lane document a member is served draws the same, fast path on and off', () => {
-  it('columns, drawings and refusals, bit for bit, over a daily chart (and the corpus exercises the fast path)', () => {
+  // (in four parts: whole, it took 450 of its 600 seconds and grew with every capture)
+  const PARTS = 4
+  const seen = { docs: 0, served: 0, constants: 0, parts: 0 }
+  let all = null
+  it.each(Array.from({ length: PARTS }, (_, k) => k))('columns, drawings and refusals, bit for bit, over a daily chart, part %i', (part) => {
     vi.stubEnv('VITE_PINE_OBJECTS_ONLY_PANE_ENABLED', '1')
     vi.stubEnv('VITE_PINE_RUNTIME_PANE_ENABLED', '1')
     const days = []
@@ -122,8 +126,10 @@ describe('every runtime-lane document a member is served draws the same, fast pa
     })
     const ctx = { tf: 'D', newestBarIsForming: false, historyFromListing: true,
       symbol: { ticker: 'SPY', exchange: 'AMEX', securityType: 'fund', industry: 'Investment Trusts/Mutual Funds', sector: 'Miscellaneous' } }
-    const docs = servedDocs()
-    expect(docs.length).toBeGreaterThan(80)
+    if (!all) all = servedDocs()
+    const docs = all.filter((_, i) => i % PARTS === part)
+    seen.docs += docs.length
+    seen.parts += 1
     let served = 0
     let constants = 0
     for (const { key, doc } of docs) {
@@ -143,7 +149,14 @@ describe('every runtime-lane document a member is served draws the same, fast pa
       expect(on.v === off.v, key).toBe(true)
       if (on.v !== undefined) served += 1
     }
-    expect(served).toBeGreaterThan(60)
-    expect(constants, 'bare constants the corpus hands the evaluator (380 on 2026-11-19)').toBeGreaterThan(300)
+    seen.served += served
+    seen.constants += constants
   }, 600000)
+  it('every part ran, over every document, and the corpus exercises the fast path', () => {
+    expect(seen.parts).toBe(PARTS)
+    expect(seen.docs).toBe(all.length)
+    expect(seen.docs).toBeGreaterThan(80)
+    expect(seen.served).toBeGreaterThan(60)
+    expect(seen.constants, 'bare constants the corpus hands the evaluator (380 on 2026-11-19)').toBeGreaterThan(300)
+  })
 })

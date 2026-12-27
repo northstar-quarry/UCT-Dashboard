@@ -28,7 +28,7 @@ describe('the Help menu -- axe', () => {
     const menu = await screen.findByRole('menu', { name: 'Help' })
     expect(menu).toBeInTheDocument()
     // every row, by the name a screen reader says
-    const names = ['Report a problem', 'Share an idea', 'Ask a question', 'Search help', 'Keyboard shortcuts', 'Tours', 'Your reports']
+    const names = ['Report a problem', 'Share an idea', 'Ask a question', 'Search help', 'Keyboard shortcuts', 'Tours', 'Your reports', 'What’s new']
     const rows = screen.getAllByRole('menuitem')
     expect(rows).toHaveLength(names.length)
     names.forEach((name, i) => expect(rows[i]).toBe(screen.getByRole('menuitem', { name })))

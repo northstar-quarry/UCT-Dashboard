@@ -778,7 +778,8 @@ export default function FolderSidebar({
   // useJ2Notes call) — a migrated library's honest size, not the length of
   // the `notes` page above. Optional so existing callers/tests that only
   // pass `notes` still render (falls back to `notes.length`, the old,
-  // page-capped behavior) — see the badge below.
+  // page-capped behavior) — see the badge below. NULL = the count was not read (still on its way, or it failed): no
+  // number is drawn, because "All notes 0" beside a failed read says the notes are gone.
   notesTotal,
   activeFolderId,
   onSelectFolder,
@@ -1845,7 +1846,7 @@ export default function FolderSidebar({
               // touch-menu: this only holds the browser's menu back after the menu key; each folder row's actions are its own visible icon buttons on touch
               onContextMenu={folderTree.onContextMenu}>
             <div className={styles.rowWrap} role="treeitem" aria-level={1}
-              aria-label={`All notes, ${notesTotal ?? notes.length}`}
+              aria-label={notesTotal === null ? 'All notes' : `All notes, ${notesTotal ?? notes.length}`}
               aria-selected={activeFolderId == null && !activeTag && !isHome ? 'true' : undefined}>
               <span className={styles.disclosureSpacer} aria-hidden="true" />
               <button
@@ -1865,7 +1866,7 @@ export default function FolderSidebar({
                     library. `notesTotal` is optional so a caller/test that
                     only supplies `notes` still renders (falls back to the old,
                     page-capped number). */}
-                <span className={styles.count}>{notesTotal ?? notes.length}</span>
+                {notesTotal !== null && <span className={styles.count}>{notesTotal ?? notes.length}</span>}
               </button>
             </div>
             {/* Notebook simplify, Task 5: the Daily brief, directly under All notes. No counter: it is a page, not a list. */}

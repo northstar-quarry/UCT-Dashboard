@@ -11,8 +11,8 @@ import {
   COLS, MAX_BOARDS, MAX_TABS, MAX_WIDGETS, ROWS, acceptBoxes, addBoard, addPresetBoard, addWidget, currentBoard, dropWidget, inOrder,
   moveInColumn, pickBoard, removeWidget, renameBoard, replaceWidget, roomFor, roomInColumn, shapeOf, tabInto, tidyBoard, untab,
 } from './boardModel'
-import { presetsFor } from './presets'
-import { GROUPS, HEAT, MENU_TYPES, NOT_ON_MENU, NUMBERS, PLOT, RESULTS, SPREAD, typeMeta, typeName, typesFor } from './widgetTypes'
+import { OPTION_PRESETS, presetsFor } from './presets'
+import { GROUPS, HEAT, MENU_TYPES, NOT_ON_MENU, NUMBERS, PLOT, RESULTS, SPREAD, isOptionType, typeMeta, typeName, typesFor } from './widgetTypes'
 
 export const CHANGES = Object.freeze(['remove', 'left', 'right', 'top', 'bottom', 'wider', 'narrower', 'taller', 'shorter', 'swap', 'into tabs', 'out of tabs', 'follow', 'alone', 'copy'])
 export const ARRANGE = Object.freeze(['fill', 'grid', 'columns', 'rows'])
@@ -292,10 +292,10 @@ export const printOf = (boards, ids) => JSON.stringify(ids.map(id => {
 const landed = (now, { open, set }) => (now.boardId === open || !now.boards.some(b => b.id === open)) && Object.entries(set).every(([id, b]) => printOf(now.boards, [id]) === printOf(b ? [b] : [], [id]))
 
 /** What the page hands the Agent's host. `live()`: { now (the boards as they are this moment), tier, writable, canCreate, screens,
- *  color, inUse, extraColors, showing(widget), take(patch), create(words) }. */
+ *  color, inUse, extraColors, options (the page has the widgets about options), showing(widget), take(patch), create(words) }. */
 export default function boardForAgent(live) {
   let steps = 0
-  const about = v => ({ ...v, types: typesFor(v.tier), presets: presetsFor(v.tier), offered: v.tier === 'phone' ? Object.keys(typesFor(v.tier)) : MENU_TYPES })
+  const about = v => ({ ...v, types: typesFor(v.tier), presets: [...presetsFor(v.tier), ...(v.options ? OPTION_PRESETS : [])], offered: v.tier === 'phone' ? Object.keys(typesFor(v.tier)) : v.options ? MENU_TYPES : MENU_TYPES.filter(t => !isOptionType(t)) })
   return {
     snapshot() {
       const v = live(), { now } = v

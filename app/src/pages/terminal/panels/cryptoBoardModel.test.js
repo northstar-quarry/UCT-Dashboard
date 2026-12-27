@@ -18,6 +18,11 @@ describe('rows', () => {
     expect(cryptoRow('junk')).toBeNull()
   })
 
+  it('a coin that stopped trading says when it last did', () => {
+    const at = Math.floor(Date.now() / 1000) - 38 * 86400 - 60
+    expect(cryptoRow(R('QZAUSD', { last_trade_at: at, change_today_pct: null }))).toMatchObject({ lastTraded: 'Last traded 38 days ago', today: null })
+    expect(cryptoRow(R('QZAUSD'))).not.toHaveProperty('lastTraded')
+  })
   it('a list price carries no move: a day-old figure is never shown as today', () => {
     const r = cryptoRow(R('QZAUSD', { price_source: 'coingecko_list', change_today_pct: 3 }))
     expect(r.today).toBeNull()

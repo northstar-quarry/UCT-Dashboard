@@ -686,11 +686,6 @@ const AWAITING_A_DECISION = {
   'app/src/components/chart/engine/ast/censusCause.js':
     'NOT AN ORPHAN — the Pine census row\'s structured cause fields (causeOf, dropCausesOf), imported only by '
     + 'coverageMapDoorCensus.measure.test.js and its own censusCause.test.js; measurement tooling, never shipped. Tooling.',
-  'app/src/pages/optionsFlow/flowBootstrap.js':
-    'NOT AN ORPHAN — imported by flowFactsEntry.js (partsFrom) and covered by '
-    + 'its own flowBootstrap.test.js. It is reached through a build-side entry '
-    + 'rather than the App.jsx graph. Partner-owned OptionsFlow code: do not '
-    + 'touch without ack.',
   'app/src/pages/charts/widgets/DockFundamentals.jsx':
     'GENUINE ORPHAN, AWAITING A DECISION — in no WIDGET_REGISTRY entry and no '
     + 'WORKSPACE_WIDGETS binding, so no workspace can mount it. Kept: it is a '

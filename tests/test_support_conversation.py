@@ -202,11 +202,14 @@ def test_a_member_marks_it_solved_then_rates_it(env):
     assert pings == []                                       # a good rating pings no one
     client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow"})
     assert _row(t["id"])["rating"] == 1                     # a rating can be changed
-    assert len(pings) == 1 and "slow" in pings[0]["description"]
+    # 2026-12-26: the notice is the number, the rating and the link. The comment stays in the inbox.
+    assert len(pings) == 1 and "slow" not in json.dumps(pings[0])
+    assert pings[0]["description"] == f"R-{row['public_no']} · rated not good"
     client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow"})
     assert len(pings) == 1                                   # said again: the team is not told twice
     client.post(f"/api/auth/tickets/{t['id']}/rating", json={"rating": 1, "comment": "slow, and no answer"})
-    assert len(pings) == 2 and "no answer" in pings[1]["description"]    # something new was said
+    assert len(pings) == 2 and "no answer" not in json.dumps(pings[1])   # something new was said: told, not quoted
+    assert _row(t["id"])["rating_comment"] == "slow, and no answer"      # ...and it is kept for the inbox
     sat = get_ticket_stats()["satisfaction"]
     assert sat["rated"] == 1 and sat["not_good"] == 1 and sat["great_pct"] == 0
 
@@ -399,12 +402,15 @@ def test_no_support_notice_carries_the_members_email(env):
     for p in pings:
         assert "@" not in json.dumps(p), p                    # not the member's address, nor one they typed
     the_way_in = {"name": "Open", "value": f"{auth_router.DASHBOARD_URL}/admin?section=support&t={made['id']}", "inline": False}
-    for p in pings[:4]:
+    for p in pings[:3]:
         assert p["description"].startswith("**Pat** ") and "Chart froze" in p["description"]
+    for p in pings[:4]:
         assert the_way_in in p["fields"]
     for p in pings[:3]:
         assert {"name": "Category", "value": "bug", "inline": True} in p["fields"]
-    assert pings[3]["description"] == "**Pat** on: Chart froze\n> write to (email)"
+    # A rating's comment is never posted (support_notices): the number, the rating and the way in.
+    assert pings[3]["description"] == f"R-{_row(made['id'])['public_no']} · rated not good"
+    assert pings[3]["fields"] == [the_way_in] and "write to" not in json.dumps(pings[3])
     assert pings[4]["description"] == "**Pat** sent feedback"   # who and where, not their words
     assert {f["name"]: f["value"] for f in pings[4]["fields"]} == {
         "Kind": "Praise", "Page": "/charts", "Open": f"{auth_router.DASHBOARD_URL}/admin?section=support"}
@@ -552,7 +558,9 @@ def test_the_digest_doors_are_the_admins(env, monkeypatch):
 
     who.as_("admin")
     d = client.get("/api/auth/admin/support/digest").json()
-    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more"}
+    assert set(d) == {"day", "waiting", "feedback", "overdue", "oldest_waiting_since", "items", "more", "handoff",
+                      "discord", "whats_new"}                                      # the last two: Release 6
+    assert d["handoff"] == {"queued": 0, "picked": 0, "merged": 0, "live_untold": [], "stuck": []}   # Release 5
     assert (d["waiting"], d["feedback"], d["overdue"], d["more"], len(d["items"])) == (1, 0, 0, 0, 1)
     item = d["items"][0]
     assert set(item) == {"id", "kind", "no", "name", "subject", "waiting_since", "business_hours_waited", "overdue", "url"}
@@ -603,3 +611,32 @@ def test_a_screenshot_is_converted_off_the_event_loop_and_never_cached(env, monk
     served = client.get(r.json()["url"])
     assert served.status_code == 200 and served.headers["content-type"] == "image/webp"
     assert served.headers["cache-control"] == "private, no-store"
+
+
+# ── Release 5: a reply that is not "fixed" is what it always was ─────────────
+
+def test_an_ordinary_reply_is_emailed_the_way_it_always_was(env):
+    # Release 5 gave the reply email a "fixed" form, sent even inside the quiet ten minutes. Every other reply
+    # must reach the sender exactly as before. This file's sender takes no "fixed" at all: handed one by mistake,
+    # it would refuse the call and the email would be lost.
+    client, who, sent, pings = env
+    t = create_ticket(who.member["id"], "Chart froze", "It froze at the open", "bug")
+    who.as_("admin")
+    reply = lambda **body: client.post(f"/api/auth/admin/tickets/{t['id']}/reply", json=body)   # noqa: E731
+
+    assert reply(message="Which browser is it?").status_code == 200
+    assert [(m["text"], m["label"]) for m in sent] == [("Which browser is it?", "Report 1001")]
+    # Closing as answered a minute later, with words: still inside the quiet window, so no second email.
+    assert reply(message="Try it now.", outcome="answered").status_code == 200
+    assert [m["text"] for m in sent] == ["Which browser is it?"]
+    assert (_row(t["id"])["status"], _row(t["id"])["outcome"]) == ("resolved", "answered")
+
+    # None of that made a hand-off to the developers: only the owner's own tap does.
+    conn = get_connection()
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM report_context WHERE handoff_json IS NOT NULL").fetchone()[0] == 0
+    finally:
+        conn.close()
+    view = client.get(f"/api/auth/admin/tickets/{t['id']}").json()["handoff"]
+    assert (view["state"], view["can"]["send"], view["report_open"]) == ("none", True, False)   # a closed one can be sent
+    assert pings == []

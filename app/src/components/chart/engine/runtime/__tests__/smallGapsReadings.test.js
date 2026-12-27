@@ -205,13 +205,11 @@ describe('drawings and records', () => {
   it("a field's window in a block a setting chooses", () => {
     same(V6('type R\n    float v\nshow = input.bool(true, "s")\nvar r = R.new(0.0)\nr.v := close\nx = 0.0\nif show\n    x := ta.sma(r.v, 5)\nplot(x)'), V6('plot(ta.sma(close, 5))'))
   })
-  it('and where a called function writes it first, on the same bar: the window reads what it wrote, and a past of it is refused by name', () => {
+  it('and where a called function writes it first, on the same bar: the window reads what it wrote, and a past of it is what it left there a bar ago', () => {
     const src = (read) => V6(`type R\n    float v\nshow = input.bool(true, "s")\nvar r = R.new(0.0)\nput(x) =>\n    r.v := x\n    x\nx = 0.0\nif show\n    y = put(close)\n    x := ${read} + y * 0\nplot(x)`)
     same(src('ta.sma(r.v, 5)'), V6('plot(ta.sma(close, 5))'))
-    // what the field held above the `if` is not what it holds at the read
-    const r = paste(src('r.v[1]'), { bars: BARS })
-    expect(r.ok).toBe(false)
-    expect(r.declined.why).toMatch(/^runtime:function-global-state/)
+    // (engine 159, `hist-check-70`, `-76`: the past of a field is that of the place it is read at)
+    same(src('nz(r.v[1])'), V6('plot(nz(close[1]))'))
   })
 })
 

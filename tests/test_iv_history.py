@@ -49,14 +49,17 @@ class Seed:
         self.root = str(root)
         self.store = svc.LocalStore(self.root)
 
-    def day(self, session, rows, *, complete=True, legacy=False):
+    def day(self, session, rows, *, complete=True, legacy=False, summary=False):
         ydir = os.path.join(self.root, "options_log", session[:4])
         os.makedirs(ydir, exist_ok=True)
-        fields = log.UNDERLYING_FIELDS
+        fields, kind = log.READING_FIELDS, "readings"
+        if summary:  # the file the log wrote first: any contract with an IV, no pair, no `atm_spread`
+            fields, kind = log.UNDERLYING_FIELDS, "underlyings"
         if legacy:   # the first run's summary: no atm_dte, no front columns
             fields = ("underlying", "contracts", "call_oi", "put_oi", "underlying_price",
                       "atm_iv", "atm_expiration", "atm_strike")
-        with gzip.open(os.path.join(ydir, f"{session}.underlyings.csv.gz"), "wt",
+            kind = "underlyings"
+        with gzip.open(os.path.join(ydir, f"{session}.{kind}.csv.gz"), "wt",
                        newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
             w.writeheader()
@@ -147,7 +150,70 @@ def test_a_legacy_20_45_day_keeps_its_exact_dte_and_stays_OUT_of_the_rank(seed):
     first = out["points"][0]
     assert first["rule"] == "legacy-20-45" and first["atm_dte"] == 23
     assert out["rank_note"] == "2 sessions logged, rank needs 20."      # the legacy day not counted
-    assert any("20-45 day rule" in s for s in out["partial_reasons"])
+    assert any(s == "2026-09-30 was read under an older rule and is left out of any rank." for s in out["partial_reasons"])
+
+
+def test_a_day_is_read_from_its_READINGS_and_the_first_summary_is_only_the_fallback(seed):
+    """2026-12-26: a day has two files. The readings win wherever they exist, for every reader of the store."""
+    seed.day("2026-12-23", [row("AAA", 2.01)], summary=True)
+    seed.day("2026-12-24", [row("AAA", 2.01)], summary=True)
+    seed.day("2026-12-24", [row("AAA", 0.84)])
+    assert seed.store.summary_path("2026-12-24").endswith("2026-12-24.readings.csv.gz")
+    assert seed.store.summary_path("2026-12-23").endswith("2026-12-23.underlyings.csv.gz")
+    assert seed.store.summary_path("2026-12-22") is None
+    assert sorted(seed.store.sessions()) == ["2026-12-23", "2026-12-24"]
+    out = svc.iv_history("AAA", store=seed.store, now=dt.datetime(2026, 12, 26, 12, tzinfo=svc._ET))
+    assert [(p["date"], p["atm_iv"], p["rule"]) for p in out["points"]] == [
+        ("2026-12-23", 2.01, "closest-30"), ("2026-12-24", 0.84, "fair-pair-30")]
+
+
+def test_the_two_ways_of_reading_never_meet_in_one_rank(seed):
+    """25 days read the old way and 5 the new way are 5 days to rank, not 30: an inflated old reading would push a
+    correct one to the bottom of its own range."""
+    days = trading_days("2026-10-01", 30)
+    for i, d in enumerate(days):
+        seed.day(d, [row("AAA", 2.0 if i < 25 else 0.8)], summary=i < 25)
+    now = dt.datetime.fromisoformat(days[-1] + "T20:00").replace(tzinfo=svc._ET)
+    out = svc.iv_history("AAA", store=seed.store, now=now)
+    assert out["rank"] is None and out["rank_note"] == "5 of 30 logged sessions have a reading, rank needs 20."
+    older = next(s for s in out["partial_reasons"] if "older rule" in s)
+    assert older == f"{', '.join(days[20:25])} and 20 earlier were read under an older rule and are left out of any rank."
+    for d in days[:25]:                       # the same days rebuilt: all 30 rank, over the new readings alone
+        seed.day(d, [row("AAA", 0.9)])
+    out = svc.iv_history("AAA", store=seed.store, now=now)
+    assert out["rank"]["window_sessions"] == 30 and out["rank"]["high"] == 0.9 and out["rank"]["iv_rank"] == 0
+
+
+def test_the_file_says_its_rule_by_its_own_columns():
+    assert svc.summary_rule(log.READING_FIELDS) == svc.CURRENT_RULE == "fair-pair-30"
+    assert svc.summary_rule(log.UNDERLYING_FIELDS) == svc.SUMMARY_RULE
+    assert svc.summary_rule(("underlying", "atm_iv", "atm_expiration")) == svc.LEGACY_RULE == svc.summary_rule(None)
+    assert set(svc.OLD_RULES) == {svc.SUMMARY_RULE, svc.LEGACY_RULE} and svc.CURRENT_RULE not in svc.OLD_RULES
+
+
+def test_the_mirror_takes_a_days_summary_only_when_it_has_no_readings():
+    key = "options_log/2026/2026-12-{}".format
+    got = svc.without_replaced({key("23.underlyings.csv.gz"): 1, key("24.underlyings.csv.gz"): 2,
+                                key("24.readings.csv.gz"): 3, key("24.manifest.json"): 4})
+    assert got == {key("23.underlyings.csv.gz"): 1, key("24.readings.csv.gz"): 3, key("24.manifest.json"): 4}
+    for k in got:
+        assert svc._KEY_RE.search(k)
+    assert not svc._KEY_RE.search(key("24.contracts.csv.gz")) and not svc._KEY_RE.search(key("24.readings.csv.gz.part"))
+
+
+def test_a_listed_name_with_no_usable_quote_says_so_and_a_long_run_of_blanks_is_counted_not_listed(seed):
+    days = trading_days("2026-10-01", 24)
+    for i, d in enumerate(days):
+        seed.day(d, [row("THIN", 0.5 if i in (0, 20) else None), row("NONE", None)])
+    now = dt.datetime.fromisoformat(days[-1] + "T20:00").replace(tzinfo=svc._ET)
+    none = svc.iv_history("NONE", store=seed.store, now=now)
+    assert none["status"] == "not_in_log" and "none near the price had a usable quote" in none["partial_reasons"][0]
+    absent = svc.iv_history("ZZZZ", store=seed.store, now=now)
+    assert absent["status"] == "not_in_log" and "usable quote" not in absent["partial_reasons"][0]
+    thin = svc.iv_history("THIN", store=seed.store, now=now)
+    blank = [d for i, d in enumerate(days) if i not in (0, 20)]
+    assert f"No ATM IV for THIN on {', '.join(blank[-5:])} and 17 earlier." in thin["partial_reasons"]
+    assert thin["rank_note"] == "2 of 24 logged sessions have a reading, rank needs 20."
 
 
 def test_an_incomplete_day_is_said_and_a_symbol_with_no_iv_is_not_in_log(seed):

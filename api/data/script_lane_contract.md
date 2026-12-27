@@ -52,10 +52,10 @@ known value of the history has nothing before it, so it is never marked or label
 the number as returned: a series whose unit is millions or billions (its unit in `data`) is scaled to the unit the
 label names (`* 1e6` for millions to dollars) before it is a marker's text, so $1.5T never reads as 1.5K.
 
-Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is a pale
-teal. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and colour names are read as their hex.
+Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear, `FF` solid): `'#26a69a33'` is teal
+at 20%. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and colour names are read as their hex.
 A `fill` or `background` may return `{ color }` on a bar as well as the colour itself; a line's `dash: [on, off]` draws dotted (2 px or less) or dashed.
-A shade the member calls "light" or "very light" must still be SEEN on a dark chart: `33` (20%) for light, `26` (15%) for very light, never below `1A` (10%), which disappears.
+A "light", "pale" or "soft" colour is a pale hue (`#93c5fd` light blue), `55` in fills: a strong hue at low opacity draws a dark wash. Never a fill below `1A` (10%), which disappears.
 
 More output types, each drawn by the chart:
 
@@ -82,7 +82,7 @@ More output types, each drawn by the chart:
 - A `line` or `step` takes `style: 'solid'|'dashed'|'dotted'` (a `line` also `'circles'`: a dot on each bar, never joined, as a SAR; with `barColor: true` each dot takes its own colour, so squeeze dots on the zero line are `{ value: 0, color }` on every bar, never labels) and `width` (1 to 10); a `histogram` takes `width`; an `hline` takes
   `style` too (with none it is drawn dashed).
 - A `line`, `step`, `area` or `histogram` takes `axisLabel: true` to show its current value as a tag on the price axis (Deepvue's `showPriceAxisLabel`, TradingView's price label), or `axisLabel: false` to hide it; with none the chart decides.
-- How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals.
+- How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals. A percent output holds 25 for 25%, never 0.25.
 - An output drawn only while a true/false setting is on (a line the member switches on): `showWhen: 'showSignal'` on a
   line, step, histogram, area or marker, naming a `bool` setting.
 - A state, a phase or a stage is read by its NAME, never as a number: `names: { 1: 'Accumulation', 2: 'Advance', 3: 'Distribution', 4: 'Decline' }` on an output (a `value` with `legend: true`, or a `line` / `step`) and the legend prints that name for that value. The script still returns the number.
@@ -203,6 +203,7 @@ the chart says so beside it. Alerts and scans read outputs (lines, values, and c
   symbol has no bar for (never the bar before carried forward). With `tf`, its value on the LAST CLOSED period of that
   timeframe. Every ticker you read must be in `symbols` (US tickers, `'BRK.B'` for a class share; at most
   {{MAX_OTHER_SYMBOLS}}; never an index's letters such as `'VIX'` or `'SPX'`: use the ETF, `'SPY'`).
+  A composite across symbols averages those with a value on that bar: one `null` never blanks it.
 - `bar.tf(code, src = 'close', k = 0)`: this chart's own symbol on the LAST CLOSED period of a higher timeframe ({{SCRIPT_TIMEFRAMES}}): on
   every daily bar of a week, `bar.tf('W', 'close')` is the PREVIOUS week's close, never the week still forming. `null`
   until the first period has closed. Every code must be in `timeframes`; it must be above the chart's own timeframe.

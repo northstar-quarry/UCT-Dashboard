@@ -144,7 +144,11 @@ def get_batch_returns(tickers: list[str]) -> dict:
     Returns:
         {ticker: {1d, 1w, 1m, 3m, ytd, 5d, 30d, 60d, 90d}} dict
     """
-    deduped = sorted(set(t.upper() for t in tickers))
+    from api.services import crypto_facts
+    coins, stocks = crypto_facts.split(sorted(set(t.upper() for t in tickers)))
+    if coins:                                     # read from the candles held, so nothing to cache
+        return {**(get_batch_returns(stocks) if stocks else {}), **{c: crypto_facts.returns(c) for c in coins}}
+    deduped = stocks
     if not deduped:
         return {}
     as_of = date.today().isoformat()

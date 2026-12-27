@@ -146,6 +146,16 @@ test('the header shows the price with its source and the source\'s own time, and
   expect(note.getAttribute('style') || '').not.toMatch(/color|#[0-9a-f]{3}/i)
 })
 
+// (2026-12-27) CLOUDUSD, 38 days without a trade, read as any other coin does, a day's move beside it
+test('a coin that stopped trading: its last price and how long ago, and no day change', async () => {
+  routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
+  routes['/api/crypto/quote/BTCUSD'] = { ...QUOTE, state: 'stale', old: true, change_pct: null, as_of: Math.floor(Date.now() / 1000) - 38 * 86400 - 60 }
+  draw({ sym: 'BTCUSD' })
+  await waitFor(() => expect(screen.getByTestId('chart-source-note').textContent).toBe('41,234.50 · Last traded 38 days ago'))
+  expect(screen.getByTestId('chart-source-note').getAttribute('title')).toContain("not today's")
+  expect(document.querySelector('[data-day-gain], [data-day-gain-pending]')).toBeNull()
+})
+
 test('before a price arrives, and when none does, the header names the source and draws no number', async () => {
   routes['/api/crypto/pairs?symbol=BTCUSD'] = PAIRS
   routes['/api/crypto/quote/BTCUSD'] = { symbol: 'BTCUSD', source: 'FMP', state: 'failed', price: null }
@@ -188,4 +198,12 @@ test('a switch away from a coin never hands the new symbol the coin\'s name or i
   view.rerender(el('BTCUSD'))
   expect(chart().watermarkName).toBe('Bitcoin')
   expect(chart().forceExtendedHours).toBe(true)
+})
+
+test.each(['60', 'D'])('a ratio of two coins has no session to switch, a ratio with a stock does (%s)', (tf) => {
+  draw({ sym: 'NVDA/BTCUSD', tf })
+  expect(sessionSwitch()).toBeTruthy()
+  cleanup()
+  draw({ sym: 'ETHUSD/BTCUSD', tf })
+  expect(sessionSwitch()).toBeNull()
 })

@@ -12,13 +12,16 @@
 //    A report waiting to be sent and a picture still uploading go with them (reportOutbox.js clearOutbox), and so
 //    does the picture an open panel holds, with its boxes (pictureKeeper.js dropPictures).
 import { dropPictures } from './pictureKeeper'
+import { dropRecordings } from './recording/recordingKeeper'
 import { clearOutbox } from './reportOutbox'
 
 const drafts = new Map()    // kind -> { text, sent: Map(words -> their token), line: why the last send of it failed,
-                            //           pictureRemoved: the member took the automatic picture off }
+                            //           pictureRemoved: the member took the automatic picture off,
+                            //           untyped: the text is what a panel was opened with, and nobody typed over it }
 const flights = new Map()   // kind -> the promise of a send that has not answered yet
 let unseen = []             // receipts of sends that answered with no panel there to show them, oldest first
 let epoch = 0               // goes up when everything is dropped: a send still out then belongs to nobody here
+const replies = new Map()   // conversation id -> the reply the member was writing in the panel (Conversations.jsx)
 
 /** context/AuthContext.jsx fires this on the window as a member signs out. It is in the entry and may not import this
  *  file, so it spells the name out; AuthContext.reportPanel.test.jsx holds the two equal. */
@@ -58,9 +61,73 @@ export function getDraft(kind) {
   return d ? { text: d.text, line: d.line } : null
 }
 
-/** Keep the member's words as they type. */
-export function setDraft(kind, text) {
-  entry(kind).text = typeof text === 'string' ? text : ''
+/** Keep the member's words as they type. `prefill` is what the panel was opened with (startText reads it back). */
+export function setDraft(kind, text, prefill) {
+  const d = entry(kind)
+  d.text = typeof text === 'string' ? text : ''
+  d.untyped = false
+  if (typeof prefill === 'string') d.prefill = prefill
+}
+
+/**
+ * What the box holds when the panel opens. A draft is the member's own words and is never dropped. A prefill says what
+ * this panel was opened about (a Discord report's number, what Create Indicator was asked) and is not dropped either:
+ * when the draft was written under a DIFFERENT prefill and does not already begin with this one, this prefill leads
+ * and the draft follows after a blank line. Opened again from the same door, the draft is as the member left it, even
+ * if they took the prefill out.
+ */
+export function startText(kind, prefill) {
+  const p = typeof prefill === 'string' ? prefill : ''
+  const d = drafts.get(kind)
+  const words = d && typeof d.text === 'string' ? d.text : ''
+  if (!words) return p
+  if (!p || d.prefill === p || words.startsWith(p.trimEnd())) return words
+  return p.trimEnd() + '\n\n' + words
+}
+
+/**
+ * The member changed what kind this is (the panel's switch): their words go with them. `words` is what the box
+ * holds (a prefill nobody typed over is in no draft yet). Nothing moves when there are no words, or when the kind
+ * they chose already holds words of its own or a send that has not answered: then each kind keeps its own, and the
+ * switch shows the other one's. True when the words moved.
+ *
+ * What a panel was opened with and nobody typed over (`untyped`) is held for THIS panel only, under whichever kind
+ * it is showing: coming back to a kind shows what it showed, and when the panel closes it is forgotten
+ * (dropUntyped), so it never turns up later as a draft the member did not write.
+ */
+export function carryDraft(from, to, words) {
+  const a = drafts.get(from)
+  const text = typeof words === 'string' ? words : a?.text || ''
+  if (!text.trim() || from === to) return false
+  const theirs = Boolean(a && a.text && !a.untyped)     // false: the box holds what the panel was opened with
+  const b = drafts.get(to)
+  if ((b && b.text) || flights.has(to)) {
+    if (!theirs) {
+      const kept = entry(from)
+      kept.text = text
+      kept.untyped = true
+    }
+    return false
+  }
+  const d = entry(to)
+  d.text = text
+  d.untyped = !theirs
+  if (a && typeof a.prefill === 'string') d.prefill = a.prefill
+  if (a) {
+    a.text = ''
+    a.untyped = false
+    a.line = ''                // why its last send failed went with the words: this kind opens clean
+  }
+  return true
+}
+
+/** The panel has closed: what it was opened with, where nobody typed over it, is not a draft (carryDraft). A kind
+ *  whose send has not answered keeps everything. */
+export function dropUntyped() {
+  for (const [kind, d] of drafts) {
+    if (!d.untyped || flights.has(kind)) continue
+    if (d.sent.size || d.pictureRemoved) { d.text = ''; d.untyped = false } else drafts.delete(kind)
+  }
 }
 
 /** The member took the automatic picture off this kind's report (Release 3 spec B3): for as long as the draft lives,
@@ -156,15 +223,25 @@ export function keepReceipt(receipt) {
   if (receipt && !unseen.includes(receipt)) unseen.push(receipt)
 }
 
+/** The reply a member was writing to one of their conversations, kept while the panel is closed ('' when none). */
+export const replyDraft = (id) => replies.get(String(id)) || ''
+export function setReplyDraft(id, text) {
+  if (typeof text === 'string' && text) replies.set(String(id), text)
+  else replies.delete(String(id))
+}
+
 /** Another member is on the page, or nobody is: every draft, every receipt and every send still out is dropped,
- *  and with them a report waiting to be sent, a picture still uploading, and the picture an open panel holds. */
+ *  and with them a report waiting to be sent, a picture or a recording still uploading, and the picture and the
+ *  recording an open panel holds (a tab that is being recorded stops being recorded). */
 export function resetDrafts() {
   drafts.clear()
   flights.clear()
+  replies.clear()
   unseen = []
   epoch += 1
   clearOutbox()
   dropPictures()
+  dropRecordings()
 }
 
 if (typeof window !== 'undefined') window.addEventListener(SIGNED_OUT_EVENT, resetDrafts)

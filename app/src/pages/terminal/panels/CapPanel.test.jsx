@@ -51,6 +51,24 @@ function renderPanel(props = { sym: 'QQZA' }, { code = null, rerun = vi.fn(), se
 beforeEach(() => { jsonFetcher.mockReset() })
 afterEach(cleanup)
 
+describe('a renamed company held back under its older symbol', () => {
+  const HELD = { ...SERIES, held_as: 'QQOLD', listing: { start: '2020-01-02', end: '2031-01-10' } }
+  it('names the older symbol and the day it stops, and never says the NEW symbol stopped trading', async () => {
+    serve({ series: HELD, latest: { ...LATEST, held_as: 'QQOLD' } })
+    renderPanel()
+    const said = (await screen.findByTestId('terminal-cap-held-as')).textContent
+    expect(said).toContain('QQZA is the new symbol of QQOLD')
+    expect(said).toContain('stops on Jan 10, 2031')
+    expect(screen.queryByTestId('terminal-cap-listing-end')).toBeNull()
+  })
+  it('CONTROL: an ended listing of its own still says so, with no older symbol', async () => {
+    serve({ series: { ...HELD, held_as: undefined } })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-cap-listing-end')).textContent).toContain('QQZA stopped trading under this symbol')
+    expect(screen.queryByTestId('terminal-cap-held-as')).toBeNull()
+  })
+})
+
 describe('CAP states', () => {
   it('a loading skeleton while the reads are out', () => {
     serve({ status: PENDING, series: PENDING, latest: PENDING })
@@ -165,5 +183,27 @@ describe('CAP follows the member\'s theme and is accessible', () => {
     const failed = renderPanel()
     await screen.findByTestId('terminal-cap-error')
     await expectNoAxeViolations(failed.container)
+  })
+})
+
+describe('a company this history has no recent value for', () => {
+  const OLD = { ...LATEST, date: '2031-01-10', screener: { market_cap: 1.8e12, as_of: '2033-05-02' } }
+  it("shows the Screener's figure for now, says so, and says where the history stops", async () => {
+    serve({ latest: OLD })
+    renderPanel()
+    const said = (await screen.findByTestId('terminal-cap-now')).textContent
+    expect(said).toContain('$1.8')
+    expect(said).toMatch(/Screener's figure.*stops on/)
+    expect(screen.queryByTestId('terminal-cap-headline')).toBeNull()
+  })
+  it('shows it above a history with no value at all, and not at all when none is sent', async () => {
+    serve({ series: { ...SERIES, points: [] }, latest: { ...OLD, company_market_cap: null, date: '2031-01-10' } })
+    renderPanel()
+    expect((await screen.findByTestId('terminal-cap-now')).textContent).toContain('has no value yet')
+    cleanup()
+    serve()
+    renderPanel()
+    await screen.findByTestId('terminal-cap-headline')
+    expect(screen.queryByTestId('terminal-cap-now')).toBeNull()
   })
 })

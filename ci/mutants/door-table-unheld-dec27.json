@@ -1,0 +1,96 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-27) A table's n/a cells in a row naming a timeframe above the check's bars, whose declared read had no value on those bars (`door_self_verify.unread`), are set aside (`door_table_blanks.with_unread`, DOOR_TABLE_UNHELD): never the finding, and while any are, no count is said. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "UH-1",
+   "mutant": "cells set aside are still counted toward the repair",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    return max(0, blank - int(read.get(\"unseen\") or 0) - _unheld(read)), values",
+   "to": "    return max(0, blank - int(read.get(\"unseen\") or 0)), values",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"THE_REPAIR\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-2",
+   "mutant": "a count is said while cells are set aside",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        if _unheld(record[\"drawings\"][\"blank\"]):",
+   "to": "        if False:",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"SILENT\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-3",
+   "mutant": "any empty read sets every higher-timeframe row aside",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        n = sum(int(v) for k, v in (held or {}).items() if int(k) in codes)",
+   "to": "        n = sum(int(v) for k, v in (held or {}).items())",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"CONTROL_a_read_that_held\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-4",
+   "mutant": "a row at or below the chart's timeframe is set aside",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    return tf[0] if bar and len(tf) == 1 and tf[0] > bar else None",
+   "to": "    return tf[0] if bar and len(tf) == 1 else None",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"CONTROL_a_row_at_or_below\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-5",
+   "mutant": "a row naming two timeframes is set aside",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    return tf[0] if bar and len(tf) == 1 and tf[0] > bar else None",
+   "to": "    return tf[0] if bar and tf and tf[0] > bar else None",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"CONTROL_a_row_naming_two\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-6",
+   "mutant": "the kill switch cannot turn it off",
+   "file": "api/services/door_table_blanks.py",
+   "from": "        return on() and (os.environ.get(UNHELD_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "        return on()",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"the_switch\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-7",
+   "mutant": "the check never hands its empty reads to the table",
+   "file": "api/services/door_self_verify.py",
+   "from": "        v.record = door_table_blanks.with_unread(v.record, empty)",
+   "to": "        pass",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"the_checks_unread_reads_mark\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-8",
+   "mutant": "a higher-timeframe row's n/a cells are never noted",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                if higher:",
+   "to": "                if False:",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"THE_CASE or ON_A_RUN\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-9",
+   "mutant": "an intraday read's code is not read as minutes",
+   "file": "api/services/door_table_blanks.py",
+   "from": "    return int(text) if text.isdigit() else _CODE_MINUTES.get(text)",
+   "to": "    return _CODE_MINUTES.get(text)",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"ON_INTRADAY\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "UH-10",
+   "mutant": "the step is not marked in the trace",
+   "file": "api/services/door_table_blanks.py",
+   "from": "                js[\"table_unheld\"] = True",
+   "to": "                pass",
+   "rail": "python -m pytest tests/test_door_table_unheld.py -q -p no:cacheprovider -k \"THE_CASE\"",
+   "expectRed": "failed"
+  }
+ ]
+}

@@ -63,6 +63,8 @@ def _nightly_row(ticker="AAA", price=100.0, **over):
         "pattern_entry_dist_pct": 10.0,   # entry = 110  (INVERTED form)
         "pattern_stop_dist_pct": -5.0,    # stop  = 95
         "pt_target": 150.0,
+        "base_pivot_px": 125.0,
+        "pct_vs_10wk": 5.0, "pct_vs_30wk": 10.0, "pct_vs_40wk": 25.0,   # weekly lines ~95.24, ~90.91, 80
         "pt_upside_pct": 50.0,
         "gap_pct": 0.5,
         "chg_from_open_pct": 0.25,
@@ -497,6 +499,16 @@ def test_a_cycle_that_wrote_nothing_does_not_move_the_claim(live_env,
     assert live_tier.columns_not_recomputed() == ()      # the claim held
 
 
+def test_the_distance_from_the_buy_point_follows_the_live_price_and_the_pivot_does_not_move():
+    """Pivot 125: at 110 the stock is 12% below it, at 130 it is 4% above. A row with no pivot keeps the nightly
+    blank and is never given a distance."""
+    at = lambda last, **row: live_tier.derive_row(_nightly_row(**row), _quote(last=last), YMD, 1.0)
+    assert at(110.0)["base_pivot_dist_pct"] == -12.0
+    assert at(130.0)["base_pivot_dist_pct"] == 4.0
+    for no_pivot in (None, 0.0):
+        assert at(110.0, base_pivot_px=no_pivot, base_pivot_dist_pct=None)["base_pivot_dist_pct"] is None
+
+
 def test_the_feed_dependency_declaration_matches_what_derive_row_actually_does(
         live_env, monkeypatch):
     """⛔ THE DECLARATION IS PINNED TO THE CODE, not to this file's memory of
@@ -538,10 +550,11 @@ def test_the_receipt_names_the_carried_forward_columns_never_only_a_count(
     with caplog.at_level("INFO"):
         r = live_tier.sweep_job()
     # 18 price-anchored columns + `rvol_live` (the fixture stores a curve and it is
-    # 10:42) + the five stored-base columns (1w/1m/1y, MINV3.1, market cap, 2026-11-10).
+    # 10:42) + the five stored-base columns (1w/1m/1y, MINV3.1, market cap, 2026-11-10)
+    # + the distance from the base's pivot + the three weekly lines (2026-12-27).
     # Derived from the declarations, not retyped: every live column except
     # the feed-dependent ones this feed cannot answer for.
-    assert r["cols_recomputed_total"] == 24 == (
+    assert r["cols_recomputed_total"] == 28 == (
         len(live_tier.LIVE_COLUMNS) - len(live_tier.FEED_FIELD_DEPENDENCIES))
     assert "not_live=" in caplog.text
     for col in ("gap_pct", "new_ath"):
@@ -733,6 +746,91 @@ def test_the_abort_control_a_normal_session_writes(live_env, monkeypatch):
 
     assert receipt["aborted"] is None
     assert receipt["rows_written"] == 10
+
+
+# --------------------------------------------------------------------------- #
+# A HOLIDAY THE FEED ANSWERS (2026-12-25)
+# --------------------------------------------------------------------------- #
+
+def _christmas(monkeypatch, hh=11):
+    monkeypatch.setattr(live_tier, "_now_et",
+                        lambda: datetime.datetime(2026, 12, 25, hh, 0, tzinfo=ET))
+
+
+def test_a_holiday_is_no_session_even_when_the_feed_still_answers_with_the_day_before(
+        live_env, monkeypatch):
+    """The abort above looks for a feed with an EMPTY day. On 2026-12-25 the feed carried the
+    whole of 12-24, so nothing aborted and 12-24 was stored a second time as a session of 12-25."""
+    snapshot_db.upsert_rows([_nightly_row("AAA", bars_asof="20261224")])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    _christmas(monkeypatch)
+
+    receipt = live_tier.run_sweep()
+
+    assert receipt["skipped_reason"] == "not_regular_session"
+    assert _overlay("AAA") is None
+    assert live_tier.min_serve_asof() is None
+    # control: the same feed and the same clock on the trading day before
+    monkeypatch.setattr(live_tier, "_now_et",
+                        lambda: datetime.datetime(2026, 12, 24, 11, 0, tzinfo=ET))
+    snapshot_db.upsert_rows([_nightly_row("AAA", bars_asof="20261223")])
+    assert live_tier.run_sweep()["rows_written"] == 1
+    assert live_tier.min_serve_asof() is not None
+
+
+def test_a_calendar_that_cannot_be_read_leaves_the_clock_in_charge(live_env, monkeypatch):
+    snapshot_db.upsert_rows([_nightly_row()])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    monkeypatch.setattr(live_tier, "_calendar_session", lambda now=None: None)
+    assert live_tier.run_sweep()["rows_written"] == 1
+
+
+def _stamped(ymd, ticker):
+    snapshot_db.upsert_live_rows([{**_overlay("AAA"), "ticker": ticker, "live_session_ymd": ymd}])
+
+
+def test_rows_stamped_with_a_closed_day_are_removed_and_the_page_is_nightly_again(
+        live_env, monkeypatch):
+    snapshot_db.upsert_rows([_nightly_row("AAA", bars_asof="20260821"),
+                             _nightly_row("XMAS", bars_asof="20261224")])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    live_tier.run_sweep()
+    _stamped(20261225, "XMAS")
+    assert _served("XMAS")["price"] == 110.0                      # the fault: served as live
+    monkeypatch.setattr(live_tier, "_CLOSED_DAYS_DROPPED", False)
+    monkeypatch.setattr(live_tier, "_now_et",                     # the Saturday after: no sweep, still cleaned
+                        lambda: datetime.datetime(2026, 12, 26, 11, 0, tzinfo=ET))
+
+    assert live_tier.run_sweep()["skipped_reason"] == "not_regular_session"
+
+    assert _overlay("XMAS") is None
+    assert _served("XMAS")["price"] == 100.0
+    assert _overlay("AAA") is not None                            # a real session's rows stay
+
+
+def test_looking_for_closed_days_happens_once_and_never_takes_the_sweep_down(live_env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(live_tier, "_CLOSED_DAYS_DROPPED", False)
+
+    def drop(days):
+        calls.append(20261225 in days)
+        if len(calls) == 1:
+            raise RuntimeError("locked")
+        return 0
+    monkeypatch.setattr(snapshot_db, "drop_live_rows_of", drop)
+    snapshot_db.upsert_rows([_nightly_row()])
+    _feed(monkeypatch, {"AAA": _quote(last=110.0)})
+    assert live_tier.run_sweep()["rows_written"] == 1             # the first look failed, the sweep did not
+    live_tier.run_sweep()
+    live_tier.run_sweep()
+    assert calls == [True, True]                                  # tried again once, then done
+
+
+def test_no_live_table_yet_is_nothing_to_remove(live_env):
+    with snapshot_db.connect() as conn:
+        conn.execute(f"DROP TABLE {live_tier.LIVE_TABLE}")
+        conn.commit()
+    assert snapshot_db.drop_live_rows_of({20261225}) == 0
 
 
 # --------------------------------------------------------------------------- #

@@ -1,8 +1,8 @@
 /* The Help menu (Release 2 spec B6; mock-up 01). UCT Signature: a graphite panel, grey group labels in sentence
-   case, no icons, soft rows. Wider than 1024 it is a popover beside the rail's Help row or under a page's own "?"; at
+   case, soft rows of words and no icons (the approved style has none in an action menu). Wider than 1024 it is a popover beside the rail's Help row or under a page's own "?"; at
    1024 and narrower the same rows sit in the house bottom sheet (.sheet, .inSheet). The graphite is fixed (the
    --signature-* names, like the chart menus and the report panel), so it reads the same on every app theme.
-   Gold marks one thing: a reply not yet read. Breakpoints: 640 and 1024 only. */
+   Gold marks one thing: something not yet read (a reply, a published week). Breakpoints: 640 and 1024 only. */
 .menu {
   position: fixed; z-index: var(--z-drawer); box-sizing: border-box;
   width: 248px; max-width: calc(100vw - 16px); padding: 6px;
@@ -35,9 +35,25 @@
   flex: none; padding: 3px 6px; border-radius: 5px; background: var(--signature-raised);
   font: 600 10.5px var(--font-sans); line-height: 1; color: var(--signature-dim);
 }
-/* "1 new reply": the gold dot is the mark, the words stay quiet */
+/* "1 new reply": the gold dot is the mark, the words stay quiet. "What's new" carries the dot alone. */
 .unread { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--signature-rest); }
 .unread::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ut-gold); }
+
+/* Said first when something is known to be wrong: a row like the others whose words may wrap, with the warning's
+   own dot (not gold: gold here means "not yet read"). */
+.known { align-items: flex-start; margin-bottom: 6px; padding-top: 8px; padding-bottom: 8px; white-space: normal; background: var(--signature-card); }
+.known::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: #e0a84e; }
+.knownText { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.item.known:hover, .item.known:focus-visible { background: var(--signature-raised); }
+
+/* ── "What's new": the list of weeks in place of the rows (WhatsNewView.jsx draws it) ──
+   The popover widens for lines of prose and stops scrolling as a whole: the list's head and foot stay put and the
+   weeks scroll between them, inside the same max-height the rows had. */
+.viewMenu { display: flex; flex-direction: column; width: 340px; padding: 0; overflow: hidden; }
+/* the same box in the bottom sheet: it fills the sheet's body, which stands still (.sheetBodyView) */
+.viewInSheet { flex: 1 1 auto; min-height: 0; }
+/* while the list's code is on its way (a moment, once) */
+.viewWait { min-height: 132px; }
 
 /* ── 1024 and narrower: the rows in the app's bottom sheet, each a full-width target for a thumb ──
    The sheet takes the panel's graphite: its header, grip and close read the app theme's names, which are set here
@@ -59,6 +75,8 @@
 .sheetTitle { margin: 0; font: 700 17px/1.25 var(--font-sans); letter-spacing: -0.01em; color: var(--signature-bright); }
 /* the row's words line up under the title: 6 px of sheet + the row's own 10 px = the header's 16 px */
 .sheetBody.sheetBody { padding: 6px 6px 12px; }
+/* with the list open the body is a column that does not scroll: the list scrolls inside itself, under its own head */
+.sheetBodyView.sheetBodyView { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .inSheet .groupLabel { padding: 8px 10px 4px; font-size: 12px; }
 .inSheet .group + .group .groupLabel { padding-top: 14px; }
 .inSheet .groupLast { margin-top: 8px; padding-top: 8px; }
@@ -70,6 +88,8 @@
 }
 @media (max-width: 1024px) {
   .item { min-height: var(--tap-min); padding: 10px; border-radius: 9px; font-size: 16px; }
+  .knownText { font-size: 14.5px; }
+  .known::before { margin-top: 7px; }
   .item:active { background: var(--signature-card); color: var(--signature-bright); }
   .unread { font-size: 13.5px; }
 }

@@ -19,6 +19,7 @@ import useJ2CommunityTrades from '../hooks/useJ2CommunityTrades'
 import useJ2CommunityPositions from '../hooks/useJ2CommunityPositions'
 import TraderCard from '../components/TraderCard'
 import TraderDetail from '../components/TraderDetail'
+import LoadFailed from '../components/LoadFailed'
 import styles from './CommunityTab.module.css'
 
 const SORT_OPTIONS = [
@@ -43,7 +44,7 @@ function sortTraders(list, key) {
 }
 
 export default function CommunityTab() {
-  const { traders, isLoading: tradersLoading, error: tradersError } = useJ2CommunityTraders()
+  const { traders, isLoading: tradersLoading, error: tradersError, refresh: refreshTraders } = useJ2CommunityTraders()
   const { trades, isLoading: tradesLoading } = useJ2CommunityTrades()
   const { positions } = useJ2CommunityPositions()
 
@@ -74,12 +75,9 @@ export default function CommunityTab() {
     return positions.filter((p) => p.traderId === selectedTraderId)
   }, [positions, selectedTraderId])
 
-  if (tradersError) {
-    return (
-      <div className={styles.errorBanner} role="alert">
-        Failed to load community traders: {String(tradersError.message || tradersError)}
-      </div>
-    )
+  // A refresh that failed (it runs every minute) leaves the traders already read on screen.
+  if (tradersError && traders.length === 0) {
+    return <LoadFailed what="the community's traders" error={tradersError} onRetry={refreshTraders} />
   }
 
   // Detail view — drilled into a trader

@@ -2189,6 +2189,14 @@ def start_screener_snapshot_warm():
             print(f"[startup] screener self-warm: early init_db failed "
                   f"(warm/build path will retry): {type(e).__name__}: {e}")
         try:
+            # ALSO before the delay: the first member to open the Screener after a deploy
+            # waited on the disk for this (see `read_into_memory`).
+            began = time.monotonic()
+            read = snapshot_db.read_into_memory()
+            print(f"[startup] screener tables read into memory in {time.monotonic() - began:.1f} s: {read}")
+        except Exception as e:
+            print(f"[startup] screener tables NOT read into memory: {type(e).__name__}: {e}")
+        try:
             time.sleep(delay)
             # Imported HERE, not closed over from the caller. The previous cut
             # of this block referenced a `snapshot_builder` bound in another
@@ -2326,6 +2334,20 @@ def _nightly_missing(last, now=None):
     return f"the newest finished build started {when}"
 
 
+def _warn_emptied_columns(columns) -> None:
+    """One warning (never a page) naming the screener columns last night's build left empty after filling them on the
+    nights before: every screen that uses one finds nothing. 2026-12-26: six had been blank with nobody told."""
+    if not columns:
+        return
+    from api.services import chart_health_alerts
+    chart_health_alerts.emit(
+        f"screener_columns_emptied:{datetime.now(_ET):%Y-%m-%d}", "warning",
+        f"Last night's screener build left {len(columns)} column(s) empty that the nights before filled: "
+        f"{', '.join(columns)}. Screens that use them find nothing until the next build.",
+        {"columns": list(columns)},
+    )
+
+
 def _check_nightly_finished(now=None) -> None:
     """The watchdog job: a warning at 06:00 ET, a page from NIGHTLY_LAST_CALL_ET on. Never raises."""
     now = now or datetime.now(_ET)
@@ -2340,6 +2362,7 @@ def _check_nightly_finished(now=None) -> None:
             # The rows are the authority, so read them before saying nothing.
             behind = snapshot_db.count_rows_built_before(_snapshot_cutoff())
             if not behind or behind < SNAPSHOT_RESUME_MIN_ROWS:
+                _warn_emptied_columns(snapshot_db.newly_empty_columns())
                 return
             why = f"{behind} rows were last rebuilt before 03:00 ET"
         if snapshot_builder.build_in_flight():
@@ -5545,6 +5568,21 @@ async def lifespan(app: FastAPI):
         _frp.start()
     except Exception as e:
         print(f"[startup] Reconcile purge scheduling (non-fatal): {e}")
+
+    # (review-6508 R3-1) The workspace document store's schema, built HERE, before the pod serves, while nothing else
+    # connects: a step that builds something (idx_workspace_doc_source over a 274 MB table) holds SQLite's write lock,
+    # and every connect overlapping it in a serving pod waited out the 2 s busy timeout and failed. Once per process
+    # from here on (workspace_doc_store._connect). A failure never stops the boot: it is logged, and the first request
+    # runs the same step lazily (waiting up to SCHEMA_BUSY_MS, never failing on the lock).
+    try:
+        from api.services import workspace_doc_store as _wds_boot
+        if _wds_boot.is_enabled():
+            _wds_s = _wds_boot.ensure_schema()
+            print(f"[startup] workspace document store schema ready in {_wds_s * 1000:.0f} ms")
+    except Exception as e:  # noqa: BLE001 - never block the start on it
+        logging.getLogger(__name__).error(
+            "[startup] workspace document store schema NOT built at boot (the first request builds it): %s: %s",
+            type(e).__name__, e)
     _boot_mark("store-inits")
 
     # Initialize tweets.db schema unconditionally -- the schema is tiny and
@@ -6290,6 +6328,8 @@ async def lifespan(app: FastAPI):
             from api.services import crypto_mirror as _crypto_mirror
             _crypto_mirror.start()          # first: it empties the files the followers read (nothing with one process)
             _crypto_recorder.start()
+            from api.services import crypto_gecko as _crypto_gecko      # the coins FMP does not carry (2026-12-27)
+            _crypto_gecko.start()
     except Exception:
         logging.getLogger(__name__).exception("[startup] failed to start the crypto recorder")
 
@@ -8386,22 +8426,19 @@ async def lifespan(app: FastAPI):
         # job scans the WHOLE prior-day US-stocks flat file (us_stocks_sip/
         # trades_v1, T+1, ~3.5GB, streamed) and captures EVERY ticker's
         # off-exchange >= $4M prints — dark pool matters most on off-radar names
-        # the universe can't see. Runs 11:45 ET (after the ~11:00 T+1 publish),
-        # WEB-side (owns darkpool.db). Self-gates on DARKPOOL_FLATFILE_ENABLED=1
-        # (ships DARK — a deploy alone does nothing). Dedup makes it safe beside
-        # the per-ticker pass.
+        # the universe can't see. ⛔ The scan is a CHILD PROCESS and web's jobs
+        # process starts it (jobs_split "darkpool_flatfile", api/darkpool_flatfile_jobs.py:
+        # what is owed, when, and the retries). This hourly look is the stand-in for when
+        # the jobs process is off or gave up: it steps aside at run time otherwise.
+        # Self-gates on DARKPOOL_FLATFILE_ENABLED=1.
         try:
-            from api.darkpool_flatfile_ingest import scheduled_run as _dp_ff_run
+            from api.darkpool_flatfile_jobs import leader_tick as _dp_ff_tick
             _scheduler.add_job(
-                _dp_ff_run,
-                # Mon-SAT (2026-08-29): Friday's T+1 flat file publishes on
-                # Saturday (verified 2026-08-29), so Saturday backfills Friday
-                # instead of waiting for Monday. Monday's run is the backstop if
-                # the file publishes after 11:45 ET.
-                trigger=CronTrigger(day_of_week="mon-sat", hour=11, minute=45, timezone=_ET),
+                _dp_ff_tick,
+                trigger=CronTrigger(minute=45, timezone=_ET),
                 id="darkpool_flatfile_ingest", max_instances=1, replace_existing=True,
-                misfire_grace_time=7200)
-            print("[startup] darkpool ALL-SYMBOLS flat-file ingest scheduled (Mon-Sat 11:45 ET, gated)")
+                misfire_grace_time=1800, coalesce=True)
+            print("[startup] darkpool ALL-SYMBOLS flat-file ingest: the jobs process runs it; stand-in look hourly")
         except Exception as _e_dpff:
             print(f"[startup] darkpool flat-file ingest job skip: {_e_dpff}")
 
@@ -8964,6 +9001,11 @@ async def lifespan(app: FastAPI):
                     breadth_putcall_backfill.fill()
                 except Exception as _e:
                     logging.getLogger(__name__).warning("[putcall-backfill] failed: %s", _e)
+                try:      # Cboe's TOTAL ratio and those of two kinds, series of their own (`CBOE:PCC`, `:PCCE`, `:PCCI`)
+                    from api.services.market_indicators import cboe_store
+                    logging.getLogger(__name__).info("[total-putcall] %s", cboe_store.fill_put_call())
+                except Exception as _e:
+                    logging.getLogger(__name__).warning("[total-putcall] fill failed: %s", _e)
                 # (2026-10-10) AAII and NAAIM read on the server, on the same clock: the
                 # PC collector's AAII reader broke with AAII's 2026-09 redesign, and the
                 # owner wants the breadth row independent of the PC.
@@ -12696,6 +12738,7 @@ def _is_gzip_exempt(path: str) -> bool:
         or path == "/api/community/chat/stream"          # Floor live-chat SSE
         or path == "/api/trade-exchange-news/stream"     # Trade Exchange News SSE
         or path == "/api/ai-search/stream"               # AI Search token stream
+        or path == "/api/user-definitions/converse/stream"  # Create Indicator turn, said as it goes (SSE)
         or path == "/api/agent/turn/stream"              # UCT Agent turn (answer streaming)
         or path == "/api/agent/turn/resume"              # UCT Agent turn resumed after an approval card (same SSE)
         or path == "/api/j2/ask/stream"                  # unified Ask token stream
@@ -12709,6 +12752,10 @@ def _is_gzip_exempt(path: str) -> bool:
         or (path.startswith("/api/j2/accounts/") and "/coach/chat/" in path)
         or path == "/api/live/massive/curated-stream"
         or path == "/api/j2/notes/export"        # already-DEFLATE zip, streamed
+        # A report's screen recording (api/routers/auth.py, serve_report_recording): a video is compressed
+        # already, and a video element seeks in it with Range requests. This layer would compress the 206's
+        # part and leave its Content-Range standing, which no player can read.
+        or (path.startswith("/api/auth/tickets/") and "/recordings/" in path)
         or path.startswith("/assets/")
         or path.startswith("/fonts/")   # .woff2 is already compressed
     )
@@ -13609,6 +13656,15 @@ app.include_router(pine_runtime_telemetry_router.router)  # /api/pine-runtime-te
 from api.routers import indicator_support as indicator_support_router  # noqa: E402
 app.include_router(indicator_support_router.router)  # /api/indicator-support/* — Pine support loop Phase A: gap counts + opt-in mismatch reports (docs/pine/support-loop/PHASE-A.md)
 app.include_router(indicator_support_router.internal_router)  # /api/internal/indicator-support/* — Phase B digest + triage door, PUSH_SECRET bearer (docs/pine/support-loop/PHASE-B.md)
+from api.routers import support_handoff as support_handoff_router  # noqa: E402
+app.include_router(support_handoff_router.internal_router)  # /api/internal/support-handoff/*: Release 5, the developers' hand-off. The machine door, PUSH_SECRET bearer (the indicator-support door's own guard)
+app.include_router(support_handoff_router.admin_router)  # /api/auth/admin/tickets/{id}/handoff: Release 5, the owner sends a report to the developers and takes it back
+from api.routers import discord_reports as discord_reports_router  # noqa: E402
+app.include_router(discord_reports_router.admin_router)  # /api/auth/admin/discord-reports*: Release 6, the owner's list of what people sent with /report in Discord
+from api.routers import whats_new as whats_new_router  # noqa: E402
+app.include_router(whats_new_router.member_router)  # /api/auth/whats-new: Release 6, the published weeks of product news; session only, a member without a plan reads it too
+app.include_router(whats_new_router.admin_router)  # /api/auth/admin/whats-new*: Release 6, the owner writes, publishes and (only when he ticks the box) posts the week in Discord
+app.include_router(whats_new_router.internal_router)  # /api/internal/whats-new/drafts*: Release 6, a session drafts lines and nothing else. The machine door, PUSH_SECRET bearer
 from api.routers import pine_libraries as pine_libraries_router  # noqa: E402
 app.include_router(pine_libraries_router.router)  # /api/pine/libraries/* — L1: an imported Pine library's source + licence, from a data-dir store (never git)
 app.include_router(theme_index_router.router)

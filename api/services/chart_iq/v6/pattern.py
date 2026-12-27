@@ -492,7 +492,7 @@ def _prior_ok(cx: _Ctx, k0: int) -> bool:
 
 def _near_52w(S, k0: int) -> bool:
     """r17 S3: the bar's high is within 25% of the highest high of the year before it."""
-    return S.h[k0] >= DB_NEAR_52W * max(S.h[max(0, k0 - 252):k0 + 1])
+    return S.h[k0] >= DB_NEAR_52W * max(S.h[max(0, k0 - C.year_len()):k0 + 1])
 
 
 def _edge_double_bottom(cx: _Ctx) -> Optional[Pattern]:
@@ -3055,7 +3055,7 @@ def _shape_mark(S, ctx, p: Pattern, current: bool, rank: int = 0) -> dict:
         geom["pts2"] = [(d(k), v) for k, v in p.pts2]
     detail = {"name": p.name, "full_name": full, "state": state if not current else p.state, "current": current, "start": d(start),
               "end": d(p.k1), "pivot": C.rp(p.pivot), "pivot_d": d(p.pivot_k), "low": C.rp(p.low), "low_d": d(p.low_k),
-              "depth_pct": round(100 * p.depth, 1), "weeks": round((p.k1 - start + 1) / 5, 1),
+              "depth_pct": round(100 * p.depth, 1), "weeks": round((p.k1 - start + 1) / C.week_len(), 1),
               "breakout_d": d(p.bk) if p.bk is not None else None, "buy_zone": buy_zone(p) if current else None,
               "fail_d": d(p.fail_k) if p.fail_k is not None else None,
               "base_count": p.stage if _counted(p) else None, "contractions": p.contractions or None,
@@ -3145,7 +3145,7 @@ def _event_mark(S, ctx, e: dict) -> dict:
     title = "%s %s" % (EVENT_WORDS[e["kind"]], _md(S, k, ctx))
     if e["kind"] == "HVE":
         text = "The highest-volume session in the bars we have (%.1fx the 50-day average)." % e["vm"]             if e["vm"] else "The highest-volume session in the bars we have."
-        text = _fit(text, ["Not an earnings session."])
+        text = _fit(text, [] if C.coin() else ["Not an earnings session."])
     else:
         text = "Opened %+.1f%% on %.1fx volume, closed %s of its range." % (
             100 * e["gap"], e["vm"], "in the upper half" if e["upper"] >= 0.5 else "in the lower half")

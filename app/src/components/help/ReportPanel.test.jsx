@@ -10,6 +10,7 @@ import { notePage, resetTrail } from '../../lib/reportTrail'
 import { TOO_MANY_LINE } from '../../lib/supportLimits'
 import ReportPanel, { REPORTS_URL } from './ReportPanel'
 import { getDraft, resetDrafts, sendInFlight, unseenReceipt } from './reportDraft'
+import { setReplyTime } from './replyTime'
 import { narrow, restoreWindow, wide } from './testing/reportWindow'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -49,6 +50,8 @@ beforeEach(() => {
   setPlaceDetail(null)
   wide()
   window.history.pushState({}, '', '/charts')
+  // how long a reply takes is ReportPanel.box.test.jsx's: here nothing asks, so a held fetch holds the report alone
+  setReplyTime(null)
   globalThis.fetch = vi.fn(async () => sent())
 })
 afterEach(() => {
@@ -72,7 +75,7 @@ describe('what it says', () => {
     // the box is named by its question: the dialog around it already says the title, and a name that repeats it is
     // read out twice
     expect(box()).toHaveAccessibleName(ask)
-    expect(screen.getByText('We read every one and reply within one business day.')).toBeTruthy()
+    expect(screen.getByText('We read every one. We reply within one business day.')).toBeTruthy()
   })
 
   it('a kind it does not know opens as a problem', () => {
@@ -402,13 +405,43 @@ describe('⛔ the draft', () => {
     expect(box().value).toBe('a problem')
   })
 
-  it('a prefill is used only when the kind has no draft: the member\'s own words are never overwritten', () => {
+  it('opened again from the same door, the draft is as the member left it: their words are never overwritten', () => {
     const first = render(<ReportPanel kind="question" prefill="How do I add an alert?" onClose={() => {}} />)
     expect(box().value).toBe('How do I add an alert?')
     type('My own question')
     first.unmount()
     render(<ReportPanel kind="question" prefill="How do I add an alert?" onClose={() => {}} />)
     expect(box().value).toBe('My own question')
+  })
+
+  it('opened about something ELSE while a draft waits: the new start leads and the draft follows, nothing is dropped', () => {
+    const first = render(<ReportPanel kind="problem" prefill="From Discord report 1043: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1043: ')
+    type('From Discord report 1043: the first bar is missing')
+    first.unmount()
+    const second = render(<ReportPanel kind="problem" prefill="From Discord report 1047: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047:\n\nFrom Discord report 1043: the first bar is missing')
+    // closed without a word typed: the draft is still the one they wrote, and the same door shows the same start again
+    second.unmount()
+    expect(getDraft('problem').text).toBe('From Discord report 1043: the first bar is missing')
+    const third = render(<ReportPanel kind="problem" prefill="From Discord report 1047: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047:\n\nFrom Discord report 1043: the first bar is missing')
+    type('From Discord report 1047: a dark print view')
+    third.unmount()
+    // now the draft is about 1047: it comes back as written, from that door and from the plain Help menu
+    const fourth = render(<ReportPanel kind="problem" prefill="From Discord report 1047: " onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047: a dark print view')
+    fourth.unmount()
+    render(<ReportPanel kind="problem" onClose={() => {}} />)
+    expect(box().value).toBe('From Discord report 1047: a dark print view')
+  })
+
+  it('a draft written from the plain menu, then a door with a start of its own: the start leads, the draft follows', () => {
+    const first = render(<ReportPanel kind="problem" onClose={() => {}} />)
+    type('The legend covers the price')
+    first.unmount()
+    render(<ReportPanel kind="problem" prefill={'Create Indicator did not give me what I asked for.\nWhat went wrong: '} onClose={() => {}} />)
+    expect(box().value).toBe('Create Indicator did not give me what I asked for.\nWhat went wrong:\n\nThe legend covers the price')
   })
 
   it('a sent report clears its draft: the next one starts empty, with a new token', async () => {
@@ -458,7 +491,7 @@ describe('⛔ the receipt', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull()
     const receipt = document.querySelector('[data-report-receipt]')
-    expect(within(receipt).getByText('We read every one and reply within one business day.')).toBeTruthy()
+    expect(within(receipt).getByText('We read every one. We reply within one business day.')).toBeTruthy()
     expect(within(receipt).getByText('Sent')).toBeTruthy()
     expect(within(receipt).getByText('The chart froze when I changed the timeframe.')).toBeTruthy()
     expect(within(receipt).getByRole('link', { name: 'See your reports' }).getAttribute('href')).toBe('/support')
@@ -513,14 +546,18 @@ describe('⛔ the receipt', () => {
     expect(await screen.findByRole('heading', { name: 'Sent. Idea.' })).toBeTruthy()
   })
 
-  it('"See your reports" goes to the Support page through the app and closes the panel', async () => {
+  it('"See your reports" opens the list here, in the panel: the page under it stays, and the panel stays open', async () => {
     const onNavigate = vi.fn()
     const { onClose } = await sendOne({ onNavigate })
+    globalThis.fetch = vi.fn(async () => json([]))
     const link = screen.getByRole('link', { name: 'See your reports' })
     const notPrevented = fireEvent.click(link)
     expect(notPrevented).toBe(false)
-    expect(onNavigate).toHaveBeenCalledWith('/support')
-    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(onNavigate).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await screen.findByRole('dialog', { name: 'Your reports' })).toBeTruthy()
+    expect(await screen.findByText('Nothing here yet. What you report, suggest or ask shows up here, with our reply.')).toBeTruthy()
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/auth/tickets')
   })
 
   it('a Ctrl or middle click on it is the member\'s own new tab: the app does not take it', async () => {
@@ -869,7 +906,7 @@ describe('⛔ closing the panel while it is sending loses nothing', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
     const receipt = document.querySelector('[data-report-receipt]')
     expect(within(receipt).getByText('The chart froze when I changed the timeframe.')).toBeTruthy()
-    expect(within(receipt).getByText('We read every one and reply within one business day.')).toBeTruthy()
+    expect(within(receipt).getByText('We read every one. We reply within one business day.')).toBeTruthy()
     expect(within(receipt).getByRole('link', { name: 'See your reports' }).getAttribute('href')).toBe('/support')
     fireEvent.click(within(receipt).getByRole('button', { name: 'Done' }))
     expect(onClose).toHaveBeenCalledTimes(1)

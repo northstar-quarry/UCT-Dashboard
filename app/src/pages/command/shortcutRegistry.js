@@ -587,6 +587,14 @@ export const SHORTCUTS = Object.freeze([
     target: 'document', capture: true, inEditable: false, repeat: false,
     why: 'Screener board keys.',
   }),
+  // up, down and Space on a chart of the Screener's boards step the list it follows (workspace/ChartKeys.jsx, which has guards of its
+  // own: fields, buttons, menus, a selected drawing, a window over the page)
+  decl({
+    id: 'screener.chartStep',
+    chord: { keys: ['ArrowUp', 'ArrowDown', ' '], ctrl: false, meta: false, alt: false },
+    target: 'window', capture: false, inEditable: true, repeat: true,
+    why: 'Screener chart: step its list.',
+  }),
   decl({
     id: 'multichart.page',
     chord: { keys: ['PageDown', 'PageUp'] },
@@ -822,6 +830,9 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),
+  ack(['screener.chartStep', 'video.playPause'], 'propagation',
+    'Space matches both. The one bound first answers alone: the chart step stops the press it acts on, and leaves one the '
+      + 'video has prevented.'),
   ack(['studyReview.card', 'video.fullscreen'], 'propagation',
     'F matches both. The card listens in the window capture phase and stops propagation '
       + 'when it acts, so with the video player active F opens the card\'s fix mode only.'),

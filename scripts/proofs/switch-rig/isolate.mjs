@@ -120,7 +120,30 @@ export function familyOf(path) {
  *   isolate: 'browser' | 'account'; run(expr): evaluates in the page (signed in, on the origin).
  * Returns {iso, dist, load()}: what was answered here, and the request counts.
  */
-export async function installNet({ c, run, base, dist = null, isolate = 'browser', say = () => {} }) {
+// THE ACCOUNT'S STARTING STATE (rig design 4, 2026-12-26). A pair signs slot 1 in as one bench account and slot 2 as another, and
+// each browser's board started from ITS account's saved preferences: in c-d3n / c-d3s every slot-1 side wrote back a drawings doc
+// (`tracings_doc`, 4 KB) that no slot-2 side held, its board revision was ~194,000 against ~210, and it asked for 13-20% more
+// market data a minute (ticker logos +30%) in 16 of 16 pairs. Design 4 answered the read as a NEW member's; review R5 found that
+// the lightest board there is (no drawings, no saved layout), and a mix=core run kept the account's. Design 5: `snapshot` (the
+// prefs of member-snapshot.json: a SYNTHETIC ordinary member's board, a layout, groups, a drawings doc) answers the preferences
+// read on both sides, in every mix: the account's own keys are dropped, the snapshot's laid in, and what this browser wrote since
+// on top. Nothing is written to the account: it is the same in-browser answer as the rest of the isolation. isoFacts records the
+// dropped keys by name and count (never a value), the snapshot's hash, and the writes passed on as before.
+// Round 7 (review R6-2): the snapshot is an ORDINARY member, not a new one. Every first-run offer is marked done or seen (the app
+// onboarding, what's new, the indicator tour, the notebook tours, checklist, tips and offers, the journal, terminal and screener
+// first-visit cards), so no side boots into a tour or a welcome card. Its chart_settings carries a modest indicator set (EMA 21,
+// SMA 50, volume, RSI) instead of the default one. ⚠️ THE TRADE-OFF, ACCEPTED: both sides now start from one LIGHT board, so a
+// regression that grows with the size of a member's own prefs (a big layout, many drawings, templates, a long indicator list) is
+// INVISIBLE to core and to all. `--account-state account` keeps the account's own board: run it now and then as a lane that is
+// never graded. The /charts stages are not changed: the sweep lays its own board over the snapshot each stage.
+// ⚠️ WHAT STILL FOLLOWS THE SLOT (round 8, review R7 note): only the preferences are the snapshot's. The account's own server
+// objects are not: its board revision (isoFacts `accountVersion`: 195941 on bench account 1 against 2 on account 2 in c-d5s) and
+// its watchlists, alerts and the like stay the account's, and the rig's own list is created on and deleted from the account
+// (watchlists pass through). The account follows the slot, and the slots alternate by pair, so this cancels over an even k and
+// sits inside verdict.py's slot bound (any k); it is a reason to keep k even, not a measured zero.
+/** (design 5) the board revision both sides start from under the member snapshot */
+export const SNAPSHOT_VERSION = 1000
+export async function installNet({ c, run, base, dist = null, isolate = 'browser', snapshot = null, snapshotHash = null, say = () => {} }) {
   const origin = new URL(base).origin
   const info = { dist: null, iso: null }
   const patterns = []
@@ -146,9 +169,11 @@ export async function installNet({ c, run, base, dist = null, isolate = 'browser
     const rtt = reads.map((r) => r.ms).sort((a, b) => a - b)[1]
     if (reads.some((r) => r.st !== 200)) throw new Error(`--isolate browser: the account's preferences could not be read (${reads.map((r) => r.st).join(' ')})`)
     iso = info.iso = {
-      mode: 'browser', store: {}, version: vm ? Number(vm[1]) : 0, stamped: !!vm || /reason=absent/.test(stamp),
+      // (design 5) under the snapshot the board's revision is the snapshot's too (SNAPSHOT_VERSION), never the account's (~194,000 vs ~210)
+      mode: 'browser', store: {}, version: snapshot ? SNAPSHOT_VERSION : vm ? Number(vm[1]) : 0, accountVersion: vm ? Number(vm[1]) : null, stamped: !!vm || /reason=absent/.test(stamp),
       rttMs: Math.max(20, Math.min(400, Math.round(rtt || 80))), reads: reads.map((r) => ({ st: r.st, ms: r.ms })),
       answered: { prefsRead: 0, prefsWrite: 0, docRead: 0, docApply: 0, docOther: 0 }, passedWrites: {}, errors: [],
+      accountState: snapshot ? 'snapshot' : 'account', snapshotHash: snapshot ? snapshotHash : null, dropped: new Set(),
     }
     if (!iso.stamped) say('   isolation: the account answered no board revision; this browser starts its own at 0')
     patterns.push({ urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Request' }, { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Response' }, { urlPattern: `${origin}/api/workspace/doc*`, requestStage: 'Request' })
@@ -193,6 +218,10 @@ export async function installNet({ c, run, base, dist = null, isolate = 'browser
           }
           const keysQ = u.searchParams.get('keys')
           const want = keysQ == null ? null : new Set(keysQ.split(',').map((k) => k.trim()).filter(Boolean))
+          if (snapshot) {   // (design 5) none of the account's keys: the member snapshot's, the same on both sides
+            for (const k of Object.keys(prefs)) { iso.dropped.add(k); delete prefs[k] }
+            for (const [k, v] of Object.entries(snapshot)) if (!want || want.has(k)) prefs[k] = v
+          }
           for (const [k, v] of Object.entries(iso.store)) if (!want || want.has(k)) prefs[k] = v
           iso.answered.prefsRead++
           c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...hs, ...stampHeader()], body: Buffer.from(JSON.stringify(prefs)).toString('base64') }).catch(() => {})
@@ -276,7 +305,7 @@ export async function installNet({ c, run, base, dist = null, isolate = 'browser
     return out
   }
   /** what a result file may hold of the isolation: counts, key names and sizes, never a value */
-  const isoFacts = () => (iso ? { mode: iso.mode, version: iso.version, stamped: iso.stamped, rttMs: iso.rttMs, answered: iso.answered, storeKeys: Object.keys(iso.store).map((k) => `${k}:${String(iso.store[k]).length}`), passedWrites: iso.passedWrites, errors: iso.errors } : { mode: 'account' })
+  const isoFacts = () => (iso ? { mode: iso.mode, version: iso.version, stamped: iso.stamped, rttMs: iso.rttMs, answered: iso.answered, storeKeys: Object.keys(iso.store).map((k) => `${k}:${String(iso.store[k]).length}`), accountState: iso.accountState, snapshotHash: iso.snapshotHash, accountVersion: iso.accountVersion, dropped: { n: iso.dropped.size, keys: [...iso.dropped].sort().slice(0, 60) }, passedWrites: iso.passedWrites, errors: iso.errors } : { mode: 'account' })
   return { info, load, isoFacts }
 }
 

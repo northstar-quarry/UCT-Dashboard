@@ -10,9 +10,11 @@ import io
 import json
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import functools
-from typing import Annotated, Any, Literal, Optional
+import threading
+from time import monotonic as _monotonic
+from typing import Annotated, Any, Literal, Optional, Union
 import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -40,7 +42,8 @@ from api.services import rollout_gate
 from api.services import workspace_doc_store
 from api.services import board_bound
 from api.services import save_timing
-from api.services import report_context, support_digest, support_notices
+from api.services import report_context, support_digest, support_handoff, support_member_notice, support_notices
+from api.services import bar_report_check
 from api.services.request_ip import client_ip
 from api.services.auth_db import SupportNotReady as _SupportNotReady
 from api.services.auth_service import (
@@ -91,7 +94,11 @@ from api.services.auth_service import (
     add_ticket_message,
     update_ticket_status,
     get_all_tickets,
+    get_admin_user_ids,
     get_ticket_stats,
+    set_message_email_state,
+    set_message_closed_as,
+    EMAIL_STATES,
     mark_ticket_seen,
     mark_ticket_first_seen,
     get_report_context,
@@ -103,6 +110,7 @@ from api.services.auth_service import (
     IDEA_OUTCOMES,
     count_unread_tickets,
     rate_ticket,
+    confirm_fix,
     response_time_summary,
     member_support_context,
     list_saved_replies,
@@ -123,6 +131,8 @@ from api.services.email_service import (
     send_password_reset_email,
     send_welcome_email,
     send_support_reply_email,
+    still_sending as _email_still_sending,
+    job_went as _email_job_went,
 )
 from api.services.stripe_service import create_checkout_session, create_portal_session, annual_available
 from api.middleware.auth_middleware import get_current_user, get_session_token, PAID_PLANS
@@ -831,15 +841,15 @@ def _auto_structures_flag(is_admin: bool, is_paid: bool = False) -> dict:
         return {}
 
 
-def _uct_agent_members_flag(is_paid: bool) -> dict:
+def _uct_agent_members_flag(is_paid: bool, user: dict) -> dict:
     """`uct_agent_members_enabled`: ALWAYS present (an explicit False when off, so the feature-status strip can vouch
     for OFF). True only for a PAID viewer (an admin is paid) while UCT_AGENT_MEMBERS_ENABLED=1, read PER CALL through the
-    SAME predicate the Agent's routes ask (api/routers/uct_agent.members_enabled), so the browser's door and the
+    SAME predicate the Agent's routes ask (api/routers/uct_agent.member_let_in), so the browser's door and the
     server's cannot disagree. The browser reads it first (app/src/agent/agentFlag.js): a member's browser makes no
     Agent request while it is False. Never raises: a failure reads as False (the door stays closed)."""
     try:
         from api.routers import uct_agent
-        return {"uct_agent_members_enabled": bool(is_paid and uct_agent.members_enabled())}
+        return {"uct_agent_members_enabled": bool(is_paid and uct_agent.member_let_in(user))}
     except Exception:  # noqa: BLE001 -- a feature flag must never become a login outage
         return {"uct_agent_members_enabled": False}
 
@@ -1102,7 +1112,7 @@ def _access_payload(user: dict, plan: str) -> dict:
         # ── Chart IQ (CHART_IQ_ENABLED / CHART_IQ_MEMBERS_ENABLED, dark): the chart toggle's one signal ──
         **_chart_iq_flag(is_admin, bool(is_paid_plan or trial_active)),
         # ── UCT Agent member door (UCT_AGENT_MEMBERS_ENABLED): the browser's first answer, explicit False when off ──
-        **_uct_agent_members_flag(bool(is_paid_plan or trial_active)),
+        **_uct_agent_members_flag(bool(is_paid_plan or trial_active), user),
     }
     # ── TERM-039 — member-facing feature status at the point of use ─────────
     # ⭐ DERIVED FROM THE FLAGS ABOVE, AFTER THEY ARE READ. Which capabilities are
@@ -1895,6 +1905,23 @@ def support_not_ready_response(request: Request, exc: Exception) -> JSONResponse
     return JSONResponse({"error": SUPPORT_NOT_SAVED}, status_code=503)
 
 
+# ⛔ NO MEMBER SUPPORT DOOR DECLARES A JSON BODY PARAMETER (2026-12-26). FastAPI reads a declared body whole,
+# before the session check and before any limit above, so anybody at all could make the process read a body of
+# any size. Each door (feedback, a new conversation, a report, a reply, a rating, a vote on a help article) takes
+# its body through
+# `_support_body`: the session is checked first, the body is then read with a cap WHILE it is read
+# (request_body_cap.capped_json), and it is validated as the same model with the same answers as before.
+# The cap is far above what the pages can send: a 5,000 character message at four bytes a character, the
+# form's 2,000 character diagnostics block and a report's context come to about half of it.
+SUPPORT_BODY_MAX_BYTES = 64 * 1024
+SUPPORT_BODY_TOO_LARGE = "That is too long to send. Shorten it and try again."
+
+
+def _support_body(model):
+    return body_cap.capped_json(model, lambda: SUPPORT_BODY_MAX_BYTES, lambda: SUPPORT_BODY_TOO_LARGE,
+                                after=get_current_user)
+
+
 class FeedbackRequest(BaseModel):
     message: TypedText
     page: TypedText = ""
@@ -1904,7 +1931,8 @@ class FeedbackRequest(BaseModel):
 
 @router.post("/feedback")
 @limiter.limit("10/hour")
-def post_feedback(request: Request, req: FeedbackRequest, user: dict = Depends(get_current_user)):
+def post_feedback(request: Request, req: FeedbackRequest = Depends(_support_body(FeedbackRequest)),
+                  user: dict = Depends(get_current_user)):
     """Authenticated: submit user feedback."""
     message = req.message.strip()
     if not message:
@@ -2401,6 +2429,7 @@ def _cascade_delete_user(conn, user_id: str) -> None:
         for orphan_sql in (
             "DELETE FROM ticket_messages    WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM ticket_attachments WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
+            "DELETE FROM report_recordings  WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM report_context     WHERE ticket_id    NOT IN (SELECT id FROM support_tickets)",
             "DELETE FROM watchlist_items    WHERE watchlist_id NOT IN (SELECT id FROM watchlists)",
         ):
@@ -2822,7 +2851,9 @@ def _route_of(request: Request):
 @_keyed_on_member
 @limiter.shared_limit(NEW_PER_ADDRESS, scope=_NEW_SCOPE_ADDRESS)
 @limiter.shared_limit(NEW_PER_MEMBER, scope=_NEW_SCOPE_MEMBER, key_func=_member_key)
-def post_create_ticket(request: Request, req: CreateTicketRequest, user: dict = Depends(get_current_user)):
+def post_create_ticket(request: Request, background: BackgroundTasks,
+                       req: CreateTicketRequest = Depends(_support_body(CreateTicketRequest)),
+                       user: dict = Depends(get_current_user)):
     """Create a new support ticket."""
     subject, message = req.subject.strip(), req.message.strip()
     if not subject or not message:
@@ -2842,6 +2873,7 @@ def post_create_ticket(request: Request, req: CreateTicketRequest, user: dict = 
                            client_token=token, context=req.context, server=server, route_of=_route_of(request))
     if result["created"]:      # the same token and the same words again is the same conversation: the team is told once
         _notify_new_conversation(user, result)
+        background.add_task(_push_admins, user, result["id"], result.get("kind"), result.get("public_no"))
     return result
 
 
@@ -2892,16 +2924,57 @@ def _notify_new_conversation(user: dict, result: dict) -> None:
         pass
 
 
+def _push_admins(sender: dict, ticket_id: str, kind, public_no, reply: bool = False) -> None:
+    """Tell every admin's phone that a member wrote: "Report 1042: new from Sam" (support_notices.admin_push_title),
+    opening that conversation in the inbox, under the switch the morning digest's push answers to
+    (support_digest.PUSH_CATEGORY). The number and a first name, never the member's words. Not sent to whoever
+    wrote it (an admin's own report), and neither to nor for the synthetic smoke account.
+
+    ⛔ Run as a background task, after the member has their answer, and it swallows everything: a push can
+    never slow or fail what the member sent. push_fanout.dispatch only queues (and is off while push is)."""
+    try:
+        smoke = _smoke_user_id()
+        if not sender.get("id") or sender["id"] == smoke:
+            return
+        from api.services import push_fanout
+        title = support_notices.admin_push_title(member_label(kind, public_no), sender.get("display_name"), reply=reply)
+        for admin_id in get_admin_user_ids():
+            if admin_id in (sender["id"], smoke):
+                continue
+            push_fanout.dispatch(admin_id, title, support_notices.ADMIN_PUSH_BODY,
+                                 support_notices.support_path(ticket_id), tag=f"support-{ticket_id}",
+                                 category=support_digest.PUSH_CATEGORY)
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] admin push for {str(ticket_id)[:8]} failed: {type(e).__name__}", file=sys.stderr)
+
+
+def _queue_own_report(user: dict, result: dict) -> None:
+    """Release 5: a problem or an idea that an admin account files is the owner's own. It goes to the
+    developers' queue at once (support_handoff.queue, self_filed) and is never counted as waiting on us
+    (auth_service._NOT_AN_ADMINS_OWN). Not a question, and not the synthetic smoke account's: a robot's report
+    is nobody's to fix. A failure to queue never fails the report."""
+    if (user.get("role") != "admin" or user.get("id") == _smoke_user_id()
+            or result.get("kind") not in ("problem", "idea")):
+        return
+    try:
+        support_handoff.queue(result["id"], by=user["id"], self_filed=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] own report {result.get('public_no')} was not queued for the developers: {e}", file=sys.stderr)
+
+
 @router.post("/reports")
 @_keyed_on_member
 @limiter.shared_limit(NEW_PER_ADDRESS, scope=_NEW_SCOPE_ADDRESS)
 @limiter.shared_limit(NEW_PER_MEMBER, scope=_NEW_SCOPE_MEMBER, key_func=_member_key)
-def post_report(request: Request, req: ReportRequest, user: dict = Depends(get_current_user)):
+def post_report(request: Request, background: BackgroundTasks,
+                req: ReportRequest = Depends(_support_body(ReportRequest)),
+                user: dict = Depends(get_current_user)):
     """Send a report. A session is all it needs (a member without a plan can report too).
 
     The same member sending the same token and the same words again gets the first report back with `created`
     false, and the team is not told twice. The same token with other words is a new report (create_ticket).
-    Context never refuses a report: it is cleaned or dropped."""
+    Context never refuses a report: it is cleaned or dropped. An admin's own problem or idea is queued for the
+    developers as it is filed (_queue_own_report); the answer is the same as any member's."""
     if req.kind not in REPORT_KINDS:
         raise HTTPException(400, "Unknown kind")
     message = req.message.strip()
@@ -2917,6 +2990,8 @@ def post_report(request: Request, req: ReportRequest, user: dict = Depends(get_c
     word = "Sent"
     if result["created"]:
         _notify_new_conversation(user, result)
+        _queue_own_report(user, result)
+        background.add_task(_push_admins, user, result["id"], result.get("kind"), result.get("public_no"))
     else:                              # where the first one stands now, in the member's word
         thread = get_ticket_thread(result["id"], user_id=user["id"])
         word = thread["ticket"]["status_word"] if thread else word
@@ -2933,9 +3008,12 @@ def get_report_options(user: dict = Depends(get_current_user)):
 
     `picture`: "auto", "button" or "off" (support_attachments.picture_mode: the SUPPORT_PICTURE_MODE switch,
     read on every call, so setting it needs no deploy). ⛔ It is asked HERE and not through the unread-count
-    poll: that poll is read by always-loaded code, and this answer is only ever needed by the panel."""
-    from api.services import support_attachments as att
-    return {"picture": att.picture_mode()}
+    poll: that poll is read by always-loaded code, and this answer is only ever needed by the panel.
+
+    `recording`: "on" or "off" (support_recordings.recording_mode: the SUPPORT_RECORDING_MODE switch, read the
+    same way). The two switches are separate: either can be off with the other on."""
+    from api.services import support_attachments as att, support_recordings as rec
+    return {"picture": att.picture_mode(), "recording": rec.recording_mode()}
 
 
 # What a member's own routes answer for a conversation that is not theirs or not there. ⛔ A member never reads
@@ -2997,9 +3075,23 @@ def post_resolve_my_ticket(ticket_id: str, user: dict = Depends(get_current_user
     return {"ok": True, "status": "resolved"}
 
 
+@router.post("/tickets/{ticket_id}/fix-confirmed")
+@limiter.shared_limit("30/hour", scope="support-fix-confirmed")
+def post_confirm_my_fix(request: Request, ticket_id: str, user: dict = Depends(get_current_user)):
+    """"Yes, it's fixed": the member answers a report we closed as fixed. It stays closed, and neither page asks
+    again. ("Still wrong" needs no route of its own: it is a reply, and a reply reopens the report.)"""
+    thread = get_ticket_thread(ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    ticket = thread["ticket"]
+    if ticket.get("status") != "resolved" or ticket.get("outcome") != "fixed":
+        raise HTTPException(400, "Only a report marked fixed can be confirmed")
+    return confirm_fix(ticket_id)
+
+
 class TicketRatingRequest(BaseModel):
     rating: int          # 3 great, 2 okay, 1 not good
-    comment: TypedText = ""
+    comment: TypedText | None = None     # left out by the one tap in the report panel: see rate_ticket
 
 
 SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx)
@@ -3007,8 +3099,11 @@ SUPPORT_RATING_COMMENT_MAX = 2000     # the rating form's own limit (Support.jsx
 
 @router.post("/tickets/{ticket_id}/rating")
 @limiter.shared_limit("20/hour", scope="support-rating")
-def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingRequest, user: dict = Depends(get_current_user)):
+def post_rate_my_ticket(request: Request, ticket_id: str,
+                        req: TicketRatingRequest = Depends(_support_body(TicketRatingRequest)),
+                        user: dict = Depends(get_current_user)):
     """How did we do? Only on a resolved conversation, only by its member. A rating can be changed."""
+    offered = req.comment is not None
     comment = (req.comment or "").strip()
     if len(comment) > SUPPORT_RATING_COMMENT_MAX:
         raise HTTPException(400, "Comment must be 2000 characters or fewer")
@@ -3017,18 +3112,22 @@ def post_rate_my_ticket(request: Request, ticket_id: str, req: TicketRatingReque
         raise HTTPException(404, _REPORT_NOT_FOUND)
     if thread["ticket"]["status"] != "resolved":
         raise HTTPException(400, "Rate a conversation once it is closed")
+    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
     try:
-        result = rate_ticket(ticket_id, req.rating, comment)
+        result = rate_ticket(ticket_id, req.rating, comment if offered else None)
     except ValueError:
         raise HTTPException(400, "Rating must be 1, 2 or 3")
+    if not offered:
+        # no comment was offered: what stands is the one on file, and only while the rating is the same
+        comment = said_before[1] if said_before[0] == req.rating else ""
     # A member unhappy with how we handled it: the team hears at once, not at the next review. Once per thing said:
     # sending the same "not good" again posts nothing, so the button cannot fill the channel.
-    said_before = (thread["ticket"].get("rating"), thread["ticket"].get("rating_comment") or "")
+    # ⛔ The notice is the conversation's number, the rating and the link. The comment stays in the inbox: the
+    # Privacy page promises Discord a first name and the first line of a message, and a comment is neither.
     if req.rating == 1 and said_before != (1, comment):
         try:
             from api.services.discord_notify import _send_webhook
-            _send_webhook(support_notices.bad_rating_embed(
-                user.get("display_name"), thread["ticket"]["subject"], comment, ticket_id, DASHBOARD_URL))
+            _send_webhook(support_notices.bad_rating_embed(thread["ticket"].get("public_no"), ticket_id, DASHBOARD_URL))
         except Exception:
             pass
     return result
@@ -3042,25 +3141,43 @@ class TicketMessageRequest(BaseModel):
 # an id in its path every conversation (and every message, for the screenshots) would get a bucket of its own.
 @router.post("/tickets/{ticket_id}/messages")
 @limiter.shared_limit("60/hour", scope="support-messages")
-def post_ticket_message(request: Request, ticket_id: str, req: TicketMessageRequest, user: dict = Depends(get_current_user)):
-    """Add a user message to a ticket thread."""
-    if not req.message.strip():
+def post_ticket_message(request: Request, ticket_id: str, background: BackgroundTasks,
+                        req: TicketMessageRequest = Depends(_support_body(TicketMessageRequest)),
+                        user: dict = Depends(get_current_user)):
+    """Add a user message to a ticket thread.
+
+    A press that arrives twice (a double tap, a retry after a slow answer) is stored once: the same words from
+    the same member on the same conversation within REPLY_REPEAT_S, with nothing said or done in between, are
+    answered with the first message, and the team is not told a second time (_same_reply_again, under the lock
+    the team's own replies are stored under, so a reply and a closing that land together are settled in one
+    order). A reply that is only a picture, and words sent again after the conversation was closed, are never
+    that: they are stored (_may_be_a_double_press)."""
+    text = req.message.strip()
+    if not text:
         raise HTTPException(400, "Message is required")
-    if len(req.message.strip()) > SUPPORT_MESSAGE_MAX:
+    if len(text) > SUPPORT_MESSAGE_MAX:
         raise HTTPException(400, _MESSAGE_TOO_LONG)
-    # Verify ownership
-    thread = get_ticket_thread(ticket_id, user_id=user["id"])
-    if not thread:
-        raise HTTPException(404, _REPORT_NOT_FOUND)
+    with _REPLY_STORE_LOCK:
+        # Verify ownership
+        thread = get_ticket_thread(ticket_id, user_id=user["id"])
+        if not thread:
+            raise HTTPException(404, _REPORT_NOT_FOUND)
+        # A REPLY sent twice: the conversation's first message came through another door (which has its own
+        # guard, the draft's token), so the same words sent after it as a reply are a reply.
+        again = None
+        if _may_be_a_double_press(thread["ticket"], text):
+            again = _same_reply_again((thread.get("messages") or [])[1:], user["id"], text, "user")
+        if again:
+            return again        # the same words a moment ago: nothing is stored, reopened or announced
 
-    # A user replying to a resolved ticket reopens it, otherwise the reply is
-    # invisible to admins (their open/in-progress filters never resurface it).
-    # Reopening also clears how it was closed (update_ticket_status): the member's word must not stay "Fixed".
-    reopened = thread["ticket"]["status"] == "resolved"
-    if reopened:
-        update_ticket_status(ticket_id, "open")
+        # A user replying to a resolved ticket reopens it, otherwise the reply is
+        # invisible to admins (their open/in-progress filters never resurface it).
+        # Reopening also clears how it was closed (update_ticket_status): the member's word must not stay "Fixed".
+        reopened = thread["ticket"]["status"] == "resolved"
+        if reopened:
+            update_ticket_status(ticket_id, "open")
 
-    result = add_ticket_message(ticket_id, user["id"], req.message.strip(), sender_role="user")
+        result = add_ticket_message(ticket_id, user["id"], text, sender_role="user")
 
     # Notify admins so a user reply never sits unseen until someone happens to
     # open the admin panel. New-ticket creation already pings Discord; this
@@ -3073,6 +3190,8 @@ def post_ticket_message(request: Request, ticket_id: str, req: TicketMessageRequ
             public_no=thread["ticket"].get("public_no"), kind=thread["ticket"].get("kind")))
     except Exception:
         pass
+    background.add_task(_push_admins, user, ticket_id, thread["ticket"].get("kind"),
+                        thread["ticket"].get("public_no"), True)
 
     return result
 
@@ -3084,8 +3203,10 @@ class FaqVoteRequest(BaseModel):
 
 
 @router.post("/faq-vote/{faq_id}")
-def post_faq_vote(faq_id: str, req: FaqVoteRequest, user: dict = Depends(get_current_user)):
-    """Record a helpful/not-helpful vote on a Support FAQ article."""
+def post_faq_vote(faq_id: str, req: FaqVoteRequest = Depends(_support_body(FaqVoteRequest)),
+                  user: dict = Depends(get_current_user)):
+    """Record a helpful/not-helpful vote on a Support FAQ article. The body is taken like every other member
+    support door's: after the session check, and capped while it is read (_support_body)."""
     if not faq_id or len(faq_id) > 64:
         raise HTTPException(400, "Invalid article id")
     return set_faq_vote(user["id"], faq_id, req.helpful)
@@ -3135,6 +3256,10 @@ _REPORT_PICTURE_FIRST_ONLY = "A report’s picture goes with its first message"
 # What ?report=1 answers while SUPPORT_PICTURE_MODE is off. The switch is the owner's way to stop pictures at once,
 # so the server holds it too: a panel opened before the switch was thrown still offers one, and its words still go.
 _REPORT_PICTURES_OFF = "Pictures are turned off for now"
+# What the team is answered for a picture under an internal note. A member lists and loads every picture of
+# their conversation, so one under a note would show them part of a note. The owner's screen offers pictures
+# for a reply only; this is the server holding the same line.
+_NO_PICTURE_UNDER_A_NOTE = "A picture goes with a reply, not with an internal note"
 
 
 def _attachment_answer(ticket_id: str, row: dict, created: bool) -> dict:
@@ -3167,7 +3292,16 @@ async def upload_ticket_attachment(
     user: dict = Depends(get_current_user),
     file: UploadFile = Depends(_TICKET_UPLOAD),
 ):
-    """Attach an image to a ticket message. Owner-only.
+    """Attach an image to a ticket message: the member, under a message they wrote in their own conversation;
+    and the team, under a reply of theirs in any conversation.
+
+    The team's picture (2026-12-27): an admin who is a person (_sees_every_picture: never the synthetic smoke
+    account) may attach one under a REPLY THEY wrote, in a conversation that is not their own. Never under
+    another admin's reply, never under an internal note (400), never with report=1 (a report's picture is the
+    reporter's: that asks for the caller's own report, and answers 404 as it always did). The same types, sizes,
+    five to a message and rate limit. The row keeps the admin as its uploader, so the member cannot delete it,
+    and the file is named for the member whose conversation it is (support_attachments.save_attachment). The
+    member sees it where they see their own: the list and the file routes below go by whose conversation it is.
 
     Release 3, `?report=1`: this image is the REPORT'S PICTURE (the page the member sent the report from, or one
     they chose). Three query parameters, not form fields: the capped upload reads the one file field while it
@@ -3187,10 +3321,21 @@ async def upload_ticket_attachment(
     # Ownership + membership check: the ticket must belong to the caller, and the message must be one the caller
     # wrote in it (a member's picture never hangs under the team's reply).
     thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
+    as_team = False
+    if not thread and not as_report and _sees_every_picture(user):
+        # Not the caller's conversation, and the caller is the team: the whole thread, notes included.
+        thread = await run_in_threadpool(get_ticket_thread, ticket_id)
+        as_team = thread is not None
     if not thread:
         raise HTTPException(404, _REPORT_NOT_FOUND)
-    if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
+    under = next((m for m in thread["messages"] if m["id"] == message_id and m.get("sender_id") == user["id"]), None)
+    if not under:
         raise HTTPException(404, "Message not found")
+    if as_team and under.get("sender_role") != "admin":
+        raise HTTPException(400, _NO_PICTURE_UNDER_A_NOTE)
+    # The team's file is named for the member whose conversation it is (save_attachment says why). A member's
+    # own upload is saved with the call it always was.
+    named = {"filed_under": thread["ticket"].get("user_id")} if as_team else {}
 
     if file.content_type not in att.ALLOWED_TYPES:
         raise HTTPException(400, "Only JPEG, PNG, WebP, and GIF images are allowed")
@@ -3208,7 +3353,7 @@ async def upload_ticket_attachment(
 
     raw = await file.read()
     try:
-        row = await run_in_threadpool(att.save_attachment, user["id"], ticket_id, message_id, raw)
+        row = await run_in_threadpool(att.save_attachment, user["id"], ticket_id, message_id, raw, **named)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -3237,6 +3382,10 @@ def list_ticket_attachments(ticket_id: str, user: dict = Depends(get_current_use
     rows = att.get_attachments_for_ticket(ticket_id, user_id=None if is_admin else user["id"])
     for r in rows:
         r["url"] = f"/api/auth/tickets/{ticket_id}/attachments/{r['filename']}"
+        # The team's picture under one of its replies: which account on the team uploaded it is not the member's
+        # to read. (Their own rows say what they always said.)
+        if not is_admin and r.get("user_id") != user["id"]:
+            r.pop("user_id", None)
     return {"attachments": rows}
 
 
@@ -3266,6 +3415,140 @@ def delete_ticket_attachment(attachment_id: str, user: dict = Depends(get_curren
     if not ok:
         raise HTTPException(404, "Attachment not found")
     return {"ok": True}
+
+
+# ── The report's recording (one short screen recording) ────────────────────
+#
+# A report can carry ONE recording beside its ONE picture (api/services/support_recordings.py). It goes the way
+# the picture goes: under the report's first message, once, from the member who sent the report. What a video
+# changes: the file is stored as it came (its container is read from its first bytes, there is no video tool
+# here), it has its own row and its own three routes, and it is served so a video element can seek in it.
+
+# The upload is taken through `request_body_cap` like the picture (see _TICKET_UPLOAD above): capped WHILE it is
+# read, and declared AFTER the auth dependency, so an anonymous caller reads nothing.
+def _recording_cap() -> int:
+    from api.services import support_recordings as rec
+    return rec.MAX_RECORDING_BYTES
+
+
+def _recording_sentence() -> str:
+    from api.services import support_recordings as rec
+    return rec.TOO_BIG_SENTENCE
+
+
+_RECORDING_UPLOAD = body_cap.capped_upload("file", _recording_cap, _recording_sentence)
+
+# What the upload answers when the message is not the report's first. A member can read it (the panel prints a
+# refused upload's words).
+_REPORT_RECORDING_FIRST_ONLY = "A report’s recording goes with its first message"
+# What the upload answers while SUPPORT_RECORDING_MODE is off. The server holds the switch too: a panel opened
+# before the switch was thrown still offers a recording, and its words still go.
+_REPORT_RECORDINGS_OFF = "Recordings are turned off for now"
+_RECORDING_NOT_FOUND = "Recording not found"
+
+
+def _report_recording_slot(ticket_id: str) -> tuple[bool, dict | None]:
+    """(is it a report with a context row, the recording it already has). Two reads of auth.db: the upload route
+    runs this in the threadpool."""
+    from api.services import support_attachments as att, support_recordings as rec
+    return att.has_report(ticket_id), rec.get_recording(ticket_id)
+
+
+@router.post("/tickets/{ticket_id}/messages/{message_id}/recording")
+@limiter.shared_limit("20/hour", scope="support-recordings")
+async def upload_report_recording(
+    request: Request,
+    ticket_id: str,
+    message_id: str,
+    hidden: int = 0,
+    seconds: str = "",
+    user: dict = Depends(get_current_user),
+    file: UploadFile = Depends(_RECORDING_UPLOAD),
+):
+    """Store the report's recording: one short screen recording, WebM or MP4, at most 15 MB. Owner-only.
+
+    Two query parameters, not form fields (the capped upload reads the one file field while it caps the body):
+    `hidden=1` says the member's amounts were hidden in it; `seconds` is how long the browser says it is, a whole
+    number kept for display only (0 to 35; missing or unreadable is 0, never a refusal).
+      * It goes under the report's first message and nowhere else, and only a conversation with a context row
+        has one.
+      * A report carries ONE. A repeat (a retry after a timeout whose first try did arrive) stores nothing and
+        answers with the first recording, `created` false. So does the loser of two uploads that raced.
+      * What it is comes from the file's own first bytes, never from the type the browser claimed: anything that
+        is not WebM or MP4 is refused (400)."""
+    from api.services import support_recordings as rec
+
+    # ⛔ This handler is async (the capped upload is read with await), so it runs ON the event loop: every read
+    # of auth.db and the write of up to 15 MB go to the threadpool.
+    # Ownership + membership check, exactly the picture's: the conversation must belong to the caller, and the
+    # message must be one the caller wrote in it.
+    thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
+    if not thread:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
+        raise HTTPException(404, "Message not found")
+
+    if rec.recording_mode() == "off":
+        raise HTTPException(403, _REPORT_RECORDINGS_OFF)
+    if thread["messages"][0]["id"] != message_id:
+        raise HTTPException(400, _REPORT_RECORDING_FIRST_ONLY)
+    is_report, held = await run_in_threadpool(_report_recording_slot, ticket_id)
+    if not is_report:
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    if held:                           # it has its recording: nothing is read into memory, nothing is stored
+        return {**rec.recording_said(ticket_id, held), "created": False}
+
+    raw = await file.read()
+    try:
+        row, created = await run_in_threadpool(
+            rec.save_recording, user["id"], ticket_id, message_id, raw, seconds, hidden == 1)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except LookupError:                # the conversation went away while it was stored
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    return {**rec.recording_said(ticket_id, row), "created": created}
+
+
+@router.get("/tickets/{ticket_id}/recording")
+def get_report_recording(ticket_id: str, user: dict = Depends(get_current_user)):
+    """The report's recording, or {"recording": null} when it has none. The member who owns the conversation,
+    and a real admin: anybody else is answered as if there were no such conversation (the smoke account too,
+    like the picture's doors)."""
+    from api.services import support_recordings as rec
+    owner = rec.ticket_owner(ticket_id)
+    if owner is None or not (owner == user["id"] or _sees_every_picture(user)):
+        raise HTTPException(404, _REPORT_NOT_FOUND)
+    row = rec.get_recording(ticket_id)
+    return {"recording": rec.recording_said(ticket_id, row) if row else None}
+
+
+@router.get("/tickets/{ticket_id}/recordings/{filename}")
+def serve_report_recording(ticket_id: str, filename: str, user: dict = Depends(get_current_user)):
+    """Serve the recording's file. The member who owns the conversation, and a real admin.
+
+    A video element seeks with Range requests: FileResponse answers them (206 with Content-Range), and the path
+    is kept out of the gzip layer (api/main.py, _is_gzip_exempt), which would otherwise compress a part of a file
+    that is already compressed and break the seek.
+    ⛔ The file is a member's upload, stored as it came. It is only ever sent as the video type its first bytes
+    named when it was stored, never sniffed, never as a download name of the member's choosing, and with a policy
+    that lets it load nothing and run nothing if it is ever opened as a page."""
+    from api.services import support_recordings as rec
+    is_admin = _sees_every_picture(user)
+    found = rec.stored_file(ticket_id, filename, user_id=None if is_admin else user["id"])
+    if not found:
+        raise HTTPException(404, _RECORDING_NOT_FOUND)
+    path, row = found
+    return FileResponse(
+        str(path),
+        media_type=row["mime"],
+        headers={
+            # no-store: a member's recording is not kept by the browser after they sign out on a shared machine.
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'inline; filename="recording.{rec.EXTENSIONS[row["mime"]]}"',
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
 
 
 # ── Danger zone: request account deletion ──────────────────────────────────
@@ -3541,16 +3824,28 @@ def admin_ticket_stats(user: dict = Depends(get_current_user)):
     return get_ticket_stats()
 
 
+TICKET_LIST_MAX = 500                 # the most rows the admin list answers with (the owner's screen asks for 200)
+
+
 @router.get("/admin/tickets")
 def admin_tickets(user: dict = Depends(get_current_user), status: str = None, limit: int = 50,
-                  no: Optional[int] = None):
+                  no: Optional[int] = None, q: Optional[str] = None):
     """Admin-only: list all tickets with optional status filter.
+
+    `limit` is read as a number from 1 to TICKET_LIST_MAX: anything under 1 counts as 1 and anything over as
+    TICKET_LIST_MAX (a negative number used to reach the database as "no limit").
 
     `?no=1042`: the list holding the ONE conversation with that member-facing number (the same row shape), or an
     empty list. It looks at every conversation, not the newest `limit`, and whatever its status: it is how the
-    team finds what a member quotes. Same guard as the list."""
+    team finds what a member quotes. Same guard as the list.
+
+    `?q=words`: only the conversations whose subject, member name, member email or any message holds the words,
+    in any letter case. Trimmed, and read to its first 100 characters; the same order and `limit`.
+
+    Each row carries `new_from_member`: the member wrote last, and the team has not opened it since."""
     _require_admin(user)
-    return get_all_tickets(status_filter=status, limit=limit, public_no=no)
+    limit = max(1, min(limit, TICKET_LIST_MAX))
+    return get_all_tickets(status_filter=status, limit=limit, public_no=no, q=q)
 
 
 @router.get("/admin/tickets/{ticket_id}")
@@ -3581,7 +3876,54 @@ def admin_ticket_thread(ticket_id: str, user: dict = Depends(get_current_user)):
         thread["context"] = get_report_context(ticket_id)       # "What was sent"; null before Release 2
     except Exception:
         thread["context"] = None
+    # Release 5: where the hand-off to the developers stands, as the drawer prints it. A report that was never
+    # sent has one too (state "none"): it says whose words would go, before the tap. Null only when it could
+    # not be read. The stored JSON is never sent. ⛔ Not for the synthetic smoke account: it reads no hand-off
+    # view (and the hand-off's own routes answer it 403).
+    try:
+        thread["handoff"] = support_handoff.view_for(ticket_id) if _is_real_admin(user) else None
+    except Exception:
+        thread["handoff"] = None
+    _say_reply_emails(thread)
     return thread
+
+
+class BarCheckBody(BaseModel):
+    """POST bar-check: {}. It carries nothing; it is here so that this route takes only a JSON object (FastAPI
+    answers 422 to a text/plain body, to no body and to a list), the way the reply route does."""
+
+
+BAR_CHECK_NOT_FOR_THIS_ACCOUNT = "This account cannot run a bar check"
+BAR_CHECK_NO_SUCH_REPORT = "This report was not found"
+REPORT_HAS_NO_BAR = "This report has no bar"
+
+
+# shared_limit, not limit: the path holds an id (see the note beside scope="support-messages"). A refused press
+# (403, 404) counts toward the twenty; a body that is not a JSON object (422) never reaches the count.
+@router.post("/admin/tickets/{ticket_id}/bar-check")
+@limiter.shared_limit("20/hour", scope="support-bar-check")
+def admin_ticket_bar_check(request: Request, ticket_id: str, body: BarCheckBody,
+                           user: dict = Depends(get_current_user)):
+    """Admin-only (Release 4): compare the bar a report carries with the bar we store and the data provider's.
+    READ ONLY: one read of our store and at most one request to the provider (8 seconds at worst); it writes
+    nothing, sends nothing to the member or to anybody else, and changes no report. A plain `def`, so it runs
+    in the thread pool, off the event loop. 200 for every verdict; the answer is api/services/bar_report_check.py's."""
+    _require_admin(user)
+    if not _is_real_admin(user):          # the smoke account is an admin by role: it spends no provider request
+        raise HTTPException(403, BAR_CHECK_NOT_FOR_THIS_ACCOUNT)
+    thread = get_ticket_thread(ticket_id)
+    if not thread:
+        raise HTTPException(404, BAR_CHECK_NO_SUCH_REPORT)        # the owner's screen prints this sentence as it is
+    context = get_report_context(ticket_id)
+    bar = context.get("bar") if context else None
+    if not bar:
+        raise HTTPException(404, REPORT_HAS_NO_BAR)
+    try:
+        # When the report was made: the bar's "forming" flag counts only when that is before the bar ended.
+        made = bar_report_check.reported_seconds((thread.get("ticket") or {}).get("created_at"))
+        return bar_report_check.check_ticket_bar(ticket_id, bar, reported_at=made)
+    except bar_report_check.NoBar:
+        raise HTTPException(404, REPORT_HAS_NO_BAR)
 
 
 def _is_real_admin(user: dict) -> bool:
@@ -3602,6 +3944,14 @@ class AdminReplyRequest(BaseModel):
     # Release 2: how the team closes it (auth_service.OUTCOMES). Any outcome closes the conversation. Fixed and
     # answered may go with no message; planned and not planned are for ideas and are sent with one line of why.
     outcome: Optional[str] = None
+    # Release 5 fix round: "Tell the reporter" sends the round of the hand-off the owner was looking at. With it,
+    # a reply that closes the report as fixed with words is sent ONCE for that round (_claim_told).
+    handoff_round: Optional[int] = None
+    # The newest message the owner's screen showed when he pressed: that message's `id`, as the admin's read of
+    # the conversation gives it (ids are text; a number is read as its digits). With it, a press that would CLOSE
+    # the conversation is refused when a member's message stands after that one (_member_wrote_since): 409,
+    # detail "member_wrote_again", and nothing is stored. Left out (every client before 2026-12-26): no check.
+    seen_message_id: Optional[Union[int, str]] = None
 
 
 # A member hears about a reply by email: without it a reply sat unread until they happened to open Support again.
@@ -3610,34 +3960,244 @@ class AdminReplyRequest(BaseModel):
 REPLY_EMAIL_QUIET_S = 10 * 60
 
 
-def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bool:
-    """True unless the thread's latest message (before this reply) is ours and recent. Internal notes do not count."""
+def _reply_quiet_until(messages: list[dict], now: datetime | None = None) -> datetime | None:
+    """Until when a new reply on this thread sends no email, or None when one sent now would. The thread's latest
+    message is ours and under REPLY_EMAIL_QUIET_S old: that message's time plus the window. Internal notes do
+    not count, and neither does a reply whose own email failed (2026-12-26: the window is there so a member is
+    not emailed twice in a row, and that member was not emailed once). A reply whose email is still on its way
+    ("pending") counts like one that went, until it is known not to have. The ONE reading of the window:
+    _should_email_reply and the admin's `email_quiet_until` both ask it."""
     messages = [m for m in messages if m.get("sender_role") != "note"]
     if not messages:
-        return True
+        return None
     last = messages[-1]
     if last.get("sender_role") != "admin":
-        return True
+        return None
+    if last.get("email_state") == "failed":
+        return None             # that reply's email never went out: the member has not heard from us lately
     try:
         stamp = datetime.fromisoformat(str(last.get("created_at")).replace(" ", "T"))
     except (TypeError, ValueError):
-        return True
+        return None
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
-    now = now or datetime.now(timezone.utc)
-    return (now - stamp).total_seconds() >= REPLY_EMAIL_QUIET_S
+    until = stamp + timedelta(seconds=REPLY_EMAIL_QUIET_S)
+    return until if (now or datetime.now(timezone.utc)) < until else None
+
+
+def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bool:
+    """True unless the thread's latest message (before this reply) is ours and recent. Internal notes do not count."""
+    return _reply_quiet_until(messages, now) is None
+
+
+# ── Email truth: the owner is told what happened to each reply's email ──
+#
+# ⚰️ Until 2026-12-26 a reply's email could fail (the provider refused it, or was not there) or be held back by the
+# quiet window above, and nothing said so: the owner believed the member had been told. Each of our replies now
+# carries what happened to its email (ticket_messages.email_state: sent, failed, quiet, or NULL when nothing was
+# owed), the admin's read of a conversation says it (_say_reply_emails), and one that failed or was held back can
+# be sent again (admin_send_reply_email_again). ⛔ For the team only: a member's JSON never gains any of it.
+#
+# ⛔ "failed" MEANS IT FAILED (2026-12-26 review). The mail service stops waiting for the provider after ten
+# seconds, and the send goes on without it. That wait running out used to be stored as "failed" while the email
+# could still arrive, and "Send the email again" then sent a second copy. A send whose wait ran out is now
+# "pending": the reply counts as sending (_REPLY_EMAILS_SENDING) until the send ends, and what really happened
+# is written then (_late_reply_email). While it counts as sending, sending it again is refused.
+# 2026-12-27: a reply is "pending" from the moment it is stored (_reply_email_on_its_way), not only once the
+# wait has run out: between the two the reply said nothing, and the owner's screen, which reads the
+# conversation as soon as the reply is stored, showed no line about its email at all.
+# The set is one process's memory, which is what the web service is. After a restart nothing is sending: a
+# reply left "pending" by a send that died with the old process can be sent again.
+_REPLY_EMAILS_SENDING: set[str] = set()
+# When _reply_email_on_its_way marked a reply, until its background task starts (_reply_email_is_sending).
+_REPLY_EMAIL_MARKED_AT: dict[str, float] = {}
+# The owner's screen offers "Send the email again" on a reply that has said "on its way" this long
+# (ReplyEmailLine.jsx, PENDING_IS_LOST_MS): the same three minutes.
+REPLY_EMAIL_MARK_LOST_S = 180
+_REPLY_EMAIL_SENDING_LOCK = threading.Lock()     # the set and the stored state change together, under this
+
+def _note_reply_email(message_id: str | None, state: str | None) -> None:
+    """Write what happened to a reply's email. Bookkeeping: it never fails the reply or the send it describes."""
+    if not message_id:
+        return
+    try:
+        set_message_email_state(message_id, state)
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] email state of message {str(message_id)[:8]} was not stored: {type(e).__name__}", file=sys.stderr)
+
+
+def _reply_email_on_its_way(message_id: str | None) -> None:
+    """A reply was stored and its email goes out next, after the answer has left (a background task). From this
+    moment the reply says "pending" and counts as sending: the owner's screen reads the conversation the instant
+    the reply is stored, and says the email is on its way from that first read, and "Send the email again"
+    cannot start a second copy while the first is going. _send_reply_email_owed writes how it ended.
+    Until 2026-12-27 the reply said nothing until the send had ended. On the live site the line under a
+    reply was missing three seconds after it was sent and there a minute later, with the email long gone."""
+    if not message_id:
+        return
+    with _REPLY_EMAIL_SENDING_LOCK:
+        _REPLY_EMAILS_SENDING.add(message_id)
+        _REPLY_EMAIL_MARKED_AT[message_id] = _monotonic()
+        _note_reply_email(message_id, "pending")
+
+
+def _reply_email_is_sending(message_id: str) -> bool:
+    """Whether a send of this reply's email is going. Call it under _REPLY_EMAIL_SENDING_LOCK.
+    A reply marked by _reply_email_on_its_way whose background task never STARTED (the route failed after the
+    mark, so the task was dropped with the answer) stops counting after REPLY_EMAIL_MARK_LOST_S: nothing is
+    going, and without this "Send the email again" would answer "still sending" until the next restart. Once
+    the task starts it takes the stamp away, and the send itself ends the mark as before."""
+    if message_id not in _REPLY_EMAILS_SENDING:
+        return False
+    marked = _REPLY_EMAIL_MARKED_AT.get(message_id)
+    if marked is not None and _monotonic() - marked > REPLY_EMAIL_MARK_LOST_S:
+        _REPLY_EMAILS_SENDING.discard(message_id)
+        _REPLY_EMAIL_MARKED_AT.pop(message_id, None)
+        return False
+    return True
+
+
+def _send_reply_email_owed(email: str | None, display_name: str | None, subject: str | None, text: str,
+                           ticket_id: str, label: str = "", fixed: bool = False,
+                           message_id: str | None = None) -> None:
+    """The background task of a reply that owes an email: _email_support_reply, for a reply that
+    _reply_email_on_its_way marked. However the send ends, the reply stops counting as sending, unless the send
+    outlived its wait ("pending"): then _late_reply_email ends it, when the send does. A send that never
+    reports back (the server restarted under it) leaves the reply "pending" with nothing going, which is the
+    case "Send the email again" already allows."""
+    state = None
+    if message_id:
+        with _REPLY_EMAIL_SENDING_LOCK:
+            _REPLY_EMAIL_MARKED_AT.pop(message_id, None)      # the task started: the send ends the mark from here
+    try:
+        state = _email_support_reply(email, display_name, subject, text, ticket_id, label, fixed, message_id)
+    finally:
+        if message_id and state != "pending":
+            with _REPLY_EMAIL_SENDING_LOCK:
+                _REPLY_EMAILS_SENDING.discard(message_id)
 
 
 def _email_support_reply(email: str | None, display_name: str | None, subject: str | None, text: str, ticket_id: str,
-                         label: str = "") -> None:
-    """`label` is what the member's pages call the conversation ("Report 1042"): the email says the same."""
+                         label: str = "", fixed: bool = False, message_id: str | None = None) -> str | None:
+    """`label` is what the member's pages call the conversation ("Report 1042"): the email says the same.
+    `fixed` (Release 5): this reply closed the report as fixed, and the email says so in its subject line.
+
+    It answers what happened, "sent", "failed" or "pending" (None: there is no address to send to), and with
+    `message_id` writes that on the reply. The reply route runs it as a background task, so the task is what
+    writes it. "pending": the wait for the provider ran out and the send is still going (_reply_email_pending)."""
     if not email:
-        return
+        return None
+    state = "failed"
+    with _email_still_sending() as jobs:
+        try:
+            went = send_support_reply_email(email, display_name or "", subject or "", text,
+                                            f"{DASHBOARD_URL}/support?t={ticket_id}",
+                                            label=label, **({"fixed": True} if fixed else {}))
+            state = "sent" if went else "failed"
+        except Exception as e:  # never let a mail hiccup surface as a failed reply
+            print(f"[support] reply email for {ticket_id} failed: {type(e).__name__}", file=sys.stderr)
+    if state == "failed" and jobs:
+        return _reply_email_pending(ticket_id, message_id, jobs[0])
+    _note_reply_email(message_id, state)
+    return state
+
+
+def _reply_email_pending(ticket_id: str, message_id: str | None, job) -> str:
+    """A reply's send whose wait ran out (`job`: the send, still going). The reply says "pending" and counts
+    as sending, and the true result is written when the send ends."""
+    with _REPLY_EMAIL_SENDING_LOCK:
+        if message_id:
+            _REPLY_EMAILS_SENDING.add(message_id)
+        _note_reply_email(message_id, "pending")
+    # Outside the lock: a send that has ended by now runs this at once, on this thread.
+    job.add_done_callback(lambda ended: _late_reply_email(ticket_id, message_id, ended))
+    if job.done():        # it ended while this was being written: what happened is known, so that is the answer
+        return "sent" if _email_job_went(job) else "failed"
+    return "pending"
+
+
+def _late_reply_email(ticket_id: str, message_id: str | None, job) -> None:
+    """The end of a send that outlived its wait: what really happened is written on the reply, and the reply
+    stops counting as sending. It runs on the mail service's own thread."""
+    went = _email_job_went(job)
+    # What the log says names the conversation and the kind of error, never an address or a word of the reply.
+    how = "went out" if went else f"failed: {'cancelled' if job.cancelled() else type(job.exception()).__name__}"
+    print(f"[support] reply email for {ticket_id} {how}, after the wait for it ran out", file=sys.stderr)
+    with _REPLY_EMAIL_SENDING_LOCK:
+        try:
+            _note_reply_email(message_id, "sent" if went else "failed")
+        finally:
+            _REPLY_EMAILS_SENDING.discard(message_id)
+
+
+def _say_reply_emails(thread: dict, now: datetime | None = None) -> None:
+    """The admin's read of a conversation, in place: each of OUR replies says what happened to its email
+    (`email`: "sent", "failed", "quiet", "pending" or None), and the thread says until when a new reply would
+    send none (`email_quiet_until`: an ISO time in UTC, or None). A reply that closes a report as fixed is
+    emailed inside that window too. A member's message keeps its own `email` (the member's address); the two
+    stored columns themselves (email_state, closed_as) are never sent."""
+    messages = thread.get("messages") or []
+    until = _reply_quiet_until(messages, now)        # read first: it looks at the stored state taken out below
+    for message in messages:
+        message.pop("closed_as", None)
+        state = message.pop("email_state", None)
+        if message.get("sender_role") == "admin":
+            message["email"] = state if state in EMAIL_STATES else None
+    thread["email_quiet_until"] = until.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if until else None
+
+
+def _closed_it_as_fixed(ticket: dict, messages: list[dict], message: dict) -> bool:
+    """Whether the email of this reply is the one that says Fixed, for sending it again: this very reply closed
+    the report as fixed (`closed_as`, written when it was stored), the report still stands closed as fixed, and
+    the reply is the newest thing said in it (notes aside). Every other reply goes out again as the ordinary
+    reply email it was.
+
+    ⚰️ Until the 2026-12-26 review this read the report's outcome as it stands now and never asked which reply
+    closed it. "Can you send a screenshot?" failed to email, the report was closed as fixed later with an
+    empty box, and sending that reply again went out titled "Fixed: Report 1042"."""
+    if (message.get("closed_as") != "fixed" or ticket.get("status") != "resolved"
+            or ticket.get("outcome") != "fixed"):
+        return False
+    said = [m for m in messages if m.get("sender_role") != "note"]
+    return bool(said) and said[-1].get("id") == message.get("id")
+
+
+def _note_closing_reply(message_id: str, outcome: str) -> None:
+    """Write on a reply that it closed its conversation, and as what (set_message_closed_as): what
+    _closed_it_as_fixed reads. Bookkeeping: it never fails the reply. A reply left without it has its email
+    sent again as an ordinary reply."""
     try:
-        send_support_reply_email(email, display_name or "", subject or "", text, f"{DASHBOARD_URL}/support?t={ticket_id}",
-                                 label=label)
-    except Exception as e:  # never let a mail hiccup surface as a failed reply
-        print(f"[support] reply email for {ticket_id} failed: {e}", file=sys.stderr)
+        set_message_closed_as(message_id, outcome)
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] the closing by message {str(message_id)[:8]} was not stored: {type(e).__name__}", file=sys.stderr)
+
+
+def _note_handoff_reply(ticket_id: str, outcome: str | None, had_words: bool) -> None:
+    """Release 5: a report closed as fixed moves its hand-off to the developers to "told", when the member was
+    told in words or the report is the owner's own (support_handoff.note_reply; closing with an empty box tells
+    nobody, so a member's report stays where it was). The reply is already stored when this runs: a hand-off
+    that cannot be moved is logged and never fails it."""
+    try:
+        support_handoff.note_reply(ticket_id, outcome, had_words)
+    except Exception as e:  # noqa: BLE001
+        print(f"[support] hand-off of {ticket_id[:8]} was not moved after the reply: {e}", file=sys.stderr)
+
+
+# What the reply route answers (409) when a press would close a conversation over a message the owner has not
+# seen. The owner's screen matches on this exact word, so it is a code and not a sentence.
+MEMBER_WROTE_AGAIN = "member_wrote_again"
+
+
+def _member_wrote_since(messages: list[dict], seen_message_id) -> bool:
+    """Whether a member's message stands after the one the owner's screen showed last. `messages` is the whole
+    thread in its order, notes included (the admin's read), and `seen_message_id` the `id` of the newest one he
+    had on screen. An id that is not a message of this conversation is a screen that is out of date: True as
+    well, so it is read again before anything is closed."""
+    seen = str(seen_message_id).strip()
+    ids = [str(m.get("id")) for m in messages]
+    if seen not in ids:
+        return True
+    return any(m.get("sender_role") == "user" for m in messages[ids.index(seen) + 1:])
 
 
 def _checked_outcome(outcome: str | None) -> str | None:
@@ -3649,12 +4209,112 @@ def _checked_outcome(outcome: str | None) -> str | None:
     return outcome
 
 
+# Release 5 fix round: one press that arrived twice (a double tap, a retry after a slow answer) is stored and
+# sent once. The same admin posting the same words on the same report within REPLY_REPEAT_S is answered with
+# the first message. The lock makes "look, then store" one step for two presses that land together; it is one
+# process's lock, which is what the web service is (the single-process note in CLAUDE.md).
+# 2026-12-26: a MEMBER's reply is stored under the same guard and the same lock (post_ticket_message), so their
+# double tap is one message too, and a member's reply and the owner's closing never interleave.
+REPLY_REPEAT_S = 30
+_REPLY_STORE_LOCK = threading.Lock()
+# The words of a reply that is only a picture: the page sends them when the box is empty (PICTURE_ONLY_WORDS in
+# app/src/lib/supportWords.js; tests/test_support_finish.py reads that file, so the two cannot drift apart).
+PICTURE_ONLY_WORDS = "(picture attached)"
+
+
+def _may_be_a_double_press(ticket: dict, text: str) -> bool:
+    """Whether a member's reply can be a press that arrived twice at all. Two kinds never are (2026-12-26
+    review: the guard below was swallowing both):
+      * a reply that is only a picture. Every one carries the same words and a picture of its own, so two in a
+        row are two replies;
+      * words sent again after the conversation was closed. A member's message always leaves a conversation
+        open, so one that is closed now was closed after their last message: the same words are news, and
+        they reopen it as any member message does."""
+    return support_notices.clean_typed(text) != PICTURE_ONLY_WORDS and ticket.get("status") != "resolved"
+
+
+def _same_reply_again(messages: list[dict], sender_id: str, text: str, role: str,
+                      now: datetime | None = None) -> dict | None:
+    """The message a press would store a second time, or None. A reply: the thread's newest message that is
+    not an internal note, when THIS admin sent it as a reply, it says the same words and it is under
+    REPLY_REPEAT_S old (a member who wrote in between makes the next reply a new one). A note: this admin's
+    newest note, on the same terms. A member's reply (`role` "user"): the same test as a reply, the other way
+    round, asked only when _may_be_a_double_press says it can be one. The answer has the shape
+    add_ticket_message gives."""
+    if role == "note":
+        seen = [m for m in messages if m.get("sender_role") == "note" and m.get("sender_id") == sender_id]
+    else:
+        seen = [m for m in messages if m.get("sender_role") != "note"]
+    last = seen[-1] if seen else None
+    if (not last or last.get("sender_role") != role or last.get("sender_id") != sender_id
+            or (last.get("message") or "") != support_notices.clean_typed(text)):
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(last.get("created_at")).replace(" ", "T"))
+    except (TypeError, ValueError):
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    age = ((now or datetime.now(timezone.utc)) - stamp).total_seconds()
+    if not -5 <= age < REPLY_REPEAT_S:
+        return None
+    return {"id": last.get("id"), "message": last.get("message"), "sender_role": role}
+
+
+def _claim_told(ticket_id: str, round_no: int, messages: list[dict], text: str, claim: dict) -> dict | None:
+    """The press on "Tell the reporter", for the round the owner pressed on. The hand-off is moved to told
+    FIRST, in one transaction (support_handoff.tell), so of two presses only one goes on to store the words
+    and send the email. None: this press is the one; claim["told_at"] is its stamp, which the route gives back
+    (support_handoff.untell) if the words cannot be stored after all. A dict: that round was told already,
+    and this is the first press's answer (its stored message when it is there): nothing is stored or sent.
+    409 when the hand-off is not live in that round any more."""
+    try:
+        handoff, moved = support_handoff.tell(ticket_id, round_no)
+    except support_handoff.HandoffConflict as refused:
+        raise HTTPException(409, refused.sentence)
+    except support_handoff.NotFound:
+        raise HTTPException(404, "Ticket not found")
+    if moved:
+        claim["told_at"] = (handoff or {}).get("told_at")
+        return None
+    said = support_notices.clean_typed(text)
+    for m in reversed(messages):
+        if m.get("sender_role") == "admin" and (m.get("message") or "") == said:
+            return {"id": m.get("id"), "message": m.get("message"), "sender_role": "admin"}
+    return {"ok": True, "status": "resolved", "outcome": "fixed"}
+
+
 @router.post("/admin/tickets/{ticket_id}/reply")
 def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict = Depends(get_current_user)):
     """Admin-only: add an admin reply to a ticket, and email the member that we replied. With `outcome` it also
     closes the conversation as that outcome; closing as fixed or answered with an empty box adds no message and
-    sends no email (only the member's word changes)."""
+    sends no email (only the member's word changes).
+
+    Release 5: this is the owner's "Tell the reporter". A reply that closes the report as fixed WITH words is
+    always emailed, inside the ten minute quiet window too, and the email says Fixed (otherwise "on it" followed
+    by "fixed" a few minutes later would email nothing). It also moves the report's hand-off to the developers
+    to "told" (_note_handoff_reply). This route stays the only place where an outcome becomes fixed with words.
+
+    Fix round: a press that arrives twice is stored and sent once (_same_reply_again for any reply or note;
+    _claim_told for "Tell the reporter", which names the hand-off's round)."""
     _require_admin(user)
+    claim: dict = {}
+    with _REPLY_STORE_LOCK:
+        try:
+            return _store_admin_reply(ticket_id, req, background, user, claim)
+        except BaseException:
+            # "Tell the reporter" had marked the hand-off told and the words were not stored: give it back, so
+            # the owner can press again. Once the words are stored the claim is cleared and this does nothing.
+            if claim.get("told_at"):
+                try:
+                    support_handoff.untell(ticket_id, claim["told_at"])
+                except Exception as e:  # noqa: BLE001
+                    print(f"[support] hand-off of {ticket_id[:8]} was not given back: {e}", file=sys.stderr)
+            raise
+
+
+def _store_admin_reply(ticket_id: str, req: AdminReplyRequest, background: BackgroundTasks, user: dict, claim: dict):
+    """admin_ticket_reply's work, run under its lock."""
     text = req.message.strip()
     outcome = None if req.note else _checked_outcome(req.outcome)      # a note ignores outcome
     if not text and outcome not in ("fixed", "answered"):
@@ -3663,12 +4323,31 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
     if not thread:
         raise HTTPException(404, "Ticket not found")
     t = thread["ticket"]
+    messages = thread.get("messages") or []
+    # A reply that is only pictures says the same words every time and has pictures of its own, so two in a row
+    # are two replies (the member's side has the same rule: _may_be_a_double_press). Until 2026-12-27 the second
+    # one inside REPLY_REPEAT_S was answered with the first: its pictures landed under the first reply, and a
+    # "Close as" sent with it closed nothing.
+    can_be_a_repeat = bool(text) and (req.note or support_notices.clean_typed(text) != PICTURE_ONLY_WORDS)
+    again = (_same_reply_again(messages, user["id"], text, "note" if req.note else "admin")
+             if can_be_a_repeat else None)
+    if again:
+        return again            # the same words from the same admin a moment ago: nothing is stored or sent
     if req.note:
         result = add_ticket_message(ticket_id, user["id"], text, sender_role="note")
         log_activity(user["id"], "ticket_note_added", details=f"{ticket_id[:8]}")
         return result
     if outcome in IDEA_OUTCOMES and t.get("kind") != "idea":
         raise HTTPException(400, "That outcome is for ideas")
+    if (outcome or req.resolve) and req.seen_message_id not in (None, "") \
+            and _member_wrote_since(messages, req.seen_message_id):
+        # The member wrote while the owner was typing: closing now would close over words he has not read.
+        # Nothing is stored and the hand-off is not moved; his screen reads the conversation again.
+        raise HTTPException(409, MEMBER_WROTE_AGAIN)
+    if req.handoff_round is not None and outcome == "fixed" and text:
+        first = _claim_told(ticket_id, req.handoff_round, messages, text, claim)
+        if first is not None:
+            return first        # that round was told already: the first press's answer, and nothing more
     if outcome:
         update_ticket_status(ticket_id, "resolved", resolved_by="admin", outcome=outcome,
                              outcome_reason=text if outcome in IDEA_OUTCOMES else None)
@@ -3686,16 +4365,87 @@ def admin_ticket_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
             print(f"[support] first-seen stamp for {ticket_id} failed: {e}", file=sys.stderr)
     if not text:
         # Closed as fixed or answered with nothing to add: no message in the thread, no email.
+        _note_handoff_reply(ticket_id, outcome, had_words=False)
         log_activity(user["id"], "ticket_closed", details=f"{ticket_id[:8]} as {outcome}")
         return {"ok": True, "status": "resolved", "outcome": outcome}
     result = add_ticket_message(ticket_id, user["id"], text, sender_role="admin")
+    claim.clear()               # the words are stored: the hand-off stays told whatever happens next
+    if outcome:
+        _note_closing_reply(result["id"], outcome)
     # ⛔ The NUMBER, never the subject: a report's subject is the member's own first words, and account deletion
     # does not remove the team's activity lines. Without a number (a row no migration has numbered), its id.
     log_activity(user["id"], "ticket_replied", details=support_notices.number_tag(t.get("public_no")) or ticket_id)
-    if _should_email_reply(thread.get("messages") or []):
-        background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
-                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")))
+    _note_handoff_reply(ticket_id, outcome, had_words=True)
+    fixed = outcome == "fixed"
+    if fixed or _should_email_reply(thread.get("messages") or []):
+        if t.get("email"):
+            _reply_email_on_its_way(result["id"])     # said at once: the owner's screen reads the reply now
+        background.add_task(_send_reply_email_owed, t.get("email"), t.get("user_display_name"), t.get("subject"),
+                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")), fixed, result["id"])
+    elif t.get("email"):
+        _note_reply_email(result["id"], "quiet")      # held back by the quiet window: the owner's screen says so
     return result
+
+
+_REPLY_EMAIL_AGAIN_LOCK = threading.Lock()
+REPLY_EMAIL_AGAIN_LIMIT = "6/minute"
+EMAIL_AGAIN_NOT_THIS_ONE = "Only a reply whose email failed or was held back can be sent again"
+EMAIL_AGAIN_NO_ADDRESS = "This member has no email address"
+# What the route answers (409) while an earlier send of the same email is still going. The owner's screen
+# matches on this exact word, so it is a code and not a sentence.
+EMAIL_STILL_SENDING = "email_still_sending"
+
+
+# shared_limit, not limit: the path holds two ids (see the note beside scope="support-messages").
+@router.post("/admin/tickets/{ticket_id}/messages/{message_id}/email")
+@limiter.shared_limit(REPLY_EMAIL_AGAIN_LIMIT, scope="support-reply-email-again")
+def admin_send_reply_email_again(request: Request, ticket_id: str, message_id: str,
+                                 user: dict = Depends(get_current_user)):
+    """Admin-only: send the email of one of our replies again, when its email failed, was held back by the quiet
+    window, or was left "pending" by a send that is no longer going (the server restarted under it). It is the
+    email that reply would have sent: the same words, link and name for the conversation, as the ordinary reply
+    email unless this very reply closed the report as fixed and the report still stands so
+    (_closed_it_as_fixed). The new state is stored and answered: {"email": "sent"}, {"email": "failed"} or
+    {"email": "pending"}.
+
+    A person's press, never the synthetic smoke account's. It is sent inside the request, which waits for the
+    provider for ten seconds at most (email_service's own limit). "sent" and "failed" are true when they
+    arrive. "pending": the provider had not answered when the wait ran out. The send is still going, and what
+    really happened is written on the reply when it ends: the admin's read of the conversation then says
+    "sent" or "failed". Until it ends, a press on that reply starts no second send and is answered 409, detail
+    "email_still_sending" (so is a press while the first email of a new reply is in that state).
+
+    One press at a time: a second press that waited behind the first finds the email sent and is refused
+    (400), or finds it still going (409). A reply whose email went out is never sent again. It takes no body."""
+    _require_admin(user)
+    if not _is_real_admin(user):
+        raise HTTPException(403, "Admin access required")
+    with _REPLY_EMAIL_AGAIN_LOCK:
+        # One look at both, under the lock a late result is written under: whether a send of this email is
+        # still going, and the conversation as stored. Read apart, a send ending in between could leave this
+        # press with "not sending" beside a stored "pending", and it would send a second copy.
+        with _REPLY_EMAIL_SENDING_LOCK:
+            sending = _reply_email_is_sending(message_id)
+            thread = get_ticket_thread(ticket_id)
+        if not thread:
+            raise HTTPException(404, "Ticket not found")
+        t, messages = thread["ticket"], thread.get("messages") or []
+        message = next((m for m in messages if m.get("id") == message_id), None)
+        if not message:
+            raise HTTPException(404, "Message not found")
+        if sending:
+            raise HTTPException(409, EMAIL_STILL_SENDING)
+        if message.get("sender_role") != "admin" or message.get("email_state") not in ("failed", "quiet", "pending"):
+            raise HTTPException(400, EMAIL_AGAIN_NOT_THIS_ONE)
+        if not t.get("email"):
+            raise HTTPException(400, EMAIL_AGAIN_NO_ADDRESS)
+        state = _email_support_reply(
+            t.get("email"), t.get("user_display_name"), t.get("subject"), message.get("message") or "", ticket_id,
+            member_label(t.get("kind"), t.get("public_no")), _closed_it_as_fixed(t, messages, message), message_id)
+    # The number and what happened, never an address or a word of the reply.
+    log_activity(user["id"], "ticket_reply_email_again",
+                 details=f"{support_notices.number_tag(t.get('public_no')) or ticket_id}: {state}")
+    return {"email": state}
 
 
 class TicketStatusRequest(BaseModel):
@@ -3708,7 +4458,10 @@ class TicketStatusRequest(BaseModel):
 def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = Depends(get_current_user)):
     """Admin-only: update ticket status and optionally priority. `outcome` follows the reply route's rules; this
     door sends no message, so the two outcomes that need a line for the member are the reply route's alone.
-    Leaving 'resolved' clears the outcome."""
+    Leaving 'resolved' clears the outcome.
+
+    Release 5: closing as fixed here tells nobody, so it does not move a member's hand-off to the developers.
+    The owner's own report has nobody to tell: closing it as fixed here moves its hand-off to "told"."""
     _require_admin(user)
     if req.status not in ("open", "in_progress", "resolved"):
         raise HTTPException(400, "Invalid status")
@@ -3723,6 +4476,8 @@ def admin_ticket_status(ticket_id: str, req: TicketStatusRequest, user: dict = D
             raise HTTPException(400, "That outcome is for ideas")
         raise HTTPException(400, "Add one line for the member")
     result = update_ticket_status(ticket_id, req.status, req.priority, outcome=outcome)
+    if req.status == "resolved" and outcome == "fixed":
+        _note_handoff_reply(ticket_id, outcome, had_words=False)
     log_activity(user["id"], "ticket_status_changed", details=f"{ticket_id[:8]} -> {req.status}"
                  + (f" as {outcome}" if outcome else "") + (f", {req.priority}" if req.priority else ""))
     return result
@@ -3755,6 +4510,53 @@ def admin_delete_saved_reply(reply_id: str, user: dict = Depends(get_current_use
     _require_admin(user)
     if not delete_saved_reply(reply_id):
         raise HTTPException(404, "Saved reply not found")
+    return {"ok": True}
+
+
+# ── The one-line notice for members (api/services/support_member_notice.py) ──
+# Read by everyone through GET /api/support/status. Posting and taking down are the owner's: a person, never the
+# synthetic account automation signs in as.
+
+class MemberNoticeRequest(BaseModel):
+    text: TypedText
+
+
+def _notice_changed():
+    from api.routers.support_status import forget_cached_status
+    forget_cached_status()
+
+
+@router.get("/admin/support/notice")
+def admin_get_member_notice(user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    return {"notice": support_member_notice.get_notice(), "hours": support_member_notice.NOTICE_HOURS,
+            "max": support_member_notice.NOTICE_MAX}
+
+
+@router.post("/admin/support/notice")
+def admin_post_member_notice(req: MemberNoticeRequest, user: dict = Depends(get_current_user)):
+    """Admin-only: post the notice members read in the Help menu, the report panel and on the Support page."""
+    _require_admin(user)
+    if not _is_real_admin(user):
+        raise HTTPException(403, "Admin access required")
+    try:
+        notice = support_member_notice.set_notice(req.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _notice_changed()
+    log_activity(user["id"], "support_notice_posted", details=notice["text"])
+    return {"notice": notice}
+
+
+@router.delete("/admin/support/notice")
+def admin_clear_member_notice(user: dict = Depends(get_current_user)):
+    _require_admin(user)
+    if not _is_real_admin(user):
+        raise HTTPException(403, "Admin access required")
+    cleared = support_member_notice.clear_notice()
+    _notice_changed()
+    if cleared:
+        log_activity(user["id"], "support_notice_cleared")
     return {"ok": True}
 
 
@@ -3826,10 +4628,14 @@ def admin_reply_to_feedback(feedback_id: str, req: FeedbackReplyRequest, backgro
     result = add_ticket_message(ticket_id, user["id"], text, sender_role="admin")
     mark_feedback_replied(feedback_id, ticket_id)
     log_activity(user["id"], "feedback_replied", details=f"{feedback_id[:8]} -> ticket {ticket_id[:8]}")
+    t = thread["ticket"]
     if _should_email_reply(thread.get("messages") or []):
-        t = thread["ticket"]
-        background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
-                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")))
+        if t.get("email"):
+            _reply_email_on_its_way(result["id"])     # the inbox opens this conversation as soon as it is answered
+        background.add_task(_send_reply_email_owed, t.get("email"), t.get("user_display_name"), t.get("subject"),
+                            text, ticket_id, member_label(t.get("kind"), t.get("public_no")), False, result["id"])
+    elif t.get("email"):
+        _note_reply_email(result["id"], "quiet")
     return {**result, "ticket_id": ticket_id}
 
 
@@ -4146,6 +4952,7 @@ _PREFERENCE_KEYS = {
     "watchlist_digest": _PREF_OPAQUE,
     "watchlist_settings": _PREF_OPAQUE,
     "watchlist_templates": _PREF_OPAQUE,
+    "whats_new_seen": _PREF_OPAQUE,
 }
 
 #: `joystick_hub` boolean fields. `coachMarkSeen` is NOT in the client's
@@ -4613,7 +5420,8 @@ def enforce_board_bound(user_id, key: str, value) -> None:
     bound's own sentence). An over-bound board that keeps its size or shrinks still saves; the
     stored value is read only when the new one is over the bound. ``api/services/board_bound.py``
     owns the rule; every door that writes the board (this router, ``/api/workspace/doc/apply`` and
-    ``/api/workspace/doc/restore``) calls this one function."""
+    ``/api/workspace/doc/restore``, and ``/api/workspace/doc/supersede`` for the history-only copy) calls this one
+    function."""
     refusal = board_bound.check(key, value, lambda: get_user_preferences(user_id).get(key))
     if refusal:
         raise HTTPException(status_code=400, detail=refusal)

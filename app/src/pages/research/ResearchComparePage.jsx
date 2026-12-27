@@ -17,6 +17,7 @@ import { sessionModel } from '../../components/dashboard/sessionModel'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import { formatCurrency, formatNumber, formatPercent } from '../../lib/presentation/presentationPrimitives'
 import { signedPct } from './researchFormat'
+import ReportThis from '../../components/ReportThis'
 import styles from './ResearchComparePage.module.css'
 
 // Cross-Security Comparison V1 (owner authorization, Phase B). Deterministic
@@ -204,6 +205,7 @@ export default function ResearchComparePage() {
           this is not a statement about either company.
           {' '}
           <button type="button" className={styles.hdrBtn} onClick={() => retry?.()}>Retry</button>
+          <ReportThis said={`The comparison of ${sym} and ${comparator} couldn't be loaded.`} />
         </div>
         <button className={styles.backLink} onClick={() => navigate(`/research/${sym}`)}>
           &larr; Back to {sym} Research

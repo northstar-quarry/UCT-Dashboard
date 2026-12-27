@@ -1513,10 +1513,13 @@ def _bounded_turn(run: Any, cancelled: threading.Event, kept: Optional[Dict[str,
     ceiling = TURN_CEILING_S
     from api.services import door_speed
     fast = door_speed.snapshot()                    # the request's choice and room, carried into the turn's own thread
+    from api.services import door_turn_events
+    heard = door_turn_events.snapshot()             # (2026-12-25) a streamed turn's listener, carried the same way
 
     def work() -> None:
         _TURN_DEADLINE.set(started + ceiling)       # this thread's own context: the turn's calls read it (T199)
         door_speed.adopt(fast)
+        door_turn_events.adopt(heard)
         _TURN_LAST_CALL_S.set(0.0)                  # (diag 262168a) no call yet in this turn
         _PICTURE_TURN.set(False)
         kept_build.open_turn(kept)
@@ -8050,7 +8053,9 @@ def _served_data_turn_notes(chart: Any, message: Any = None) -> Dict[str, Any]:
     if macro:
         out["data_reads_macro"] = macro
     # ⭐⭐ (2026-11-30) and the FRED series by id, every turn (derived: `fred_data_reads`), whatever the words
-    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads() if code in r["charts"]]
+    from api.services.econ.fred import BY_WORDS
+    fred = [{"ticker": r["ticker"], "means": r["means"]} for r in fred_data_reads()
+            if code in r["charts"] and r["ticker"].split(":", 1)[1] not in BY_WORDS]
     if fred:
         out["data_reads_fred"] = fred
     # ⭐ fundamentals depth (2026-11-30): a measure the member names (CANSLIM C / A, EPS acceleration, margin
@@ -16574,15 +16579,26 @@ JS_STEP_FLAGS = (
     "mended_shape",
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
     "picture_fit", "picture_fit_none",                 # (2026-12-22) `door_picture_fit`
+    "mended_legend_reading",
     "in_view_repaired", "in_view_said",
     "dropped_line_clean",                              # (2026-12-24) `door_dropped_settings`
     "literal_names",                                   # (2026-12-24) `door_literal_names`
     "sizing_repaired", "sizing_said",                  # (2026-12-25) `door_trade_sizing`
     "cluster_count_repaired", "cluster_count_said",    # (2026-12-25) `door_cluster_count`
     "blanket_settings_cut",                            # (2026-12-24) `reply_claims.blanket_settings_cut`
+    "none_in_view_repaired", "none_in_view_said",      # (2026-12-25) `door_in_view_repair.MANY`
+    "followup_offer_cut",                              # (2026-12-25) `reply_brief`
+    "reply_fidelity_checked",                          # (2026-12-25) `door_reply_wording`
+    "last_bar_repaired", "last_bar_said",            # (2026-12-24) `door_last_bar_drawing`
     "repair_kept_draft", "repair_loss_said",          # (2026-12-25) `door_repair_keeps`
+    "table_unheld",                                    # (2026-12-27) `door_table_blanks.with_unread`
+    "short_line_mended",                               # (2026-12-27) `door_short_line_mend`
+    "size_over_said",                                  # (2026-12-26) `door_trade_sizing.with_over_said`
+    "reply_colour_words", "reply_colour_fixed_cut",    # (2026-12-26) `door_reply_colours`
     "alpha_mended",
     "edit_propagated", "edit_unpropagated_said",
+    "reply_trade_book", "reply_why",                # (2026-12-22) `door_reply_facts.with_trade_book`, `script_reply.why_reply`
+    "threw_repair", "threw_kept_draft", "threw_said",
     "title_kept",
 )
 
@@ -16996,6 +17012,11 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     picture_said = {k: trace[k] for k in PICTURE_TRACE_KEYS if k in trace}
     if picture_said and isinstance(result.get("usage"), dict):
         result["usage"]["picture"] = picture_said
+    # (2026-12-25, speed census) what started the turn's self-check repair and whether its program shipped: closed codes
+    from api.services import door_repair_record   # noqa: PLC0415 -- read where it is used
+    repair_said = door_repair_record.said(trace)
+    if repair_said and isinstance(result.get("usage"), dict):
+        result["usage"]["repair"] = repair_said
     logged = _record_turn(user_id, conversation_id, result, admin=admin, message=message,
                           latency_ms=latency_ms, learned=trace)
     data_gap_filed(result, logged)                                     # ⭐⭐ H3: the data request is that row
@@ -21114,7 +21135,8 @@ def _converse_kept(message: Any, **kwargs: Any) -> Dict[str, Any]:
     kept: List[Dict[str, Any]] = []
     token = _SPEC_KEPT.set(kept)
     try:
-        result = _converse_turn(message, **kwargs)
+        with door_self_verify.one_turn():          # (2026-12-25) a second timed-out check of the turn is not waited for
+            result = _converse_turn(message, **kwargs)
     finally:
         _SPEC_KEPT.reset(token)
     if kept and not (isinstance(result, Mapping) and result.get("ok")):

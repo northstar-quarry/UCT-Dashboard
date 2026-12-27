@@ -91,7 +91,9 @@ export const DECLARED_DIFFERENCES = Object.freeze({
   // alerts and scans run on finished bars, so here the newest one is confirmed from the close, as the Python twin has it.
   // (2026-12-23) nor the moment a chart is computed (`momentMs`, Pine's `timenow`, `chart/chartMoment.js`): an alert, a scan and a
   // backtest answer about finished bars and may be asked again, so here `timenow` is the newest bar's own time, as before.
-  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart', 'tvRunStart', 'newestBarUnconfirmed', 'momentMs']),
+  // (engine 155) nor the bars inside a day (`lowerTfEntries`, `useSecondarySources.js`): an alert, a scan and a backtest of a script
+  // that reads them stay refused by name (`lower-tf:no-bars`), never run on a blank list.
+  ctxBrowserOnly: Object.freeze(['framed', 'secondaryEntries', 'listingStart', 'tvRunStart', 'newestBarUnconfirmed', 'momentMs', 'lowerTfEntries']),
   // RS RATING L3: the wire's symbol is closed to {ticker, exchange} (protocol.mjs), so a server run
   // carries no classification: `syminfo.industry` / `sector` / `type` stay unsettled there and the
   // run refuses them by name (bind.js::classificationWith), never a guessed string.
@@ -100,7 +102,8 @@ export const DECLARED_DIFFERENCES = Object.freeze({
   // it, so no listing is claimed here and that session stays unknown (refused by name), never na.
   // (2026-11-20) and whether that answer is still IN FLIGHT (`firstTradeDatePending`, useTickerIpo's PENDING_IPO): the run
   // waits on it there; this host states neither, so its run keeps the refusal it gives without a date.
-  ctxSymbolBrowserOnly: Object.freeze(['industry', 'sector', 'securityType', 'firstTradeDate', 'firstTradeDatePending']),
+  // (engine 160) nor the company's name (`syminfo.description`, StockChart symbolMeta): this host holds none, so a run that reads it is refused by name.
+  ctxSymbolBrowserOnly: Object.freeze(['industry', 'sector', 'securityType', 'description', 'firstTradeDate', 'firstTradeDatePending']),
   // RS RATING L5: the ctx facts only this host states. `otherSymbolSupply: false` tells the run it
   // will never be handed another symbol's bars, so a `request.security` of one is refused by name
   // (requestSupply.js) instead of held as "still loading", which on this lane never ends.

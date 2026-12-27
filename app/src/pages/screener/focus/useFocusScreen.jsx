@@ -42,10 +42,11 @@ import { PAGE_HOME, POOL_KEYS, normalSpec, readNamed, rememberNamed } from './sc
 import useFocusSelection from './useFocusSelection'
 import useWatchlistTarget from './useWatchlistTarget'
 import { whyItsHere, whyColumns } from './whyItsHere'
+import { rowFact, factColumns } from './rowFact'
 import { cleanColumns, columnsForScreen } from './tableColumns'
 import { describeEmptying } from './emptyUndo'
 import usePinnedScreens from './usePinnedScreens'
-import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortLabelOf, steadyOf } from './rsScreens'
+import { RS_CONTROLS_PREF, RS_NOTE_PREF, RS_LEADERS_ID, controlsOf, applyOption, specWithChoices, choicesFor, withChoice, withoutChoices, controlStarterFor, placeOverride, offeredChoices, sortLabelOf, rankedBy, steadyOf } from './rsScreens'
 import { rowConfigOf, rowColumns, ratingsAsOf, sectorShare, rowFacts, setupWords } from './rsRows'
 import { marketLineOf, readMarketHidden, writeMarketHidden } from './rsMarket'
 import RsAlertToggle from './RsAlertToggle'
@@ -57,6 +58,7 @@ import {
   useRadar, useSaveDoors, poolOptions, createScreen, updateScreen,
   saveFrozenList, saveStandingAlert, saveToNotebook,
 } from './focusActions'
+import { countFilters, joinScans, ownOf } from './ownRules'
 import styles from './FocusScreener.module.css'
 
 // Every column the list, the chart header and the setup line read. Each must be a
@@ -140,7 +142,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // A Results widget drawn as a table asks for its columns too (tableColumns.js says whose they are).
   const tableOwn = useMemo(() => (table ? cleanColumns(s.columns) || cleanColumns(tableCols) : null), [table, s.columns, tableCols])
   const tableKeys = useMemo(() => (table ? tableOwn || columnsForScreen(s.baseSpec, meta) : null), [table, tableOwn, s.baseSpec, meta])
-  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, rsCols, tableKeys])
+  const columns = useMemo(() => [...new Set([...REQUIRED_COLS, ...LIST_COLUMNS, ...whyColumns(s.filters, s.rank), ...factColumns(rowFact(s.filters)), ...(rsCols ? rsCols.split(',') : []), ...(tableKeys || [])])], [s.filters, s.rank, rsCols, tableKeys])
   const part = useMemo(() => (only?.length ? only.flatMap(p => p.filters) : null), [only])
   const partKey = part ? JSON.stringify(part) : ''
   // Rows already loaded do not hold a column asked for now, so the list is read again from its first page. So it is
@@ -612,10 +614,9 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     .filter(x => x?.def_hash).map(x => ({ hash: x.def_hash, name: x.name || 'Untitled scan' })), [meta])
   const applyScanFilter = (hash, name) => {
     // Adds to any scan filter already on, as ScannerShell's escape hatch does.
-    const cur = s.filters?.scan
-    const have = cur ? (Array.isArray(cur.value) ? cur.value : [cur.value]) : []
-    const value = have.includes(hash) ? have : [...have, hash]
-    ed.setFilter('scan', { op: 'in', value: value.length === 1 ? value[0] : value, label: name })
+    const cur = s.filters?.scan, add = { value: hash, label: name }
+    const { key: _key, ...both } = cur ? { ...joinScans(cur, add), label: ownOf(cur).length ? cur.label : name } : { op: 'in', ...add }
+    ed.setFilter('scan', both)
   }
 
   // ── empty-state undo ─────────────────────────────────────────────────
@@ -711,7 +712,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const hasResult = !!result && total != null
 
   // ── derived view state ───────────────────────────────────────────────────
-  const filterCount = Object.keys(s.filters).filter(k => s.filters[k] && !POOL_KEYS.includes(k)).length + (s.logic ? 1 : 0)
+  const filterCount = countFilters(s.filters) + (s.logic ? 1 : 0)
   const selected = sel.selected
   // B5: the strip reads the same live price the row and the pane header show.
   // S5: read as primitives, so a fresh price object for an unchanged price changes nothing.
@@ -732,14 +733,14 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   const sortKey = s.sort?.key
   // Structures the rows on screen were screened for: read from the ANSWERED filters, so a
   // structure being edited in the drawer does not relabel rows that answer the previous screen.
-  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters) }),
+  const structures = useMemo(() => ({ matched: activeStructures(shown.filters, meta?.filters), labels: structureLabels(meta?.filters), descs: structureDescs(meta?.filters), fact: rowFact(shown.filters, meta?.filters) }),
     [shown.filters, meta])
   const colLabel = k => plainColumnLabel(k) || (meta?.filters || []).find(f => f.key === k || f.column === k)?.label || COLUMN_DEFS[k]?.label || k
   const sortArrow = s.sort?.dir === 'asc' ? '↑' : '↓'
   // A ranked screen is "Your ranking" and a sorted one names its column, unless the open starter
   // names its own order and the working spec still carries it (unit U7: UCT RS Leaders reads
   // "RS Rating"; unit U12: from its plain sort, now that the server keeps the list).
-  const sortLabel = sortLabelOf(rsStarter, { sort: s.sort, rank: s.rank }) || (s.rank ? 'Your ranking' : `${colLabel(sortKey) || 'Default'} ${sortArrow}`)
+  const sortLabel = sortLabelOf(rsStarter, { sort: s.sort, rank: s.rank }) || rankedBy(rsStarter, s.rank, colLabel) || (s.rank ? 'Your ranking' : `${colLabel(sortKey) || 'Default'} ${sortArrow}`)
   // The sortable set is the view's columns from meta (the server sorts by any snapshot column),
   // restricted to NUMERIC ones: a text column sorts alphabetically, so "Structure ↓" ran Z→A.
   // A column is numeric when meta carries a range filter over it — the type is the server's,
@@ -826,6 +827,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     : null), [rsRow, reasonFilters, metaFiltersAll, rsSteady])
   const newLine = <NewTodayLine nt={nt} newOnly={newOnlyOn} onToggleNewOnly={() => setNewOnly(v => !v)} reasonsFor={reasonsFor} />
   const newLineShows = nt?.state === 'ok' || nt?.state === 'live_screen'
+  const newWaits = nt?.state === 'live_screen'
   // Shown until dismissed, and only once the preferences have answered, so it never flashes at a
   // member who dismissed it (a refused read says nothing either way, so it stays hidden).
   // Unit U12: only on a LIST screen (`row.list`). Its sentence is "The strongest liquid stocks,
@@ -881,7 +883,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     resetControls, chooseScreen, markTouched, myScans, applyScanFilter, undoLast, serverExport, serverExportAs,
     exportCsv, everyTicker, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
-    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, rsNoteOn, marketLine, rsMarket, rsMarketOn,
+    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, newWaits, rsNoteOn, marketLine, rsMarket, rsMarketOn,
     tableKeys, tableOwn, hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
   }
 }

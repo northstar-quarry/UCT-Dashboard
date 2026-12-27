@@ -110,6 +110,8 @@ from datetime import datetime
 from typing import Any, Iterable, Optional
 from zoneinfo import ZoneInfo
 
+from api.services import crypto_rows
+
 _logger = logging.getLogger(__name__)
 
 _ET = ZoneInfo("America/New_York")
@@ -222,7 +224,8 @@ def armed_groups() -> list[tuple[str, str]]:
             tf = str(a["tf"]).strip()
         except Exception:
             continue
-        if sym and tf:
+        # (a coin's candles are kept by `crypto_bars`; the stock bars service would be asked for a symbol it does not have)
+        if sym and tf and not crypto_rows.pair_shaped(sym):
             seen.add((sym, tf))
     return sorted(seen)
 

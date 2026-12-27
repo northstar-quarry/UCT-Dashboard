@@ -10,6 +10,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useLayoutEffe
 import Watchlists from '../../Watchlists'
 import { ChartsSymContext } from '../ChartsSymContext'
 import { useWorkspace } from '../WorkspaceContext'
+import { useListSymContext } from '../listSymTracker'
 import { WL_COLS_LS } from '../../watchlist/watchlistTemplates'
 import { historyCriteriaColumns, historyDefaultCols, scanColumnsFor, specKey } from './scanColumns'
 import { fmtDay } from './scanLibrary'
@@ -88,7 +89,8 @@ const yesterdayIso = () => { const d = new Date(); return _addDays(`${d.getFullY
 const hashOf = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h.toString(36) }
 
 export default function HistoryScanResults({ scanKey, scanName, spec, date, metaByKey, color, settingsOverride = null, onSettingsPersist = null, onExit, titleBefore = null, titleAfter = null, bare = false, onCount = null, onToday, onDate = null, earliest = null }) {
-  const { groupSyms, setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, replayOrigin, exitReplay, startReplayAt } = useWorkspace() || {}
+  const ws = useWorkspace() || {}
+  const { setGroupSym, groupTfs, activeWatchlistRef, replayCutoff, replayOrigin, exitReplay, startReplayAt } = ws
   const widgetId = useId()
   const run = useAsOfRun(spec, date)
   const stale = run.state === 'done' && !run.result?.refused?.length && run.result?.entry_rule !== ENTRY_RULE
@@ -114,16 +116,14 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
   // Set as the result is drawn (a layout effect), not after: a pick in the instant between the two only changed the
   // ticker (the replay test lane caught it, 2026-12-12).
   useLayoutEffect(() => { replayNow.current = { day, cutoff: replayCutoff, origin: replayOrigin, startReplayAt } })
-  const setSym = useCallback((s) => {
-    if (!color) return
-    setGroupSym?.(color, s)
+  const pickSym = useCallback((c, s) => {
+    setGroupSym?.(c, s)
     const { day: d, cutoff, origin, startReplayAt: restart } = replayNow.current || {}
     if (d && cutoff && (cutoff !== d || (origin ?? cutoff) !== d)) restart?.(d)
-  }, [color, setGroupSym])
-  const scopedSymContext = useMemo(
-    () => ({ sym: color ? groupSyms?.[color] : null, setSym, tf: color ? groupTfs?.[color] : undefined }),
-    [groupSyms, groupTfs, color, setSym],
-  )
+  }, [setGroupSym])
+  // ⭐ (2026-12-26, listSymTracker.useListSymContext) the list follows its colour's symbol through a store: this widget
+  // never renders for a switch, its own row's publish reaches the list at once and any other switch after the charts' paint
+  const scopedSymContext = useListSymContext(ws, color, pickSym, color ? groupTfs?.[color] : undefined)
   // (owner 12-08) the scanner STAYS on its own day while the charts step: the chip reads "Replaying" for as long as the
   // replay that STARTED at this day is on (its origin), wherever the step bar has moved the charts since; it ends that
   // replay. A replay started at another day (Tools → Replay) leaves the chip off, as before.

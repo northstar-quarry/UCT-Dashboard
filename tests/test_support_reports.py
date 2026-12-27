@@ -58,9 +58,12 @@ NEVER_SAID = re.compile(r"ticket|resolved|in progress", re.I)
 # What a member's own JSON carries, key by key (auth_service.MEMBER_*_FIELDS). ⛔ Typed out here, never imported:
 # a key added to the server's tuple must fail this file until somebody decides the member's page reads it.
 LIST_KEYS = {"id", "subject", "status", "kind", "public_no", "status_word", "status_note", "updated_at", "unread",
-             "last_sender", "last_message"}
+             "last_sender", "last_message", "fix_confirmed"}
 THREAD_KEYS = {"id", "subject", "category", "status", "kind", "public_no", "status_word", "status_note", "created_at",
-               "updated_at", "resolved_by", "rating", "admin_seen_at"}
+               "updated_at", "resolved_by", "rating", "admin_seen_at", "fix_confirmed",
+               # 2026-12-27, decided: the open conversation reads it to know a picture arrived (Support.jsx and
+               # Conversations.jsx, their look every few seconds). A count, never whose picture or its name.
+               "attachment_count"}
 MESSAGE_KEYS = {"id", "message", "sender_role", "display_name", "created_at"}
 ELLIPSIS = chr(0x2026)
 FFFD = chr(0xFFFD)                                   # what half of a character pair is replaced with
@@ -558,17 +561,27 @@ def test_bad_or_huge_context_never_blocks_a_report(env, monkeypatch):
     assert (kept["board"], kept["page"]["name"]) == ("a" + chr(0xFFFD) + "b", "x" + chr(0xFFFD) + "y")
 
     # Far more than we keep: every list is cut to its count, every text to its length, and the whole to 8192 bytes.
+    # (2026-12-26: it is several times what is kept and still under the door's own cap. The report panel sends a
+    # few thousand bytes: twelve indicators, eight visits, eight failed requests.)
     long_path = "/" + "1/" * 400
     huge = {
-        "page": {"path": long_path, "name": "n" * 9000}, "symbol": "NVDA", "board": "b" * 9000,
-        "indicators": [chr(0x1F600) * 100] * 50,
-        "trail": [{"path": long_path, "at": n} for n in range(60)],
-        "failed": [{"path": long_path, "status": 500, "at": n} for n in range(60)],
-        "nobody asked for this": "x" * 100_000,
+        "page": {"path": long_path, "name": "n" * 2000}, "symbol": "NVDA", "board": "b" * 2000,
+        "indicators": [chr(0x1F600) * 100] * 16,
+        "trail": [{"path": long_path, "at": n} for n in range(15)],
+        "failed": [{"path": long_path, "status": 500, "at": n} for n in range(15)],
+        "nobody asked for this": "x" * 5_000,
     }
     limiter.reset()
     big = _send(env.client, "It froze, and here is everything", n=52, context=huge)
     assert big.status_code == 200, big.text
+    assert 4 * report_context.MAX_CLIENT_BYTES < len(big.request.content) < auth_router.SUPPORT_BODY_MAX_BYTES
+    # Past the door's cap the body is not read at all (tests/test_support_finish.py): a sentence, and no report.
+    limiter.reset()
+    reports = _count("support_tickets")
+    over = _send(env.client, "It froze, and here is far too much", n=53,
+                 context={**huge, "nobody asked for this": "x" * 100_000})
+    assert (over.status_code, over.json()["detail"]) == (413, auth_router.SUPPORT_BODY_TOO_LARGE)
+    assert _count("support_tickets") == reports
     row = _context_row(big.json()["id"])
     stored = json.loads(row["client_json"])
     assert len(row["client_json"].encode("utf-8")) <= report_context.MAX_CLIENT_BYTES == 8192
@@ -1061,6 +1074,7 @@ def test_admin_thread_carries_what_was_sent(env):
         "server": {"errors_24h": 0, "plan": "free", "client": client_errors.client_of_user_agent(ua), "ua": ua},
         "flags": "",
         "picture": None,                                           # Release 3: tests/test_support_pictures.py
+        "recording": None,                                         # the recording: tests/test_support_recordings.py
     }
     assert (thread["ticket"]["public_no"], thread["ticket"]["kind"]) == (1001, "problem")
     # A conversation with nothing stored beside it (every one from before this release): null, not an empty shell.
@@ -1905,3 +1919,48 @@ def test_the_cleaner_asks_the_callers_resolver_and_survives_a_bad_one():
     # A caller with no app at all (the service, a job) stores no path whole either.
     cleaned = report_context.clean_context({"failed": [{"path": "/api/terminal/aliases/mom", "status": 500}]})
     assert cleaned == {"v": 1, "failed": [{"path": "/api/terminal/:id", "status": 500}]}
+
+
+# ── Release 5: the hand-off to the developers is the team's alone ────────────
+
+def test_a_member_never_reads_where_the_hand_off_stands(env):
+    from api.services import support_handoff
+    report = _send(env.client).json()
+    env.who.as_("admin")
+    sent = env.client.post(f"/api/auth/admin/tickets/{report['id']}/handoff", json={"note": "DEVNOTE the 30 minute chart"})
+    assert sent.status_code == 200 and sent.json()["handoff"]["state"] == "queued"
+    support_handoff.mark_picked(report["public_no"], "session one")
+    support_handoff.mark_fixed(report["public_no"], 6301, "aa11bb22cc")
+    support_handoff.mark_live(report["public_no"], "aa11bb22cc", None, "served")
+    stored = _context_row(report["id"])["handoff_json"]
+    assert "DEVNOTE" in stored and json.loads(stored)["state"] == "live"           # control: it is all stored
+
+    env.who.as_("member")
+    listed, thread = env.client.get("/api/auth/tickets"), env.client.get(f"/api/auth/tickets/{report['id']}")
+    assert (set(listed.json()[0]), set(thread.json()), set(thread.json()["ticket"])) == (
+        LIST_KEYS, {"ticket", "messages"}, THREAD_KEYS)                            # the same keys as before, and no other
+    assert [set(m) for m in thread.json()["messages"]] == [MESSAGE_KEYS]
+    for answer in (listed, thread):
+        for theirs in ("handoff", "DEVNOTE", "developers", "aa11bb22cc", "session one", "queued", "merged"):
+            assert theirs not in answer.text, theirs
+    # The one thing they can see: the report is being looked into. Marking the fix live told them nothing.
+    assert listed.json()[0]["status_word"] == "Looking into it"
+    assert env.sent == [] and listed.json()[0]["unread"] in (0, False)
+    # The owner's two routes are not theirs.
+    assert env.client.post(f"/api/auth/admin/tickets/{report['id']}/handoff", json={}).status_code == 403
+    assert env.client.delete(f"/api/auth/admin/tickets/{report['id']}/handoff").status_code == 403
+    assert json.loads(_context_row(report["id"])["handoff_json"])["state"] == "live"
+
+
+def test_the_support_form_queues_nothing_for_the_developers(env):
+    # An admin's problem or idea from the report panel goes to the developers as it is filed. The Support form
+    # is for questions: nothing it sends is queued, whoever sends it.
+    env.who.as_("admin")
+    form = env.client.post("/api/auth/tickets", json={"subject": "Chart froze", "message": "It froze at the open",
+                                                      "category": "bug", "context": CONTEXT})
+    assert form.status_code == 200
+    assert _context_row(form.json()["id"])["handoff_json"] is None
+    panel = _send(env.client, message="The digest posts twice on Mondays", n=1).json()
+    queued = json.loads(_context_row(panel["id"])["handoff_json"])                 # control: the panel's is queued
+    assert (queued["state"], queued["self"], queued["queued_by"]) == ("queued", True, env.who.admin["id"])
+    assert panel["status_word"] == "Sent" and panel["created"] is True             # the answer is any member's

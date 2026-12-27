@@ -1208,6 +1208,14 @@ def _migrate_support(conn, sleep=time.sleep, tries=None):
         ("support_tickets", "outcome_reason", "TEXT"),        # the line sent with planned / not_planned (first 300 characters)
         ("support_tickets", "seen_at", "TIMESTAMP"),          # first time a real admin opened it; written once
         ("support_tickets", "client_token", "TEXT"),          # the draft's idempotency token
+        ("support_tickets", "fix_confirmed_at", "TIMESTAMP"), # the member pressed "Yes, it's fixed" on a report closed as fixed
+        # What happened to the email one of OUR replies was to send: sent | failed | quiet (held back: the member
+        # was emailed in the last ten minutes) | pending (the wait ran out, the send is still going). NULL on
+        # every other message, and on a reply nothing was owed for.
+        ("ticket_messages", "email_state", "TEXT"),
+        # The outcome one of OUR replies closed its conversation as (fixed | answered | planned | not_planned).
+        # NULL on every other message. Written once: it says which reply closed it, not how it stands now.
+        ("ticket_messages", "closed_as", "TEXT"),
     ]
     for table, col, decl in adds:
         cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -1217,6 +1225,13 @@ def _migrate_support(conn, sleep=time.sleep, tries=None):
         "CREATE TABLE IF NOT EXISTS support_saved_replies ("
         " id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_by TEXT,"
         " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)"
+    )
+    # The one-line notice the owner posts for members (api/services/support_member_notice.py). One row at most,
+    # and nothing about a member in it: who posted it is in the activity log.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS support_member_notice ("
+        " id INTEGER PRIMARY KEY CHECK (id = 1), text TEXT NOT NULL,"
+        " posted_at TIMESTAMP NOT NULL, expires_at TIMESTAMP NOT NULL)"
     )
     conn.commit()
     _migrate_support_reports(conn, sleep, tries)
@@ -1240,9 +1255,87 @@ CREATE TABLE IF NOT EXISTS report_context (
     flags         TEXT NOT NULL DEFAULT '',      -- R3: comma list, for example picture,redacted
     payload_json  TEXT,                          -- R4: bar values
     handoff_json  TEXT,                          -- R5: developer hand-off
-    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    recording_flags TEXT NOT NULL DEFAULT ''     -- the recording that is gone: expired, or expired,redacted
 )
 """
+
+# The recording a report can carry (2026-12-26, api/services/support_recordings.py). Two things, both made inside
+# the same guarded transaction as the report tables (_migrate_support_reports), additive, and safe to run any
+# number of times:
+#   * report_context.recording_flags, the last column above. A context table from before it gets the column by
+#     ALTER. It is written by the recording's nightly sweep and by nothing else: what a recording WAS is kept
+#     there once its row and file are deleted, apart from `flags`, which every picture write replaces whole.
+#   * report_recordings, below: one row per stored recording. ⛔ ONE per report: ticket_id is UNIQUE, so a second
+#     upload cannot store a second row, also when two uploads race.
+# ⛔ The three declared keys are what the account deletion's walk follows (api/routers/auth.py,
+# _cascade_delete_user and _delete_dependents): the row leaves with its member, its conversation and its message.
+_RECORDING_FLAGS_COLUMN = "ALTER TABLE report_context ADD COLUMN recording_flags TEXT NOT NULL DEFAULT ''"
+_REPORT_RECORDINGS_DDL = """
+CREATE TABLE IF NOT EXISTS report_recordings (
+    id             TEXT PRIMARY KEY,
+    ticket_id      TEXT NOT NULL UNIQUE REFERENCES support_tickets(id) ON DELETE CASCADE,
+    message_id     TEXT NOT NULL REFERENCES ticket_messages(id) ON DELETE CASCADE,
+    user_id        TEXT NOT NULL REFERENCES users(id),
+    filename       TEXT NOT NULL,                -- stored basename (no path)
+    mime           TEXT NOT NULL,                -- video/webm or video/mp4, read from the file's first bytes
+    bytes          INTEGER NOT NULL,
+    seconds        INTEGER NOT NULL DEFAULT 0,   -- what the browser said, 0 to 35: for display only
+    amounts_hidden INTEGER NOT NULL DEFAULT 0,   -- 1 when the member's amounts were hidden in it
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+# Release 6 (Discord /report and the weekly "What's new"). Three tables, made inside the same guarded transaction as
+# the report tables (_migrate_support_reports). Additive, and safe to run any number of times.
+# ⛔ discord_reports holds NO app account id and has no column named user_id: there is no link between a Discord
+# person and a member, so an account deletion cannot and does not touch it. Who marked a row is written to the
+# activity log, never to the table. Its rows are deleted by age (api/services/discord_reports.py, sweep).
+# whats_new_weeks and whats_new_entries hold product news and nothing about a member: kept.
+_RELEASE_6_DDL = (
+    """
+CREATE TABLE IF NOT EXISTS discord_reports (
+    id              TEXT PRIMARY KEY,
+    public_no       INTEGER NOT NULL UNIQUE,          -- from support_ticket_numbers, the same sequence as app reports
+    kind            TEXT NOT NULL DEFAULT 'problem',  -- problem | idea | question
+    words           TEXT NOT NULL,                    -- as typed, at most 1500 characters
+    discord_user_id TEXT NOT NULL,
+    discord_name    TEXT NOT NULL DEFAULT '',         -- the display name at the time, at most 80
+    guild_id        TEXT NOT NULL DEFAULT '',
+    channel_id      TEXT NOT NULL DEFAULT '',
+    interaction_id  TEXT UNIQUE,                      -- a repeat of the same submit stores nothing new
+    status          TEXT NOT NULL DEFAULT 'new',      -- new | no_reply | handled
+    marked_at       TIMESTAMP,
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    "CREATE INDEX IF NOT EXISTS idx_discord_reports_user ON discord_reports(discord_user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_discord_reports_status ON discord_reports(status, created_at)",
+    """
+CREATE TABLE IF NOT EXISTS whats_new_weeks (
+    week         TEXT PRIMARY KEY,                    -- the Monday of the week in Eastern time, YYYY-MM-DD
+    status       TEXT NOT NULL DEFAULT 'draft',       -- draft | published
+    published_at TIMESTAMP,
+    discord_at   TIMESTAMP,                           -- when the Discord post went out; at most once
+    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    """
+CREATE TABLE IF NOT EXISTS whats_new_entries (
+    id         TEXT PRIMARY KEY,
+    week       TEXT NOT NULL REFERENCES whats_new_weeks(week) ON DELETE CASCADE,
+    grp        TEXT NOT NULL,                         -- new | improved | fixed
+    line       TEXT NOT NULL,                         -- one plain line, 3 to 160 characters
+    credit     INTEGER NOT NULL DEFAULT 0,            -- 1 shows "from a member's report"; never a name
+    source     TEXT NOT NULL DEFAULT 'owner',         -- owner | session
+    ref        TEXT NOT NULL DEFAULT '',              -- private note such as "R-1042" or "PR 6301"; never sent to members
+    position   INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+)
+""",
+    "CREATE INDEX IF NOT EXISTS idx_whats_new_entries_week ON whats_new_entries(week, grp, position)",
+)
 
 # The first number a member ever sees is 1001: the numbers table is seeded with 1000.
 TICKET_NUMBER_SEED = 1000
@@ -1276,6 +1369,10 @@ def _migrate_support_reports(conn, sleep=time.sleep, tries=None):
         conn.execute("CREATE TABLE IF NOT EXISTS support_ticket_numbers (no INTEGER PRIMARY KEY AUTOINCREMENT)")
         conn.execute("INSERT OR IGNORE INTO support_ticket_numbers (no) VALUES (?)", (TICKET_NUMBER_SEED,))
         conn.execute(_REPORT_CONTEXT_DDL)
+        # The recording: the context's one new column (a table from before it), then the recordings' own table.
+        if "recording_flags" not in {c[1] for c in conn.execute("PRAGMA table_info(report_context)").fetchall()}:
+            conn.execute(_RECORDING_FLAGS_COLUMN)
+        conn.execute(_REPORT_RECORDINGS_DDL)
         # Backfill, oldest first, so the conversation a member opened first has the lowest number. Each statement
         # finds nothing on a second run.
         unnumbered = conn.execute(
@@ -1289,6 +1386,8 @@ def _migrate_support_reports(conn, sleep=time.sleep, tries=None):
         # Indexes last: the backfill above is what makes the first one possible on an existing table.
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_public_no ON support_tickets(public_no)")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_client_token ON support_tickets(user_id, client_token)")
+        for statement in _RELEASE_6_DDL:          # Release 6: Discord reports and the weekly "What's new"
+            conn.execute(statement)
         conn.commit()
     except BaseException:
         conn.rollback()

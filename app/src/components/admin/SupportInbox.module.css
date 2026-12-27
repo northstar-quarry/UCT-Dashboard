@@ -59,8 +59,16 @@
   background: var(--set-well); color: var(--set-text); font: 500 12.5px var(--font-sans);
 }
 .search:focus-visible { outline: none; border-color: var(--set-ring); }
+/* the Kind filter and the search share the right-hand end of the row (2026-12-26) */
+.finders { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.kindPick { height: 30px; }
 /* a number the server was asked for and the answer did not come: the line and its way to try again */
 .lookupFailed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 13px; color: var(--set-text); }
+/* the list itself did not load: the same shape. With an older list still on screen, one quiet line above it instead. */
+.listFailed { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 13px; color: var(--set-text); }
+.listStale { margin: 8px 0 4px; font-size: 12px; color: var(--set-dim); }
+/* What a search did beyond the open tab: one quiet line above the rows it brought, or under the rows it kept to. */
+.listNote { margin: 10px 0 4px; font-size: 12.5px; color: var(--set-dim); }
 
 /* list */
 .list { list-style: none; margin: 0; padding: 0; }
@@ -73,11 +81,22 @@
 .rowMain { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .rowSubject { font: 600 13px var(--font-sans); color: var(--set-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowSub { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--set-faint); }
+/* a small paperclip and how many pictures the conversation holds, in the grey line */
+.rowPics { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 .rowSide { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .wait { font: 600 11.5px var(--font-sans); color: var(--set-warn); white-space: nowrap; }
 .waitLate { color: var(--set-bad); }
 .pill { font: 600 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft); color: var(--set-rest); white-space: nowrap; }
 .pill_resolved { color: var(--set-good); }
+/* "New": the member wrote since this conversation was last opened here. Bright, never gold (gold is the fix that is
+   live); its subject reads brighter too. "Draft": words of his own are kept for it on this device. Quiet. */
+.fresh { font: 700 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft-top); color: var(--set-bright); white-space: nowrap; }
+.rowNew .rowSubject { color: var(--set-bright); }
+.draftMark { font: 600 11px var(--font-sans); padding: 1px 7px; border-radius: 6px; border: 1px dashed var(--set-line); color: var(--set-dim); white-space: nowrap; }
+/* Where a report's hand-off to the developers stands (Release 5), before the wait pill. Quiet while the developers have
+   it; gold only once the fix is live and the next tap is the owner's ("Fixed, tell them"). */
+.dev { font: 600 11px var(--font-sans); padding: 2px 8px; border-radius: 6px; background: var(--set-soft); color: var(--set-dim); white-space: nowrap; }
+.devGold { color: var(--ut-gold); background: var(--ut-gold-dim); }
 /* "R-1042" before a subject (the list, the drawer's head, a member's other conversations): the number the member
    reads as "Report 1042". Quiet, so the subject still leads. */
 .no { margin-right: 8px; font: 600 11.5px var(--font-mono); color: var(--set-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -144,6 +163,10 @@
 .sentRow dt { font-size: 11.5px; line-height: 1.5; color: var(--set-faint); }
 .sentRow dd { margin: 0; min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--set-text); overflow-wrap: anywhere; }
 .sentRow ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+/* "Fix details": the fix's own numbers (a pull request, a commit), folded under the hand-off panel for when a developer
+   asks for them. */
+.fixDetails summary { cursor: pointer; font-size: 12px; color: var(--set-dim); }
+.fixDetails p { margin: 6px 0 0; font-size: 12px; line-height: 1.5; color: var(--set-text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .controls { display: flex; gap: 10px; flex-wrap: wrap; }
 .control { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--set-faint); min-width: 140px; }
 
@@ -159,9 +182,25 @@
 .shots { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .shot { display: block; width: 96px; height: 72px; border-radius: 7px; overflow: hidden; border: 1px solid var(--set-line); }
 .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* under a message: its exact date and time and, beside one of our replies, what happened to its email */
+.msgFoot { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin-top: 5px; font-size: 11px; line-height: 1.5; color: var(--set-faint); }
+.msgUs .msgFoot { justify-content: flex-end; }
+.msgWhen { font-variant-numeric: tabular-nums; }
+.emailLine { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.emailAgain {
+  display: inline-flex; align-items: center; border: 0; background: none; padding: 0; color: var(--set-text); font: 600 11px var(--font-sans);
+  cursor: pointer; text-decoration: underline; text-decoration-color: var(--set-line);
+}
+.emailAgain:hover { color: var(--set-bright); }
+.emailAgain[aria-disabled="true"] { opacity: .6; cursor: default; }
+.emailAgain:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .receipt { display: flex; align-items: center; gap: 4px; justify-content: flex-end; margin-top: 5px; font-size: 11px; color: var(--set-faint); }
 
 .composer { position: sticky; bottom: -18px; margin: 6px -16px -18px; padding: 12px 16px 16px; background: var(--set-panel); border-top: 1px solid var(--set-line); display: flex; flex-direction: column; gap: 8px; }
+/* the member wrote while he was typing: said above the box, until he sends again */
+.wroteAgain { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--set-soft); box-shadow: inset 2px 0 0 var(--set-warn); font-size: 12.5px; line-height: 1.45; color: var(--set-bright); }
+/* the two tabs, and the saved replies beside them (a row of tabs holds tabs only) */
+.modeRow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .modeTabs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 .modeTab { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--set-dim); font: 600 12px var(--font-sans); cursor: pointer; }
 .modeTab:hover { background: var(--set-soft); color: var(--set-bright); }
@@ -179,6 +218,10 @@
 }
 .select:focus-visible { outline: none; border-color: var(--set-ring); }
 .inputNote { border-color: rgba(224, 168, 78, .4) !important; }
+/* The line under the reply box: what happens to this reply's email and, once there are words, that they are kept.
+   Always there, so the row of buttons under it does not move when its words change. */
+.underBox { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; margin: -2px 0 0; min-height: 1.5em; font-size: 12px; line-height: 1.5; color: var(--set-dim); }
+.draftKept { margin-left: auto; color: var(--set-faint); }
 .actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .hint { margin-right: auto; font-size: 11px; color: var(--set-faint); }
 /* "Close as" beside Send: how this conversation ends, chosen with the reply that ends it. */
@@ -190,6 +233,38 @@
 /* The line under the row ("Add one line. It is sent as your reply."). It keeps its height with no words in it, so the
    row above stays put when the words come and go; it sits partly in the composer's own bottom padding. */
 .closeHint { margin: -2px 0 -8px; min-height: 1.5em; font-size: 12px; line-height: 1.5; color: var(--set-dim); text-align: right; }
+/* Pictures with a reply (2026-12-27). Under the box: each one small, with its name and a Remove. The same strip holds
+   the ones whose reply was sent and which did not upload, in a block that says so (the warn bar of "they wrote
+   again", in the colour of a thing that failed). */
+.picks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px; border: 1px solid var(--set-line); border-radius: 8px; background: var(--set-well); }
+.pick img { width: 40px; height: 30px; flex-shrink: 0; object-fit: cover; border-radius: 5px; display: block; }
+.pickName { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--set-dim); }
+.pickRemove {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--set-dim); cursor: pointer;
+}
+.pickRemove:hover { background: var(--set-soft); color: var(--set-bright); }
+.pickRemove:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+/* while the reply or the pictures are going: it keeps the focus it holds, and takes no press */
+.pickRemove[aria-disabled="true"] { opacity: .45; cursor: default; }
+.pickRemove[aria-disabled="true"]:hover { background: transparent; color: var(--set-dim); }
+/* why the server would not take one, in its own words, beside the name */
+/* a picture that did not go: its name, and under it why (the name keeps its room on a phone) */
+.pickWords { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pickWords .pickName { max-width: 220px; }
+.pickWhy { min-width: 0; font-size: 11.5px; line-height: 1.35; color: var(--set-bad); }
+.picsSaid { margin: 0; font-size: 12px; line-height: 1.5; color: var(--set-dim); }
+.stuck { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 8px 12px; border-radius: 8px; background: var(--set-soft); box-shadow: inset 2px 0 0 var(--set-bad); }
+.stuckLine { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--set-bright); }
+.btn[aria-disabled="true"] { opacity: .6; cursor: default; }
+/* A file is over the drawer and would be taken. Over everything in the drawer, and it takes no pointer: the file is
+   still over the drawer's own parts, which answer the drop. */
+.dropVeil {
+  position: absolute; inset: 8px; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center;
+  border: 2px dashed var(--set-ring); border-radius: 12px; background: rgba(8, 9, 11, .72); color: var(--set-bright);
+  font: 600 14px var(--font-sans); pointer-events: none;
+}
 .saveAs { display: inline-flex; align-items: center; gap: 4px; }
 .saveAsInput {
   height: 28px; width: 150px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--set-line);
@@ -197,14 +272,15 @@
 }
 
 @media (max-width: 1024px) {
-  .btn, .btnPrimary, .quiet, .filter, .modeTab, .iconBtn, .linkBtn { min-height: var(--tap-min, 44px); }
-  .iconBtn { min-width: var(--tap-min, 44px); }
+  .btn, .btnPrimary, .quiet, .filter, .modeTab, .iconBtn, .linkBtn, .emailAgain, .pickRemove { min-height: var(--tap-min, 44px); }
+  .iconBtn, .pickRemove { min-width: var(--tap-min, 44px); }
   .search, .saveAsInput, .select { min-height: var(--tap-min, 44px); font-size: 16px; }
+  .kindPick { height: auto; }
   /* 16px in every box you type in: under that, an iPhone zooms the page on focus (a large one on its side is this tier) */
   .input { font-size: 16px; }
   .hint { display: none; }
   /* the two fold-open lines are tap targets too; padding (not flex) keeps the summary's own marker */
-  .others summary, .sent summary { line-height: 1.4; padding-block: calc((var(--tap-min, 44px) - 1.4em) / 2); }
+  .others summary, .sent summary, .fixDetails summary { line-height: 1.4; padding-block: calc((var(--tap-min, 44px) - 1.4em) / 2); }
   .savedBox summary { min-height: var(--tap-min, 44px); }
   /* The drawer runs under the status bar and the home indicator (viewport-fit=cover): its head and its composer keep
      clear of both, and of the notch when the device is on its side. */
@@ -222,6 +298,10 @@
   .digest { justify-content: flex-start; margin-left: 0; }
   .digestBtn { margin: 0 0 0 -8px; }
   .search { width: 100%; }
+  /* The search takes the line to itself, so "Search words, email or number" is read whole; Kind sits under it. */
+  .finders { width: 100%; justify-content: flex-start; }
+  .kindPick { flex: 0 0 auto; }
+  .finders .search { flex: 1 1 100%; width: auto; min-width: 0; }
   /* The tabs are ONE row that scrolls sideways (five do not fit across a phone, and a wrap left one alone on a second
      row). The 3 px of padding is room for a tab's focus ring, which the scroll box would otherwise cut. */
   .filters {

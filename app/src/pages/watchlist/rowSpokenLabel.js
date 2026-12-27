@@ -8,11 +8,11 @@ import { quotePrice, quoteSpoken } from '../../lib/presentation/quoteFormat'
 
 /**
  * @param {{sym: string, price?: number|null, changePct?: number|null, flagged?: boolean,
- *          isGroup?: boolean, expanded?: boolean, stale?: boolean}} row
+ *          isGroup?: boolean, expanded?: boolean, stale?: boolean, lastTraded?: string|null}} row
  * @returns {string}
  */
 export function rowSpokenLabel({ sym, price = null, changePct = null, flagged = false,
-  isGroup = false, expanded = false, stale = false } = {}) {
+  isGroup = false, expanded = false, stale = false, lastTraded = null } = {}) {
   const s = String(sym || '')
   if (isGroup) return `${s}, group, ${expanded ? 'expanded' : 'collapsed'}`
   const parts = [s]
@@ -22,7 +22,8 @@ export function rowSpokenLabel({ sym, price = null, changePct = null, flagged = 
   if (hasPrice) parts.push(quotePrice(p))
   const move = quoteSpoken(changePct)
   if (move) parts.push(move)
-  if (stale && hasPrice) parts.push('delayed')
+  if (lastTraded && hasPrice) parts.push(lastTraded.toLowerCase())
+  else if (stale && hasPrice) parts.push('delayed')
   if (flagged) parts.push('flagged')
   return parts.join(', ')
 }
