@@ -126,6 +126,7 @@
         }
       },
       "aliases": {
+        "SPX": "the same value on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "SPCFD:SPX": "the same value on every bar of 1D (8,526), 1W, 60 and 5: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
         "TVC:SPX": "the same to 0.01 on every bar but 2021-08-20 (4418.61 for 4405.80): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
         "CBOE:SPX": "the same to 0.01 on every bar but 2021-08-20 (4418.61 for 4405.80): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
@@ -3400,6 +3401,90 @@
       },
       "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks. An alias of `USI:ADVN.NY`: served only once the capture shows TradingView answers `USI:ADV` alike. W-B1 (2026-11-22): TradingView answers it as ANOTHER series (equal to its long spelling on at most 40 of ~8,000 sessions), so it is not served as an alias."
     },
+    "USI:ADVDEC.NY": {
+      "kind": "breadth",
+      "store": "USI~ADD",
+      "aliasOf": "USI:ADD",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:ADD (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks. An alias of `USI:ADD`: served only once the capture shows TradingView answers `USI:ADV` alike. W-B1 (2026-11-22): TradingView answers it as ANOTHER series (equal to its long spelling on at most 40 of ~8,000 sessions), so it is not served as an alias."
+    },
+    "USI:ADVDEC.NQ": {
+      "kind": "breadth",
+      "store": "USI~ADDQ",
+      "aliasOf": "USI:ADDQ",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:ADDQ (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks. An alias of `USI:ADDQ`: served only once the capture shows TradingView answers `USI:ADV` alike. W-B1 (2026-11-22): TradingView answers it as ANOTHER series (equal to its long spelling on at most 40 of ~8,000 sessions), so it is not served as an alias."
+    },
     "USI:DECL": {
       "kind": "breadth",
       "store": "USI~DECL.NY",
@@ -3575,6 +3660,7 @@
         }
       },
       "aliases": {
+        "RUT": "the same value on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "RUSSELL:RUT": "the same value on every bar of 1D, 1W, 60 and 5: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
         "CBOE:RUT": "the same but on 8 of 8,526 daily bars (at most 0.65): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       }
@@ -3606,6 +3692,7 @@
         }
       },
       "aliases": {
+        "NDX": "the same value on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "TVC:NDX": "the same to 0.01 on every daily bar but 1994-01-03: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       }
     },
@@ -3625,6 +3712,7 @@
       "holidaySessionsSince": "2022-05-01",
       "periods": {},
       "aliases": {
+        "VIX": "the same to 0.01 on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "TVC:VIX": "the same to 0.01 on every bar but 18 of 8,526 (at most 0.28): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       }
     },

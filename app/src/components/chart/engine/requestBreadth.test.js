@@ -163,6 +163,8 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     for (const t of ['PCC', 'PCCE', 'PCCI']) expect(spellingUnservable(`USI:${t}`), t).toBeFalsy()
     expect(breadthNamed('', 'DVOL'), 'a listed fund').toBe(null)
     expect(breadthNamed('INDEX', 'NVLD')).toBe('NVLD')
+    expect([breadthNamed('', 'ADD'), breadthNamed('', 'ADVDEC.NQ')], 'advancing less declining issues').toEqual(['ADD', 'ADDQ'])
+    for (const s of ['ADD', 'ADVDEC.NY', 'USI:ADVDEC.NY', 'USI:ADVDEC.NQ']) expect(spellingUnservable(s), s).toBeFalsy()
   })
 
   it('⭐ (measured 2026-12-27) a name says how TradingView\'s own figure sits beside ours, and one quoted in millions is in millions', () => {
@@ -187,8 +189,10 @@ describe('B2 R2 — refused by name from the spelling alone', () => {
     }
     expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVN"), "D", close))'])).def)).toEqual(['USI~ADVN.NY'])
     expect(fetchableOtherSymbols(docOf(pine(['plot(request.security(ticker.new("USI", "DECL.NQ"), "D", close))'])).def)).toEqual(['USI~DECL.NQ'])
-    // ⛔ CONTROLS: the listings ADV and ADD keep their own bars; TradingView's combined count and an unheld name are not read
-    for (const t of ['ADV', 'ADD']) expect(breadthNamed('', t), t).toBe(null)
+    // measured (hist-check-904, -907): the bare letters ADV and ADD open breadth, though stocks are listed under them
+    expect([breadthNamed('', 'ADV'), breadthNamed('', 'ADD')]).toEqual(['ADVN.NY', 'ADD'])
+    // ⛔ CONTROLS: a bare DEC is the listing and keeps its own bars; TradingView's combined count and an unheld name are not read
+    expect(breadthNamed('', 'DEC')).toBe(null)
     expect(spellingUnservable('INDEX:ADVT')).toBeTruthy()
     expect(docOf(pine(['plot(request.security(ticker.new("INDEX", "ADVT"), "D", close))'])).t.otherSymbols || []).toEqual([])
   })

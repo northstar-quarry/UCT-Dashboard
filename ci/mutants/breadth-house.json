@@ -181,6 +181,24 @@
       "to": "NYSE_TAPE",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
       "expectRed": "sits beside ours"
+    },
+    {
+      "id": "BH21",
+      "mutant": "a bare index name is refused again",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "if (!v && t) return _witnessAliases[t] || null",
+      "to": "if (!v && t) return null",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/indexNames.test.js",
+      "expectRed": "a bare SPX is SP:SPX"
+    },
+    {
+      "id": "BH22",
+      "mutant": "a bare ADV reads the stock listed under those letters",
+      "file": "app/src/components/chart/engine/pineBreadth.js",
+      "from": "ADV: 'ADVN.NY', ADD: 'ADD',",
+      "to": "ADD: 'ADD',",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
+      "expectRed": "a name our own series stands in for"
     }
   ]
 }

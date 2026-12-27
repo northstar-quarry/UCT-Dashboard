@@ -170,6 +170,9 @@ export const BREADTH_NAMES = Object.freeze({
   'UNCH.NQ': 'UNCH.NQ', 'INDEX:UNCQ': 'UNCH.NQ', 'INDEX:ADDQ': 'ADDQ',
   'INDEX:HIGN': 'HIGN', 'INDEX:MAHN': 'HIGN', 'INDEX:LOWN': 'LOWN', 'INDEX:MALN': 'LOWN',
   'INDEX:HIGQ': 'HIGQ', 'INDEX:MAHQ': 'HIGQ', 'INDEX:LOWQ': 'LOWQ', 'INDEX:MALQ': 'LOWQ',
+  // (hist-check-904, -907: a bare `ADD` is `USI:ADD`; `ADVDEC.NY` is the advancing issues less the declining on all 694 bars;
+  // and a bare `ADV` the NYSE count, never the stock listed under those letters)
+  ADV: 'ADVN.NY', ADD: 'ADD', ADDQ: 'ADDQ', 'ADVDEC.NY': 'ADD', 'ADVDEC.NQ': 'ADDQ',
   // ⛔ a bare `DVOL` is a crypto volatility index on TradingView (77.73 where NYSE down volume read 329,473,126, hist-check-904)
   'INDEX:SBTW': 'SBTW', 'INDEX:SETW': 'SETW', 'INDEX:SFTW': 'SFTW', 'INDEX:SITW': 'SITW', 'INDEX:SKTW': 'SKTW', 'INDEX:SLTW': 'SLTW', 'INDEX:SPTW': 'SPTW', 'INDEX:SSTW': 'SSTW', 'INDEX:SUTW': 'SUTW', 'INDEX:SVTW': 'SVTW', 'INDEX:SYTW': 'SYTW',
   'INDEX:NYHL': 'NYHL', 'UVOL': 'UVOL', 'INDEX:NVLU': 'NVLU', 'INDEX:NVLD': 'NVLD', 'TVOL': 'TVOL', 'VOLD': 'VOLD', 'UVOLQ': 'UVOLQ', 'DVOLQ': 'DVOLQ', 'TVOLQ': 'TVOLQ', 'VOLDQ': 'VOLDQ', 'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ', 'UPVOL.US': 'UPVOL.US', 'DNVOL.US': 'DNVOL.US', 'ADVN.US': 'ADVN.US', 'DECL.US': 'DECL.US',
@@ -187,7 +190,7 @@ export function breadthNamed(venue, ticker) {
   const k = `${v ? `${v}:` : ''}${String(ticker == null ? '' : ticker).trim().toUpperCase()}`
   return Object.hasOwn(BREADTH_NAMES, k) ? BREADTH_NAMES[k] : null
 }
-export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', ADVQ: 'ADVN.NQ', DECLQ: 'DECL.NQ',
+export const BREADTH_ALIASES = Object.freeze({ ADV: 'ADVN.NY', DECL: 'DECL.NY', ADVQ: 'ADVN.NQ', DECLQ: 'DECL.NQ', 'ADVDEC.NY': 'ADD', 'ADVDEC.NQ': 'ADDQ',
   'UPVOL.NY': 'UVOL', 'DNVOL.NY': 'DVOL', 'UPVOL.NQ': 'UVOLQ', 'DNVOL.NQ': 'DVOLQ' })
 /** UCT's first session per exchange (Exchange Breadth V1). A bar before it is withheld by name, per bar. */
 export const BREADTH_COVERAGE_FROM = Object.freeze({ NYSE: '2009-06-11', Nasdaq: '2008-01-02', US: '2008-01-02',

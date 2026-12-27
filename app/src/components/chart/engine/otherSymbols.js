@@ -405,6 +405,8 @@ export function witnessRowOf(venue, ticker) {
   // ⭐ (owner 2026-12-26) a name UCT's own breadth series stands in for (`INDEX:ADVN`, a bare `ADVN`) is that series' row
   const stand = t ? breadthNamed(v, t) : null
   if (stand) return _witnessRows[`${BREADTH_VENUE}:${stand}`] || null
+  // ⭐ (2026-12-27) a bare name an index row lists among its aliases (`SPX`): TradingView opens that index for it
+  if (!v && t) return _witnessAliases[t] || null
   if (!v || v === '?' || v.startsWith('@') || !t) return null
   return _witnessRows[`${v}:${t}`] || _witnessAliases[`${v}:${t}`] || null
 }

@@ -131,7 +131,7 @@ SPELLINGS = {
 }
 #: spellings TradingView may answer as one of the above: served only once Q-T4-B1 witnesses it
 ALIASES = {"USI:ADV": "USI:ADVN.NY", "USI:DECL": "USI:DECL.NY", "USI:ADVQ": "USI:ADVN.NQ",
-           "USI:DECLQ": "USI:DECL.NQ", "ADVN": "USI:ADVN.NY", "DECN": "USI:DECL.NY",
+           "USI:DECLQ": "USI:DECL.NQ", "USI:ADVDEC.NY": "USI:ADD", "USI:ADVDEC.NQ": "USI:ADDQ", "ADVN": "USI:ADVN.NY", "DECN": "USI:DECL.NY",
            "USI:UPVOL.NY": "USI:UVOL", "USI:DNVOL.NY": "USI:DVOL", "USI:UPVOL.NQ": "USI:UVOLQ", "USI:DNVOL.NQ": "USI:DVOLQ"}
 #: read by the corpus, not counted by UCT: another exchange's (AMEX, Arca) or the Dow's up and down volume
 NOT_HELD = {f"USI:{k}VOL.{x}" for k in ("UP", "DN") for x in ("AM", "AX", "DJ")}
