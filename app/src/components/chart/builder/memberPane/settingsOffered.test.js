@@ -23,30 +23,36 @@ const door = (body) => {
   return r.definition
 }
 const setting = (def, key) => def.inputs.find((x) => x.key === key)
-const cells = (def, inputs) => {
+const cells = (def, inputs, family = 'table') => {
   const reader = objectReaderFor(def, B, { inputs, tf: 'D' })
   expect(reader.failed).toEqual([])
   const run = evaluateObjects(reader.program, { barCount: B.length, readNode: reader.readNode, readUnknown: reader.readUnknown, readTime: (i) => B[i].t })
-  return JSON.stringify(run.live.filter((o) => o.family === 'table'))
+  return JSON.stringify(run.live.filter((o) => o.family === family))
 }
 
 describe('a setting whose name starts with a capital', () => {
-  it('⭐⭐ a switch and a number are offered under the author\'s own names, and the line follows them', () => {
-    const def = door('Show = input.bool(true, "Show it")\nLevel = input.float(3, "Level", minval = 1, maxval = 9)\nplot(Show ? close + Level : na)\n')
+  it('⭐⭐ a switch and a number a drawing reads are offered under the author\'s own names, and the line follows them', () => {
+    const def = door('Show = input.bool(true, "Show it")\nLevel = input.float(3, "Level", minval = 1, maxval = 9)\nplot(Show ? close : na)\n' + TABLE + '    table.cell(t, 0, 0, "x " + str.tostring(Level))\n')
     expect(setting(def, 'Show')).toMatchObject({ default: 1, label: 'Show it' })
     expect(setting(def, 'Level')).toEqual({ key: 'Level', type: 'float', label: 'Level', default: 3, min: 1, max: 9 })
     const last = (inputs) => [...Object.values(computeFor(def, B, inputs, { tf: 'D' }))][0].at(-1)
-    expect(last({})).toBe(43)
-    expect(last({ Level: 5 })).toBe(45)
+    expect(last({})).toBe(40)
+    expect([cells(def, {}).includes('x 3'), cells(def, { Level: 5 }).includes('x 5')]).toEqual([true, true])
     expect(last({ Show: 0 })).toBeNaN()
   })
 
   it('⛔ beside a name of the engine\'s own, or its own small-letter twin, each is itself', () => {
-    const def = door('Close = input.float(3, "a")\nlen = input.float(4, "b")\nLen = input.float(5, "c")\nplot(close + Close + len * Len)\n')
+    const def = door('Close = input.float(3, "a")\nlen = input.float(4, "b")\nLen = input.float(5, "c")\nplot(close)\nif close > Close\n    label.new(bar_index, len * Len, "x " + str.tostring(Close + len * Len))\n')
     expect(def.inputs.map((x) => x.key)).toEqual(expect.arrayContaining(['Close', 'len', 'Len']))
-    const last = (inputs) => [...Object.values(computeFor(def, B, inputs, { tf: 'D' }))][0].at(-1)
-    expect(last({})).toBe(40 + 3 + 20)
-    expect(last({ Len: 1 })).toBe(40 + 3 + 4)
+    expect(cells(def, {}, 'label')).toContain('x 23')
+    expect(cells(def, { Len: 1 }, 'label')).toContain('x 7')
+  })
+
+  it('⛔⛔ a number in a plotted value keeps the numbered address its saved copies hold it by, and gets no second control', () => {
+    const def = door('Mult = input.float(2, "Mult")\nShow = input.bool(false, "Show")\nplot(close * Mult)\nplot(Show ? open : na)\n')
+    expect(Object.values(def.compute.paramManifest).map((p) => p.sourceName)).toEqual(['Mult'])
+    expect(setting(def, 'Mult')).toBeUndefined()
+    expect(setting(def, 'Show')).toMatchObject({ default: 0 })
   })
 })
 

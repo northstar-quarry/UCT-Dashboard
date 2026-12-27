@@ -39,14 +39,14 @@ function tree(src, opts = {}) {
 // --------------------------------------------------------------------------- //
 
 describe('Track F eligibility never drifts from builderInputs.js', () => {
-  it('⛔⛔ the same three kinds, named the same way, in both files', () => {
+  it('⛔⛔ the same kinds, named the same way, in both files', () => {
     // `PARAM_MANIFEST_ELIGIBLE_KINDS` is not exported (module-private in
     // pine.js) — asserted indirectly, by kind, below. This test pins the
     // OTHER direction: every kind `FOLDED_INPUT_TYPES` names is one this
     // file's own eligibility tests exercise, so a kind added to one without
     // the other is caught by a MISSING test case, not just a code review.
     expect(Object.keys(FOLDED_INPUT_TYPES).sort())
-      .toEqual(['input', 'input.bool', 'input.float', 'input.int'].sort())
+      .toEqual(['input', 'input.bool', 'input.float', 'input.int', 'input.price'].sort())
   })
 })
 

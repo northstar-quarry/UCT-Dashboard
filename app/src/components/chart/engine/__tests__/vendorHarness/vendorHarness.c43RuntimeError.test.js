@@ -371,11 +371,11 @@ describe('C43 — reading the conditions moves NOTHING else in the translation',
   }
 
   it('⛔ no parameter id is minted for a setting only the validation reads (a name that cannot be a knob stays folded)', () => {
-    // `Limit` is upper-case: it can never be a member-input key, so it is folded —
+    // `AVGC20` is TC2000's own spelling: it can never be a member-input key (`memberInputKey`), so it is folded —
     // and folding it for the validation must not mint it a `__uct_param_N`
     const { withIt, without } = pair(
-      ['len = input.int(14, "Length")', 'Limit = input.int(5, "Limit")'],
-      ['if barstate.isfirst and Limit > 100', '    runtime.error("limit too high")'],
+      ['len = input.int(14, "Length")', 'AVGC20 = input.int(5, "Limit")'],
+      ['if barstate.isfirst and AVGC20 > 100', '    runtime.error("limit too high")'],
       ['plot(ta.sma(close, len), "ma")'],
     )
     expect(withIt.translation.inputParams).toEqual(without.translation.inputParams)
@@ -385,7 +385,7 @@ describe('C43 — reading the conditions moves NOTHING else in the translation',
     expect(withIt.definition.plots).toEqual(without.definition.plots)
     expect(withIt.notes).toEqual(without.notes)
     // the setting is recorded as folded at the value the translation saw
-    expect(withIt.definition.meta.runtimeErrors.stops[0].folded).toEqual([{ name: 'Limit', value: 5 }])
+    expect(withIt.definition.meta.runtimeErrors.stops[0].folded).toEqual([{ name: 'AVGC20', value: 5 }])
   })
 
   it('⛔ a period read by the validation is the validation\'s own: the plots and drawings refuse nothing on another timeframe', () => {

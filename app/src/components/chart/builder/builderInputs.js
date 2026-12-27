@@ -27,6 +27,7 @@ import { checkBudget, DEFAULT_BUDGET } from '../engine/ast/budget'
 import { pruneAtLeafDefaults } from '../engine/ast/bind'
 import { LINE_WIDTH_HARD_MAX } from '../engine/defSchema'
 import { hasPaletteInputs, paletteInputsOf } from './paletteInputs'
+import { paramLocatorsIn } from './pineParamManifest'
 
 /** ⭐ THE WIDTH CONTROL'S CEILING: 10, or a script's own `linewidth` when larger.
  *  TradingView paints a Pine `linewidth` 1..10 as N device px, unclamped (set F,
@@ -201,11 +202,15 @@ export function memberInputKey(named) {
 
 const startsCapital = (n) => n[0] !== n[0].toLowerCase()
 
-/** The capitalised ones of `names` a translation without them gives a numbered parameter (`inputParams`): see `memberInputTranslation`.
- *  Asked only when there is a capitalised name at all. */
+/** The capitalised ones of `names` that are a numbered parameter in the document a translation without them makes: the number stands in a
+ *  formula (`paramLocatorsIn`, the manifest's own question; a switch folded away is listed in `inputParams` and stands nowhere).
+ *  See `memberInputTranslation`. Asked only when there is a capitalised name at all. */
 function addressedNames(names, without) {
   if (!names.some(startsCapital)) return new Set()
-  return new Set((without().inputParams || []).map((p) => p && p.sourceName).filter((n) => typeof n === 'string' && startsCapital(n)))
+  const t = without()
+  const params = (t.inputParams || []).filter((p) => p && typeof p.sourceName === 'string' && startsCapital(p.sourceName))
+  const placed = new Set((t.outputs || []).filter((o) => o && o.ast).flatMap((o) => paramLocatorsIn(params, o.ast).map((l) => l.id)))
+  return new Set(params.filter((p) => placed.has(p.id)).map((p) => p.sourceName))
 }
 
 /**

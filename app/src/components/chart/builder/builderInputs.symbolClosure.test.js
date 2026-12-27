@@ -186,21 +186,21 @@ plot(close * lineWidth, title = "X")
     )).toBe(true)
   })
 
-  it('⭐ the class that used to be skipped is a setting on the corpus script that has it', () => {
-    const t = translate(read('mid_engagement__13-spma-trend'))
-    const rows = (t.outputs || []).flatMap((o) => o.memberInputs || []).map((r) => r.key)
-    expect(rows).toContain('GateInp')
-    expect((t.outputs || []).flatMap((o) => o.skippedInputs || []).filter((x) => x && x.name === 'GateInp' && /not a legal/.test(x.reason))).toEqual([])
+  it('⛔⛔ a capitalised number that stands in a value keeps the numbered address saved copies hold it by', () => {
+    const t = memberInputTranslation(translatePine, read('mid_engagement__13-spma-trend'), { paramManifest: true })
+    expect(t.inputParams.map((p) => p.sourceName)).toContain('GateInp')
+    expect(t.declared).not.toContain('GateInp')
     expect([...unbackedDeclaredInputs(t.outputs, t.declared).keys()]).toEqual([])
   })
 
-  it('⭐ `Multiplier` keeps its witness — declared, backed by a row, and read by the formula', () => {
-    const t = translate(UPPERCASE_INITIAL)
-    expect(t.declared).toContain('Multiplier')
-    const out = (t.outputs || []).find((o) => o && o.formula)
-    expect(out.formula).toBe('atrPine(high, low, close, 14) * Multiplier')
-    expect(out.memberInputs.map((r) => r.key)).toEqual(['Multiplier'])
-    expect([...unbackedDeclaredInputs(t.outputs, t.declared).keys()]).toEqual([])
+  it('⭐ `Multiplier` keeps its witness — a numbered parameter where the document has those, a named setting where it has none', () => {
+    const at = (opts) => {
+      const t = memberInputTranslation(translatePine, UPPERCASE_INITIAL, opts)
+      expect([...unbackedDeclaredInputs(t.outputs, t.declared).keys()]).toEqual([])
+      return [t.declared, (t.outputs || []).find((o) => o && o.formula).formula]
+    }
+    expect(at({ paramManifest: true })).toEqual([[], 'atrPine(high, low, close, 14) * 2'])
+    expect(at({})).toEqual([['Multiplier'], 'atrPine(high, low, close, 14) * Multiplier'])
   })
 
   it('the skip reason names the KEY rule, not a missing hand-back — and the column is still right', () => {

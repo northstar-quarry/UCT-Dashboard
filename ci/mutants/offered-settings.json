@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Engine 162: which of a script's settings the member can move (`builderInputs.js`): names that start with a capital, `input.price`, and what only a drawing reads, with every saved copy's address kept.",
+  "mutants": [
+    {
+      "id": "OS1",
+      "mutant": "a setting whose name starts with a capital is frozen at the author's value",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "  return detectDialect(named) === 'pcf' ? null : named\n",
+      "to": "  return detectDialect(named) === 'pcf' || startsCapital(named) ? null : named\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "a switch and a number a drawing reads are offered"
+    },
+    {
+      "id": "OS2",
+      "mutant": "a name TC2000 owns is taken for a setting",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "  return detectDialect(named) === 'pcf' ? null : named\n",
+      "to": "  return named\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/builderInputs.symbolClosure.test.js",
+      "expectRed": "refuses a name TC2000 would read as its own"
+    },
+    {
+      "id": "OS3",
+      "mutant": "a number saved copies hold by its address is declared by name, and their values are lost",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "  const declarable = named.filter((n) => !addressed.has(n))\n",
+      "to": "  const declarable = named\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "keeps the numbered address its saved copies hold it by"
+    },
+    {
+      "id": "OS4",
+      "mutant": "a switch folded away counts as having an address, so it is offered nowhere",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "  return new Set(params.filter((p) => placed.has(p.id)).map((p) => p.sourceName))\n",
+      "to": "  return new Set(params.map((p) => p.sourceName))\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "keeps the numbered address its saved copies hold it by"
+    },
+    {
+      "id": "OS5",
+      "mutant": "a price is no setting",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "  'input.price': 'float',\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "`input.price` is a number the member may type"
+    },
+    {
+      "id": "OS6",
+      "mutant": "a setting a switched-off line had claimed is held by nobody, and the table draws nothing for it",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "  if (!entryByName.size) return orphans.length ? { ...base, drawingInputs: orphans } : null\n",
+      "to": "  if (!entryByName.size) return null\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "one that a switched-off line had claimed"
+    },
+    {
+      "id": "OS7",
+      "mutant": "a colour a switch chooses reads as another drawing, and every drawing setting is dropped",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "        const colour = v.c === 'if' && v.cond && v.cond.v === 'tree'\n",
+      "to": "        const colour = false\n",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "a switch that also chooses the cell"
+    },
+    {
+      "id": "OS8",
+      "mutant": "settings that share a default are compared by their number in the list, and all are dropped",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "at(k === 'tree' && Number.isInteger(v) ? trees[v] : v)",
+      "to": "at(v)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "a switch that also chooses the cell"
+    },
+    {
+      "id": "OS9",
+      "mutant": "a number a switch picks reads as another drawing",
+      "file": "app/src/components/chart/builder/builderInputs.js",
+      "from": "v.type === 'op' && v.name === '?:' ? settled(v.args[0]) : null",
+      "to": "null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/settingsOffered.test.js",
+      "expectRed": "a switch that also chooses the cell"
+    }
+  ]
+}
