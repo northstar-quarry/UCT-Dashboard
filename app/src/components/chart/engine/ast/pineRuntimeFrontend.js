@@ -11284,16 +11284,46 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const params = new Set()
     const need = []
     const isParam = (s) => slots[s].owner === owner && Number.isInteger(slots[s].index) && slots[s].index < functions[owner].params
+    // ⭐ ENGINE 160 — `f(x, n) =>` / `h = highest(x, n)` / `security(sym, "W", h[1])` called with a source setting, a sum or an average: the
+    // request's own brackets hold what the call handed in under a second name (`withRequestNames`), and a line that builds the value is run
+    // on the requested bars, so it reads that name too. ⚰️ It read the parameter, a value of this chart's bar, and the call was refused.
+    const written = new Map()
+    // …and a value the script itself changes (`s := close > open ? high : nz(s[1])`, then `f(s, 5)`) is built by the script's own lines above
+    // the call, run there before the function's (`requestSlice`)
+    const ofScript = new Set()
+    let handedNow = null
+    const writtenIn = (n) => {
+      const k = [`${n}${IN_REQUEST}`, n.endsWith(OWN_NAME) ? `${n.slice(0, -OWN_NAME.length)}${IN_REQUEST}` : null, `${n}${IN_REQUEST}${OWN_NAME}`]
+        .find((x) => x && env.get(x) && env.get(x).fixedParam)
+      return k || null
+    }
+    const asWritten = (toks) => (toks || []).map((t, i) => {
+      if (!t || t.kind !== 'ident') return t
+      const head = String(t.value).split('.')[0]
+      const label = isPunct(toks[i + 1], '=') && (isPunct(toks[i - 1], '(') || isPunct(toks[i - 1], ','))
+      return label || !written.has(head) ? t : { ...t, value: `${written.get(head)}${String(t.value).slice(head.length)}` }
+    })
+    const stWritten = (st) => (!written.size ? st : { ...st, header: asWritten(st.header), ...(st.body ? { body: asWritten(st.body) } : {}),
+      ...(st.sub ? { sub: st.sub.map(stWritten) } : {}) })
     /** A name the value reads: asked for, handed in by the call, or (false) one that cannot be built there. */
     const wants = (n, at, seen, tok) => {
       const s = at.lookup(n)
       if (s !== null) {
+        const w = isParam(s) ? writtenIn(n) : null
+        if (w) {
+          written.set(n, w)
+          if (seen.has(w)) return true
+          const outside = handedNow
+          handedNow = w
+          try { return walk(env.get(w).node, at, new Set([...seen, w])) } finally { handedNow = outside }
+        }
         if (isParam(s)) params.add(n)
         else need.push(n)
         return true
       }
       const b = env.get(n)
       if (b && b.kind === 'expr') return seen.has(b) || walk(b.node, at, new Set([...seen, b]))
+      if (handedNow !== null && root.lookup(n) !== null) { ofScript.add(handedNow); return true }
       if (root.lookup(n) !== null && settledGlobalOf(n, tok) === null) { noSlice(`\`${n}\` is a value of this chart's run, read inside a function`); return false }
       return true
     }
@@ -11364,7 +11394,17 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (!taken.has(f)) continue
       const g = f.g.map((st) => sliceStatement(st, false))
       if (g.some((x) => !x)) return null
-      out.push(g)
+      out.push(g.map(stWritten))
+    }
+    if (ofScript.size) {
+      const tok = headTok(fnLines.list[0])
+      const lines = requestSlice([...ofScript].map((name) => ({ type: 'name', name, tok })), scope)
+      if (!lines) return sliceWhy ? null : noSlice('a value the call hands in is one this chart\'s run keeps')
+      const mine = new Set([...above.flatMap((f) => [...f.writes]), ...(here ? here.writes : [])])
+      for (const g of lines) for (const st of g) for (const n of sliceWrites(st)) {
+        if (mine.has(n) || scope.lookup(n) !== null) return noSlice(`\`${n}\` is a name of the script's and of the function's`)
+      }
+      out.unshift(...lines)
     }
     return out.length ? out : null
   }

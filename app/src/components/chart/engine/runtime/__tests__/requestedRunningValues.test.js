@@ -372,6 +372,46 @@ describe('helpers and names a request goes through', () => {
       }
     }
   })
+  // ENGINE 160 — a function whose request reads a line built from what the call handed in: the same as the function written out
+  const engineOf = (src, n = 1) => {
+    const ir = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+    expect(ir.ok, ir.refusal && ir.refusal.message).toBe(true)
+    const outputs = Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, i]))
+    const cols = computeRuntimeColumns({ id: 'own', compute: { fn: 'own', source: src, outputs } }, BARS,
+      { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: { ticker: 'AAPL', exchange: 'NASDAQ', tickerid: 'NASDAQ:AAPL' } }, { now: () => 0 })
+    return Object.keys(outputs).map((k) => Array.from(cols[k]))
+  }
+  const HANDED = [
+    ['a source setting', 's = input(high)', 's'],
+    ['a choice made on each bar', 's = close > open ? high : close', 's'],
+    ['a sum', 's = 0', 'high + low'],
+    ['an average', 's = ta.sma(close, 3)', 's'],
+    ['a value the script changes', 's = close\ns := close > open ? high : nz(s[1])', 's'],
+    ['a value kept in a `var`, written in a block', 'var s = 0.0\nif close > open\n    s := high', 's + 1'],
+  ]
+  it.each(HANDED)('a helper\'s requested value built from %s', (_, lines, arg) => {
+    const ask = (h, ahead) => `request.security(syminfo.tickerid, "W", ${h}[1]${ahead})`
+    for (const ahead of ['', ', lookahead=barmerge.lookahead_on']) {
+      const head = `//@version=5\nindicator("a")\n${lines}\n`
+      const got = engineOf(`${head}f(x, n) =>\n    h = ta.highest(x, n)\n    ${ask('h', ahead)}\nplot(f(${arg}, 5))\nplot(f(close, 3))\n`, 2)
+      const out = `${head}a = ta.highest(${arg}, 5)\nb = ta.highest(close, 3)\nplot(${ask('a', ahead)})\nplot(${ask('b', ahead)})\n`
+      const want = engineOf(out, 2)
+      got.forEach((g, i) => close(g, want[i]))
+      expect(new Set(want[0].filter(Number.isFinite)).size, 'a plot that moves').toBeGreaterThan(10)
+      const page = paste(out, { bars: BARS })
+      if (page.ok) page.plots.forEach((q, i) => close(got[i], q))
+    }
+  })
+  it('⛔ a name of the script\'s and of the function\'s, and one the function reads by itself, stay refused', () => {
+    const S = '//@version=5\nindicator("a")\nh = close\nh := close > open ? high : nz(h[1])\n'
+    const refused = (src) => buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+    for (const src of [`${S}f(x, n) =>\n    h = ta.highest(x, n)\n    request.security(syminfo.tickerid, "W", h[1])\nplot(f(h, 5))`,
+      `${S}f(n) =>\n    k = ta.highest(h, n)\n    request.security(syminfo.tickerid, "W", k[1])\nplot(f(5))`]) {
+      const r = refused(src)
+      expect(r.ok).toBe(false)
+      expect(r.refusal.message).toMatch(/data request whose argument is a mutable value/)
+    }
+  })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')
     expect(r.ok && r.plots[1].some((x) => x === 1)).not.toBe(null)
