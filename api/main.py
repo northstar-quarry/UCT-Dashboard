@@ -8999,6 +8999,11 @@ async def lifespan(app: FastAPI):
                     breadth_putcall_backfill.fill()
                 except Exception as _e:
                     logging.getLogger(__name__).warning("[putcall-backfill] failed: %s", _e)
+                try:      # Cboe's TOTAL ratio, a series of its own (`CBOE:PCC`)
+                    from api.services.market_indicators import cboe_store
+                    logging.getLogger(__name__).info("[total-putcall] %s", cboe_store.fill_put_call())
+                except Exception as _e:
+                    logging.getLogger(__name__).warning("[total-putcall] fill failed: %s", _e)
                 # (2026-10-10) AAII and NAAIM read on the server, on the same clock: the
                 # PC collector's AAII reader broke with AAII's 2026-09 redesign, and the
                 # owner wants the breadth row independent of the PC.
