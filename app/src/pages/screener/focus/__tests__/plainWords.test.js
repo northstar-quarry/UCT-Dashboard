@@ -104,3 +104,27 @@ test('the RS columns have plain names and their facts read as one sentence each'
   // the chip reads the plain name with the operator lowered, the family word kept
   expect(focusChipLabel({ key: 'rs_rating_ibd', label: 'RS Rating (IBD-style)', presets: [] }, { op: 'gte', min: 90 })).toBe('RS rating (IBD-style): ≥ 90')
 })
+
+test('a distance from a line and the weekly rules read as a trader says them, and any other rule keeps its chip', async () => {
+  const { focusChipLabel, wholeWords } = await import('../plainWords')
+  const { checkLabel, whyItsHere } = await import('../whyItsHere')
+  const says = (key, spec) => focusChipLabel({ key, label: key, unit: '%', presets: [] }, spec)
+  expect(says('pct_vs_40wk', { op: 'gt', min: 0 })).toBe('Above the 40-week line')
+  expect(says('pct_vs_10wk', { op: 'between', min: 0, max: 2 })).toBe('Up to 2% above the 10-week line')
+  expect(says('pct_vs_sma50', { op: 'between', min: -3, max: 0 })).toBe('Up to 3% below the 50-day avg')
+  expect(says('pct_vs_sma200', { op: 'lt', max: 0 })).toBe('Below the 200-day avg')
+  expect(says('weeks_up', { op: 'gte', min: 1 })).toBe('Closed up last week')
+  expect(says('weeks_up', { op: 'gte', min: 3 })).toBe('Closed up 3+ weeks in a row')
+  expect(says('weekly_vol_ratio', { op: 'gte', min: 1.5 })).toBe('Weekly volume 1.5×+ its 10-week average')
+  expect(says('weekly_close_pos', { op: 'gte', min: 70 })).toBe("Closed in the top 30% of the week's range")
+  // A rule the sentences do not fit is said by its chip, never by a sentence that means something else.
+  for (const [k, spec] of [['pct_vs_40wk', { op: 'gt', min: 5 }], ['pct_vs_10wk', { op: 'between', min: -2, max: 2 }], ['pct_vs_10wk', { op: 'lte', max: 5 }],
+    ['weeks_up', { op: 'lte', max: 1 }], ['weeks_up', { op: 'gte', min: 0 }], ['weekly_close_pos', { op: 'gte', min: 100 }], ['weekly_close_pos', { op: 'between', min: 70, max: 90 }], ['rs_rank', { op: 'gte', min: 80 }]]) {
+    expect(wholeWords(k, spec), `${k} ${JSON.stringify(spec)}`).toBeNull()
+  }
+  expect(says('pct_vs_40wk', { op: 'gt', min: 5 })).toContain('vs 40-week line')
+  expect(checkLabel({ key: 'pct_vs_40wk', label: 'vs 40-week line', type: 'range', presets: [] }, { op: 'gt', min: 0 })).toBe('Above the 40-week line')
+  const { items } = whyItsHere({ filters: { weekly_vol_ratio: { op: 'gte', min: 1.5 } }, row: { weekly_vol_ratio: 2.01 },
+    metaFilters: [{ key: 'weekly_vol_ratio', label: 'Weekly Volume vs 10 Weeks', type: 'range', unit: 'x', presets: [] }] })
+  expect(items[0]).toMatchObject({ label: 'Weekly volume 1.5×+ its 10-week average', value: '2.01×' })
+})

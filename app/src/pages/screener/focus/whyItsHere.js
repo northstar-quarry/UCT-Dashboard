@@ -3,7 +3,7 @@
 // (scan joins, logic trees, ranks, field-to-field, structure contains) is a
 // plain sentence. Never a ✓ we cannot back with the row's own value.
 import { chipLabel, valueWord, CODE_ENUM_KEYS } from '../chipLabel'
-import { plainColumnLabel, structureSentence, patternEngineSentence, relationWords, lowerOperator } from './plainWords'
+import { plainColumnLabel, structureSentence, patternEngineSentence, relationWords, wholeWords, lowerOperator } from './plainWords'
 import { sessionCloseLabel } from './dates'
 import { countFilters, ownOf, savedOf } from './ownRules'
 
@@ -62,6 +62,7 @@ export function fmtValue(def, v) {
   const n = big ?? (Math.abs(v) >= 100 ? v.toFixed(2).replace(/\.00$/, '') : String(Math.round(v * 100) / 100))
   if (def?.unit === '$') return `$${n}`
   if (def?.unit === '%') return `${n}%`
+  if (def?.unit === 'x') return `${n}×`
   return n
 }
 
@@ -69,6 +70,8 @@ export function fmtValue(def, v) {
 const stripColon = s => s.replace(/:\s*/, ' ').replace(/\s+/g, ' ').trim()
 
 export function checkLabel(def, spec) {
+  const whole = wholeWords(def.key, spec)
+  if (whole) return whole
   // Mid-sentence after "Not" a word drops its capital ("Not above 50-day avg"); an acronym keeps it ("Not HVC").
   if (def.type === 'bool') return requiresFalse(spec.value) ? `Not ${/^[A-Z][a-z]/.test(def.label) ? def.label[0].toLowerCase() + def.label.slice(1) : def.label}` : def.label
   if ((spec.op === 'in' || spec.op === 'not_in') && Array.isArray(spec.values) && spec.values.length) {

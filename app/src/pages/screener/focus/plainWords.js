@@ -203,6 +203,30 @@ export function relationWords(key, label, spec, labelOf = k => k) {
   return SAID[`${key} ${spec.op} ${spec.other}`] || `${label} ${side} ${midSentence(plainColumnLabel(spec.other) || labelOf(spec.other))}`
 }
 
+// A distance from a line, and the weekly reads, said the way a trader says them: "Above the 40-week line", "Up to 2% above
+// the 10-week line", never "vs 40-week line > 0%". null for a rule these sentences do not fit (the chip label says it).
+const LINES = {
+  pct_vs_sma20: '20-day avg', pct_vs_sma50: '50-day avg', pct_vs_sma200: '200-day avg', pct_vs_ema20: '20-day exp. avg',
+  pct_vs_10wk: '10-week line', pct_vs_30wk: '30-week line', pct_vs_40wk: '40-week line',
+}
+export function wholeWords(key, spec) {
+  const { op, min, max } = spec || {}
+  const least = op === 'gt' || op === 'gte'
+  const line = LINES[key]
+  if (line) {
+    if (least && min === 0) return `Above the ${line}`
+    if ((op === 'lt' || op === 'lte') && max === 0) return `Below the ${line}`
+    if (op === 'between' && min === 0 && max > 0) return `Up to ${max}% above the ${line}`
+    if (op === 'between' && max === 0 && min < 0) return `Up to ${-min}% below the ${line}`
+    return null
+  }
+  if (op !== 'gte' || !Number.isFinite(min)) return null
+  if (key === 'weeks_up') return min === 1 ? 'Closed up last week' : min > 1 ? `Closed up ${min}+ weeks in a row` : null
+  if (key === 'weekly_vol_ratio') return `Weekly volume ${min}×+ its 10-week average`
+  if (key === 'weekly_close_pos' && min > 0 && min < 100) return `Closed in the top ${100 - min}% of the week's range`
+  return null
+}
+
 // The Focus layout's label for an active filter: the shared chip label (the old page's, unchanged)
 // with the plain column name and the operator word lowercased. "Avg daily range: over 4%".
 export function focusChipLabel(def, spec) {
@@ -210,6 +234,8 @@ export function focusChipLabel(def, spec) {
   const plain = plainColumnLabel(def.key) || plainColumnLabel(def.column) || def.label
   const relation = relationWords(def.key, plain, spec)
   if (relation) return relation
+  const whole = wholeWords(def.key, spec)
+  if (whole) return whole
   return lowerOperator(chipLabel({ ...def, label: plain }, spec))
 }
 
