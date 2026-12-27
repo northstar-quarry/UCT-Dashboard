@@ -1,7 +1,7 @@
 // ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m on c6-6538n pair-1 base, Origin framed in the click (63 ms) on the
-// 19,639 rows the chart had drawn while the store held 48,212, whole: the chart's own first row (a 2015 bar) centred with a
-// blank left half, then the 28,000 older rows drawn into that half, "filled 35->69 visible bars, 34 older in", and the view
-// left on the 2015 bar, never at the origin) AN INTRADAY ORIGIN CENTRES THE STORE'S FIRST BAR ONLY ONCE THE CHART DRAWS IT
+// 19,639 rows the chart had drawn while the store held 48,212, whole: the chart's own first row (a 2019 bar) centred with a
+// blank left half, then the 28,573 older rows drawn into that half, "filled 35->69 visible bars, 34 older in", and the view
+// left on the 2019 bar, never at the origin) AN INTRADAY ORIGIN CENTRES THE STORE'S FIRST BAR ONLY ONCE THE CHART DRAWS IT
 // (StockChart startIntradayOrigin + its effect, rangeNav.originDrawn). The harness is StockChart.originIntraday's; the store's
 // rows as Origin reads them (`peekBars`) are held apart from the rows the chart draws (the registry): the chart behind the store.
 //   D1 (red first) the prepared press: not framed in the click on a first drawn bar that is not the first; framed at the
@@ -9,6 +9,7 @@
 //   D2 (red first) the press with no preparation (the history whole at the press): the same, through the effect
 //   D3 the chart never draws them: framed by the 6 s stall timer, never stuck
 //   D4 (control, green without the change) the chart draws the store's first bar: framed in the click, as before
+//   D5 (the review's; red on the raw first row) the key holds pre-market rows the view never draws: framed in the click
 import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -353,6 +354,23 @@ describe('Origin on an intraday chart drawn behind its store (real StockChart)',
     T.whole = true
     act(() => { fireEvent.click(screen.getByText('Origin')) })
     expect(atOrigin(), 'a drawn first bar waited').toBe(true)
+    expect(centred(), 'centred on a bar that is not the first').toBeLessThan(today)
+  }, 30_000)
+  // ⛔ (2026-12-27, review of #6613: D5 is the reviewer's) the store's first row AS THIS VIEW DRAWS IT (chartDerived.viewRowsOf):
+  // compared raw, its pre-market first row is one the view never draws, and Origin waited the 6 s stall timer (6007 ms measured)
+  it('D5 (review) the key holds pre-market rows a regular-hours view never draws (prefetch _viewRows): framed in the click, as master', async () => {
+    T.older = Promise.resolve([])
+    await mount()
+    const today = realCandles()[0].time
+    await drawOlder()
+    const pre = Array.from({ length: 90 }, (_, i) => ({ t: et(4, 8, 0) + i * 60, o: 50, h: 50.2, l: 49.8, c: 50.1, v: 100 }))
+    T.peek = [...pre, ...OLDER(), ...minutes()]   // (the same rows the chart draws, plus 08:00-09:29 of the first day)
+    await act(async () => { fireEvent.pointerDown(screen.getByText('Origin'), { button: 0 }) })
+    await wait(400)
+    T.whole = true
+    act(() => { fireEvent.click(screen.getByText('Origin')) })
+    const inClick = atOrigin()
+    expect(inClick, 'an Origin whose first drawn bar IS the first regular-hours bar waited').toBe(true)
     expect(centred(), 'centred on a bar that is not the first').toBeLessThan(today)
   }, 30_000)
 })

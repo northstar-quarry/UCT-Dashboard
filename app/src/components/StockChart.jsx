@@ -2130,7 +2130,7 @@ import { steadyPriceDecimals } from '../lib/priceDecimals'
 import { readoutIsUp } from './chart/readoutIsUp'
 import { isPairShaped } from '../lib/cryptoPairs'
 import { COIN_LOGO_VERSION, looksLikeCoin } from '../lib/logoVersion'
-import { sessionBarsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
+import { sessionBarsOf, viewRowsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDataOf, computeHVC, volExtremesOf } from './chart/chartDerived'
 import { closeDataWanted } from './chart/closeDataGate'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
@@ -21956,6 +21956,9 @@ function StockChartBody({
   // of `st.first` and the averages' lookback behind them are held, or the store proves the history whole. `st.alive()`: still
   // wanted. `st.first` is the first row held once the lake's depth is in (the bar the press will centre).
   const _originRows = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
+  // (chartDerived.viewRowsOf) the store's rows of this chart as its view draws them: { n, first }. ⛔ (2026-12-27, reviews of
+  // #6607 / #6613) never the raw rows against the rows drawn: a regular-hours view of a key holding pre-market rows never draws them
+  const _originRowsAsDrawn = () => { try { return viewRowsOf(_originRows(), _nfSessionP) } catch { return { n: 0, first: null } } }
   const _originDepthHeld = (first, half) => _storeWholeNow() || _originRows().findIndex((b) => b.t >= first) >= half + VIEW_LOOKBACK_ROWS
   const _originDepth = async (st) => {
     if (st.due) { try { await storeLakeForView(st.key, { showExtended }) } catch { /* as far as it got */ } }
@@ -21998,9 +22001,10 @@ function StockChartBody({
    * ⚡ (2026-12-19) A PREPARED PRESS (prepareOrigin: the same reads, begun on the pointer's rest or its press) takes them: done
    * and drawn, it is framed in the click itself; else it waits for the preparation's reads, never asking them twice.
    */
-  // (rangeNav.originDrawn) do the rows drawn reach the bar an intraday Origin centres? `older`: rows older than it are wanted too
-  const _drawnReachesOrigin = (rows, first, older) => originDrawn({ drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
-    firstMs: first != null ? _dateToMs(first) : NaN, older: !!older })
+  // (rangeNav.originDrawn) do the rows drawn reach the store's first row as this view draws it (`target`: _originTarget)?
+  const _originTarget = () => _originRowsAsDrawn().first?.t ?? null
+  const _drawnReachesOrigin = (rows, target) => originDrawn({ drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
+    firstMs: target != null ? _dateToMs(target) : NaN })
   const startIntradayOrigin = () => {
     const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
     // (from a past date: the rows on screen are that date's window, and the press has just handed the date back)
@@ -22012,11 +22016,11 @@ function StockChartBody({
       // the preparation is in and DRAWN (its older rows are on the chart): framed now, in the click
       const drawn = __heavy.committed.filteredBars
       const older = _originRows()[0]?.t < prep.first
-      // ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m, the store holding 48,212 rows, the chart drawing 19,639) THE BAR
-      // IT CENTRES MUST BE DRAWN. With nothing older than `prep.first` it centred the chart's own first row: a 2015 bar with a
-      // blank left half, then the 28,000 older rows were drawn into that half and the view stayed off the origin. Framed in
-      // the click only when the first drawn row is at or before `prep.first`; else it waits for them (the effect below).
-      if (drawn?.length > 1 && _drawnReachesOrigin(drawn, prep.first, older) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
+      // ⛔ (2026-12-27, the cloud A/B's design-6 rows: DG 60m, the store holding 48,212 rows, the chart drawing 19,639 of them)
+      // THE STORE'S FIRST ROW, AS THIS VIEW DRAWS IT, MUST BE DRAWN. With nothing older than `prep.first` it centred the chart's
+      // own first row: a 2019 bar with a blank left half, then the 28,573 older rows were drawn into that half and the view
+      // stayed off the origin. Framed in the click only when they are drawn; else it waits for them (the effect below).
+      if (drawn?.length > 1 && _drawnReachesOrigin(drawn, _originTarget()) && centerFirstBar(older ? _dateToMs(prep.first) : null)) return
     }
     const nav = { kind: 'origin', intraday: true, ready: false, first: null, older: false, stale }
     const ours = () => stallStillOurs(pendingNavRef.current, nav)
@@ -22029,6 +22033,7 @@ function StockChartBody({
       nav.first = st.first
       if (!ours()) return
       nav.older = nav.first != null && _originRows()[0]?.t < nav.first
+      nav.target = _originTarget()   // (fixed here: the effect waits for these rows, never for a later read's)
       nav.ready = true
       setOriginReady((n) => n + 1)
     }
@@ -22094,9 +22099,9 @@ function StockChartBody({
       // and the rows drawn are the present's, the older ones it waited for among them
       const rows = __heavy.filteredBars
       if (!nav.ready || anchorCfgRef.current?.anchorWidth > 0 || rows === nav.stale || !(rows?.length > 1)) return
-      // (the bar it centres, and the older rows it waited for, drawn: never a first bar that is not the first; the 6 s stall timer
-      // is the bound)
-      if (nav.first != null && !_drawnReachesOrigin(rows, nav.first, nav.older)) return
+      // (the store's rows as this view draws them, the bar it centres and the older ones it waited for among them, drawn: never a
+      // first bar that is not the first. The 6 s stall timer is the last resort)
+      if (!_drawnReachesOrigin(rows, nav.target)) return
       if (applyPendingNav()) dropPendingNav()
       return
     }
