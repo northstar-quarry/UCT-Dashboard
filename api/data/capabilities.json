@@ -917,9 +917,9 @@
    "dividends": 1,
    "earnings": 2,
    "econ": 30,
-   "econ_fred": 71,
+   "econ_fred": 68,
    "financial": 237,
-   "fred": 29,
+   "fred": 37,
    "index": 4,
    "mi_breadth": 56,
    "mi_mcclellan": 6,
@@ -932,7 +932,7 @@
    "uct_universe_symbol": 12,
    "uct_volume_breadth": 4
   },
-  "reads_total": 866,
+  "reads_total": 871,
   "breadth": [
    {
     "id": "ADD",

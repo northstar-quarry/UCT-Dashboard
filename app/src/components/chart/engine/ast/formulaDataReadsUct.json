@@ -3011,11 +3011,11 @@
     },
     {
       "ticker": "FRED:CPIAUCSL",
-      "family": "econ_fred",
+      "family": "fred",
       "field": "FRED:CPIAUCSL",
       "period": null,
       "venue": "bars",
-      "words": "CPI-U All Items (SA), Index 1982-84=100 (each month's release, held until the next; the economic series members see under Economic as USCPI, read from FRED series CPIAUCSL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the consumer price index (CPI), seasonally adjusted (FRED series CPIAUCSL, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W",
@@ -3137,6 +3137,17 @@
         "D",
         "W",
         "M"
+      ]
+    },
+    {
+      "ticker": "FRED:DCOILWTICO",
+      "family": "fred",
+      "field": "FRED:DCOILWTICO",
+      "period": null,
+      "venue": "bars",
+      "words": "the WTI crude oil spot price, dollars a barrel (FRED series DCOILWTICO, from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D"
       ]
     },
     {
@@ -3262,6 +3273,19 @@
       "period": null,
       "venue": "bars",
       "words": "Employment-Population Ratio, Percent (each month's release, held until the next; the economic series members see under Economic as USEPOP, read from FRED series EMRATIO in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "FRED:FEDFUNDS",
+      "family": "fred",
+      "field": "FRED:FEDFUNDS",
+      "period": null,
+      "venue": "bars",
+      "words": "the month's average effective federal funds rate, percent (FRED series FEDFUNDS, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W",
@@ -3565,15 +3589,27 @@
     },
     {
       "ticker": "FRED:M1SL",
-      "family": "econ_fred",
+      "family": "fred",
       "field": "FRED:M1SL",
       "period": null,
       "venue": "bars",
-      "words": "M1 Money Stock (SA), Billions USD (each month's release, held until the next; the economic series members see under Economic as USM1, read from FRED series M1SL in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the M1 money stock, billions of dollars (FRED series M1SL, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W",
         "M"
+      ]
+    },
+    {
+      "ticker": "FRED:M2",
+      "family": "fred",
+      "field": "FRED:M2",
+      "period": null,
+      "venue": "bars",
+      "words": "the M2 money stock, weekly, billions of dollars (FRED series M2, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
       ]
     },
     {
@@ -3979,11 +4015,11 @@
     },
     {
       "ticker": "FRED:UNRATE",
-      "family": "econ_fred",
+      "family": "fred",
       "field": "FRED:UNRATE",
       "period": null,
       "venue": "bars",
-      "words": "Unemployment Rate (U-3), Percent (each month's release, held until the next; the economic series members see under Economic as USUNRATE, read from FRED series UNRATE in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "words": "the unemployment rate, percent (FRED series UNRATE, each month's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W",
@@ -4095,6 +4131,30 @@
       "period": null,
       "venue": "bars",
       "words": "Refinery Utilization (% of operable capacity), Percent (each week's release, held until the next; the economic series members see under Economic as USREFUTIL, read from FRED series WPULEUS3 in the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WRESBAL",
+      "family": "fred",
+      "field": "FRED:WRESBAL",
+      "period": null,
+      "venue": "bars",
+      "words": "bank reserves held at the Fed (weekly average) (FRED series WRESBAL, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
+      "charts": [
+        "D",
+        "W"
+      ]
+    },
+    {
+      "ticker": "FRED:WTREGEN",
+      "family": "fred",
+      "field": "FRED:WTREGEN",
+      "period": null,
+      "venue": "bars",
+      "words": "the Treasury's cash account at the Fed (weekly average) (FRED series WTREGEN, each week's release held until the next; from the St. Louis Fed's ALFRED vintages: each value from the session after the day it was published, never a later revision on an earlier date)",
       "charts": [
         "D",
         "W"

@@ -721,6 +721,60 @@
       "to": "if (spec && VOLUME_SAID[spec.metric] === 0) {",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/requestBreadth.test.js",
       "expectRed": "say what they are"
+    },
+    {
+      "id": "RV82",
+      "mutant": "a built-in in a request is stepped from version 4 on only",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "perRunName(perRunKey(node)) && perRunVersion(node.tok)) {",
+      "to": "perRunName(perRunKey(node)) && versionAt(node.tok, pineVersion) >= 4) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "an old study asks the past"
+    },
+    {
+      "id": "RV83",
+      "mutant": "a line that builds a requested value reads the parameter, not what the call handed in",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      out.push(g.map(stWritten))",
+      "to": "      out.push(g)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "requested value built from"
+    },
+    {
+      "id": "RV84",
+      "mutant": "the script's own lines are left out of a helper's request",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "      out.unshift(...lines)",
+      "to": "      void lines",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "requested value built from"
+    },
+    {
+      "id": "RV85",
+      "mutant": "a function that only asks for a list is taken for one that changes it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (!mentions(besideRequests(def, n), n)) return true",
+      "to": "    if (false) return true",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "only looks up in another"
+    },
+    {
+      "id": "RV86",
+      "mutant": "a lookup may hand a record of the list out",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (born.length !== 1) return false\n",
+      "to": "    if (born.length === 1) return true\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "hands one of its records out"
+    },
+    {
+      "id": "RV87",
+      "mutant": "a helper called in a loop is never asked whether it looks back",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "&& !plainOwn(String(x.value), seen)",
+      "to": "&& false",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
+      "expectRed": "looks back at nothing"
     }
   ]
 }

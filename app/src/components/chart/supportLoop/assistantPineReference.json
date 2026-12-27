@@ -1291,6 +1291,14 @@
    "call": "session.isfirstbar_regular"
   },
   {
+   "name": "session.islastbar",
+   "call": "session.islastbar"
+  },
+  {
+   "name": "session.islastbar_regular",
+   "call": "session.islastbar_regular"
+  },
+  {
    "name": "session.ismarket",
    "call": "session.ismarket"
   },
@@ -1727,6 +1735,7 @@
   "syminfo.basecurrency",
   "syminfo.country",
   "syminfo.currency",
+  "syminfo.description",
   "syminfo.industry",
   "syminfo.mincontract",
   "syminfo.minmove",
@@ -1753,7 +1762,7 @@
   "barstate.isrealtime"
  ],
  "refusedNames": [
-  "syminfo.description"
+  "syminfo.isin"
  ],
  "outputs": [
   {

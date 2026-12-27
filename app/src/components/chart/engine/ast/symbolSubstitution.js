@@ -18,6 +18,7 @@ import { EVENT_VENUE, eventReadOf } from '../pineEvents.js'
 // ⭐⭐ T4 F1b — a financial read is disclosed as UCT data from company filings, never TradingView's figures
 import { FINANCIAL_SOURCE_NOTE } from '../pineFinancial.js'
 // ⭐⭐ T4 B2 — a `USI:` breadth read is disclosed as UCT breadth data (our own counts), never as TradingView's series
+import { coinNamed, coinSourceNote } from '../pineCrypto.js'
 import { BREADTH_VENUE, isBreadthTicker, breadthSourceNote, breadthNamed } from '../pineBreadth.js'
 
 const CLASSIFICATION_NAMES = CLASSIFICATION_FIELD_NAMES.map((f) => `syminfo.${f}`)
@@ -47,6 +48,9 @@ export function substitutedFor(source, symbol) {
 }
 
 const WHAT = Object.freeze({ 'syminfo.industry': 'industry', 'syminfo.sector': 'sector' })
+/** The company name is a text to print, not a classification to compare, so it has its own sentence. */
+const COMPANY_NAME_NOTE = 'This script prints the company name (`syminfo.description`). It uses the name UCT holds for the symbol, which '
+  + "can be worded differently from TradingView's. A symbol UCT holds no name for shows its ticker."
 
 /** ⭐⭐ (coordinator ruling 2026-11-20, the SPX data gap) — THE MEMBER DOOR'S DISCLOSURE FOR EVERY OTHER SYMBOL A
  *  SCRIPT READS. A `request.security` of another symbol is served from UCT's own bars for that symbol (RS RATING L8:
@@ -70,6 +74,19 @@ export const EVENT_SOURCE_NOTE = (family) => `This script reads \`request.${fami
   + `most ${family === 'earnings' ? 'reports' : 'events'} but not all, so values built from it can differ from TradingView's chart.`
 
 /** `[{name, note}]`, one per other symbol in `otherSymbols` (`[{ticker, spellings}]`), named by the script's own spelling. */
+/** ⭐⭐⭐ (2026-12-27) the note for each symbol setting that starts on a symbol UCT holds no bars of (a run's `requestTargets`). */
+export function unheldSymbolNotesFor(targets) {
+  const seen = new Set()
+  const out = []
+  for (const t of targets || []) {
+    const u = t && t.unheld
+    if (!u || seen.has(u.symbol)) continue
+    seen.add(u.symbol)
+    out.push({ name: u.symbol, note: `${u.title ? `The setting \`${u.title}\`` : 'A symbol setting'} starts on \`${u.symbol}\`, which UCT has no bars for. `
+      + 'What the script reads from it is blank until you choose a symbol UCT holds in the settings.' })
+  }
+  return out
+}
 export function otherSymbolSourceNotesFor(otherSymbols) {
   const out = []
   const seen = new Set()
@@ -100,6 +117,10 @@ export function otherSymbolSourceNotesFor(otherSymbols) {
       out.push({ name, note: breadthSourceNote(ticker, venue) })
       continue
     }
+    if (coinNamed(venue, ticker)) {
+      out.push({ name, note: coinSourceNote(ticker.toUpperCase(), venue) })
+      continue
+    }
     out.push({ name, note: OTHER_SYMBOL_SOURCE_NOTE(name) })
   }
   return out
@@ -109,7 +130,7 @@ export function otherSymbolSourceNotesFor(otherSymbols) {
 export function substitutionNotesFor(source) {
   return classificationReadsOf(source).map((name) => ({
     name,
-    note: `This script reads \`${name}\`, and it uses UCT data for it: our own ticker metadata's `
+    note: name === 'syminfo.description' ? COMPANY_NAME_NOTE : `This script reads \`${name}\`, and it uses UCT data for it: our own ticker metadata's `
       + `${WHAT[name]}, wherever TradingView's own string has not been captured for that kind of symbol. `
       + `TradingView's classification may differ, so a comparison against one of its ${WHAT[name]} names can `
       + `answer differently here. A symbol our data does not classify is refused by name, never given a default.`,

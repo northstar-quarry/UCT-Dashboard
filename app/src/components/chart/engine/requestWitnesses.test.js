@@ -96,8 +96,8 @@ describe('a PENDING row: refused by name, citing the queue row', () => {
     expect(spellingUnservable('SP:SPX')).toMatchObject({ code: R.WITNESS_PENDING })
   })
 
-  it('CONTROL: the bare `SPX` keeps its own refusal (an index under no exchange)', () => {
-    expect(staticallyUnservable('SPX', '')).toMatchObject({ code: R.BARE })
+  it('CONTROL: the bare `DJI` keeps its own refusal (an index under no exchange)', () => {
+    expect(staticallyUnservable('DJI', '')).toMatchObject({ code: R.BARE })
   })
 
   it('CONTROL: another foreign venue keeps `venue-foreign`', () => {

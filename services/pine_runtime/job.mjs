@@ -102,7 +102,8 @@ export const DECLARED_DIFFERENCES = Object.freeze({
   // it, so no listing is claimed here and that session stays unknown (refused by name), never na.
   // (2026-11-20) and whether that answer is still IN FLIGHT (`firstTradeDatePending`, useTickerIpo's PENDING_IPO): the run
   // waits on it there; this host states neither, so its run keeps the refusal it gives without a date.
-  ctxSymbolBrowserOnly: Object.freeze(['industry', 'sector', 'securityType', 'firstTradeDate', 'firstTradeDatePending']),
+  // (engine 160) nor the company's name (`syminfo.description`, StockChart symbolMeta): this host holds none, so a run that reads it is refused by name.
+  ctxSymbolBrowserOnly: Object.freeze(['industry', 'sector', 'securityType', 'description', 'firstTradeDate', 'firstTradeDatePending']),
   // RS RATING L5: the ctx facts only this host states. `otherSymbolSupply: false` tells the run it
   // will never be handed another symbol's bars, so a `request.security` of one is refused by name
   // (requestSupply.js) instead of held as "still loading", which on this lane never ends.

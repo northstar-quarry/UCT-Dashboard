@@ -7072,6 +7072,17 @@ export function halfDayNode() {
 }
 /** ⭐ ENGINE 139 — `time_close("D")`: that close of the day (`hist-check-72` t12: 20:00 on an extended-hours chart, on every bar of 1,322). */
 export const dayCloseNode = (ms) => dayClockGateNode(ms ? ccOp('*', [dayClose(), ccNum(1000)]) : dayClose())
+/** ⭐⭐ (2026-12-27) — `session.islastbar` (`regular`: `session.islastbar_regular`): does this bar reach the END of its session? By the clock, never by
+ *  what came after: `hist-check-917`, NYSE:RDDT, 3,328 bars. By day every bar; 15m 15:45 and 60m 15:30, on the half days (27 November and 24 December
+ *  2026) 12:45 and 12:30; with extended hours on, 60m 19:00 and the half day's 16:00, the regular one 15:00 and 12:00. ⛔ 24 December traded nothing
+ *  from 16:00 to 17:00, and no bar of that day is its last: a bar that never came is not replaced by the one before it. */
+export function lastBarNode(regular) {
+  const reaches = (end) => ccOp('>=', [ccLeaf('timeclose'), end])
+  const own = regular
+    ? ccOp('?:', [ccOp('!=', [ccLeaf('regularhours'), ccNum(0)]), reaches(ccLeaf('dayclosetime')), ccNum(0)])
+    : reaches(dayClose())
+  return ccOp('?:', [ccOp('<', [ccLeaf('periodseconds'), ccNum(CLOCK_PERIOD_SECONDS.D)]), dayClockGateNode(own), ccNum(1)])
+}
 function dayClose() {
   const extended = ccOp('<', [ccOp('-', [dayAnchorNode(false), ccLeaf('dayopentime')]), ccNum(SESSION_OPEN_SECONDS)])
   const halfDay = halfDayNode()

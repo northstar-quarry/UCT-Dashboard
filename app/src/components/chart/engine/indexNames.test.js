@@ -34,6 +34,21 @@ describe('index names', () => {
       expect(fetchableOtherSymbols(docOf(read(s))), s).toEqual([store])
     }
   })
+  // TradingView opens the index for the bare letters too (hist-check-904, RDDT 1D, 694 bars, 2026-12-27)
+  it.each([['SPX', 'SP:SPX'], ['NDX', 'NASDAQ:NDX'], ['RUT', 'TVC:RUT'], ['VIX', 'CBOE:VIX']])('a bare %s is %s, the same row and the same bars', (bare, full) => {
+    expect(witnessRowOf('', bare)).toBe(witnessRowOf(...full.split(':')))
+    expect(spellingUnservable(bare)).toBeNull()
+    expect(fetchableOtherSymbols(docOf(read(bare)))).toEqual([bare])
+    expect(fetchableOtherSymbols(docOf(read(bare), read(full)))).toEqual([bare])
+    const [a, b] = [bare, full].map((s) => resolve(docOf(read(s)), bare, WEEK))
+    expect(a.served).toEqual([bare])
+    expect(a.symbols[bare].map((x) => [x.t, x.c])).toEqual(b.symbols[bare].map((x) => [x.t, x.c]))
+  })
+  it('⛔ a bare DJI is another series (hist-check-904: apart on 693 of 694 bars), and is refused by name', () => {
+    expect(witnessRowOf('', 'DJI')).toBeNull()
+    expect(spellingUnservable('DJI').code).toBe(R.BARE)
+    expect(fetchableOtherSymbols(docOf(read('DJI')))).toEqual([])
+  })
   it('one script reading two names of one index reads one series', () => {
     const def = docOf(read('SP:SPX'), read('SPCFD:SPX'))
     expect(fetchableOtherSymbols(def)).toEqual(['SPX'])

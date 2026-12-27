@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "A script's symbol settings where it is drawn bar by bar: offered, fetched, read by the run, blank and said so where UCT holds no bars, and never computed at the author's symbol by an alert.",
+  "mutants": [
+    {
+      "id": "SS1",
+      "mutant": "a request of a setting with no bars is refused again",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "    if (hopeless && !unheld) {",
+      "to": "    if (hopeless) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "opens the script"
+    },
+    {
+      "id": "SS2",
+      "mutant": "the choice a member made of an unheld symbol is left blank with nothing said",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "this.symbolSetting = dv.chosen ? null : {",
+      "to": "this.symbolSetting = {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "one the member chose is refused by name"
+    },
+    {
+      "id": "SS3",
+      "mutant": "the run's own reader no longer keeps the request, so an average over it stops the script",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "|| !this.requestPeriodReads || !this.symbolSettingOf(node) ? named : UNHELD_STAND_IN",
+      "to": "|| true ? named : UNHELD_STAND_IN",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "opens the script"
+    },
+    {
+      "id": "SS4",
+      "mutant": "the stand-in listing is what the target names, so the chart would fetch it",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "ticker: unheld ? null : hostTarget.other",
+      "to": "ticker: hostTarget.other",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "its target names no ticker"
+    },
+    {
+      "id": "SS5",
+      "mutant": "the supply reads the first bar behind every chart bar instead of none",
+      "file": "app/src/components/chart/engine/runtime/requestSupply.js",
+      "from": "new Int32Array(rows.length).fill(-1), ...(target.moments",
+      "to": "new Int32Array(rows.length).fill(0), ...(target.moments",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "its target names no ticker"
+    },
+    {
+      "id": "SS6",
+      "mutant": "the note is not said",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  notes.push(...unheldSymbolNotesFor(probe.requestTargets))\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "opens the script"
+    },
+    {
+      "id": "SS7",
+      "mutant": "a runtime document offers no symbol setting",
+      "file": "app/src/components/chart/engine/memberDocumentProjection.js",
+      "from": "withHouseCreateInputs(withSymbolSettings(",
+      "to": "withHouseCreateInputs((",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "is offered on load by its title"
+    },
+    {
+      "id": "SS8",
+      "mutant": "the chosen symbol is not fetched",
+      "file": "app/src/components/chart/engine/symbolInputs.js",
+      "from": "    if (s.symbol !== true && !(from",
+      "to": "    if (!(from",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "one that starts empty is the chart"
+    },
+    {
+      "id": "SS9",
+      "mutant": "every menu of words is fetched as a ticker",
+      "file": "app/src/components/chart/engine/symbolInputs.js",
+      "from": "    if (s.symbol !== true && !(from && (from.venue || read.has(from.ticker))) && !/^[A-Z_]+:\\S+$/.test(s.default)) continue\n",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "a symbol behind a switch"
+    },
+    {
+      "id": "SS10",
+      "mutant": "a screener whose symbols can be chosen is left on the page lane",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "    && symbolSettingsOf(source).length > 0\n",
+      "to": "    && symbolSettingsOf(source).length > 99\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "both symbols are settings"
+    },
+    {
+      "id": "SS11",
+      "mutant": "the run is asked to draw no more than the page lane, which had lost the table",
+      "file": "app/src/components/chart/builder/memberPane/costRoute.js",
+      "from": "const whole = moreDrawings && ",
+      "to": "const whole = false && ",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/symbolSettings.test.js",
+      "expectRed": "both symbols are settings"
+    },
+    {
+      "id": "SS12",
+      "mutant": "an alert at another symbol is worked out at the author's",
+      "file": "api/services/alert_user_series.py",
+      "from": "    return (SYMBOL_SETTING_GUARD, why) if why else None",
+      "to": "    return None",
+      "rail": "python -m pytest -q tests/test_runtime_symbol_alert.py",
+      "expectRed": "test_a_moved_symbol_is_named"
+    },
+    {
+      "id": "SS13",
+      "mutant": "a version 4 symbol setting is not read by the alert check",
+      "file": "api/services/alert_user_series.py",
+      "from": "for rx in (_SYM_INPUT_RX, _SYM_LEGACY_RX):",
+      "to": "for rx in (_SYM_INPUT_RX,):",
+      "rail": "python -m pytest -q tests/test_runtime_symbol_alert.py",
+      "expectRed": "test_a_moved_symbol_is_named"
+    }
+  ]
+}

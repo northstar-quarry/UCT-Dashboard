@@ -126,6 +126,7 @@
         }
       },
       "aliases": {
+        "SPX": "the same value on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "SPCFD:SPX": "the same value on every bar of 1D (8,526), 1W, 60 and 5: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
         "TVC:SPX": "the same to 0.01 on every bar but 2021-08-20 (4418.61 for 4405.80): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
         "CBOE:SPX": "the same to 0.01 on every bar but 2021-08-20 (4418.61 for 4405.80): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
@@ -3400,6 +3401,90 @@
       },
       "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks. An alias of `USI:ADVN.NY`: served only once the capture shows TradingView answers `USI:ADV` alike. W-B1 (2026-11-22): TradingView answers it as ANOTHER series (equal to its long spelling on at most 40 of ~8,000 sessions), so it is not served as an alias."
     },
+    "USI:ADVDEC.NY": {
+      "kind": "breadth",
+      "store": "USI~ADD",
+      "aliasOf": "USI:ADD",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:ADD (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks. An alias of `USI:ADD`: served only once the capture shows TradingView answers `USI:ADV` alike. W-B1 (2026-11-22): TradingView answers it as ANOTHER series (equal to its long spelling on at most 40 of ~8,000 sessions), so it is not served as an alias."
+    },
+    "USI:ADVDEC.NQ": {
+      "kind": "breadth",
+      "store": "USI~ADDQ",
+      "aliasOf": "USI:ADDQ",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:ADDQ (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "owner 2026-12-26: UCT's own series stands in, labelled UCT breadth data",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      },
+      "how": "T4 B2 (2026-11-22, engine 95): UCT's own breadth count (B1, Exchange Breadth V1: NYSE from 2009-06-11, Nasdaq from 2008-01-02, operating equity, common stock and ADRs), labelled UCT breadth data, never TradingView's series. PENDING: `alignment` is app/src/components/chart/engine/pineBreadth.js::BREADTH_DAILY_ALIGNMENT, a named constant until Q-T4-B1 (W-B1) lands; that capture fills `witness` + `captured` (and flips the constant if it shows the previous session), Q-T4-B2 the weekly and monthly blocks. An alias of `USI:ADDQ`: served only once the capture shows TradingView answers `USI:ADV` alike. W-B1 (2026-11-22): TradingView answers it as ANOTHER series (equal to its long spelling on at most 40 of ~8,000 sessions), so it is not served as an alias."
+    },
     "USI:DECL": {
       "kind": "breadth",
       "store": "USI~DECL.NY",
@@ -3575,6 +3660,7 @@
         }
       },
       "aliases": {
+        "RUT": "the same value on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "RUSSELL:RUT": "the same value on every bar of 1D, 1W, 60 and 5: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)",
         "CBOE:RUT": "the same but on 8 of 8,526 daily bars (at most 0.65): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       }
@@ -3606,6 +3692,7 @@
         }
       },
       "aliases": {
+        "NDX": "the same value on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "TVC:NDX": "the same to 0.01 on every daily bar but 1994-01-03: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       }
     },
@@ -3625,6 +3712,7 @@
       "holidaySessionsSince": "2022-05-01",
       "periods": {},
       "aliases": {
+        "VIX": "the same to 0.01 on all 694 bars of RDDT 1D from 2024-03-21 (hist-check-904, 2026-12-27)",
         "TVC:VIX": "the same to 0.01 on every bar but 18 of 8,526 (at most 0.28): vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       }
     },
@@ -3680,6 +3768,1246 @@
         "DJCFD:DJI": "the same value on every bar of 1D (8,526), 1W, 60 and 5: vw-index-names-spy-1d-2026-12-12, vw-index-names-own-tf-spy-{1w,60,5}-2026-12-12 (sar-time-own-2026-12-12 batch, local; UCT probes)"
       },
       "scale": 100
+    },
+    "USI:FRED.WALCL": {
+      "kind": "breadth",
+      "store": "USI~FRED.WALCL",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.WALCL (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.RRPONTSYD": {
+      "kind": "breadth",
+      "store": "USI~FRED.RRPONTSYD",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.RRPONTSYD (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.WTREGEN": {
+      "kind": "breadth",
+      "store": "USI~FRED.WTREGEN",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.WTREGEN (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.WRESBAL": {
+      "kind": "breadth",
+      "store": "USI~FRED.WRESBAL",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.WRESBAL (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.M2SL": {
+      "kind": "breadth",
+      "store": "USI~FRED.M2SL",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.M2SL (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.M2": {
+      "kind": "breadth",
+      "store": "USI~FRED.M2",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.M2 (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.M1SL": {
+      "kind": "breadth",
+      "store": "USI~FRED.M1SL",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.M1SL (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.CPIAUCSL": {
+      "kind": "breadth",
+      "store": "USI~FRED.CPIAUCSL",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.CPIAUCSL (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.UNRATE": {
+      "kind": "breadth",
+      "store": "USI~FRED.UNRATE",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.UNRATE (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.PAYEMS": {
+      "kind": "breadth",
+      "store": "USI~FRED.PAYEMS",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.PAYEMS (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.GDP": {
+      "kind": "breadth",
+      "store": "USI~FRED.GDP",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.GDP (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.GDPC1": {
+      "kind": "breadth",
+      "store": "USI~FRED.GDPC1",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.GDPC1 (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.RSAFS": {
+      "kind": "breadth",
+      "store": "USI~FRED.RSAFS",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.RSAFS (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.JTSJOL": {
+      "kind": "breadth",
+      "store": "USI~FRED.JTSJOL",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.JTSJOL (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.FEDFUNDS": {
+      "kind": "breadth",
+      "store": "USI~FRED.FEDFUNDS",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.FEDFUNDS (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DFF": {
+      "kind": "breadth",
+      "store": "USI~FRED.DFF",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DFF (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DFEDTARU": {
+      "kind": "breadth",
+      "store": "USI~FRED.DFEDTARU",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DFEDTARU (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.SOFR": {
+      "kind": "breadth",
+      "store": "USI~FRED.SOFR",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.SOFR (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DGS2": {
+      "kind": "breadth",
+      "store": "USI~FRED.DGS2",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DGS2 (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DGS3MO": {
+      "kind": "breadth",
+      "store": "USI~FRED.DGS3MO",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DGS3MO (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DGS10": {
+      "kind": "breadth",
+      "store": "USI~FRED.DGS10",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DGS10 (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.T10Y2Y": {
+      "kind": "breadth",
+      "store": "USI~FRED.T10Y2Y",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.T10Y2Y (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.T10Y3M": {
+      "kind": "breadth",
+      "store": "USI~FRED.T10Y3M",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.T10Y3M (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DFII10": {
+      "kind": "breadth",
+      "store": "USI~FRED.DFII10",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DFII10 (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.T10YIE": {
+      "kind": "breadth",
+      "store": "USI~FRED.T10YIE",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.T10YIE (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DTWEXBGS": {
+      "kind": "breadth",
+      "store": "USI~FRED.DTWEXBGS",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DTWEXBGS (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.BAMLH0A0HYM2": {
+      "kind": "breadth",
+      "store": "USI~FRED.BAMLH0A0HYM2",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.BAMLH0A0HYM2 (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.NFCI": {
+      "kind": "breadth",
+      "store": "USI~FRED.NFCI",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.NFCI (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.STLFSI4": {
+      "kind": "breadth",
+      "store": "USI~FRED.STLFSI4",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.STLFSI4 (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.MORTGAGE30US": {
+      "kind": "breadth",
+      "store": "USI~FRED.MORTGAGE30US",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.MORTGAGE30US (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
+    },
+    "USI:FRED.DCOILWTICO": {
+      "kind": "breadth",
+      "store": "USI~FRED.DCOILWTICO",
+      "timeframes": [
+        "D",
+        "W",
+        "M"
+      ],
+      "alignment": "same-date",
+      "queue_row": "Q-T4-B1",
+      "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+      "fetch": "/api/pine/breadth/USI:FRED.DCOILWTICO (api/routers/pine_breadth.py, B1)",
+      "witness": "",
+      "captured": "",
+      "ruled": "measured 2026-12-27 (hist-check-916): the same published values, each from the session after it was published",
+      "periods": {
+        "W": {
+          "held": "D",
+          "reads": {
+            "period": "same-week",
+            "D": "week-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        },
+        "M": {
+          "held": "D",
+          "reads": {
+            "period": "same-month",
+            "D": "month-last-row"
+          },
+          "queue_row": "Q-T4-B2",
+          "probe": "tools/visual_conformance/probes/vw-data-usi.pine",
+          "witness": "",
+          "captured": ""
+        }
+      }
     }
   }
 }

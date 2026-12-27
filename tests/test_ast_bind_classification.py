@@ -37,7 +37,7 @@ def test_the_python_lane_agrees_with_the_pin(case):
     assert got["values"] == case["values"]
     assert got["substituted"] == case["substituted"]
     consts = B.symbol_constants_with({}, case["symbol"], None, None, None, table)
-    assert {k: v for k, v in consts.items() if k in ("syminfo.industry", "syminfo.sector")} == case["values"]
+    assert {k: v for k, v in consts.items() if k in ("syminfo.industry", "syminfo.sector", "syminfo.description")} == case["values"]
 
 
 def test_the_production_table_serves_no_row_until_q_rs4_lands():
@@ -65,7 +65,8 @@ def test_a_complete_row_serves_and_a_missing_section_serves_nothing():
     assert B.classification_table({"industry": {"by_class": {"ETF": ROW}}})["industry"]["byClass"] == {
         "ETF": "Investment Trusts/Mutual Funds"}
     assert B.classification_table(None) == {"industry": {"byClass": {}, "byOurs": {}},
-                                            "sector": {"byClass": {}, "byOurs": {}}}
+                                            "sector": {"byClass": {}, "byOurs": {}},
+                                              "description": {"byClass": {}, "byOurs": {}}}
 
 
 def test_an_unsettled_field_stops_the_fold_by_name():
