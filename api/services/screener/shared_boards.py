@@ -163,7 +163,7 @@ _OPTIONS: dict[str, dict[str, Callable]] = {
     "screenDays": {"look": _one_of(match_days.LOOKS), "show": _one_of(DAY_SHOWS)},
     option_widgets.CONTRACTS: {**_of_options(option_widgets.CONTRACTS), "set": _one_of(OPTION_SETS)},
     option_widgets.VOLUME: {**_of_options(option_widgets.VOLUME), "floor": _one_of(option_widgets.FLOORS)},
-    option_widgets.RANK: {**_of_options(option_widgets.RANK, "iv_rank", "iv", "open_interest", "underlying"), "end": _one_of(("low",))},
+    option_widgets.RANK: {**_of_options(option_widgets.RANK, "iv_rank", "iv", "open_interest", "underlying"), "end": _one_of(("low",)), "floor": _one_of(option_widgets.FLOORS)},
     option_widgets.INTEREST: {**_of_options(option_widgets.INTEREST), "by": _one_of(("contracts",)), "side": _one_of(("call", "put"))},
     "chart": {"tf": _text(_TF)},
 }

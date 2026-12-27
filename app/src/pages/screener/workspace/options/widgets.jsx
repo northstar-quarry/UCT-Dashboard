@@ -11,7 +11,7 @@ import PickOne from '../analysis/PickOne'
 import { CONTRACTS, INTEREST, IV_RANK, VOLUME } from '../widgetTypes'
 import {
   EVERY, FLOORS, HIGH, INTEREST_SORTS, LOW, QUOTES_AT, RANK_SORTS, SETS, SIDES, STOCK, byOf, callShare, contractSort, contractsUrl, count, dayWords, endOf, expiredIn, floorOf, interestRows, interestUrl,
-  placeIn, quotesOf, rankRows, rankUrl, rulesOf, sideAsked, sortOf, sorted, volumeSort, volumeUrl,
+  placeIn, rankFloorOf, quotesOf, rankRows, rankUrl, rulesOf, sideAsked, sortOf, sorted, volumeSort, volumeUrl,
 } from './asks'
 import OptionFrame from './OptionFrame'
 import OptionTable from './OptionTable'
@@ -123,9 +123,14 @@ export function IvRank({ color, opts, onOptsChange }) {
   const columns = useMemo(() => (listed ? RANK_COLUMNS.slice(0, 4) : RANK_COLUMNS), [listed])
   return (
     <OptionFrame type={IV_RANK} opts={opts} onOptsChange={onOptsChange} scope={scope} got={got} said={said}
-      controls={listed ? null : set => <Choice label="Show" value={endOf(opts)} options={[{ value: HIGH, label: 'Highest in their range' }, { value: LOW, label: 'Lowest in their range' }]} onChange={v => set({ end: v === LOW ? LOW : undefined, sort: undefined })} />}
-      none={() => !rows.length && <Say text={listed ? 'None of these stocks has enough recorded closes to rank yet.' : 'No stock has enough recorded closes to rank yet.'} />}
-      foot={data => [`${plural(rows.length, 'stock')} · ${closeOf(data)} · Range of the last ${count(data.rankable_sessions)} closes`, [data.method, `Source: ${data.source}.`].filter(Boolean).join(' ')]}>
+      controls={listed ? null : set => (
+        <>
+          <Choice label="Show" value={endOf(opts)} options={[{ value: HIGH, label: 'Highest in their range' }, { value: LOW, label: 'Lowest in their range' }]} onChange={v => set({ end: v === LOW ? LOW : undefined, sort: undefined })} />
+          <Choice label="At least" value={rankFloorOf(opts)} options={FLOORS.map(n => ({ value: n, label: n ? `${count(n)} open` : 'Any number' }))} onChange={n => set({ floor: Number(n) })} />
+        </>
+      )}
+      none={() => !rows.length && <Say text={listed ? 'None of these stocks has enough recorded closes to rank yet.' : rankFloorOf(opts) ? 'No stock with that many contracts open has enough recorded closes to rank yet.' : 'No stock has enough recorded closes to rank yet.'} />}
+      foot={data => [`${plural(rows.length, 'stock')} · ${closeOf(data)} · Range of ${plural(data.rankable_sessions, 'close')}${!listed && data.list_rule ? ' · Tight quotes only' : ''}`, [!listed && data.list_rule, data.method, `Source: ${data.source}.`].filter(Boolean).join(' ')]}>
       {(_data, set) => <OptionTable label="IV rank" columns={columns} rows={rows} sort={sort} onSort={s => set({ sort: s })} chosen={stock} onChoose={choose} onSay={setSaid} />}
     </OptionFrame>
   )

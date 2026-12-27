@@ -22,7 +22,7 @@ SORTS = {CONTRACTS: ("iv", "volume", "open_interest", "spread_pct", "abs_delta",
          VOLUME: ("ratio", "volume", "call_share", "average", "underlying"), RANK: (), INTEREST: ("change", "change_pct", "oi", "underlying"), CONTRACT: ()}
 #: the filters of a contract, as the option screener names them
 FILTERS = tuple(log._RANGE)
-_CHOICES = {VOLUME: {"floor": tuple(map(str, FLOORS))}, RANK: {"end": ("high", "low")}, INTEREST: {"by": ("stocks", "contracts"), "side": ("call", "put", "any")}}
+_CHOICES = {VOLUME: {"floor": tuple(map(str, FLOORS))}, RANK: {"end": ("high", "low"), "floor": tuple(map(str, FLOORS))}, INTEREST: {"by": ("stocks", "contracts"), "side": ("call", "put", "any")}}
 MOST_STOCKS = log.MAX_UNDERLYINGS
 _PAIRS = (("dte_min", "dte_max"), ("otm_min", "otm_max"), ("delta_min", "delta_max"), ("iv_min", "iv_max"), ("bid_min", "ask_max"))
 MAX_TEXT = 600
@@ -31,7 +31,7 @@ LANGUAGE = """`key=value` pairs with commas between; numbers are plain (iv_min=6
 In all of them, stocks= names the stocks the person named, with spaces between (stocks=NVDA AMD), and of= says which others: of=stock is the one being looked at, of=list the ones on the list the widget is about, of=every the whole market. Leave out of= when stocks= is there.
 - screenOptList, single contracts. type=call or type=put. dte_min, dte_max: days until it expires. otm_min, otm_max: percent out of the money, below zero is in the money. delta_min, delta_max: 0 to 1, without its sign. iv_min, iv_max: percent. bid_min, ask_max: dollars a share. spread_max: percent of the middle. oi_min: open interest. volume_min: contracts that day. sort= iv, volume, open_interest, spread_pct, abs_delta, dte, otm_pct, ask or underlying, with order=desc or order=asc.
 - screenOptVolume, the stocks whose options traded far more than usual. floor= the fewest contracts that day: 0, 1000, 5000, 10000 or 25000. sort= ratio, volume, call_share or average, with order=.
-- screenOptRank, the stocks by where IV stands in its own range. end=high or end=low.
+- screenOptRank, the stocks by where IV stands in its own range. end=high or end=low. floor= the fewest contracts open: 0, 1000, 5000, 10000 or 25000 (25000 unless it is said).
 - screenOptInterest, where contracts were opened and closed since the day before. by=stocks or by=contracts, side=call or side=put, sort= change, change_pct or oi, with order=. One stock at most.
 - screenOptContract, one contract up close. Only stocks=, one stock."""
 

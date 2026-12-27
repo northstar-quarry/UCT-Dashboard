@@ -107,6 +107,7 @@ export function ivRankRead(body) {
     low: rowsOf(body.low),
     counts: {
       ranked: count(c.ranked) ?? 0,
+      loose: count(c.loose) ?? 0,
       belowMin: count(c.below_min) ?? 0,
       flat: count(c.flat) ?? 0,
       notInLatest: count(c.not_in_latest) ?? 0,
@@ -162,6 +163,9 @@ export function leftOutText(view) {
   const c = view.counts
   const day = dayText(view.session)
   const parts = []
+  if (c.loose) {
+    parts.push(`${n0(c.loose)} of them ${c.loose === 1 ? 'is' : 'are'} on neither list: ${c.loose === 1 ? 'its' : 'their'} options were quoted wide apart on ${day}, and wide quotes make highs and lows that are gone the next day.`)
+  }
   if (c.belowMin) {
     parts.push(`${plural(c.belowMin, 'symbol has', 'symbols have')} fewer than ${view.minSessions} logged sessions and ${c.belowMin === 1 ? 'is' : 'are'} left out.`)
   }
@@ -183,8 +187,9 @@ export const countsText = (view) => [rankedText(view), leftOutText(view)].filter
 /** Pure: the cut, said from the end it was cut from. */
 export function cutText(view, side) {
   const shown = (side === 'low' ? view.low : view.high).length
-  if (!(view.counts.ranked > shown)) return ''
-  return `Showing the ${n0(shown)} ${side === 'low' ? 'lowest' : 'highest'} of ${n0(view.counts.ranked)}; the rest are left off this list.`
+  const listed = view.counts.ranked - view.counts.loose
+  if (!(listed > shown)) return ''
+  return `Showing the ${n0(shown)} ${side === 'low' ? 'lowest' : 'highest'} of ${n0(listed)}; the rest are left off this list.`
 }
 
 /** Pure: when it was built, from which session, and when the next build is. */
