@@ -4114,7 +4114,8 @@ export function lexPine(src) {
       const closes = prev && (prev.line === line || wrapped)
         && ((prev.kind === 'punct' && (prev.value === ')' || prev.value === ']'))
           // (engine 135) `"text".kind()`: written text is a value too (`hist-check-36`)
-          || prev.kind === 'string' || (prev.kind === 'ident' && prev.member === true))
+          // (2026-12-27) …and a colour written out, `#37af00.t(20)`, as `color.teal.t(20)` is
+          || prev.kind === 'string' || prev.kind === 'colour' || (prev.kind === 'ident' && prev.member === true))
       if (closes) {
         let k = i + 1
         while (text[k] === ' ' || text[k] === '\t') k += 1
@@ -8205,7 +8206,7 @@ const TF_READ_HOPS = 16
  *  `settledRequestFunctionOf`). Handed to `ownTimeframeOf` / `timeframeLiteralOf` by the request readers alone
  *  (`requestTimeframeReach`); every other reader of a timeframe (`time()`, `time_close()`, `timeframe.change`,
  *  the plot lane) keeps its own reach. */
-const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: true })
+const REQUEST_TF_REACH = Object.freeze({ hops: TF_READ_HOPS, calls: true, missing: true })
 /** ⭐ ENGINE 159 — how far `time(t)` and `timeframe.change(t)` follow a period: an `Auto` menu of six was refused as a period the engine has no
  *  bars for. They answer from the clock alone, so nothing the plot lane keeps its four hops for is moved by it. */
 const CLOCK_TF_REACH = Object.freeze({ hops: TF_READ_HOPS })
@@ -16519,6 +16520,8 @@ export class Resolver {
       if (aliased) return this.ownTimeframeOf(aliased, depth + 1, reach)
       if (legacyPeriodUndeclared(node.name, this.pineVersion)) throw legacyPeriodRefusal(node.tok)
       if (OWN_TF_NAMES.has(node.name)) return node.name
+      // ⭐ (2026-12-27) a request handed no timeframe, `enabled ? tf : na`, reads the chart's own (`hist-check-936` b1-b3, c2: 694 of 694)
+      if (reach && reach.missing && node.name === 'na') return 'timeframe.period'
     }
     return null
   }

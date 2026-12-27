@@ -2742,6 +2742,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (!node || node.type !== 'call' || typeof node.name !== 'string') return null
     const uf = splitMethodName(node.name)
     if (!uf || !methodDecls.has(uf.method)) return null
+    // (2026-12-27: `color.t(c)` beside the script's own `method t(color c, …)` is Pine's: no value is named `color` (`hist-check-936` d3, d4))
+    if (!atObjectDoor && /^color$/.test(uf.recv) && !definedNames.has(uf.recv)) return null
     const recv = { type: 'name', name: uf.recv, tok: node.tok }
     // ⭐ W6-T9 — with a scope, the method is chosen by the RECEIVER's type (`resolveMethod`):
     // an overload's own definition, or `null` when the receiver's type has none of them (the
@@ -19606,6 +19608,11 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const q = findTop(h, (t) => isPunct(t, '?'))
     const c = q > 0 ? findTop(h, (t) => isPunct(t, ':')) : -1
     if (c < q || (last.sub && last.sub.length)) return lines
+    // (2026-12-27: `g.a := on ? line.new(…) : na` is a write in each arm, its test the `on` alone (`hist-check-936` d1, d2, 18 lines).
+    //  ⚰️ The `if` asked `g.a := on`, "not a shape the translator reads")
+    const eq = findTop(h.slice(0, q), (t) => isPunct(t, ':=') || isPunct(t, '='))
+    if (eq >= 0 && !isPunct(h[eq], ':=')) return lines
+    const to = h.slice(0, eq + 1)
     const [yes, no] = [h.slice(q + 1, c), h.slice(c + 1)]
     const madeBy = (arm) => (arm[0] && arm[0].kind === 'ident' && isPunct(arm[1], '(') && closeOfToks(arm, 1) === arm.length - 1
       ? (/^(line|label|box)\.new$/.exec(arm[0].value) || [])[1] : undefined)
@@ -19614,8 +19621,8 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     const none = no.map((t) => t.value).join('')
     if (none !== 'na' && none !== `${made}(na)` && madeBy(no) !== made) return lines
     const at = (value) => ({ ...h[0], kind: 'ident', value })
-    return [...lines.slice(0, k), { header: [at('if'), ...h.slice(0, q)], body: [], sub: [{ ...last, header: yes }] },
-      { header: [at('else')], body: [], sub: [{ ...last, header: no }] }]
+    return [...lines.slice(0, k), { header: [at('if'), ...h.slice(eq + 1, q)], body: [], sub: [{ ...last, header: [...to, ...yes] }] },
+      { header: [at('else')], body: [], sub: [{ ...last, header: [...to, ...no] }] }]
   }
   /** ⭐ SMALL BUILT-INS — a body whose last line MAKES a drawing (`f(y) =>` / `    line.new(…)`) hands that drawing back, as
    *  `l = line.new(…)` / `l` does and as the one-line `f(y) => line.new(…)` does: read as the binding it could have been written
