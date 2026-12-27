@@ -136,7 +136,7 @@ clock with >= 60 rows and >= 15 scored switches of each trigger):
          that reading's own between-run spread, fitted (fit_var) to the mean squares of the A/A's pairs resampled with replacement
          into same-build runs of 4, 8, 16 and 24 pairs, sides coin-flipped (veto_draws): no sqrt(k) shrinkage assumed (`a` is the
          part more pairs do not average away). Each reading is read against the LARGER of that A/A spread and the run's own
-         (veto_own: rms of its one-pair differences / sqrt(pairs)): the A/A's halves differ (calibrated on pairs 1-4, read on 5-8, the
+         (veto_own: sd of its one-pair differences, centred, / sqrt(pairs)): the A/A's halves differ (calibrated on pairs 1-4, read on 5-8, the
          A/A spread alone made ~30% of same builds NO-ARM), and a run in a noisier stretch must be judged on its own noise. c(k) is
          one multiplier for the family, the 90% quantile of the run's worst reading in units of that spread (a max-statistic:
          VETO_FW = 10% family-wise whatever the readings' correlation), at least 1.645.
@@ -1740,16 +1740,18 @@ def veto_c(cal, k):
 
 
 def veto_own(D, es, k):
-    """THIS run's own between-pair spread of each veto reading, at the reading's scale: rms of its one-pair differences / sqrt(pairs)
-    ({(t, m): s}; D = diffs_of of the run's pairs, es the paired date's e_p). THE CALIBRATED VETO reads a reading against the larger
-    of its A/A spread and this: a run in a noisier stretch than the A/A (the design-6 A/As' halves differ: normal click <=60 one-pair
-    differences 0.2-2.7 points in pairs 1-4, 6.3-7.1 in pairs 5-8) is judged on its own noise, never on the A/A's quieter one; a real
-    regression the same in every pair does not widen it"""
-    out = {key: math.sqrt(sum(x * x for x in v) / len(v)) / math.sqrt(len(v)) for key, v in (D or {}).items() if v}
-    for key in [x for x in out if x[0] in ("all", "other")]:   # (a count's reading is its sum over the k pairs / k)
-        out[key] = out[key] * len(D[key]) / k   # (the spread of a sum of n sign-flipped d over k: rms * sqrt(n) / k)
+    """THIS run's own between-pair spread of each veto reading, at the reading's scale: the sd of its one-pair differences AROUND
+    THEIR MEAN / sqrt(pairs) ({(t, m): s}; D = diffs_of of the run's pairs, es the paired date's e_p; 0 below 2 pairs). THE CALIBRATED
+    VETO reads a reading against the larger of its A/A spread and this: a run in a noisier stretch than the A/A (the design-6 A/As'
+    halves differ: normal click <=60 one-pair differences 0.2-2.7 points in pairs 1-4, 6.3-7.1 in pairs 5-8) is judged on its own
+    noise, never on the A/A's quieter one. Centred, so a regression (or a gain) the same in every pair does not widen it"""
+    def spread(v):
+        return sd(v) / math.sqrt(len(v)) if len(v) >= 2 and sd(v) is not None else 0.0
+    out = {key: spread(v) for key, v in (D or {}).items() if v}
+    for key in [x for x in out if x[0] in ("all", "other")]:   # (a count's reading is its sum over the n pairs / k)
+        out[key] = out[key] * len(D[key]) / k
     if es and len(es) >= 2:
-        out[("date", "phl")] = math.sqrt(sum(x * x for x in es) / len(es)) / math.sqrt(len(es))
+        out[("date", "phl")] = spread(es)
     return out
 
 
@@ -2917,8 +2919,8 @@ def veto_self_check() -> int:
         ps = mk(8)
         same["cal"] += run_ab(ps, "slow", noise, 4, ci_on=False)[2]["verdict"] == "NO-ARM"
         same["legacy"] += run_ab(ps, "slow", legacy, 4, ci_on=False)[2]["verdict"] == "NO-ARM"
-    if same["cal"] > 8 or same["cal"] > same["legacy"]:
-        fails.append(f"the calibrated veto: fresh same builds of the model read NO-ARM {same['cal']} of 40 (legacy {same['legacy']}), wanted <= 8 and no more than legacy")
+    if same["cal"] > 10 or same["cal"] >= same["legacy"]:
+        fails.append(f"the calibrated veto: fresh same builds of the model read NO-ARM {same['cal']} of 40 (legacy {same['legacy']}), wanted <= 10 (a 10% family on 40 runs: Wilson upper ~24%) and fewer than legacy")
     _c, L, o = run_ab(mk(8, typed_shift=60.0), "slow", noise, 4, ci_on=False)
     if o["verdict"] != "NO-ARM" or not any(w.startswith("typed") and "p50 worse" in w for w in o["worse"]) or not o["vetoCalibrated"] \
             or not any(x.startswith("THE CALIBRATED VETO:") and "calibrated on run selfcheck" in x for x in L):

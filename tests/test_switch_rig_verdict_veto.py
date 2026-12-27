@@ -63,11 +63,13 @@ def test_the_family_multiplier_is_the_max_statistics_quantile_and_never_under_z9
 
 
 def test_veto_own_is_the_runs_rms_per_pair_at_the_readings_scale():
-    D = {("typed", "p50"): [3.0, -4.0], ("all", "staged"): [1.0, -1.0, 1.0, 1.0]}
+    D = {("typed", "p50"): [3.0, -4.0], ("all", "staged"): [1.0, -1.0, 1.0, 1.0], ("click", "p50"): [60.0] * 8}
     o = V.veto_own(D, [0.1, -0.1], 4)
-    assert o[("typed", "p50")] == pytest.approx(math.sqrt(12.5) / math.sqrt(2))
-    assert o[("all", "staged")] == pytest.approx(1.0 / 2)   # (rms 1, sum over 4 pairs / 4: sqrt(4) / 4)
-    assert o[("date", "phl")] == pytest.approx(0.1 / math.sqrt(2))
+    assert o[("typed", "p50")] == pytest.approx(V.sd([3.0, -4.0]) / math.sqrt(2))
+    assert o[("all", "staged")] == pytest.approx(V.sd([1.0, -1.0, 1.0, 1.0]) * 2 / 4)   # (a sum of 4 over k = 4: sd * sqrt(4) / 4)
+    assert o[("date", "phl")] == pytest.approx(V.sd([0.1, -0.1]) / math.sqrt(2))
+    # centred: a regression the same in every pair does not widen the run's own spread (it would hide itself)
+    assert o[("click", "p50")] == 0.0
     cal = {"c": {4: 3.0, 8: 2.6, 16: 2.5}}
     assert [V.veto_c(cal, k) for k in (2, 8, 40)] == [3.0, 2.6, 2.5] and V.veto_c(cal, 12) == pytest.approx(2.55)
 

@@ -238,10 +238,10 @@
    },
    "veto": {
     "c": {
-     "16": 2.5149,
-     "24": 2.3786,
-     "4": 2.0964,
-     "8": 2.2166
+     "16": 2.568,
+     "24": 2.5451,
+     "4": 2.5988,
+     "8": 2.5221
     },
     "calibratedOn": {
      "design": 6,
@@ -294,9 +294,9 @@
        ],
        "verdicts": {
         "date*0.9@16": {
-         "ARM": 46,
-         "MORE": 52,
-         "NO-ARM": 2
+         "ARM": 49,
+         "MORE": 47,
+         "NO-ARM": 4
         },
         "date*0.9@24": {
          "ARM": 76,
@@ -304,21 +304,21 @@
          "NO-ARM": 2
         },
         "date*0.9@8": {
-         "MORE": 91,
-         "NO-ARM": 9
+         "ARM": 2,
+         "MORE": 87,
+         "NO-ARM": 11
         },
         "same@16": {
+         "MORE": 94,
+         "NO-ARM": 6
+        },
+        "same@24": {
          "MORE": 97,
          "NO-ARM": 3
         },
-        "same@24": {
-         "MORE": 96,
-         "NO-ARM": 4
-        },
         "same@8": {
-         "ARM": 1,
-         "MORE": 94,
-         "NO-ARM": 5
+         "MORE": 93,
+         "NO-ARM": 7
         }
        }
       },
@@ -337,31 +337,31 @@
        ],
        "verdicts": {
         "date*0.9@16": {
-         "ARM": 19,
-         "MORE": 75,
-         "NO-ARM": 6
-        },
-        "date*0.9@24": {
-         "ARM": 40,
-         "MORE": 53,
+         "ARM": 67,
+         "MORE": 26,
          "NO-ARM": 7
         },
-        "date*0.9@8": {
-         "ARM": 2,
-         "MORE": 79,
-         "NO-ARM": 19
-        },
-        "same@16": {
-         "MORE": 92,
-         "NO-ARM": 8
-        },
-        "same@24": {
-         "MORE": 91,
+        "date*0.9@24": {
+         "ARM": 65,
+         "MORE": 26,
          "NO-ARM": 9
         },
+        "date*0.9@8": {
+         "ARM": 7,
+         "MORE": 76,
+         "NO-ARM": 17
+        },
+        "same@16": {
+         "MORE": 90,
+         "NO-ARM": 10
+        },
+        "same@24": {
+         "MORE": 90,
+         "NO-ARM": 10
+        },
         "same@8": {
-         "MORE": 89,
-         "NO-ARM": 11
+         "MORE": 84,
+         "NO-ARM": 16
         }
        }
       }
@@ -369,46 +369,46 @@
      "n": 100,
      "pooled": {
       "date*0.9@16": {
-       "arm": 0.325,
-       "armWilson95": [
-        0.2639,
-        0.3927
-       ],
-       "noArm": 0.04,
-       "noArmWilson95": [
-        0.0204,
-        0.0769
-       ],
-       "runs": 200,
-       "verdicts": {
-        "ARM": 65,
-        "MORE": 127,
-        "NO-ARM": 8
-       }
-      },
-      "date*0.9@24": {
        "arm": 0.58,
        "armWilson95": [
         0.5107,
         0.6463
        ],
-       "noArm": 0.045,
+       "noArm": 0.055,
        "noArmWilson95": [
-        0.0239,
-        0.0833
+        0.031,
+        0.0958
        ],
        "runs": 200,
        "verdicts": {
         "ARM": 116,
-        "MORE": 75,
-        "NO-ARM": 9
+        "MORE": 73,
+        "NO-ARM": 11
+       }
+      },
+      "date*0.9@24": {
+       "arm": 0.705,
+       "armWilson95": [
+        0.6384,
+        0.7639
+       ],
+       "noArm": 0.055,
+       "noArmWilson95": [
+        0.031,
+        0.0958
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 141,
+        "MORE": 48,
+        "NO-ARM": 11
        }
       },
       "date*0.9@8": {
-       "arm": 0.01,
+       "arm": 0.045,
        "armWilson95": [
-        0.0027,
-        0.0357
+        0.0239,
+        0.0833
        ],
        "noArm": 0.14,
        "noArmWilson95": [
@@ -417,8 +417,8 @@
        ],
        "runs": 200,
        "verdicts": {
-        "ARM": 2,
-        "MORE": 170,
+        "ARM": 9,
+        "MORE": 163,
         "NO-ARM": 28
        }
       },
@@ -428,15 +428,15 @@
         0.0,
         0.0188
        ],
-       "noArm": 0.055,
+       "noArm": 0.08,
        "noArmWilson95": [
-        0.031,
-        0.0958
+        0.0498,
+        0.126
        ],
        "runs": 200,
        "verdicts": {
-        "MORE": 189,
-        "NO-ARM": 11
+        "MORE": 184,
+        "NO-ARM": 16
        }
       },
       "same@24": {
@@ -457,26 +457,25 @@
        }
       },
       "same@8": {
-       "arm": 0.005,
+       "arm": 0.0,
        "armWilson95": [
-        0.0009,
-        0.0278
+        0.0,
+        0.0188
        ],
-       "noArm": 0.08,
+       "noArm": 0.115,
        "noArmWilson95": [
-        0.0498,
-        0.126
+        0.0779,
+        0.1666
        ],
        "runs": 200,
        "verdicts": {
-        "ARM": 1,
-        "MORE": 183,
-        "NO-ARM": 16
+        "MORE": 177,
+        "NO-ARM": 23
        }
       }
      },
      "seed": 1,
-     "summary": "2-fold (calibrated on one half of the pairs, read on the other): same@8: NO-ARM 8.0% (5.0%-12.6%), ARM 0.5% (0.1%-2.8%) of 200; date*0.9@8: NO-ARM 14.0% (9.9%-19.5%), ARM 1.0% (0.3%-3.6%) of 200; same@16: NO-ARM 5.5% (3.1%-9.6%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@16: NO-ARM 4.0% (2.0%-7.7%), ARM 32.5% (26.4%-39.3%) of 200; same@24: NO-ARM 6.5% (3.8%-10.8%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@24: NO-ARM 4.5% (2.4%-8.3%), ARM 58.0% (51.1%-64.6%) of 200"
+     "summary": "2-fold (calibrated on one half of the pairs, read on the other): same@8: NO-ARM 11.5% (7.8%-16.7%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@8: NO-ARM 14.0% (9.9%-19.5%), ARM 4.5% (2.4%-8.3%) of 200; same@16: NO-ARM 8.0% (5.0%-12.6%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@16: NO-ARM 5.5% (3.1%-9.6%), ARM 58.0% (51.1%-64.6%) of 200; same@24: NO-ARM 6.5% (3.8%-10.8%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@24: NO-ARM 5.5% (3.1%-9.6%), ARM 70.5% (63.8%-76.4%) of 200"
     },
     "model": {
      "all|staged": {
@@ -843,10 +842,10 @@
    },
    "veto": {
     "c": {
-     "16": 2.2675,
-     "24": 2.4409,
-     "4": 2.0632,
-     "8": 2.2207
+     "16": 2.3338,
+     "24": 2.5167,
+     "4": 2.5003,
+     "8": 2.3662
     },
     "calibratedOn": {
      "design": 6,
@@ -899,13 +898,13 @@
        ],
        "verdicts": {
         "date*0.9@16": {
-         "ARM": 5,
-         "MORE": 84,
-         "NO-ARM": 11
+         "ARM": 21,
+         "MORE": 62,
+         "NO-ARM": 17
         },
         "date*0.9@24": {
-         "ARM": 29,
-         "MORE": 60,
+         "ARM": 68,
+         "MORE": 21,
          "NO-ARM": 11
         },
         "date*0.9@8": {
@@ -914,16 +913,16 @@
         },
         "same@16": {
          "ARM": 1,
-         "MORE": 87,
-         "NO-ARM": 12
+         "MORE": 83,
+         "NO-ARM": 16
         },
         "same@24": {
          "MORE": 93,
          "NO-ARM": 7
         },
         "same@8": {
-         "MORE": 89,
-         "NO-ARM": 11
+         "MORE": 86,
+         "NO-ARM": 14
         }
        }
       },
@@ -942,30 +941,30 @@
        ],
        "verdicts": {
         "date*0.9@16": {
-         "MORE": 94,
-         "NO-ARM": 6
+         "MORE": 93,
+         "NO-ARM": 7
         },
         "date*0.9@24": {
          "ARM": 76,
-         "MORE": 13,
-         "NO-ARM": 11
+         "MORE": 12,
+         "NO-ARM": 12
         },
         "date*0.9@8": {
-         "MORE": 85,
-         "NO-ARM": 15
+         "MORE": 76,
+         "NO-ARM": 24
         },
         "same@16": {
-         "MORE": 94,
-         "NO-ARM": 6
+         "MORE": 90,
+         "NO-ARM": 10
         },
         "same@24": {
          "ARM": 2,
-         "MORE": 92,
-         "NO-ARM": 6
+         "MORE": 90,
+         "NO-ARM": 8
         },
         "same@8": {
-         "MORE": 91,
-         "NO-ARM": 9
+         "MORE": 86,
+         "NO-ARM": 14
         }
        }
       }
@@ -973,42 +972,95 @@
      "n": 100,
      "pooled": {
       "date*0.9@16": {
-       "arm": 0.025,
+       "arm": 0.105,
        "armWilson95": [
-        0.0107,
-        0.0572
+        0.0697,
+        0.1552
        ],
-       "noArm": 0.085,
+       "noArm": 0.12,
        "noArmWilson95": [
-        0.0537,
-        0.1319
+        0.082,
+        0.1723
        ],
        "runs": 200,
        "verdicts": {
-        "ARM": 5,
-        "MORE": 178,
-        "NO-ARM": 17
+        "ARM": 21,
+        "MORE": 155,
+        "NO-ARM": 24
        }
       },
       "date*0.9@24": {
-       "arm": 0.525,
+       "arm": 0.72,
        "armWilson95": [
-        0.456,
-        0.5931
+        0.6541,
+        0.7776
        ],
-       "noArm": 0.11,
+       "noArm": 0.115,
        "noArmWilson95": [
-        0.0738,
-        0.1609
+        0.0779,
+        0.1666
        ],
        "runs": 200,
        "verdicts": {
-        "ARM": 105,
-        "MORE": 73,
-        "NO-ARM": 22
+        "ARM": 144,
+        "MORE": 33,
+        "NO-ARM": 23
        }
       },
       "date*0.9@8": {
+       "arm": 0.0,
+       "armWilson95": [
+        0.0,
+        0.0188
+       ],
+       "noArm": 0.185,
+       "noArmWilson95": [
+        0.1373,
+        0.2446
+       ],
+       "runs": 200,
+       "verdicts": {
+        "MORE": 163,
+        "NO-ARM": 37
+       }
+      },
+      "same@16": {
+       "arm": 0.005,
+       "armWilson95": [
+        0.0009,
+        0.0278
+       ],
+       "noArm": 0.13,
+       "noArmWilson95": [
+        0.0903,
+        0.1837
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 1,
+        "MORE": 173,
+        "NO-ARM": 26
+       }
+      },
+      "same@24": {
+       "arm": 0.01,
+       "armWilson95": [
+        0.0027,
+        0.0357
+       ],
+       "noArm": 0.075,
+       "noArmWilson95": [
+        0.046,
+        0.12
+       ],
+       "runs": 200,
+       "verdicts": {
+        "ARM": 2,
+        "MORE": 183,
+        "NO-ARM": 15
+       }
+      },
+      "same@8": {
        "arm": 0.0,
        "armWilson95": [
         0.0,
@@ -1024,63 +1076,10 @@
         "MORE": 172,
         "NO-ARM": 28
        }
-      },
-      "same@16": {
-       "arm": 0.005,
-       "armWilson95": [
-        0.0009,
-        0.0278
-       ],
-       "noArm": 0.09,
-       "noArmWilson95": [
-        0.0577,
-        0.1378
-       ],
-       "runs": 200,
-       "verdicts": {
-        "ARM": 1,
-        "MORE": 181,
-        "NO-ARM": 18
-       }
-      },
-      "same@24": {
-       "arm": 0.01,
-       "armWilson95": [
-        0.0027,
-        0.0357
-       ],
-       "noArm": 0.065,
-       "noArmWilson95": [
-        0.0384,
-        0.108
-       ],
-       "runs": 200,
-       "verdicts": {
-        "ARM": 2,
-        "MORE": 185,
-        "NO-ARM": 13
-       }
-      },
-      "same@8": {
-       "arm": 0.0,
-       "armWilson95": [
-        0.0,
-        0.0188
-       ],
-       "noArm": 0.1,
-       "noArmWilson95": [
-        0.0657,
-        0.1494
-       ],
-       "runs": 200,
-       "verdicts": {
-        "MORE": 180,
-        "NO-ARM": 20
-       }
       }
      },
      "seed": 1,
-     "summary": "2-fold (calibrated on one half of the pairs, read on the other): same@8: NO-ARM 10.0% (6.6%-14.9%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@8: NO-ARM 14.0% (9.9%-19.5%), ARM 0.0% (0.0%-1.9%) of 200; same@16: NO-ARM 9.0% (5.8%-13.8%), ARM 0.5% (0.1%-2.8%) of 200; date*0.9@16: NO-ARM 8.5% (5.4%-13.2%), ARM 2.5% (1.1%-5.7%) of 200; same@24: NO-ARM 6.5% (3.8%-10.8%), ARM 1.0% (0.3%-3.6%) of 200; date*0.9@24: NO-ARM 11.0% (7.4%-16.1%), ARM 52.5% (45.6%-59.3%) of 200"
+     "summary": "2-fold (calibrated on one half of the pairs, read on the other): same@8: NO-ARM 14.0% (9.9%-19.5%), ARM 0.0% (0.0%-1.9%) of 200; date*0.9@8: NO-ARM 18.5% (13.7%-24.5%), ARM 0.0% (0.0%-1.9%) of 200; same@16: NO-ARM 13.0% (9.0%-18.4%), ARM 0.5% (0.1%-2.8%) of 200; date*0.9@16: NO-ARM 12.0% (8.2%-17.2%), ARM 10.5% (7.0%-15.5%) of 200; same@24: NO-ARM 7.5% (4.6%-12.0%), ARM 1.0% (0.3%-3.6%) of 200; date*0.9@24: NO-ARM 11.5% (7.8%-16.7%), ARM 72.0% (65.4%-77.8%) of 200"
     },
     "model": {
      "all|staged": {
