@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_short_line_mend (2026-12-27): a flat level line drawn one bar long at the newest bar, that the door would otherwise only say is a dash, is started 20 bars back with no model call (a start further back keeps its value) and kept only when the mended run passes the check, no longer holds the one-bar fact and finds nothing new; sloped lines, other ends, starts that call or assign, lines in comments or strings, a tick the member asked for, a repair already tried and the kill switch are left as they were.",
+ "mutants": [
+  {
+   "id": "SLM-1",
+   "mutant": "a start that calls or assigns is rewritten too",
+   "file": "api/services/door_short_line_mend.py",
+   "from": "or not _plain(x1)",
+   "to": "or False",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_nothing_else_is_rewritten"
+  },
+  {
+   "id": "SLM-2",
+   "mutant": "a sloped line is rewritten too",
+   "file": "api/services/door_short_line_mend.py",
+   "from": "_texts(y1) != _texts(y2)",
+   "to": "False",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_nothing_else_is_rewritten"
+  },
+  {
+   "id": "SLM-3",
+   "mutant": "a line ending anywhere is rewritten",
+   "file": "api/services/door_short_line_mend.py",
+   "from": "if (_texts(x2) != _NEWEST",
+   "to": "if (False",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_nothing_else_is_rewritten"
+  },
+  {
+   "id": "SLM-4",
+   "mutant": "a mend whose run still holds the dash is kept",
+   "file": "api/services/door_short_line_mend.py",
+   "from": "or S.FACT in (getattr(after, \"facts\", None) or {})",
+   "to": "or False",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_the_mend_is_kept_only_when_its_run_is_clean"
+  },
+  {
+   "id": "SLM-5",
+   "mutant": "a build whose dash already had its repair is mended too",
+   "file": "api/services/door_short_line_mend.py",
+   "from": "or (isinstance(trace, Mapping) and trace.get(S.REPAIRED))",
+   "to": "or False",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_the_mend_is_kept_only_when_its_run_is_clean"
+  },
+  {
+   "id": "SLM-6",
+   "mutant": "every plain start is moved twenty bars back, an anchored one too",
+   "file": "api/services/door_short_line_mend.py",
+   "from": "return f\"({x} >= bar.index - {NEAR} ? {back} : {x})\"",
+   "to": "return back",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_any_other_plain_start_keeps_every_start_two_or_more_bars_back"
+  },
+  {
+   "id": "SLM-7",
+   "mutant": "a line in a comment is read as code",
+   "file": "api/services/door_short_line_mend.py",
+   "from": "if source.startswith(\"//\", i):",
+   "to": "if False:",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_nothing_else_is_rewritten"
+  },
+  {
+   "id": "SLM-8",
+   "mutant": "the turn never mends: the dash ships with its sentence",
+   "file": "api/services/script_js_conversation.py",
+   "from": "source = door_short_line_mend.kept(answer, source, verdicts.get(source) or verdicts.get(written),",
+   "to": "source = source or door_short_line_mend.kept(answer, source, verdicts.get(source) or verdicts.get(written),",
+   "rail": "python -m pytest tests/test_door_short_line_mend.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_a_dash_left_after_the_one_repair_ships_twenty_bars_long_and_unsaid"
+  }
+ ]
+}
