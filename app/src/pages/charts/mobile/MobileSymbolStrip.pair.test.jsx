@@ -32,7 +32,17 @@ test('a coin: its name, its price to the decimals its chart uses, and its change
 test("CoinGecko's price carries the credit its plan requires", async () => {
   quote = { ...quote, source: 'CoinGecko' }
   const { container } = strip('XRPUSD')
-  await waitFor(() => expect(container.textContent).toContain('Data provided by CoinGecko'))
+  const credit = await screen.findByText('XRP Ledger · Data provided by CoinGecko')
+  expect(credit.className).toMatch(/symNameCredit/)      // it wraps: one line cut it to "Data provided …" at 390 px
+  expect(container.textContent).toContain('2.1436')
+})
+
+test('a long coin name is cut before the credit is', async () => {
+  quote = { ...quote, source: 'CoinGecko' }
+  const base = globalThis.fetch
+  globalThis.fetch = vi.fn(async (u) => (String(u).includes('/pairs') ? { ok: true, status: 200, json: async () => ({ source: 'CoinGecko', pairs: [{ symbol: 'XRPUSD', name: 'World Liberty Financial' }] }) } : base(u)))
+  strip('XRPUSD')
+  expect(await screen.findByText('World Liberty F… · Data provided by CoinGecko')).toBeTruthy()
 })
 
 test('a coin that stopped trading: its last price and how long ago, never a day change', async () => {
