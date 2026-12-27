@@ -1,0 +1,33 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "Small rules read on TradingView one by one (`hist-check-894`, `-895`, `-897`).",
+  "mutants": [
+    {
+      "id": "SM1",
+      "mutant": "a branch that writes a field hands on nothing",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const field = !(vstate && vstate.allow) && sink.slots.length === 1",
+      "to": "const field = (vstate && vstate.allow) && sink.slots.length === 1",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-895"
+    },
+    {
+      "id": "SM2",
+      "mutant": "the parts of a colour kept by nz are refused",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const of = kept && holdsColour(kept, scope) ? kept : given0",
+      "to": "const of = given0",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-894"
+    },
+    {
+      "id": "SM3",
+      "mutant": "a session of all hours opens with the exchange",
+      "file": "app/src/components/chart/engine/runtime/clockFns.js",
+      "from": "String(text).trim() === '24x7' ? '0000-0000:1234567'",
+      "to": "String(text).trim() === '24x7' ? '0930-0000:1234567'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/smallMeasuredRules.test.js",
+      "expectRed": "hist-check-897"
+    }
+  ]
+}

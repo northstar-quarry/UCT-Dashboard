@@ -332,7 +332,8 @@ export function sessionOf(text, weekdays) {
   const key = `${weekdays ? 1 : 0}${text}`
   if (SESSIONS.has(key)) return SESSIONS.get(key)
   const read = () => {
-    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(text).trim())
+    // (`"24x7"`, `session` of a symbol that never closes: the whole day, every day, as `pine.js::sessionClockOf` reads it, `hist-check-897`)
+    const halves = /^([^:]*)(?::([1-7]+))?$/.exec(String(text).trim() === '24x7' ? '0000-0000:1234567' : String(text).trim())
     const windows = (halves ? halves[1].split(',') : []).map((one) => /^(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(one.trim()))
     if (!windows.length || windows.some((w) => !w)) return `"${text}" is not a session read here (windows of HHMM-HHMM, then a colon and the days 1 to 7)`
     const spans = []

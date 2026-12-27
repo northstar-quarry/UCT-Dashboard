@@ -17591,7 +17591,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         // and 100
         const channel = ['color.r', 'color.g', 'color.b', 'color.t'].indexOf(node.name)
         if (channel >= 0 && (node.args || []).length === 1) {
-          const of = argNode(node.args[0])
+          const given0 = argNode(node.args[0])
+          // ⭐ (2026-12-27) …and of `nz(<colour>)`, whose blank is `#00000000`: 0, 0, 0 and 100 as well (`hist-check-894` a4, a5, 694 days)
+          const kept = given0 && given0.type === 'call' && given0.name === 'nz' && !isUserFn('nz') && given0.args.length === 1 && !given0.args[0].name ? argNode(given0.args[0]) : null
+          const of = kept && holdsColour(kept, scope) ? kept : given0
           if (!holdsColour(of, scope) && !isBuiltinNa(of, scope) && !(of.type === 'name' && colourTypedNames.has(of.name))) throw colourRefusal(`\`${node.name}\` reads a colour, and this is not one`, locate(node.tok), of, scope)
           return textCall('color.channel/run', [lowerExpr(of, scope), num(channel)])
         }
@@ -20018,7 +20021,12 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       // ⭐ SMALL BUILT-INS — an arm that ends by writing a field (`z.state := s`) yields nothing this lane carries: the helper is
       // valueless, as one whose body ends that way is
       if (!vals && !atObjectDoor && endsInFieldWrite(ht)) {
-        noteValueless(vstate, 'field', label, at)
+        // ⭐⭐ (2026-12-27) …unless the branch's value is read: `x = switch` / `up => p.a := close` hands on what was written (`hist-check-895` a1-a3, 694 days),
+        // which is what the field reads right after it
+        const field = !(vstate && vstate.allow) && sink.slots.length === 1 && !sink.paints
+          ? parseWholeExpression(ht.slice(0, findTop(ht, (x) => isPunct(x, ':=') || isCompoundTok(x)))) : null
+        if (!field) { noteValueless(vstate, 'field', label, at); return body }
+        body.push(assign(sink.slots[0], inArm(body, () => lowerExpr(field, scope))))
         return body
       }
       if (!vals || vals.length !== sink.slots.length) {

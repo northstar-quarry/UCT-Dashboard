@@ -1,0 +1,9 @@
+//@version=6
+indicator("Hist Check 894")
+color c = close > open ? color.red : color.blue
+plot(nz(c[1]) == color.red ? 1 : 0, "a1")
+plot(nz(c[1]) == color.blue ? 1 : 0, "a2")
+plot(nz(c[1]) == color.black ? 1 : 0, "a3")
+plot(color.r(nz(c[1])) + 1, "a4")
+plot(color.t(nz(c[1])) + 1, "a5")
+plot(nz(c[1]) == #00000000 ? 1 : 0, "a6")
