@@ -485,7 +485,7 @@ describe('assistantRecipes.json: every recipe is proven twice, by the paste chec
     const meta = chart.slice(chart.indexOf('const symbolMeta = useMemo(() => ('), chart.indexOf('), [sym, tickerMeta'))
     expect(meta.length, 'CONTROL: the memo slice ends at its deps').toBeLessThan(2000)
     const fields = [...meta.matchAll(/^\s{6}([a-zA-Z]+):/gm)].map((m) => m[1])
-    expect(fields).toEqual(['ticker', 'exchange', 'industry', 'sector', 'securityType'])
+    expect(fields).toEqual(['ticker', 'exchange', 'industry', 'sector', 'securityType', 'description'])
     for (const kind of RECIPE_CHARTS) {
       for (const history of RECIPE_HISTORIES) {
         const ctx = recipeContext(kind, history)
