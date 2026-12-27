@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "door_last_bar_drawing (2026-12-24): a drawing made only on the newest bar (`if (bar.isLast)`, its id written out) that the newest bar never reaches because the chart's newest bar is outside the regular session and the program returns first; proved by the same program drawing it on the bars cut at the last session bar. ONE repair while a call fits, else one plain sentence; never for a drawing behind another condition.",
+ "mutants": [
+  {
+   "id": "LBD-1",
+   "mutant": "any condition beside isLast counts as the newest-bar guard",
+   "file": "api/services/door_last_bar_drawing.py",
+   "from": "guard = re.compile(r\"\\bif\\s*\\(\\s*\" + p + r\"\\s*\\.\\s*isLast\\s*\\)\\s*\")",
+   "to": "guard = re.compile(r\"\\bif\\s*\\(\\s*\" + p + r\"\\s*\\.\\s*isLast[^)]*\\)\\s*\")",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_drawing_behind_any_other_condition_or_with_a_built_id_is_not"
+  },
+  {
+   "id": "LBD-2",
+   "mutant": "the cut run no longer has to draw it: any cause counts",
+   "file": "api/services/door_last_bar_drawing.py",
+   "from": "proved = [(k, i) for k, i in missing if i in set(cut_ids)]",
+   "to": "proved = missing",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_fact"
+  },
+  {
+   "id": "LBD-3",
+   "mutant": "a drawing alive at the end still counts as missing",
+   "file": "api/services/door_last_bar_drawing.py",
+   "from": "missing = [(k, i) for k, i in wanted if i not in set(ids)]",
+   "to": "missing = [(k, i) for k, i in wanted]",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_CONTROL_no_fact"
+  },
+  {
+   "id": "LBD-4",
+   "mutant": "ids are kept for every run, alerts and scans too",
+   "file": "api/services/door_last_bar_drawing.py",
+   "from": "or not door_in_view.watching() ",
+   "to": "",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_only_the_doors_check_keeps_the_ids"
+  },
+  {
+   "id": "LBD-5",
+   "mutant": "the kill switch does nothing",
+   "file": "api/services/door_last_bar_drawing.py",
+   "from": "return (os.environ.get(ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")",
+   "to": "return (os.environ.get(ENV) or \"on\").strip().lower() not in ()",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_KILL_SWITCH_off_is_the_check_as_it_was"
+  },
+  {
+   "id": "LBD-6",
+   "mutant": "the check never sees the chart's timeframe (its hook reads a daily one)",
+   "file": "api/services/door_self_verify.py",
+   "from": "v.facts = door_last_bar_drawing.with_fact(v.facts, source, tf, rows, full.get(\"drawings\"),",
+   "to": "v.facts = door_last_bar_drawing.with_fact(v.facts, source, \"D\", rows, full.get(\"drawings\"),",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_readout_the_after_hours_newest_bar_never_reaches_is_found"
+  },
+  {
+   "id": "LBD-7",
+   "mutant": "the turn never starts the repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if (last_bar and not verify_repaired and fallback is None",
+   "to": "if (False and last_bar and not verify_repaired and fallback is None",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_the_finding_takes_exactly_one_repair_and_the_fixed_build_ships"
+  },
+  {
+   "id": "LBD-8",
+   "mutant": "the build that ships with the fact says nothing",
+   "file": "api/services/script_js_conversation.py",
+   "from": "said = door_last_bar_drawing.with_said(said, verdict, trace[\"js\"])",
+   "to": "said = said",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_THE_TURN_with_no_call_left_the_build_ships_with_the_sentence"
+  },
+  {
+   "id": "LBD-9",
+   "mutant": "the run hands back no ids",
+   "file": "api/services/script_server_lane.py",
+   "from": "\"ids\": door_last_bar_drawing.alive_ids(drawings),",
+   "to": "\"ids\": None,",
+   "rail": "python -m pytest tests/test_door_last_bar_drawing.py -q -x -p no:cacheprovider",
+   "expectRed": "test_a_readout_the_after_hours_newest_bar_never_reaches_is_found"
+  }
+ ]
+}
