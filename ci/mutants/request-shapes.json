@@ -91,6 +91,51 @@
       "to": "        if (n.fn !== 'array.size') heap.add('array')",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
       "expectRed": "the pass changes the list it counts"
+    },
+    {
+      "id": "RQ11",
+      "mutant": "the end of a week asked for in a monthly request is its opening",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "if (node.name === 'time_close') return opened(time, 1)",
+      "to": "if (node.name === 'time_close') return opened(time, 0)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b8:"
+    },
+    {
+      "id": "RQ12",
+      "mutant": "a day's end is its year's",
+      "file": "app/src/components/chart/engine/runtime/clockFns.js",
+      "from": "(code === 'D' ? iso(at) : code === 'M'",
+      "to": "(code === 'M'",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b4:"
+    },
+    {
+      "id": "RQ13",
+      "mutant": "every requested hour is the last of its day",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return two('>=', nm('time_close'), call('time_close', { type: 'string', value: 'D', tok }))",
+      "to": "return two('>=', nm('time_close'), nm('time_close'))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b3:"
+    },
+    {
+      "id": "RQ14",
+      "mutant": "an hour's trading day is the hour's own instant",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "return two('*', call('math.floor', two('/', nm('time'), num1(DAY))), num1(DAY))",
+      "to": "return nm('time')",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "b14:"
+    },
+    {
+      "id": "RQ15",
+      "mutant": "a clock's arguments by name are not put in their places",
+      "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+      "from": "const whole = placed.length === args.length",
+      "to": "const whole = false && placed.length === args.length",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestShapes.test.js",
+      "expectRed": "reads as its arguments in their places"
     }
   ]
 }

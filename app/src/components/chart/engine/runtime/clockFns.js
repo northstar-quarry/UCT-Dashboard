@@ -284,7 +284,7 @@ export function periodInstantFrom(t, code, step, closing) {
   const [y, m, d] = ['year', 'month', 'dayofmonth'].map((f) => instantField(f, t, 'exchange'))
   const iso = (at) => new Date(at).toISOString().slice(0, 10)
   const closeOf = (at) => tradingViewCloseMinute(Number(iso(at).replace(/-/g, '')))
-  const bucket = (at) => (code === 'M' ? iso(at).slice(0, 7)
+  const bucket = (at) => (code === 'D' ? iso(at) : code === 'M' ? iso(at).slice(0, 7)
     : code === 'W' ? String(Math.floor((at / DAY + 3) / 7)) : longPeriodBucket(iso(at), code))
   let at = Date.UTC(y, m - 1, d)
   if (closeOf(at) === null) throw new Error(`${iso(at)} is no session of the exchange's calendar, and TradingView was not asked which period a bar there counts from`)

@@ -1,4 +1,5 @@
-// Shapes people write inside `request.security`, against TradingView (`hist-check-942`, Pine 6, and `-943`, Pine 5: NYSE:RDDT, 1D, 694 days), and
+// Shapes people write inside `request.security`, against TradingView (`hist-check-942`, Pine 6, and `-943`, Pine 5: NYSE:RDDT, 1D, 694 days; `-945`, the
+// first of them on requested hours; `-946`, the clock there), and
 // readings whose two roads, a formula column and the run, have to give one answer. (2026-12-27)
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -16,15 +17,17 @@ const RDDT = { ticker: 'RDDT', exchange: 'NYSE', tickerid: 'NYSE:RDDT', security
 const hours = barsOf(read('hist-check-253-rddt-60-2026-12-23.json'))
 const ask = (src, bars) => paste(src, { bars, lowerTf: new Map([['code:60', { bars: hours, status: 'available', sourceCode: '60' }]]), symbol: RDDT, exchangeOf: () => 'NYSE' })
 
-describe.each([942, 943])('hist-check-%i, as TradingView drew it', (no) => {
+describe.each([942, 943, 945, 946])('hist-check-%i, as TradingView drew it', (no) => {
   const drawn = read(`hist-check-${no}-rddt-1d-2026-12-27.json`)
   const days = barsOf(drawn)
   const at = new Map(days.map((b, i) => [b.t, i]))
   const lines = fs.readFileSync(path.join(HERE, 'tools', 'visual_conformance', 'probes', `hist-check-${no}.pine`), 'utf8').split(/\r?\n/)
   const head = lines.filter((l) => !l.startsWith('plot(')).join('\n')
   const asked = lines.filter((l) => l.startsWith('plot(')).map((l, k) => [`b${k + 1}`, l, k])
-  // (943 b1 is refused by name: an average whose length is a loop's counter)
-  it.each(asked.filter(([n]) => no !== 943 || n !== 'b1'))('%s: %s', (name, line, k) => {
+  // (943 b1 is refused by name: an average whose length is a loop's counter. ⛔ 946 b16, `barstate.islastconfirmedhistory` in a monthly request, is 1 from
+  // the 1st of a month still running: these bars do not say it is, so November is never the last confirmed one here)
+  const LEFT = { 943: ['b1'], 946: ['b16'] }
+  it.each(asked.filter(([n]) => !(LEFT[no] || []).includes(n)))('%s: %s', (name, line, k) => {
     const p = ask(`${head}\n${line}\n`, days)
     expect(p.ok, p.reason).toBe(true)
     expect(p.errors).toEqual({})
@@ -52,13 +55,20 @@ describe('one answer, whichever road reads it', () => {
     expect(b).toEqual(a)
     expect(c).toEqual(a)
   })
+  it.each([['D', '"0930-1000", timezone = "America/New_York"'], ['D', 'session = "0930-1000", timezone = "America/New_York"'], ['60', '"0930-1000", timezone = "America/New_York"']])(
+    '`time("%s", %s)` reads as its arguments in their places', (tf, more) => {
+      const src = (args) => `${HEAD}f(sess) =>\n    t = time("${tf}", ${args.replace('"0930-1000"', 'sess')})\n    not na(t)\nvar int seen = 0\nif f("0930-1000")\n    seen += 1\nplot(seen)`
+      const got = seen(ask(src(more), hours.slice(0, 200)))
+      expect(new Set(got).size).toBeGreaterThan(5)
+      expect(got).toEqual(seen(ask(src('"0930-1000", "America/New_York"'), hours.slice(0, 200))))
+    })
   it('an hourly average price runs through the day', () => {
     const day = (t) => new Date(t * 1000).toISOString().slice(0, 10)
     const want = days.map((d) => { let pv = 0; let v = 0; for (const h of hours) if (day(h.t) === day(d.t)) { pv += h.v * (h.h + h.l + h.c) / 3; v += h.v } return Number((pv / v).toPrecision(9)) })
     const got = seen(ask(`${HEAD}plot(request.security(syminfo.tickerid, "60", ta.vwap))${COUNT}`, days)).map((v) => Number(v.toPrecision(9)))
     expect(got.map((v, i) => [i, v, want[i]]).filter(([, v, w]) => !(Math.abs(v - w) < 1e-5))).toEqual([])
   })
-  it.each([['W', 'time_close("D")'], ['60', 'time_close("D")'], ['60', 'session.islastbar ? 1 : 0']])('⛔ %s: %s is refused by name, never a blank line', (tf, e) => {
+  it.each([['W', 'time("W", "0930-1200")'], ['60', 'time_close("W", "0930-1200")']])('⛔ %s: %s is refused by name, never a blank line', (tf, e) => {
     expect(ask(`${HEAD}plot(request.security(syminfo.tickerid, "${tf}", ${e}))`, days).ok).toBe(false)
   })
   it.each(['barsAgo', 'change', 'highest', 'max', 'atr'])('a script may call its own number `%s` and look back by it', (name) => {

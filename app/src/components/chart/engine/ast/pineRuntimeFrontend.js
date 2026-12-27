@@ -11580,9 +11580,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
    *  ⛔ Whatever those two do not show is refused by name here, before anything is lowered. */
   const LIST_OPTIONS = Object.freeze(['ignore_invalid_symbol', 'currency', 'ignore_invalid_timeframe', 'calc_bars_count'])
   /** Names whose value on an intraday bar no reading shows. (⭐⭐ ENGINE 153: `timeframe.*` is the intraday timeframe's there, `barstate.*`,
-   *  `last_bar_index`, `session.isfirstbar` and `session.ismarket` the intraday bar's own: `hist-check-571` A1-A25.) */
+   *  `last_bar_index`, `session.isfirstbar` and `session.ismarket` the intraday bar's own: `hist-check-571` A1-A25; `session.islastbar` and
+   *  `time_tradingday`: `hist-check-946` b1, b3 and b14.) */
   // (engine 155: and a request asked for on the intraday bars themselves is read there, `hist-check-642` a1-d2)
-  const LIST_UNREAD = /^(request\.(?!security(_lower_tf)?$)|(ticker|chart|strategy)\.)|^session\.(?!isfirstbar$|isfirstbar_regular$|ismarket$)|^(last_bar_time|timenow|time_tradingday)$/
+  const LIST_UNREAD = /^(request\.(?!security(_lower_tf)?$)|(ticker|chart|strategy)\.)|^session\.(?!is(?:first|last)bar(?:_regular)?$|ismarket$)|^(last_bar_time|timenow)$/
   /** The first such name the expression reads, through the names it stands on and the functions it calls, or null. ⛔ Asked of the
    *  script's own words, because a function's shared body may have folded one already (a request of the chart's own bars). */
   /** (what `session.ismarket` and its kind say of a bar outside the regular session is not worked out here) */
@@ -14808,7 +14809,14 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
     if (counted) return counted
     const picked = runPickedTf(node, scope)
     if (picked) return picked
-    if (args.some((a) => a && a.name)) return null
+    if (args.some((a) => a && a.name)) {
+      // ⭐ `time('D', sess, timezone = "America/New_York")`: its own arguments by their names are put in their places, where none is left out between
+      const places = name === 'time' || name === 'time_close' ? ['timeframe', 'session', 'timezone'] : []
+      const placed = []
+      args.forEach((a, i) => { placed[a.name ? places.indexOf(a.name) : i] = { ...a, name: null } })
+      const whole = placed.length === args.length && !(-1 in placed) && args.every((_, i) => placed[i])
+      return whole ? runtimeClockLowering({ ...node, args: placed }, scope) : null
+    }
     const given = args.map((a) => (a && a.value !== undefined ? a.value : a))
     const at = locate(node.tok)
     const lit = (value) => ({ type: 'number', value, tok: node.tok })
@@ -15280,6 +15288,10 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (long) return null
       if (node.name === 'session.isfirstbar' || node.name === 'session.isfirstbar_regular') return two('or', call('na', was), newDay)
       if (node.name === 'barstate.isnew') return nm('barstate.ishistory')   // (571 A8: 1 on every one of them)
+      // ⭐ (2026-12-27, `hist-check-946` b1, b3 and b14: 694 days) the day's last bar is the one that ends with it, at 13:00 on a half day; its trading
+      // day is written as midnight, UTC, of its date
+      if (node.name === 'session.islastbar' || node.name === 'session.islastbar_regular') return two('>=', nm('time_close'), call('time_close', { type: 'string', value: 'D', tok }))
+      if (node.name === 'time_tradingday') return two('*', call('math.floor', two('/', nm('time'), num1(DAY))), num1(DAY))
       return node.name === 'session.ismarket' ? two('==', num1(0), num1(0)) : null
     }
     if (node.type !== 'call' || fnByName.has(node.name) || !(node.args || []).length && node.name !== 'timeframe.in_seconds') return null
@@ -15332,6 +15344,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       }
       if (node.name === 'time' && !given[1] && !given[2] && (period === 'D' || period === regionTf)) return nm('time')
       if (ends && !given[1] && !given[2] && period === regionTf) return nm('time_close')   // (`hist-check-638` w1)
+      if (ends && requestedPeriodCode(node, scope) !== null) return null   // (the calendar's: `requestedPeriod`, `hist-check-946` b5, b7, b8)
       if (ends) refuse('a request reads when a timeframe or a session other than its own weeks or months ends, which is worked out here on a day\'s hours only')
       if (node.name !== 'time' || !given[1] || period !== regionTf) return null
       const w = windowsOf()
@@ -15363,6 +15376,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
       if (given[2]) return null
       if (tf === N) return nm(node.name)
       // (a day that ends early is not said by these bars: `-638` f1, h1)
+      if (ends && requestedPeriodCode(node, scope) !== null) return null   // (`hist-check-946` b4)
       if (ends) refuse('a request reads when a longer timeframe than its own ends, and a day that closes early is not known on these bars')
       if (tf === 'W' || tf === 'M') return null   // (the first day TRADED: a Tuesday after a holiday, A26, which these bars do not say)
       return back(tf === 'D' || tf >= 390 ? sinceOpen(nm('time')) : two('%', sinceOpen(nm('time')), num1(tf)))
@@ -15393,17 +15407,23 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
   /** ⭐⭐ (2026-12-27) `timeframe.change("3M")` and `time("M")` on the days, weeks or months a request asks for: the period the bar's own first day is in,
    *  counted on the exchange's calendar as the chart's own days are (`hist-check-937`: twenty changes and five openings, SPY's days and weeks beside
    *  RDDT's weeks and months). ⛔ A symbol of another zone keeps its refusal: its Monday opens on New York's Sunday. */
-  const requestedPeriod = (node, scope) => {
+  const requestedPeriodCode = (node, scope) => {
     if (atObjectDoor || !inRequestValue || (regionInside === null && !['D', 'W', 'M'].includes(regionTf)) || !node || node.type !== 'call'
-      || (node.name !== 'time' && node.name !== 'timeframe.change') || isUserFn(node.name) || (node.args || []).length !== 1) return null
+      || !['time', 'time_close', 'timeframe.change'].includes(node.name) || isUserFn(node.name) || (node.args || []).length !== 1) return null
     const a = node.args[0]
     if (a.name && a.name !== 'timeframe') return null
     const text = fixedTextOf(argNode(a), scope)
     const code = text === null ? null : periodCodeOf(text)
     // (before a chart hands bars its own zone is not said, as `requireNewYorkExchange` has it)
-    if (code === null || (symbolFactOf({ name: 'syminfo.timezone', tok: node.tok }) !== 'America/New_York' && (regionWho !== null || bars.length > 0))) return null
-    const opened = (n) => textCall('time/periods', [lowerExpr(n, scope), str(code), num(0), num(0)])
+    return code === null || (symbolFactOf({ name: 'syminfo.timezone', tok: node.tok }) !== 'America/New_York' && (regionWho !== null || bars.length > 0)) ? null : code
+  }
+  const requestedPeriod = (node, scope) => {
+    const code = requestedPeriodCode(node, scope)
+    if (code === null) return null
+    const opened = (n, closing = 0) => textCall('time/periods', [lowerExpr(n, scope), str(code), num(0), num(closing)])
     const time = { type: 'name', name: 'time', tok: node.tok }
+    // ⭐ (`hist-check-946` b4 to b8) the end of the day, week or month a requested bar opened in: that period's last session, at 13:00 on a half day
+    if (node.name === 'time_close') return opened(time, 1)
     return node.name === 'time' ? opened(time) : binary('!=', opened(time), opened({ type: 'offset', arg: time, n: 1, tok: node.tok }))
   }
   /** A value of the four prices and numbers alone: what a chart of another kind changes is all in it, and nothing reads a bar unseen. */

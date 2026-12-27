@@ -97,8 +97,8 @@ describe('a list no line changes, a name no line writes again', () => {
     expect(() => drawn(`${L}${g('tfs.get(2)')}`)).toThrow(/index 2 is outside an array of 2/)
   })
   it('CONTROL: a symbol no reader can answer is still asked for by its name: the script draws its other lines', () => {
-    expect(refusal('var string S = "US10Y"\nplot(request.security(S, timeframe.period, close))\nplot(close)')).toBeNull()
-    expect(refusal('plot(request.security("US10Y", timeframe.period, close))\nplot(close)')).toBe('pine:request')
+    expect(refusal('var string S = "US30Y"\nplot(request.security(S, timeframe.period, close))\nplot(close)')).toBeNull()
+    expect(refusal('plot(request.security("US30Y", timeframe.period, close))\nplot(close)')).toBe('pine:request')
   })
   it('CONTROL: a symbol written again is not settled', () => {
     expect(refusal('var string S = syminfo.tickerid\nif close > open\n    S := "AMEX:SPY"\nplot(request.security(S, "W", close[1], lookahead = barmerge.lookahead_on))')).not.toBeNull()
