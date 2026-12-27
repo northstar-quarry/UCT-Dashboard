@@ -30,6 +30,15 @@ from api.services.catalyst import cost_guard
 from tests.test_door_empty_reply import _Client, caps_open  # noqa: F401 -- helper and autouse fixture by name
 from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _no_results_table_repair(monkeypatch):
+    """These turns script their model calls one by one, and their strategies trade without
+    drawing a results table. `door_results_table` would ask for one more call, which is its
+    own file's business (tests/test_door_results_table.py), so it is switched off here."""
+    from api.services import door_results_table
+    monkeypatch.setenv(door_results_table.ENV, "off")
+
 # -- a backtest that waits a bar after a close before it enters again -----------------------------------------------------
 DIPS = """indicator({ name: 'Dip above the average', pane: 'price',
   inputs: { len: { type: 'int', default: 30, min: 2, max: 400, label: 'Average length' } },
