@@ -4,6 +4,7 @@
 // decides: which right-edge pattern labels move apart (dy), where each base metrics / textbook block sits
 // (top-left of its base, above or just inside the box), and which learned labels lose their TEXT because
 // they would print over a pattern or metrics label. No line, box or number is moved. Pure; no React.
+import { patternPrice } from './patternShapes/patternPrice'
 import { learnedLabelItems } from './patternShapes/learnedGeometry'
 import { srLabelItems } from './patternShapes/srLevelsGeometry'
 import {
@@ -25,7 +26,7 @@ export function patternLabelSpecs(v) {
   if (pivot) {
     const pp = Number(pivot.price)
     add('pivot', span(pivot.start_t, pivot.end_t, pp),
-      rimRef ? `Pivot ${pp.toFixed(2)} · handle high` : `Pivot ${pp.toFixed(2)}`, 40)
+      rimRef ? `Pivot ${patternPrice(pp)} · handle high` : `Pivot ${patternPrice(pp)}`, 40)
   }
   if (flatTop) add('flat-top', span(flatTop.start_t, flatTop.end_t, flatTop.price), flatTop.label, 40)
   if (base) {
@@ -42,14 +43,14 @@ export function patternLabelSpecs(v) {
   }
   if (rimRef) {
     const rp = Number(rimRef.price)
-    add('rim-ref', span(rimRef.start_t, rimRef.end_t, rp), `Rim ${rp.toFixed(2)}`, 40)
+    add('rim-ref', span(rimRef.start_t, rimRef.end_t, rp), `Rim ${patternPrice(rp)}`, 40)
   }
   secondary.forEach((sec, i) => {
     if (!sec || !Array.isArray(sec.anchors) || !sec.anchors.length || sec.shape === 'rectangle') return
     add(`sec${i}`, sec.anchors, sec.label || sec.role || d.pattern_name, sec.draw_stop ? 40 : 0)
   })
   if (Number.isFinite(entry) && anchors.length > 0) {
-    add('entry', span(anchors[0].t, anchors[anchors.length - 1].t, entry), `Entry ${entry.toFixed(2)}`, 40)
+    add('entry', span(anchors[0].t, anchors[anchors.length - 1].t, entry), `Entry ${patternPrice(entry)}`, 40)
   }
   if (shelf) {
     out.push({ id: `${d.id}:shelf`, anchors: span(shelf.start_t, shelf.end_t, shelf.price), label: shelf.label, ext: 40, shelf: true })

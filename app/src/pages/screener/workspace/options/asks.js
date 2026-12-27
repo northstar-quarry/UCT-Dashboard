@@ -117,7 +117,10 @@ export const callShare = r => (r.call_volume + r.put_volume > 0 ? r.call_volume 
 export const HIGH = 'high', LOW = 'low'
 export const endOf = opts => (opts?.end === LOW ? LOW : HIGH)
 export const RANK_SORTS = Object.freeze(['iv_rank', 'iv', 'open_interest', 'underlying'])
-export const rankUrl = (opts, symbols = null) => (symbols ? `${API}/iv-percentile${query({ symbols: symbols.join(',') })}` : `${API}/iv-rank`)
+/** Contracts open. Below this the top of the list is small names with nothing to trade near their price. */
+export const RANK_FLOOR = 25000
+export const rankFloorOf = opts => (FLOORS.includes(opts?.floor) ? opts.floor : RANK_FLOOR)
+export const rankUrl = (opts, symbols = null) => (symbols ? `${API}/iv-percentile${query({ symbols: symbols.join(',') })}` : `${API}/iv-rank${query({ min_open_interest: rankFloorOf(opts) || null })}`)
 /** Both answers as one kind of row. The market's come in the order the server ranked them. */
 export function rankRows(data, opts, own) {
   const rows = (own ? data?.ranked : data?.[endOf(opts)]) || []
@@ -135,8 +138,12 @@ export function interestUrl(opts, stock = null) {
   const side = sideAsked(opts)
   return stock ? `${API}/oi-change/${encodeURIComponent(stock)}${query({ side: side === 'any' ? null : side })}` : `${API}/oi-change${query({ view: byOf(opts), side: side === 'any' ? null : side })}`
 }
+// The log is recorded after the close, so a contract that expires on its day is over by the time anyone reads it.
+const isOver = (r, day) => !!r.expiration && !!day && r.expiration <= day
+/** How many of an answer's contracts have expired, which its list leaves out. */
+export const expiredIn = data => (data?.rows || []).filter(r => isOver(r, data.session)).length
 /** One kind of row for a stock, a contract, and a contract listed since the day before (all of its interest is the change). */
-export const interestRows = (data, stock = null) => (data?.rows || []).map(r => {
+export const interestRows = (data, stock = null) => (data?.rows || []).filter(r => !isOver(r, data.session)).map(r => {
   const isNew = r.kind === 'new' || (!!r.contract && r.prior_oi == null)
   return { ...r, underlying: stock || r.symbol, session: data.session, isNew, change: isNew ? r.oi : r.change, change_pct: isNew ? null : r.change_pct }
 })
@@ -171,7 +178,7 @@ export function cleanOptions(type, opts) {
     if (CONTRACT_SORTS.includes(opts.sort?.key)) out.sort = contractSort(opts)
   }
   if (type === VOLUME) { if (FLOORS.includes(opts.floor)) out.floor = opts.floor; if (VOLUME_SORTS.includes(opts.sort?.key)) out.sort = volumeSort(opts) }
-  if (type === IV_RANK) { if (opts.end === LOW) out.end = LOW; if (RANK_SORTS.includes(opts.sort?.key)) out.sort = sortOf(opts, RANK_SORTS, 'iv_rank') }
+  if (type === IV_RANK) { if (opts.end === LOW) out.end = LOW; if (FLOORS.includes(opts.floor)) out.floor = opts.floor; if (RANK_SORTS.includes(opts.sort?.key)) out.sort = sortOf(opts, RANK_SORTS, 'iv_rank') }
   if (type === INTEREST) { if (byOf(opts) === 'contracts') out.by = 'contracts'; if (sideAsked(opts) !== 'any') out.side = opts.side; if (INTEREST_SORTS.includes(opts.sort?.key)) out.sort = sortOf(opts, INTEREST_SORTS, 'change') }
   return type === CONTRACT ? {} : out
 }
@@ -188,6 +195,7 @@ export function sayOptions(type, opts, stock = null, list = null) {
   return [whose, ...(now ? (now.own ? sayRules(now.rules) : [now.set.label]) : []),
     type === VOLUME && of === EVERY && floorOf(opts) ? `at least ${count(floorOf(opts))} contracts` : null,
     type === IV_RANK && of === EVERY ? (endOf(opts) === LOW ? 'lowest in their range' : 'highest in their range') : null,
+    type === IV_RANK && of === EVERY && rankFloorOf(opts) ? `at least ${count(rankFloorOf(opts))} contracts open` : null,
     type === INTEREST ? (of !== STOCK && byOf(opts) === 'contracts' ? 'by contract' : null) : null, type === INTEREST && sideAsked(opts) !== 'any' ? `${sideAsked(opts)}s` : null,
     saySort(opts?.sort)].filter(Boolean).join(' · ')
 }
@@ -201,3 +209,6 @@ export function contractUrl({ underlying, type, expiration, session }) {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** "2026-12-24" as "Dec 24", or null. */
 export const dayWords = iso => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${MONTHS[m[1] - 1]} ${Number(m[2])}` : null }
+/** What a list or a card of quotes says it is of. ⛔ The stock's price beside them is the last trade when they were recorded, not the close. */
+export const quotesOf = day => `After ${dayWords(day) ? `the close of ${dayWords(day)}` : 'the last close'}, not live`
+export const QUOTES_AT = 'Recorded around 4:30 p.m. Eastern, so the stock price used here can differ from the close on the chart.'

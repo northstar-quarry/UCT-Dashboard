@@ -2,7 +2,7 @@
 
 `api/services/research/options_screener.py` + `api/routers/options_screener.py`, over a
 SEEDED local copy of the options log's layout, written with the logger's own column
-lists (`options_universe_log.CONTRACT_FIELDS` / `UNDERLYING_FIELDS`) and turned into the
+lists (`options_universe_log.CONTRACT_FIELDS` / `READING_FIELDS`) and turned into the
 derived files by the SAME `build_session` the monitor job runs. No network.
 """
 from __future__ import annotations
@@ -79,11 +79,12 @@ class Seed:
                 w.writerow(r)
         return p
 
-    def summary(self, session, rows, *, legacy=False, complete=True):
-        fields = log.UNDERLYING_FIELDS if not legacy else (
+    def summary(self, session, rows, *, legacy=False, first=False, complete=True):
+        kind = "underlyings" if legacy or first else "readings"
+        fields = (log.UNDERLYING_FIELDS if first else log.READING_FIELDS) if not legacy else (
             "underlying", "contracts", "call_oi", "put_oi", "underlying_price", "atm_iv",
             "atm_expiration", "atm_strike")
-        with gzip.open(os.path.join(self._ydir(session), f"{session}.underlyings.csv.gz"), "wt",
+        with gzip.open(os.path.join(self._ydir(session), f"{session}.{kind}.csv.gz"), "wt",
                        newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
             w.writeheader()
@@ -459,7 +460,24 @@ def test_a_legacy_rule_session_is_not_counted(seed):
     seed.summary("2026-10-02", [srow("AAA", 0.3)])
     out = svc.iv_percentile(now=NOW)
     assert out["rankable_sessions"] == 1 and out["legacy_sessions"] == ["2026-09-30"]
-    assert "2026-09-30 was read under the first run's 20-45 day rule" in out["note"]
+    assert "2026-09-30 was read under an older rule and is not counted." in out["note"]
+
+
+def test_a_session_read_the_first_way_is_not_counted_until_its_readings_arrive(seed):
+    days = trading_days("2026-09-01", 21)
+    for i, d in enumerate(days):
+        seed.summary(d, [srow("AAA", 5.0 if i == 0 else 0.3)], first=i == 0)
+    out = svc.iv_percentile(now=NOW)
+    assert out["legacy_sessions"] == [days[0]] and out["ranked"][0]["n_sessions"] == 20 and out["ranked"][0]["high"] == 0.3
+    seed.summary(days[0], [srow("AAA", 0.3)])
+    out = svc.iv_percentile(now=NOW)
+    assert out["legacy_sessions"] == [] and out["ranked"][0]["n_sessions"] == 21
+
+
+def test_the_screeners_mirror_lists_the_readings_too():
+    key = "options_log/2026/2026-12-24.{}.csv.gz".format
+    assert svc._VOL_KEY_RE.search(key("readings")).group(1) == "2026-12-24"
+    assert svc._VOL_KEY_RE.search(key("underlyings")) and not svc._VOL_KEY_RE.search(key("contracts"))
 
 
 def test_rankings_are_computed_once_per_set_of_sessions(seed, monkeypatch):

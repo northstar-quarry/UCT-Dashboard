@@ -1,5 +1,5 @@
 /* The Help menu (Release 2 spec B6; mock-up 01). UCT Signature: a graphite panel, grey group labels in sentence
-   case, soft rows, and one quiet icon (the "What's new" row's, Release 6 spec B6). Wider than 1024 it is a popover beside the rail's Help row or under a page's own "?"; at
+   case, soft rows of words and no icons (the approved style has none in an action menu). Wider than 1024 it is a popover beside the rail's Help row or under a page's own "?"; at
    1024 and narrower the same rows sit in the house bottom sheet (.sheet, .inSheet). The graphite is fixed (the
    --signature-* names, like the chart menus and the report panel), so it reads the same on every app theme.
    Gold marks one thing: something not yet read (a reply, a published week). Breakpoints: 640 and 1024 only. */
@@ -29,9 +29,6 @@
 /* the row the arrow keys are on reads like the row under the pointer, with a ring a keyboard can follow */
 .item:focus-visible { background: var(--signature-card); color: var(--signature-bright); outline: 2px solid var(--signature-dim); outline-offset: -2px; }
 .itemLabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* the row's own mark sits after its words, so every row's words still start on one line; quiet, never gold */
-.itemIcon { margin-left: 7px; vertical-align: -2px; color: var(--signature-dim); }
-.item:hover .itemIcon, .item:focus-visible .itemIcon { color: var(--signature-rest); }
 
 /* "Ctrl Shift U": a quiet key hint, where there is a keyboard to press it on */
 .hint {

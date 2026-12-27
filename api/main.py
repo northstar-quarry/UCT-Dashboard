@@ -2334,6 +2334,20 @@ def _nightly_missing(last, now=None):
     return f"the newest finished build started {when}"
 
 
+def _warn_emptied_columns(columns) -> None:
+    """One warning (never a page) naming the screener columns last night's build left empty after filling them on the
+    nights before: every screen that uses one finds nothing. 2026-12-26: six had been blank with nobody told."""
+    if not columns:
+        return
+    from api.services import chart_health_alerts
+    chart_health_alerts.emit(
+        f"screener_columns_emptied:{datetime.now(_ET):%Y-%m-%d}", "warning",
+        f"Last night's screener build left {len(columns)} column(s) empty that the nights before filled: "
+        f"{', '.join(columns)}. Screens that use them find nothing until the next build.",
+        {"columns": list(columns)},
+    )
+
+
 def _check_nightly_finished(now=None) -> None:
     """The watchdog job: a warning at 06:00 ET, a page from NIGHTLY_LAST_CALL_ET on. Never raises."""
     now = now or datetime.now(_ET)
@@ -2348,6 +2362,7 @@ def _check_nightly_finished(now=None) -> None:
             # The rows are the authority, so read them before saying nothing.
             behind = snapshot_db.count_rows_built_before(_snapshot_cutoff())
             if not behind or behind < SNAPSHOT_RESUME_MIN_ROWS:
+                _warn_emptied_columns(snapshot_db.newly_empty_columns())
                 return
             why = f"{behind} rows were last rebuilt before 03:00 ET"
         if snapshot_builder.build_in_flight():
@@ -8984,6 +8999,11 @@ async def lifespan(app: FastAPI):
                     breadth_putcall_backfill.fill()
                 except Exception as _e:
                     logging.getLogger(__name__).warning("[putcall-backfill] failed: %s", _e)
+                try:      # Cboe's TOTAL ratio, a series of its own (`CBOE:PCC`)
+                    from api.services.market_indicators import cboe_store
+                    logging.getLogger(__name__).info("[total-putcall] %s", cboe_store.fill_put_call())
+                except Exception as _e:
+                    logging.getLogger(__name__).warning("[total-putcall] fill failed: %s", _e)
                 # (2026-10-10) AAII and NAAIM read on the server, on the same clock: the
                 # PC collector's AAII reader broke with AAII's 2026-09 redesign, and the
                 # owner wants the breadth row independent of the PC.

@@ -1028,7 +1028,19 @@
  *  ⭐⭐ `time` AND `time_close` OF A WEEK OR LONGER WITH A SESSION (`time("W", "0930-1600")`), on daily and intraday charts, days and midnight-crossing
  *  sessions included; any number of days, weeks or months (`time("4M")`, `timeframe.change("5W")`) on a daily chart; and the timeframe or the session
  *  held by a record or handed to a function that changes it from bar to bar. All were refused (`hist-check-685` to `-688`, 78 plots). */
-export const SCRIPT_ENGINE_VERSION = 157
+/** 158 = STRATEGIES AS TRADINGVIEW RUNS THEM, read over 160 scripts of our own (`hist-check-691` to `-851`, NYSE:RDDT 1D from its listing, every plot on
+ *  694 days; 282 captures match TradingView's own trade report, 117 before). The rules, one by one: `docs/pine/strategy-broker-spec.md`, "Engine 158".
+ *  Rail: engine158Strategy.test.js; faults: engine158-strategy.json.
+ *  ⚰️ A WAITING ENTRY WAS SIZED, AND ITS FUNDS ASKED, WHERE IT FILLED: TradingView settles both at the call. A breakout above and below the bar had the
+ *  wrong size on its second side, and at 100% of the equity a second order TradingView never places was filled.
+ *  ⚰️ A TRAILING STOP CALLED WITH ITS ENTRY read the close of the day it was bought on, hours before that close.
+ *  ⚰️ THE EXITS OF A TRADE A REFUSED REVERSAL LEFT OPEN went on filling (TradingView drops them until they are called again), and an order called again took
+ *  what the one before it had left over.
+ *  ⭐⭐ SERVED, refused before: `strategy.risk` limits of every kind; a stop beside a trailing stop; levels that are blank; percent and cash sizes with fees and
+ *  slippage; a fee per order; margin calls over several trades, at any margin, beside exits; sizes above 100% and of nothing; parts of several trades;
+ *  `strategy.order` with a fee; orders on the bar's close with parts; several orders at one open; an entry with a stop and a limit; `close_entries_rule = "ANY"`;
+ *  limits that wait for ticks past their level; closes at once; a script run again on its own fills; a function that ends in an order. */
+export const SCRIPT_ENGINE_VERSION = 158
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

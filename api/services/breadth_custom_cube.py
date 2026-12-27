@@ -72,6 +72,17 @@ class _Year:
         return self._arr[name]
 
 
+class _Traded:
+    """The tickers that traded on one day of a year, asked one at a time (`t in traded`)."""
+
+    def __init__(self, pos: dict, row: np.ndarray):
+        self._pos, self._row = pos, row
+
+    def __contains__(self, t: str) -> bool:
+        i = self._pos.get(t)
+        return i is not None and bool(self._row[i])
+
+
 class Cube:
     """The day files as arrays. `src` is a `breadth_custom_backfill.Source` (day files, ledger, reference, splits)."""
 
@@ -283,14 +294,22 @@ class Cube:
     def members(self, universe: str, lo: int, hi: int, collector: Optional[dict] = None) -> tuple:
         """Sessions [lo, hi): (sorted tickers that were members on any of them, bool mask tickers × days, known per
         day). `known` False = no membership for that day (the value is left blank, as the file path does)."""
-        bit = BIT[universe]
+        index = universe not in BIT                 # an index: its members come from `src`, not from the stored bits
+        bit = BIT.get(universe, PRESENT)
         parts = []
         known: list = []
         for yr, ls, ws in self._overlap(lo, hi):
             b = np.asarray(yr.arr("bits")[:, ls])
             sub = (b & bit) != 0
             days = yr.days[ls]
-            if universe == "uct":
+            if index:
+                here, sub = sub, np.zeros_like(sub)
+                for k, d in enumerate(days):
+                    got = self.src.index_members(universe, d, _Traded(yr.pos, here[:, k]))
+                    known.append(got is not None)
+                    if got:
+                        sub[[yr.pos[t] for t in got], k] = True
+            elif universe == "uct":
                 kn = yr.meta["uct_known"][ls]
                 for k, d in enumerate(days):
                     if not kn[k] and collector and d in collector:

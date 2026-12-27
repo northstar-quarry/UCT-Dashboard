@@ -143,6 +143,12 @@ def iv_rank(sym: str, *, now: Optional[_dt.datetime] = None) -> dict:
                            if rank.get("iv_rank") is not None else
                            "IV has not moved across the logged window; rank is undefined.")
         return out
+    logged = h.get("sessions_logged") or 0
+    if logged >= need:
+        # the log is long enough; this stock's options are not quoted tightly enough on enough of its days
+        out["sentence"] = (f"IV rank: {n} of {logged} logged sessions had options quoted tightly enough to read, "
+                           f"needs {need}.")
+        return out
     remaining = max(0, need - n)
     last = current_rule[-1]["date"] if current_rule else None
     start = _dt.date.fromisoformat(last) if last else (now or _dt.datetime.now(_ET)).date()

@@ -53,6 +53,8 @@ const KNOWN = new Set(['none', 'off', ...WITH_STEPS])
 // developers" a note that is missing, too long, or repeats what the member wrote (400).
 const SAYS_WHY = [409]
 const SEND_SAYS_WHY = [409, 400]
+const MEMBER_WROTE_AGAIN = 'member_wrote_again'
+export const WROTE_AGAIN_FIRST = 'They wrote again. Read their new message first, then press this again.'
 
 /** One call. A refusal that carries a sentence throws it as `sentence`; anything else that is not a 2xx just throws. */
 async function call(url, method, body, saysWhy = SAYS_WHY) {
@@ -65,7 +67,12 @@ async function call(url, method, body, saysWhy = SAYS_WHY) {
   const refused = new Error(String(r.status))
   if (saysWhy.includes(r.status)) {
     const said = await failureDetail(r)
-    if (said && said.trim()) refused.sentence = said.trim()
+    // The member wrote after the newest message this drawer shows: nothing was closed. Said in words, not as the
+    // server's code, and the conversation is read again so their message is on screen.
+    if (r.status === 409 && said && said.trim() === MEMBER_WROTE_AGAIN) {
+      refused.sentence = WROTE_AGAIN_FIRST
+      refused.wroteAgain = true
+    } else if (said && said.trim()) refused.sentence = said.trim()
   }
   throw refused
 }
@@ -92,7 +99,7 @@ function Steps({ steps, state }) {
   )
 }
 
-export default function HandoffPanel({ ticketId, handoff, kind, onChanged, onUseLine }) {
+export default function HandoffPanel({ ticketId, handoff, kind, onChanged, onUseLine, seenMessageId = null }) {
   const state = handoff && typeof handoff === 'object' && KNOWN.has(handoff.state) ? handoff.state : null
   const can = state && handoff.can && typeof handoff.can === 'object' ? handoff.can : {}
   const again = state === 'told'
@@ -160,6 +167,7 @@ export default function HandoffPanel({ ticketId, handoff, kind, onChanged, onUse
     let worked = false
     try { await doCall(); worked = true } catch (refused) {
       if (aliveRef.current) setSaid({ text: refused?.sentence || FAILED, bad: true })
+      if (refused?.wroteAgain) { try { await onChangedRef.current?.() } catch { /* the drawer says a failed reload */ } }
     }
     if (worked && aliveRef.current) {
       setSaid({ text: saidAfter, bad: false })
@@ -191,12 +199,15 @@ export default function HandoffPanel({ ticketId, handoff, kind, onChanged, onUse
   // The line is the server's. With none there is nothing to tell the reporter, and an empty reply would close the
   // report without telling anybody. The round goes with it: a second press for a round already told (a double tap, a
   // retry after a slow answer) is answered with the result of the first, and nothing is sent twice.
+  // Both closing taps say which message they answer (the newest one the drawer shows): the server will not close a
+  // report over words the member wrote after it. An older server ignores the field.
+  const seen = seenMessageId != null ? { seen_message_id: seenMessageId } : null
   const tell = () => {
-    if (line) run(() => call(`/api/auth/admin/tickets/${ticketId}/reply`, 'POST', { message: line, outcome: 'fixed', handoff_round: round }), SAID.told)
+    if (line) run(() => call(`/api/auth/admin/tickets/${ticketId}/reply`, 'POST', { message: line, outcome: 'fixed', handoff_round: round, ...seen }), SAID.told)
   }
   // He told them some other way. Marks the hand-off told. Sends nothing, and leaves the report as it is.
   const markTold = () => run(() => call(`/api/auth/admin/tickets/${ticketId}/handoff/told`, 'POST', { round }), SAID.markedTold)
-  const closeSelf = () => run(() => call(`/api/auth/admin/tickets/${ticketId}/reply`, 'POST', { message: '', outcome: 'fixed' }), SAID.closed)
+  const closeSelf = () => run(() => call(`/api/auth/admin/tickets/${ticketId}/reply`, 'POST', { message: '', outcome: 'fixed', ...seen }), SAID.closed)
   const editFirst = () => {
     if (busyRef.current || !line) return
     // The reply box adds the line under what is typed there. It refuses when an internal note is half written.

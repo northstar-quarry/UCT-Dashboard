@@ -30,7 +30,9 @@ import useEarningsIntel from '../../../hooks/useEarningsIntel'
 import useEarningsTable from '../../../hooks/useEarningsTable'
 import CompanyLogo from '../../../components/CompanyLogo'
 import { fmtPct, fmtShares, fmtVol, fmtEps, websiteDomain } from '../../../utils/profileFormat'
+import { isPairShaped } from '../../../lib/pairShape'
 import BusinessTrend from './BusinessTrend'
+import DockCoin from './DockCoin'
 import TeamHistoryPanel from '../../../components/research/sections/TeamHistoryPanel'
 import { growthCell } from './earningsRows'
 import styles from './dockPanels.module.css'
@@ -183,7 +185,12 @@ function IdFact({ label, value }) {
   )
 }
 
+/** A coin has its own card (`DockCoin`): none of the reads below are about it. */
 export default function DockProfile({ sym }) {
+  return isPairShaped(sym) ? <DockCoin sym={sym} /> : <StockProfile sym={sym} />
+}
+
+function StockProfile({ sym }) {
   const [fastPoll, setFastPoll] = useState(false)
   const { status, company, stats, profile } = useStockBrief(sym || null, { generating: fastPoll })
   useEffect(() => { setFastPoll(status === 'generating') }, [status])

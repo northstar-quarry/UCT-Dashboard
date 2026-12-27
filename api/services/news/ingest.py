@@ -77,8 +77,9 @@ def process(raw: dict, *, stats: Counter | None = None) -> int | None:
         return None
 
     # --- source classification -------------------------------------------
+    coin = raw.get("lane") == "coin"
     src_class, src_display = news_sources.classify(
-        raw.get("publisher") or "", provider=provider)
+        raw.get("publisher") or "", provider=provider, coin=coin)
     st[f"class_{src_class}"] += 1
     if src_class == news_sources.CLASS_UNKNOWN and raw.get("publisher"):
         store.bump(provider, "unknown_publisher", 1, raw.get("publisher") or "")
@@ -100,7 +101,7 @@ def process(raw: dict, *, stats: Counter | None = None) -> int | None:
     links: list[dict[str, str]] = []
     best_rel = "unknown"
     for sym in dict.fromkeys(tags):
-        sc = subj.classify_subject(
+        sc = subj.classify_coin(sym, title, body) if coin else subj.classify_subject(
             sym, title, body, provider_tags=tags, provider=provider,
             cik_match=bool(raw.get("cik_match")))
         rel = subj.relevance_for(sc, source_class=src_class, tag_count=len(tags))
@@ -293,6 +294,36 @@ def _active_universe(limit: int, *, rotate: str = "") -> list[str]:
     return window
 
 
+#: Coins whose own history one cycle reads (one request a coin), until each of the ~200 recorded coins had its turn.
+COIN_BACKFILL_PER_CYCLE = 12
+COIN_BACKFILL_JOB = "coin-history"
+
+
+def fetch_coins(b: "fmp_news.RequestBudget", since: datetime) -> list[dict]:
+    """The coin lane of one cycle: the global feed, then the next few coins' own history (the global feed holds three days,
+    and a small coin is in it twice a week). A refusal ends the lane; the companies' news is already in hand."""
+    raws: list[dict] = []
+    try:
+        raws.extend(fmp_news.fetch_latest("coin", pages=2, budget=b, since=since))
+        from api.services import crypto_recorder
+        pairs = crypto_recorder.remembered_pairs()
+        done = set(((store.get_backfill(COIN_BACKFILL_JOB) or {}).get("cursor") or "").split(",")) - {""}
+        todo = [p for p in pairs if p not in done][:COIN_BACKFILL_PER_CYCLE]
+        for pair in todo:
+            if b.remaining <= 2:
+                break
+            raws.extend(fmp_news.fetch_symbol(pair, "coin", limit=100, budget=b))
+            done.add(pair)
+        if todo:
+            store.set_backfill(COIN_BACKFILL_JOB, ",".join(sorted(done)), requests=b.used,
+                               done=all(p in done for p in pairs))
+    except fmp_news.FmpUnavailable as e:
+        _log.warning("coin news: %s", e)
+    except Exception:                                 # noqa: BLE001 -- a coin fault never costs a company its news
+        _log.exception("coin news failed")
+    return raws
+
+
 def run_fmp_cycle(*, budget: int | None = None) -> dict[str, Any]:
     """One scheduled FMP pull. Global-latest preferred, bounded fallback."""
     b = fmp_news.RequestBudget(budget or POLL_BUDGET, "fmp-poll")
@@ -338,6 +369,9 @@ def run_fmp_cycle(*, budget: int | None = None) -> dict[str, Any]:
                 # quiet one: recording it healthy made a dead feed read as fresh.
                 raise refusals[0]
         store.record_health("fmp", ok=True)
+        coins = fetch_coins(b, since)
+        result["coin_items"] = len(coins)
+        raws.extend(coins)
     except fmp_news.FmpUnavailable as e:
         _log.warning("fmp cycle: %s", e)
         store.record_health("fmp", ok=False, error=str(e))

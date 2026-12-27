@@ -262,6 +262,11 @@ def _remembered() -> List[str]:
         return []
 
 
+def remembered_pairs() -> List[str]:
+    """The ~200 recorded coins, from the file: any process may ask (the news lane does, in the jobs process)."""
+    return _remembered()
+
+
 def pairs_to_record(held: List[str]) -> Tuple[List[str], bool]:
     """(the pairs to record, is that the real list?). ⭐ (2026-12-23, production) A process asks for the list in its first
     second, before the market list and FMP's pair list are read: it got ONE pair, kept it for ten minutes, and every

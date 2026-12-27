@@ -22,7 +22,7 @@ const TRAVELS = {
   [DAYS]: ['look', 'show'],
   [CONTRACTS]: ['of', 'set', 'sort'],
   [VOLUME]: ['of', 'floor', 'sort'],
-  [IV_RANK]: ['of', 'end', 'sort'],
+  [IV_RANK]: ['of', 'end', 'floor', 'sort'],
   [INTEREST]: ['of', 'by', 'side', 'sort'],
   chart: ['tf'],
 }

@@ -185,9 +185,10 @@ describe('[B-MARGIN-ZERO] at margins 0 an equity below zero is carried: no margi
     expect(served(SRC).used).not.toContain('B-MARGIN-ZERO')
   })
 
-  it('CONTROL: the same at a margin of 100 is the check it always was (the long the equity cannot carry stops, Q-S1i)', () => {
-    unsettled(SRC.replace('default_qty_value = 50)', 'default_qty_value = 50, margin_long = 100, margin_short = 100)'), 'Q-S1i',
-      { bars: BARS })
+  it('CONTROL: the same at a margin of 100 is the check it always was (the long the money does not reach is never bought, engine 158)', () => {
+    const r = served(SRC.replace('default_qty_value = 50)', 'default_qty_value = 50, margin_long = 100, margin_short = 100)'), { bars: BARS })
+    expect(r.trades).toEqual([])
+    expect(r.used).toContain('B-FUNDS-CALL')
   })
 })
 

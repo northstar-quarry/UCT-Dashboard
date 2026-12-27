@@ -2160,6 +2160,18 @@
       ]
     },
     {
+      "key": "uct.admin.supportDrafts.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Help",
+      "kind": "internal",
+      "label": "Support inbox replies being written (admin)",
+      "files": [
+        "app/src/components/admin/supportDrafts.js",
+        "app/src/hooks/useSupportUnread.js"
+      ]
+    },
+    {
       "key": "uct.agent.conversation",
       "store": "localStorage",
       "scope": "device-local",
@@ -4864,6 +4876,18 @@
       ]
     },
     {
+      "key": "uct.support.drafts.v1",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Help",
+      "kind": "work",
+      "label": "Support messages you were writing",
+      "files": [
+        "app/src/hooks/useSupportUnread.js",
+        "app/src/pages/support/supportDrafts.js"
+      ]
+    },
+    {
       "key": "uct.support.seen.*",
       "store": "localStorage",
       "scope": "device-local",
@@ -4872,7 +4896,7 @@
       "label": "Support replies you have read",
       "pattern": true,
       "files": [
-        "app/src/pages/Support.jsx"
+        "app/src/lib/supportThread.js"
       ]
     },
     {

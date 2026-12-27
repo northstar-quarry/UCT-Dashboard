@@ -10,7 +10,7 @@ vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} 
 vi.mock('../../../../utils/prefetchBars', () => ({ prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {} }))
 import { __resetCountCache } from '../useLazyCounts'
 import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
-import { rankLabelOf } from '../rsScreens'
+import { rankLabelOf, rankedBy } from '../rsScreens'
 import { exitWarningWords, captionOf, rowConfigOf, rowColumns, EXIT_WARNING_NAMES } from '../rsRows'
 import { net, resetNet, installFetch, mount, pin, scanBodies } from './rsHarness'
 import { LEADERS, RANKED_LEADERS, TOP_RATING, EXIT_WARNINGS, RS_STARTERS, RS_ROWS, SERVED, STARTERS_ON } from './rsScreensFixture'
@@ -46,12 +46,12 @@ describe('P1: the list head names the order of a ranked screen', () => {
     expect(screen.queryByRole('button', { name: 'Sort: Your ranking' })).toBeNull()
   })
 
-  test('a ranked screen whose starter names nothing still reads "Your ranking"', async () => {
+  test('a ready-made ranked screen that names no order reads what it ranks by, never "Your ranking"', async () => {
     net.starters = [...STARTERS_ON, UCT50]
     pin([UCT50.id])
     mount()
     await landedOn('Ranked plain')
-    await waitFor(() => expect(sortButton()).toHaveAccessibleName('Sort: Your ranking'))
+    await waitFor(() => expect(sortButton()).toHaveAccessibleName('Sort: RS Rank'))
   })
 
   test('a member\'s saved copy of a ranked starter is their ranking', async () => {
@@ -61,6 +61,16 @@ describe('P1: the list head names the order of a ranked screen', () => {
     mount()
     await landedOn('My leaders')
     await waitFor(() => expect(sortButton()).toHaveAccessibleName('Sort: Your ranking'))
+  })
+
+  test('its rank is named only while it is the starter\'s own, and only when it is one column', () => {
+    const name = k => ({ rs_rank: 'RS Rank' })[k], own = UCT50.spec.rank
+    expect(rankedBy(UCT50, JSON.parse(JSON.stringify(own)), name)).toBe('RS Rank')
+    expect(rankedBy(UCT50, { ...own, top_n: 20 }, name)).toBeNull()
+    expect(rankedBy(UCT50, null, name)).toBeNull()
+    expect(rankedBy(null, own, name)).toBeNull()
+    const two = { ...own, criteria: [...own.criteria, { key: 'adr_pct', weight: 1 }] }
+    expect(rankedBy({ ...UCT50, spec: { rank: two } }, two, name)).toBeNull()
   })
 
   test('the label is the starter\'s only while the working rank is the starter\'s own', () => {

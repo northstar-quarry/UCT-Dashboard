@@ -1339,6 +1339,46 @@
       }
     },
     {
+      "guard": "api/main.py::_warn_emptied_columns::<computed>::warning",
+      "in_population": true,
+      "audit_rows": [],
+      "what_the_guard_decides": "Whether last night's screener build left a column empty that the three full builds before it had filled, raising one operator warning (never a page) that names the columns, while a night with no such column raises nothing. Added 2026-12-27 after six columns sat blank for weeks with nobody told; `snapshot_db.newly_empty_columns` names a column once, on the first night it is empty.",
+      "predicate": {
+        "file": "api/main.py",
+        "scope": "_warn_emptied_columns",
+        "pinned": "if not columns:",
+        "mutation": "if columns:"
+      },
+      "observed_by": [
+        "tests/test_screener_snapshot_resume.py::test_the_watchdog_warns_about_emptied_columns_without_paging",
+        "tests/test_screener_snapshot_resume.py::test_CONTROL_the_watchdog_says_nothing_when_no_column_emptied",
+        "tests/test_screener_snapshot_resume.py::test_CONTROL_the_watchdog_is_quiet_when_only_a_handful_are_behind"
+      ],
+      "proof": {
+        "commit": "c386dc265a",
+        "quote": "mutating `if not columns:` -> `if columns:` in _warn_emptied_columns turns 3 tests red"
+      },
+      "wire": {
+        "kind": "chain",
+        "hops": [
+          {
+            "file": "api/main.py",
+            "call": "_warn_emptied_columns"
+          },
+          {
+            "file": "api/main.py",
+            "call": "add_job",
+            "job_id": "screener_nightly_watchdog"
+          },
+          {
+            "file": "api/main.py",
+            "call": "register_screener_jobs"
+          }
+        ],
+        "note": "web, called by the 06:00 ET (daily) and 09:25 ET (weekdays) screener_nightly_watchdog job once the build is known to have finished; self-gates on SCREENER_SNAPSHOT_ENABLED (default on). No flag state is asserted here."
+      }
+    },
+    {
       "guard": "api/main.py::_alert_if_rs_history_short::<computed>::warning",
       "in_population": true,
       "audit_rows": [],

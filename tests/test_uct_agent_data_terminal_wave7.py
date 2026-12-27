@@ -260,8 +260,8 @@ class Mirror:
     def day(self, session, rows, *, complete=True):
         ydir = os.path.join(self.root, "options_log", session[:4])
         os.makedirs(ydir, exist_ok=True)
-        with gzip.open(os.path.join(ydir, f"{session}.underlyings.csv.gz"), "wt", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=oplog.UNDERLYING_FIELDS, extrasaction="ignore")
+        with gzip.open(os.path.join(ydir, f"{session}.readings.csv.gz"), "wt", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=oplog.READING_FIELDS, extrasaction="ignore")
             w.writeheader()
             for r in sorted(rows, key=lambda r: r["underlying"]):
                 w.writerow(r)

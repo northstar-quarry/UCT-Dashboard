@@ -618,6 +618,16 @@ def research_snapshot_batch(tickers: list[str] = Body(..., embed=True),
     ))[:100]
     if not syms:
         return {}
+    from api.services import crypto_facts
+    coins, syms = crypto_facts.split(syms)
+    coin_rows = {}
+    for c in coins:                                # a coin's row is known here: no stock vendor is asked about it
+        try:
+            coin_rows[c] = {**crypto_facts.meta(c), **({"next_earnings_session": None} if session else {})}
+        except Exception:
+            coin_rows[c] = {}
+    if not syms:
+        return coin_rows
 
     def _one(sym):
         try:
@@ -682,7 +692,7 @@ def research_snapshot_batch(tickers: list[str] = Body(..., embed=True),
                     cached_report_session(sym, ne) if (cached_report_session and ne) else None)
             except Exception:
                 val["next_earnings_session"] = None
-    return out
+    return {**out, **coin_rows}
 
 
 @router.get("/api/research/snapshot/{sym}")

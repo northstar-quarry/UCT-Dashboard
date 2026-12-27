@@ -36,7 +36,9 @@ export const HELP_MENU_EVENT = 'uct:help-menu'
  *   { key, label, href, reports }  opens the member's conversations in the report panel; `href` is where the row goes
  *                               where there is no panel to open them in
  *   { key, label, shortcuts }   opens the page's own keyboard-shortcut sheet
- *   { key, label, view, icon }  swaps the menu's rows for a view of its own (the menu stays open); `icon` is a UIcon name
+ *   { key, label, view }        swaps the menu's rows for a view of its own (the menu stays open)
+ * No row carries an icon (docs/uct-signature-style.md: no icons in action menus). "What's new" is marked by its gold
+ * dot alone, while a published week has not been opened.
  * - `paid`: a member without a plan gets "Tell us", "Your reports" and "What's new" only (the Help group describes
  *   paid pages). "What's new" (Release 6 spec B6) is for every signed-in member, with a plan or without.
  * - "Keyboard shortcuts" only where the page has a shortcut sheet (`hasShortcuts`) and not on a phone (`phoneTouch`).
@@ -63,7 +65,7 @@ export function helpMenuRows({ paid = true, hasShortcuts = false, toursOn = fals
     label: 'Your reports',
     rows: [
       { key: 'reports', label: 'Your reports', href: REPORTS_HREF, reports: true },
-      { key: WHATS_NEW_VIEW, label: WHATS_NEW_TITLE, view: WHATS_NEW_VIEW, icon: 'sparkle' },
+      { key: WHATS_NEW_VIEW, label: WHATS_NEW_TITLE, view: WHATS_NEW_VIEW },
     ],
   })
   return groups

@@ -1,19 +1,19 @@
 {
  "populations": {
   "capture": {
-   "scripts": 1765,
-   "admitted": 1594,
-   "runtimeLane": 918,
+   "scripts": 1948,
+   "admitted": 1777,
+   "runtimeLane": 1107,
    "hostLane": 484,
-   "refused": 192,
-   "coreOnly": 98
+   "refused": 186,
+   "coreOnly": 99
   },
   "committed": {
    "scripts": 266,
    "admitted": 247,
-   "runtimeLane": 130,
+   "runtimeLane": 131,
    "hostLane": 66,
-   "refused": 51,
+   "refused": 50,
    "coreOnly": 4
   },
   "reference": {
@@ -27,14 +27,14 @@
   "builtin": {
    "scripts": 142,
    "admitted": 139,
-   "runtimeLane": 49,
+   "runtimeLane": 52,
    "hostLane": 78,
-   "refused": 12,
+   "refused": 9,
    "coreOnly": 30
   }
  },
  "populationSizes": {
-  "capture": 1765,
+  "capture": 1948,
   "committed": 266,
   "reference": 271,
   "builtin": 142
@@ -3378,7 +3378,7 @@
   },
   {
    "capture": "heikin-ashi-supertrend-rddt-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -3406,7 +3406,7 @@
   },
   {
    "capture": "heikin-ashi-supertrend-spy-1d-2026-11-15",
-   "lane": null,
+   "lane": "runtime",
    "runtimeOn": "INCONCLUSIVE",
    "production": "INCONCLUSIVE",
    "caps": [
@@ -7428,7 +7428,7 @@
   {
    "capture": "hist-check-442-rddt-1d-2026-12-24",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -11064,6 +11064,100 @@
    ]
   },
   {
+   "capture": "hist-check-691-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-692-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-693-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-694-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-695-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-697-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-698-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-699-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
    "capture": "hist-check-7-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -11095,6 +11189,247 @@
     "ternary",
     "udt",
     "var"
+   ]
+  },
+  {
+   "capture": "hist-check-700-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-701-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-702-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-703-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-704-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-705-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-706-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-707-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-708-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-709-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-710-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-711-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-712-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-713-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-714-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-715-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-716-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-717-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-718-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-719-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
    ]
   },
   {
@@ -11131,6 +11466,127 @@
    ]
   },
   {
+   "capture": "hist-check-720-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-721-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-722-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-723-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-724-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-725-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-726-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-727-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-728-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-729-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
    "capture": "hist-check-73-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -11147,6 +11603,128 @@
    ]
   },
   {
+   "capture": "hist-check-730-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-731-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-732-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-733-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-734-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-735-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-736-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-737-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-738-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-739-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
    "capture": "hist-check-74-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -11158,6 +11736,118 @@
    ]
   },
   {
+   "capture": "hist-check-740-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-741-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-743-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-744-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-745-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-746-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-747-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-748-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-749-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
    "capture": "hist-check-75-rddt-1d-2026-12-22",
    "lane": "host",
    "runtimeOn": "MATCH",
@@ -11166,6 +11856,128 @@
     "calc-bars",
     "core",
     "request-other"
+   ]
+  },
+  {
+   "capture": "hist-check-750-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-751-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-752-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-753-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-754-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-755-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-756-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-757-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-758-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-759-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
    ]
   },
   {
@@ -11185,6 +11997,461 @@
     "ternary",
     "udt",
     "var"
+   ]
+  },
+  {
+   "capture": "hist-check-760-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-761-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-762-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-763-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-764-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-765-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-766-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-767-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-768-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-770-rddt-1d-2026-12-25",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-771-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-772-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-773-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-774-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-775-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-776-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-777-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-778-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-779-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-780-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-781-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-782-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-783-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-784-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-785-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-786-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-787-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-788-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-789-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-790-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-791-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-793-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-794-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-795-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-796-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-797-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-798-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-799-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
    ]
   },
   {
@@ -11214,6 +12481,124 @@
    ]
   },
   {
+   "capture": "hist-check-800-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-801-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-802-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-803-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-804-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-805-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-806-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-807-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-808-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-809-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
    "capture": "hist-check-81-rddt-1d-2026-12-22",
    "lane": "host",
    "runtimeOn": "MATCH",
@@ -11223,12 +12608,616 @@
    ]
   },
   {
+   "capture": "hist-check-810-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-811-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-812-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-813-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-814-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-815-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-816-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-817-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-818-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-819-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
    "capture": "hist-check-82-rddt-1d-2026-12-22",
    "lane": "host",
    "runtimeOn": "MATCH",
    "production": "MATCH",
    "caps": [
     "core"
+   ]
+  },
+  {
+   "capture": "hist-check-820-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-821-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-822-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-823-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-824-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-825-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-826-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-827-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-828-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-829-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-830-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-831-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-832-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-833-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-834-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-835-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-836-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-837-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-838-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-839-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-840-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "obj:line",
+    "reassign",
+    "strategy-decl",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-841-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-842-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-843-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-844-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-845-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-846-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-847-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-848-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-849-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-850-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-851-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "for",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-852-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-853-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-854-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-855-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "conditional-ta",
+    "core",
+    "if-block",
+    "reassign",
+    "strategy-decl",
+    "ternary",
+    "var"
+   ]
+  },
+  {
+   "capture": "hist-check-856-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-857-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "history-expr",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-858-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-859-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
    ]
   },
   {
@@ -11244,6 +13233,70 @@
    ]
   },
   {
+   "capture": "hist-check-860-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-861-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-862-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-863-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-864-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-865-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core"
+   ]
+  },
+  {
    "capture": "hist-check-87-rddt-1d-2026-12-22",
    "lane": "runtime",
    "runtimeOn": "MATCH",
@@ -11253,6 +13306,148 @@
     "if-block",
     "obj:label",
     "realtime-state"
+   ]
+  },
+  {
+   "capture": "hist-check-872-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-873-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-874-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "INCONCLUSIVE",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-875-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-876-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-877-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-879-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "realtime-state",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-880-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-881-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-882-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "strategy-decl"
+   ]
+  },
+  {
+   "capture": "hist-check-883-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
+   ]
+  },
+  {
+   "capture": "hist-check-884-rddt-1d-2026-12-26",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
+   "production": "INCONCLUSIVE",
+   "caps": [
+    "core",
+    "if-block",
+    "strategy-decl",
+    "ternary"
    ]
   },
   {
@@ -13939,8 +16134,8 @@
   },
   {
    "capture": "opt-close-entries-any-rddt-1d-2026-12-10",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -13987,8 +16182,8 @@
   },
   {
    "capture": "opt-fill-limits-3-rddt-1d-2026-12-10",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -16074,7 +18269,7 @@
   {
    "capture": "s1-broker-core-rddt-1d-2026-11-15",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -16156,8 +18351,8 @@
   },
   {
    "capture": "s1b-v4-margin-g7-rddt-1d-2026-12-10",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -16168,8 +18363,8 @@
   },
   {
    "capture": "s1b-v4-margin-g8-rddt-1d-2026-12-10",
-   "lane": null,
-   "runtimeOn": "INCONCLUSIVE",
+   "lane": "runtime",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -16261,7 +18456,7 @@
   {
    "capture": "s1q-q-s1i-long-call-m25-rddt-1d-2026-12-10",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -16277,7 +18472,7 @@
   {
    "capture": "s1q-q-s1i-short-m50-rddt-1d-2026-12-10",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -16309,7 +18504,7 @@
   {
    "capture": "s1q-w9-x1-trail-price-rddt-1d-2026-12-10",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -24425,7 +26620,7 @@
   {
    "capture": "w9-p1b-on-close-fills-nv-rddt-1d-2026-11-15",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -24459,7 +26654,7 @@
   {
    "capture": "w9-p2-order-fills-nv-rddt-1d-2026-11-15",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -24510,7 +26705,7 @@
   {
    "capture": "w9-q-s1a-size-stop-v6-rddt-1d-2026-11-17",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -24660,7 +26855,7 @@
   {
    "capture": "w9-q-s1b-v4-shape-c-rddt-1d-2026-12-10",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -24741,7 +26936,7 @@
   {
    "capture": "w9-q-s1j-stop-limit-rddt-1d-2026-11-15",
    "lane": "runtime",
-   "runtimeOn": "INCONCLUSIVE",
+   "runtimeOn": "MATCH",
    "production": "INCONCLUSIVE",
    "caps": [
     "core",
@@ -30986,9 +33181,9 @@
   },
   {
    "key": "builtin:bar-updown-strategy__Bars1Up1Dn1S",
-   "lane": null,
-   "guard": "pine:no-output",
-   "declined": "runtime:strategy-option",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -31397,9 +33592,9 @@
   },
   {
    "key": "builtin:greedy-strategy__Greedy1Strat",
-   "lane": null,
-   "guard": "pine:no-output",
-   "declined": "runtime:strategy-option",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "core",
     "if-block",
@@ -32114,9 +34309,9 @@
   },
   {
    "key": "builtin:rob-booker-adx-breakout__Rob1Booker1A",
-   "lane": null,
-   "guard": "pine:strategy-call",
-   "declined": "runtime:strategy-option",
+   "lane": "runtime",
+   "guard": null,
+   "declined": null,
    "caps": [
     "conditional-ta",
     "core",
@@ -33847,7 +36042,7 @@
   },
   {
    "key": "committed:heikin-ashi-supertrend__2fb7267210",
-   "lane": null,
+   "lane": "runtime",
    "caps": [
     "compound-assign",
     "core",

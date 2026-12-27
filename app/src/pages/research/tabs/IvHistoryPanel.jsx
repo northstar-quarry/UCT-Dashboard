@@ -124,7 +124,7 @@ export default function IvHistoryPanel({ sym, offNotice = false }) {
           <Spark points={withIv} />
           <ul className={styles.volList} data-testid="iv-points">
             {withIv.slice(-10).reverse().map((p) => (
-              <li key={p.date}>{p.date}: {pct(p.atm_iv)} at {p.atm_dte} DTE{p.rule !== 'closest-30' ? ' (first-run rule)' : ''}</li>
+              <li key={p.date}>{p.date}: {pct(p.atm_iv)} at {p.atm_dte} DTE{p.rule !== 'fair-pair-30' ? ' (older rule)' : ''}</li>
             ))}
           </ul>
         </>

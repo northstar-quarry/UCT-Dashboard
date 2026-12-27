@@ -370,6 +370,9 @@ GATE_READ_PATHS = (
     # READ BY app/src/components/chart/engine/__tests__/enumerationSites.test.js (#6479, 2026-12-25), which reads
     # VALUES, the words of a Screener rule in a member's own words: a change here CAN change a suite result. Exact path.
     "api/services/screener/own_rules.py",
+    # READ BY app/src/pages/screener/focus/board/__tests__/shortWords.test.jsx (2026-12-27), which reads the names in
+    # ALL_STRUCTURES, so that every base has a short one: a change here CAN change a suite result. Exact path.
+    "api/services/screener/base_catalog.py",
     # READ BY app/src/components/chart/engine/jsLaneRankedTable.test.js and jsLaneChartPatterns.test.js (2026-12-16),
     # which run the worked examples the writer is handed: a change to an example CAN change a suite result. Exact path.
     "api/data/js_capability_examples.json",

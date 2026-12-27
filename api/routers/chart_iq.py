@@ -148,8 +148,9 @@ def _gate(user: dict) -> bool:
 
 
 def _clean_sym(sym: str) -> str:
+    from api.services import crypto_rows
     sym = (sym or "").upper().strip()
-    if not _SYM.match(sym):
+    if not _SYM.match(sym) and not crypto_rows.pair_shaped(sym):
         raise HTTPException(status_code=400, detail="bad ticker")
     return sym
 
@@ -279,7 +280,9 @@ async def chart_iq(sym: str, date: str | None = Query(default=None, description=
     if eng == "v4":
         out.setdefault("engine", "v4")       # the panel names an old-engine compare by this
     from api.services.chart_iq import prewarm
-    prewarm.record_view(sym)   # in-memory, batched to disk by a background thread: never blocks the read
+    from api.services import crypto_rows
+    if not crypto_rows.pair_shaped(sym):       # (the prewarm and the packs read a stock's stored bars)
+        prewarm.record_view(sym)   # in-memory, batched to disk by a background thread: never blocks the read
     # how this read was served, per ET day (admin pack status): a past date always computes live
     prewarm.record_ask(served or ("live_past" if date else "live_latest"), time.perf_counter() - t_req)
     if not admin and "buydays" in out:   # members see no performance numbers (tracked privately, not displayed)

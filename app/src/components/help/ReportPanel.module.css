@@ -34,6 +34,9 @@
 /* The card can hold focus itself (ReportFrame.jsx: a press on its padding must not drop focus to the page's body).
    It is not a control and no key reaches it by Tab, so it shows no ring. */
 .card:focus { outline: none; }
+/* A file is being dragged over the panel and would be taken as its picture (pictureDrop.js): a quiet edge, on the
+   card and on the sheet alike. Still: nothing here moves. */
+.card[data-report-drop], .sheet.sheet[data-report-drop] { outline: 2px solid var(--signature-dim); outline-offset: -2px; }
 
 .cardHead {
   flex: none;
@@ -101,6 +104,8 @@
 .scroll > .text, .scroll > .fold, .scroll > .attach { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 /* the reported bar (Release 4) keeps the same width, for the same reason */
 .scroll > .bar { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
+/* and so do the notes drawn over the foot of the text box */
+.scroll > .boxNotes { flex: none; box-sizing: border-box; width: calc(var(--report-w) - 42px); }
 .foot { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 18px; }
 
 /* A sheet's body is the Sheet's own scroller: one column, the same gaps. */
@@ -137,6 +142,13 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 116px;
+  /* It grows with the words, from its four lines to a cap, then scrolls inside itself. The cap is a share of the
+     window's height, so Send is never pushed off a short one. (Where a browser has no field-sizing, useGrowingBox.js
+     sets the height and these two bounds still hold.) */
+  max-height: min(276px, 38vh);
+  max-height: min(276px, 38dvh);
+  field-sizing: content;
+  scrollbar-width: thin;
   margin: 0;
   padding: 11px 13px;
   resize: none;
@@ -158,6 +170,47 @@
 }
 .text::placeholder { color: var(--signature-faint); opacity: 1; }
 .text:read-only { color: var(--signature-rest); }
+/* the counter stands in the box's corner: the last line of the words stays clear of it. The box is at its cap by
+   then, so its own size does not change. */
+.text[data-counting] { padding-bottom: 30px; }
+
+/* What is drawn over the foot of the text box: the counter for the last 200 characters, or the line for a file
+   being dragged over the panel. The element itself has no height and takes back the column's 12 px gap, so it sits
+   on the box's bottom edge and nothing in the panel moves when a note shows or goes. */
+.boxNotes { position: relative; flex: none; height: 0; margin-top: -12px; pointer-events: none; }
+.count, .dropLine {
+  position: absolute;
+  bottom: 8px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  font: 600 11.5px/1 var(--font-sans);
+  white-space: nowrap;
+}
+/* The words scroll under the counter, so it is a piece of the box itself: the box's own colour down to its bottom
+   edge, with a soft edge on its left and above it where a line fades out. A line is never cut through by the number. */
+.count {
+  right: 12px;
+  bottom: 2px;
+  padding: 5px 2px 8px 6px;
+  border-radius: 0;
+  background: var(--signature-well);
+  color: var(--signature-dim);
+  font-variant-numeric: tabular-nums;
+}
+.count::before,
+.count::after { content: ''; position: absolute; pointer-events: none; }
+.count::before { top: 0; bottom: 0; right: 100%; width: 18px; background: linear-gradient(to right, transparent, var(--signature-well)); }
+.count::after { left: -18px; right: 0; bottom: 100%; height: 5px; background: linear-gradient(to bottom, transparent, var(--signature-well)); }
+.count[data-full] { color: var(--signature-bright); }
+.dropLine {
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 10px;
+  background: var(--signature-raised);
+  box-shadow: inset 0 0 0 1px var(--signature-outline);
+  font-size: 12.5px;
+  color: var(--signature-bright);
+}
 
 /* ── "What we send": a real disclosure. The row keeps its height and its title's place open or closed. ─────────
    In the document the button comes first and the region it opens second, always. Where the panel is anchored to the
@@ -184,6 +237,8 @@
   cursor: pointer;
 }
 .foldSummary:hover { background: var(--signature-raised); }
+/* pressed: one step past the hover (on glass nothing hovers, so this is what a tap is answered with) */
+.foldSummary:active { background: var(--signature-sel); }
 .fold[data-open] .foldSummary { border-radius: 9px 9px 0 0; }
 .fold[data-opens="up"][data-open] .foldSummary { border-radius: 0 0 9px 9px; }
 .foldChevron { flex: none; color: var(--signature-dim); transition: transform 120ms var(--ease-out); }
@@ -419,6 +474,11 @@
     margin-bottom: var(--vv-inset, 0px);
   }
   .text { font-size: 16px; }
+  /* four lines of 16 px words, and a cap that leaves Send above a soft keyboard: the box may take what the visible
+     screen has left once the sheet's head, the kind switch and Send have theirs (--vvh: useKeyboardInset.js) */
+  .text { min-height: 120px; max-height: clamp(120px, calc(var(--vvh, 100dvh) - 250px), 240px); }
+  .count { font-size: 12.5px; }
+  .dropLine { font-size: 13.5px; }
   .send, .btn, .btnBright, .foldSummary, .close { min-height: var(--tap-min); }
   .close { min-width: var(--tap-min); }
   .send, .btn, .btnBright { font-size: 15px; }
@@ -482,6 +542,8 @@
   transition: color 120ms var(--ease-out);
 }
 .kind:hover { color: var(--signature-text); }
+/* pressed: the word brightens (words only here, so no ground appears under it) */
+.kind:active:not([aria-disabled="true"]) { color: var(--signature-bright); }
 .kind[aria-checked="true"] { font-weight: 600; color: var(--signature-bright); cursor: default; }
 .kind[aria-disabled="true"] { cursor: default; }
 .kind[aria-disabled="true"]:not([aria-checked="true"]) { opacity: 0.45; }
@@ -521,6 +583,7 @@
   font: 600 12px/1.3 var(--font-sans); color: var(--signature-dim);
 }
 .suggestToggle:hover { color: var(--signature-bright); }
+.suggestToggle:active { background: var(--signature-raised); color: var(--signature-bright); }
 .suggestToggle .suggestChevron { margin-top: 0; }
 .suggest[data-open] .suggestToggle .suggestChevron { transform: rotate(90deg); }
 .suggestTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -542,6 +605,7 @@
   cursor: pointer;
 }
 .suggestHide:hover { background: var(--signature-raised); color: var(--signature-bright); }
+.suggestHide:active { background: var(--signature-sel); color: var(--signature-bright); }
 .suggestItem { border-top: 1px solid var(--signature-line); }
 .suggestQ {
   box-sizing: border-box;
@@ -559,6 +623,7 @@
   cursor: pointer;
 }
 .suggestQ:hover { color: var(--signature-bright); }
+.suggestQ:active { background: var(--signature-raised); color: var(--signature-bright); }
 .suggestItem:last-child .suggestQ { border-radius: 0 0 9px 9px; }
 .suggestChevron { flex: none; margin-top: 2px; color: var(--signature-dim); transition: transform 120ms var(--ease-out); }
 .suggestItem[data-open] .suggestChevron { transform: rotate(90deg); }

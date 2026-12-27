@@ -83,7 +83,9 @@ const MUST_DOCUMENT = [
   // 2026-11-23 beats, insiders & funds — three held stores with three different
   // clocks (a report date, a filing date, a quarterly fund report).
   'eps_surprise_last', 'eps_beat_streak', 'sales_surprise_last', 'sales_beat_streak', 'eps_growth_next_q',
-  'sales_growth_next_q', 'guide_eps_vs_est', 'insider_buys_30d', 'insider_buy_value_30d', 'fund_net_adds',
+  'sales_growth_next_q', 'guide_eps_vs_est',
+  'eps_yoy_last', 'eps_yoy_prior', 'eps_yoy_low_3', 'eps_accel_reports', 'sales_yoy_last', 'sales_yoy_low_3', 'sales_accel_reports', 'turned_profit_last',
+  'insider_buys_30d', 'insider_buy_value_30d', 'fund_net_adds',
   // 2026-11-23 held-store columns — each read from a store with its own population and clock (the options
   // log, GRPS's industries, the FINRA list, a two-week dividend window, a tracked subset of stocks).
   'iv_rank', 'iv_percentile', 'group_rank', 'group_rank_of', 'group_rank_chg_4w', 'short_interest_chg_pct',
@@ -250,7 +252,7 @@ describe('member-facing column descriptions', () => {
 
   it('says each beats, insiders & funds column\'s store and clock, and never prints a missing value as 0', () => {
     const BIF = MUST_DOCUMENT.slice(MUST_DOCUMENT.indexOf('eps_surprise_last'), MUST_DOCUMENT.indexOf('fund_net_adds') + 1)
-    expect(BIF).toHaveLength(10)
+    expect(BIF).toHaveLength(18)
     for (const key of BIF) expect(descFor(key), key).toMatch(/Blank/)
     expect(descFor('eps_beat_streak')).toMatch(/same rule as the earnings season view/)
     expect(descFor('insider_buys_30d')).toMatch(/0 means none was filed/)
@@ -269,6 +271,8 @@ describe('member-facing column descriptions', () => {
       expect(descFor(key), key).toMatch(/A forecast, not a result/)
       expect(COLUMN_DEFS[key].fmt(null), key).toBe('—')
     }
+    expect(COLUMN_DEFS.eps_yoy_last.fmt(41.67)).toBe('+41.7%')
+    expect(COLUMN_DEFS.eps_accel_reports.fmt(3)).toBe('3 qtrs')
     expect(COLUMN_DEFS.insider_buys_30d.fmt(0)).toBe('0')
     expect(COLUMN_DEFS.insider_buy_value_30d.fmt(1250000)).toBe('$1M')
     expect(COLUMN_DEFS.insider_buy_value_30d.fmt(null)).toBe('—')
