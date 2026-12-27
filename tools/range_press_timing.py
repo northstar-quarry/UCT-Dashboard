@@ -57,6 +57,10 @@ def main() -> int:
     ap.add_argument("--dist", default=os.path.join(APP, "dist-rangepress"), help="the built probe page's folder")
     ap.add_argument("--loaf", action="store_true", help="print each press's long animation frames")
     ap.add_argument("--profile", default="", help="write a CPU profile of every press (the JS profiler, while pressing) here")
+    ap.add_argument("--stay", action="store_true", help="leave the mouse on the range button after a press (the speed rig's way)")
+    ap.add_argument("--switch", type=int, default=0, help="after the range presses, this many TICKER switches (the harness's "
+                    "`?switch=1` buttons), timed the same way: the click cost a range preparation may leave behind")
+    ap.add_argument("--switch-rest", type=int, default=60, help="ms the mouse rests on a ticker button before it presses")
     a = ap.parse_args()
     if not os.path.exists(os.path.join(a.dist, "rangepress-harness.html")):
         raise SystemExit(f"build first: {a.dist} has no rangepress-harness.html")
@@ -71,16 +75,18 @@ def main() -> int:
             page = browser.new_page(viewport={"width": 1280, "height": 800})
             errs = []
             page.on("pageerror", lambda e: errs.append(str(e)[:400]))
-            page.goto(f"{base}/rangepress-harness.html?tf={a.tf}&days={a.days}")
+            page.goto(f"{base}/rangepress-harness.html?tf={a.tf}&days={a.days}" + ("&switch=1" if a.switch else ""))
             page.wait_for_function("window.__rangePress && window.__rangePress.ready", timeout=120000)
             page.wait_for_selector('[data-chrome="chart-range"] button', timeout=60000)
             cdp = page.context.new_cdp_session(page)
             cdp.send("Emulation.setCPUThrottlingRate", {"rate": a.cpu})
             page.wait_for_timeout(1500)
-            if a.profile:
+            def _profile_start():
                 cdp.send("Profiler.enable")
                 cdp.send("Profiler.setSamplingInterval", {"interval": 200})
                 cdp.send("Profiler.start")
+            if a.profile and not a.switch:
+                _profile_start()
             for _ in range(a.rounds):
                 for label in order:
                     btn = page.locator('[data-chrome="chart-range"] button', has_text=label).first
@@ -91,8 +97,20 @@ def main() -> int:
                     page.wait_for_timeout(80)
                     page.mouse.up()
                     page.wait_for_timeout(1700)
-                    page.mouse.move(5, 5)   # off the bar: the next press starts from no rest
-                    page.wait_for_timeout(200)
+                    if not a.stay:
+                        page.mouse.move(5, 5)   # off the bar: the next press starts from no rest
+                        page.wait_for_timeout(200)
+            if a.profile and a.switch:
+                _profile_start()   # (with --switch: the ticker switches only, the presses before them are the setup)
+            for k in range(a.switch):
+                btn = page.locator(f'[data-switch="{"HAR2" if k % 2 == 0 else "HARN"}"]').first
+                box = btn.bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                page.wait_for_timeout(a.switch_rest)
+                page.mouse.down()
+                page.wait_for_timeout(70)
+                page.mouse.up()
+                page.wait_for_timeout(1700)
             if a.profile:
                 prof = cdp.send("Profiler.stop")["profile"]
                 with open(a.profile, "w", encoding="utf-8") as f:

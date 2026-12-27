@@ -57,6 +57,10 @@ function makeBars(tf, days) {
   return out
 }
 const BARS = makeBars(TF, DAYS)
+// (2026-12-27, the click cost of #6581) `?switch=1`: two tickers on the same bars' times, other prices, and a button per
+// ticker beside the chart (`data-switch`): a press of one is a ticker switch, timed as a range press is (`val` 'sw:SYM').
+const SWITCH = q.get('switch') === '1'
+const BARS2 = SWITCH ? BARS.map((b, i) => { const k = 1.7 + Math.sin(i / 211) * 0.05; return { ...b, o: b.o * k, h: b.h * k, l: b.l * k, c: b.c * k } }) : null
 
 // ── the instrument: draw calls per animation frame, from the press ──
 const rec = { ready: false, bars: BARS.length, presses: [] }
@@ -93,10 +97,10 @@ try {
   }).observe({ type: 'long-animation-frame', buffered: false })
 } catch { /* no LoAF */ }
 document.addEventListener('click', (e) => {
-  const b = e.target && e.target.closest && e.target.closest('[data-chrome="chart-range"] button')
+  const b = e.target && e.target.closest && (e.target.closest('[data-chrome="chart-range"] button') || e.target.closest('[data-switch]'))
   if (!b) return
   // (the frame this click lands in counts as frame 0 at the next tick)
-  cur = { val: b.textContent, t0: e.timeStamp, frames: [], handlerMs: 0, before: viewNow(), seen: null }
+  cur = { val: b.dataset.switch ? `sw:${b.dataset.switch}` : b.textContent, t0: e.timeStamp, frames: [], handlerMs: 0, before: viewNow(), seen: null }
   drawn = { calls: 0, at: 0 }
   frame = 0
   rec.presses.push(cur)
@@ -106,10 +110,18 @@ document.addEventListener('click', (e) => {
 
 const settings = mergeChartSettings({})
 function Harness() {
+  const [sym, setSym] = React.useState('HARN')
   return (
-    <div style={{ width: 1200, height: 700 }}>
-      <StockChart sym="HARN" tf={TF} barsOverride={BARS} settingsOverride={settings} onSettingsPersist={() => {}}
-        showRangeSelector volumeSeparatePane blankVolume={false} height={700} />
+    <div style={{ display: 'flex' }}>
+      <div style={{ width: 1200, height: 700 }}>
+        <StockChart sym={sym} tf={TF} barsOverride={sym === 'HARN' ? BARS : BARS2} settingsOverride={settings} onSettingsPersist={() => {}}
+          showRangeSelector volumeSeparatePane blankVolume={false} height={700} />
+      </div>
+      {SWITCH && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8 }}>
+          {['HARN', 'HAR2'].map((x) => <button key={x} type="button" data-switch={x} onClick={() => setSym(x)}>{x}</button>)}
+        </div>
+      )}
     </div>
   )
 }
