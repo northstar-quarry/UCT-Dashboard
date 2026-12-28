@@ -23,6 +23,8 @@
 //       width at the pin the layer's reserve gives now), once, after the flush and before the proof reads the views. A
 //       layer that READS at its pin is framed too (its pass has stated another frame the library has not drawn yet: on
 //       the real chart, StockChart.freshenPass.test.jsx R2 / R3); one whose pin is not known is left alone
+//   F14 (finding 5) the device rule, the saved-copy rule and the cover are asked AGAIN after the freshen: a refusal that
+//       appears during the pass stops the swap (F5 sets each before `would`, which only shows the question is asked first)
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -399,4 +401,23 @@ describe('useDoubleBuffer: freshen, then swap', () => {
     })
     expect(writes, 'a frame was written for a chart whose pin is not known').toEqual([])
   })
+
+  for (const [name, set] of [['the device rule', () => { HOLD.device = 'stale' }], ['the saved-copy rule', () => { HOLD.saved = 'behind' }], ['the cover (rows short of the view)', () => { HOLD.rows = 1 }]]) {
+    it(`F14 ${name} is asked AGAIN after the freshen: a refusal that appears in the pass stops the swap`, () => {
+      start()
+      goStale()
+      // every rule says yes before the pass (`would`), and this one says no once the layer has drawn the store's rows of now
+      FR.onFlush = () => { reportNow(1, 'BBB'); set() }
+      act(() => {
+        expect(flipFreshenWould(MEMBER, 'BBB'), 'NON-VACUITY: every rule passes before the pass').toBe('freshen')
+        expect(flipFreshen(MEMBER, 'BBB'), 'the freshened layer was called swappable on the answer given BEFORE its pass').toBe(false)
+        expect(flipSwapCan(MEMBER, 'BBB'), 'the swap itself did not ask the rule again').toBe(false)
+        expect(flipSwapApply(MEMBER, 'BBB')).toBe(false)
+      })
+      expect(FR.inSync, 'NON-VACUITY: the pass ran').toEqual([true])
+      expect(flipSwapStats().applied).toBe(0)
+      expect(stats().freshened).toBe(1)
+      expect(stats().freshenRefused, 'a refused freshen was not counted').toBe(1)
+    })
+  }
 })

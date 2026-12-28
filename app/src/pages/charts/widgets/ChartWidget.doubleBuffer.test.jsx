@@ -1151,14 +1151,18 @@ test('W23h a store that names no revision is never swapped (the press proof cann
 // A press to a row whose hidden layer DREW the row and is only behind the store (refused 'stale', its re-render waiting) runs
 // that re-render in the press and swaps, behind chart/pressSwitch `pressFreshenOn` (off unless asked for).
 //   W24  THE UNIT RAIL: a stale hidden layer and a board press: ONE render of the hidden chart, ZERO renders of ChartWidget
-//        and of any ChartPane, one commit, the swap applied on the store's bars of now, the write after the frame; nothing
-//        of it is drawn a second time after the frame
+//        and of any ChartPane, the swap applied on the store's bars of now, the write after the frame; nothing of it is
+//        drawn a second time after the frame. (The profiler's commit count is a bound only: with the charts mocked a
+//        React switch is one profiler commit too; the browser's second and third commits are the real chart's effects.)
 //   W24b the switch off: the same press is today's (the React render, refused 'stale', nothing run before the decision)
 //   W24c a press that does not ask for the swap (a host that writes at once), or one made from an effect (`freshen` false),
 //        never freshens (W3b's press, with the switch on)
 //   W24d nothing waiting, a view difference, another row: no freshen, the React render
 //   W24e ALL OR NOTHING on a linked pair: one chart stale with its re-render waiting and its sibling stale with nothing
 //        waiting: neither is rendered in the press; both waiting: both freshen, each rendered once, and the pair swaps
+//   W24f (the review of #6671, finding 5) THE PRESS AS THE PAGE MAKES IT: from a real React event handler (a DOM click),
+//        the handler's own update queued first (the list's selection). The freshen runs inside the handler without a
+//        warning, the swap is applied, and the list's update is committed by the freshen's flushSync, before the swap
 const paneRenders = () => Object.values(renders.pane).reduce((a, b) => a + b, 0)
 // (a weekly chart's bars are [sym, 'W', n], a daily chart's [sym, n])
 const lastBarsOf = (sym, tf = 'D') => [...renders.reports].reverse().find((r) => r.sym === sym && (r.bars?.[1] === 'W') === (tf === 'W'))?.bars ?? null
@@ -1183,12 +1187,12 @@ const Counted = (p) => (<Profiler id="w24" onRender={() => { commitLog.push(1) }
 /** The frames run and the page at rest: the hidden layers take, draw and report their next row (each widget's in a lane
  *  of its own, one after another: doubleBuffer requestRetarget). */
 const rest = async () => { for (let k = 0; k < 8; k++) { await runFrame(); await settle(500) } }
-const w24 = async (props = {}) => {
+const w24 = async (props = {}, Root = Counted) => {
   commitLog.length = 0
   __setPressFreshenForTests(true)
   // every row's daily and weekly set is held: the switch itself can show it in the press (useSymbolHandoff canShowNow)
   for (const s of ['AAA', 'BBB', 'CCC']) for (const tf of ['D', 'W']) memState.set(`${s}_${tf}`, [{ t: 1 }])
-  render(<Counted {...props} />)
+  render(<Root {...props} />)
   for (let k = 0; k < (props.second ? 10 : 1); k++) await settle(props.second ? 500 : 400)
   holdFrames()
   expect(symIn(layer('shadow')), 'NON-VACUITY: the shadow holds the row ahead').toBe('BBB')
@@ -1208,7 +1212,11 @@ test('W24 FRESHEN, THEN SWAP: a stale hidden layer and a press render the hidden
   expect(p.chart('AAA'), 'the front chart rendered in the press').toBe(0)
   expect(p.widget, 'ChartWidget rendered in the press').toBe(0)
   expect(p.panes, 'a ChartPane rendered in the press').toBe(0)
-  expect(p.commits, 'the press committed more than the hidden chart').toBe(1)
+  // (a BOUND, not the claim. With the charts mocked a React switch is ONE profiler commit as well: the browser's second and
+  // third commits come from the real chart's effects. What tells the swap from a React switch is above: the swap applied,
+  // no ChartWidget render, no ChartPane render, the hidden chart rendered once. A freshen that started a commit of its
+  // own beside the hidden chart's would show here.)
+  expect(p.commits, 'the freshen committed more than the hidden chart render').toBe(1)
   // the layer shown drew the store's bars of now, in the press, before it was shown
   expect(lastBarsOf('BBB'), 'the chart shown drew other bars than the store gives the row now').toBe(renders.storeBars.BBB)
   expect(shownState(shadowEl, hid)).toBe('shown')
@@ -1300,6 +1308,59 @@ test('W24d nothing waiting, a view difference, another row: no freshen, the Reac
   p = pressCounted('AAA')
   expect(p.decided).not.toBe('applied')
   expect(dbm.doubleBufferStats().freshened).toBe(0)
+})
+
+// the list beside the board: its row's click handler queues the list's own update, then presses the board (Watchlists
+// onRowSelect: the selection state, then WorkspaceContext setGroupSym)
+const listPress = { decided: null, seen: null }
+// (the list's state is its OWN, as on the page: Watchlists is a sibling of the chart widgets, never their ancestor, so its
+// update re-renders no chart)
+function ListRow() {
+  const [sel, setSel] = useState('AAA')
+  return (
+    <button data-testid="list-row-BBB" data-selected={sel} onClick={() => {
+      setSel('BBB')
+      const widget0 = renders.widget
+      listPress.decided = pressBoard('BBB')
+      // read INSIDE the handler, right after the press returns
+      listPress.seen = { bars: lastBarsOf('BBB'), widget: renders.widget - widget0, selected: document.querySelector('[data-testid="list-row-BBB"]')?.getAttribute('data-selected') ?? null }
+    }}>BBB</button>
+  )
+}
+const ListAndBoard = (props) => (<><ListRow /><Counted {...props} /></>)
+
+test('W24f the press from a real event handler with its own update queued: the freshen runs inside it, no warning, the swap applied', async () => {
+  await w24({}, ListAndBoard)
+  const shadowEl = layer('shadow')
+  const hid = hiddenClassOf()
+  const drew = lastBarsOf('BBB')
+  storeMoves('BBB', 2)
+  expect(lastBarsOf('BBB'), 'NON-VACUITY: the hidden chart has not drawn the new bars (its re-render waits)').toBe(drew)
+  listPress.decided = null; listPress.seen = null
+  const chart0 = renders.bySym.BBB || 0
+  const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+  let said = []
+  try {
+    fireEvent.click(screen.getByTestId('list-row-BBB'))
+    said = err.mock.calls.map((c) => String(c[0]))
+  } finally { err.mockRestore() }
+  expect(said.filter((m) => m.includes('flushSync') || m.includes('Cannot update a component') || m.includes('Maximum update depth')), 'React warned about the freshen inside the handler').toEqual([])
+  expect(listPress.decided, 'the press made from a handler did not swap').toBe('applied')
+  expect(listPress.seen.bars, 'the hidden chart had not drawn the store bars of now when the press returned').toBe(renders.storeBars.BBB)
+  expect(listPress.seen.widget, 'ChartWidget rendered inside the handler').toBe(0)
+  // (finding 7 of the review) flushSync commits every pending synchronous update of the root: the list's selection is
+  // committed inside the freshen, BEFORE the swap, where on master it commits after the handler. Nothing shown changes
+  // (no paint falls between). Pinned, so a change of that order is seen.
+  expect(listPress.seen.selected, 'the list own update was not committed by the freshen: the order the review describes has changed').toBe('BBB')
+  expect((renders.bySym.BBB || 0) - chart0, 'the hidden chart was not rendered exactly once').toBe(1)
+  expect(shownState(shadowEl, hid)).toBe('shown')
+  const s = dbm.doubleBufferStats()
+  expect([s.freshened, s.freshenSwapped, s.freshenLost, s.freshenRefused]).toEqual([1, 1, 0, 0])
+  await runFrame()
+  await settle(200)
+  expect(symIn(layer('front'))).toBe('BBB')
+  expect(screen.getByTestId('list-row-BBB').getAttribute('data-selected')).toBe('BBB')
+  expect(dbm.doubleBufferStats().flips, 'the catch-up flipped again').toBe(1)
 })
 
 test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is rendered; both waiting, both freshen and the pair swaps', async () => {
