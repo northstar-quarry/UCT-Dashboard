@@ -62,6 +62,7 @@ import { isAppVisible } from './lib/deskVisibility'
 // board is popped out; the route itself renders nothing. Eager and tiny; the page chunk stays lazy.
 import { ChartsRouteSlot } from './pages/charts/ChartsDeskHost'
 import { importChartsWorkspace } from './pages/charts/chartsWorkspaceImporter'
+import { ALERTS_V2 } from './alerts2/flag'
 
 // ─── Route chunk prefetch ────────────────────────────────────────────────────
 // React.lazy only begins downloading a page's chunk when that component first
@@ -197,6 +198,8 @@ const J2WrappedSurface = lazy(() => import('./pages/journal-2-0/surfaces/Wrapped
 // (Journal routes only). Lazy, so the app entry does not grow.
 const J2RouteFocus = lazy(() => import('./pages/journal-2-0/lib/routeFocus'))
 const GlobalAddPositionProvider = lazy(() => import('./pages/journal-2-0/GlobalAddPositionProvider'))
+// Alerts v2 (center alert, quick alert, Alert settings): behind a build flag until the owner approves it.
+const AlertsV2Root = lazy(() => import('./alerts2/AlertsV2Root'))
 const Watchlists = lazy(() => import('./pages/Watchlists'))
 pageImporters.set('/charts', importChartsWorkspace)
 
@@ -504,6 +507,7 @@ export default function App() {
         <Suspense fallback={null}>
           <GlobalAddPositionProvider />
         </Suspense>
+        {ALERTS_V2 && <Suspense fallback={null}><AlertsV2Root /></Suspense>}
         {/* Warm the browser logo cache for the user's flagged + watchlist symbols
             at app load, so opening a list paints real logos with no monogram flash.
             Null render; no-op when logged out. */}

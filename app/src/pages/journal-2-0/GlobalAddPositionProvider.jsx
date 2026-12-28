@@ -31,6 +31,8 @@ import Toast from './components/Toast'
 import { money } from '../../lib/journal-2-0'
 import useWatchlistAlerts from '../../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../../lib/priceAlert'
+import { ALERTS_V2 } from '../../alerts2/flag'
+import { openQuickAlert } from '../../alerts2/popBus'
 
 async function postPosition(payload) {
   const res = await fetch('/api/j2/positions', {
@@ -228,7 +230,12 @@ export default function GlobalAddPositionProvider() {
     const p = menu.clickPrice
     const fmt = p >= 1 ? p.toFixed(2) : p.toFixed(4)
     const direction = menu.currentPrice != null && p < menu.currentPrice ? 'below' : 'above'
-    const alertItem = {
+    // Alerts v2 (build flag): "Add alert at $X…" opens the quick alert popup (level from the click, a template for the rest).
+    const alertItem = ALERTS_V2 ? {
+      id: 'set-alert',
+      label: `🔔 Add alert at $${/* privacy: alert price level */ fmt}…`,
+      onSelect: () => openQuickAlert({ sym: menu.sym, price: p, currentPrice: menu.currentPrice, x: menu.clientX, y: menu.clientY, digits: p >= 1 ? 2 : 4 }),
+    } : {
       id: 'set-alert',
       label: `🔔 Alert when ${direction} $${/* privacy: alert price level */ fmt}`,
       onSelect: () => {

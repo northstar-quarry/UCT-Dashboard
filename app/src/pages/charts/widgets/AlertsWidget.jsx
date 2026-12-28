@@ -49,6 +49,8 @@ import { ALERTS_URL, levelNow, alertsCaptureSettings, alertPriceOf, buildAlertsC
 import styles from './AlertsWidget.module.css'
 import Input from '../../../components/ui/Input'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
+import { ALERTS_V2 } from '../../../alerts2/flag'
+import { popSampleAlert, openAlertSettings } from '../../../alerts2/popBus'
 
 const fetcher = url => fetch(url).then(r => (r.ok ? r.json() : []))
 
@@ -277,6 +279,67 @@ export default function AlertsWidget({
     )
   }
 
+  // ── Alerts v2 (build flag): the same widget, with tabs instead of three stacked sections, one quiet row per alert
+  // (symbol · what it waits for · how far price is from it), and a footer into Alert settings and the Test alert.
+  // The frame, header, gear, settings panel, quick-add and Journal doors above are unchanged. ──
+  const [v2Tab, setV2Tab] = useState('active')
+  const distanceOf = (a) => {
+    if (isMoveAlert(a) || frozenAlerts) return null
+    const live = liveFor(a.sym)
+    const level = levelNow(a)
+    if (live == null || !Number.isFinite(level) || !live) return null
+    return Math.abs(level - live) / live * 100
+  }
+  const v2Rows = v2Tab === 'fired' ? triggered.slice(0, 30) : v2Tab === 'expired' ? expired.slice(0, 30) : active
+  const nearCount = active.filter((a) => { const d = distanceOf(a); return d != null && d < 1 }).length
+  const renderRowV2 = (a) => {
+    const state = stateOf(a)
+    const armed = state === 'armed'
+    const isMove = isMoveAlert(a)
+    const level = frozenAlerts ? (a.levelAtCapture ?? Number(a.target_price)) : levelNow(a)
+    const side = a.direction === 'above' ? 'above' : 'below'
+    const what = isMove ? moveText(a)
+      : a.alert_type === 'trendline' ? `Crosses ${side} trendline ${alertPriceText(a.sym, level, { dollar: false })}`
+      : a.alert_type === 'line' ? `Crosses ${side} line ${alertPriceText(a.sym, a.target_price, { dollar: false })}`
+      : `Crosses ${side} ${alertPriceText(a.sym, a.target_price, { dollar: false })}`
+    const dist = armed ? distanceOf(a) : null
+    const tags = optionTags(a).replace(/^ · /, '')
+    const when = state === 'fired' ? (fmtDate(a.triggered_at) ? `Went off ${fmtDate(a.triggered_at)}` : 'Went off')
+      : state === 'expired' ? `Expired${expiredOn(a) ? ` ${expiredOn(a)}` : ''}` : tags
+    return (
+      <div key={a.id} className={styles.v2Row} data-chrome-row="" data-guide="alerts.row"
+        onClick={readOnly ? undefined : () => goToSym(a.sym)} title={readOnly ? undefined : `Show ${a.sym} on the linked chart`}>
+        <span className={styles.v2Sym}>{String(a.sym || '').toUpperCase()}</span>
+        <span className={styles.v2Main}>
+          <span className={styles.v2What}>{what}</span>
+          {when && <span className={styles.v2Sub}>{when}</span>}
+          {armed && a.check_note && <span className={styles.refused} data-testid="alert-check-note">{a.check_note}</span>}
+        </span>
+        {armed && (
+          <span className={styles.v2Dist} title="How far the price is from the level">
+            {dist != null && <span className={styles.v2Meter} aria-hidden="true"><span style={{ width: `${Math.max(6, 100 - Math.min(100, dist * 10))}%` }} /></span>}
+            <span className={dist != null && dist < 1 ? styles.v2DistNear : styles.v2DistText}>{dist == null ? '—' : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)}% away`}</span>
+          </span>
+        )}
+        {!readOnly && state === 'expired' && (
+          <button type="button" className={styles.renewBtn} data-testid="alert-row-renew" disabled={renewing === a.id}
+            onClick={(e) => { e.stopPropagation(); renewAlert(a) }} aria-label={`Renew the ${a.sym} alert`}>Renew</button>
+        )}
+        {!readOnly && armed && !followsLine(a) && (
+          <button type="button" className={styles.delBtn} data-testid="alert-row-edit"
+            onClick={(e) => { e.stopPropagation(); editAlert(a) }} title="Edit alert" aria-label={`Edit the ${a.sym} alert`}>
+            <UIcon name="edit" size={13} strokeWidth={2.2} gold={false} />
+          </button>
+        )}
+        {!readOnly && (
+          <button type="button" className={styles.delBtn} data-guide="alerts.delete" onClick={(e) => { e.stopPropagation(); removeAlert(a.id) }} title="Delete alert" aria-label="Delete alert">
+            <UIcon name="x" size={13} strokeWidth={2.4} gold={false} />
+          </button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div ref={rootRef} className={styles.root} style={rootStyle}>
       {settingsOpen && (
@@ -415,8 +478,38 @@ export default function AlertsWidget({
 
       {!readOnly && addRefused && <div role="alert" className={styles.refused}>{addRefused}</div>}
 
+      {ALERTS_V2 && (
+        <>
+          <div className={styles.v2Tabs} role="tablist" aria-label="Alerts">
+            {[['active', 'Active', active.length], ['fired', 'Went off', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
+              <button key={id} type="button" role="tab" aria-selected={v2Tab === id}
+                className={v2Tab === id ? styles.v2TabOn : styles.v2Tab} onClick={() => setV2Tab(id)}>
+                {label}{n > 0 && <span className={styles.v2TabN}>{n}</span>}
+              </button>
+            ))}
+          </div>
+          <div className={styles.list} role="tabpanel">
+            {v2Rows.length === 0 && (
+              <div className={styles.empty}>
+                {v2Tab === 'active' ? <>No armed alerts.<br />Add one above, or right-click a chart and pick Add alert.</>
+                  : v2Tab === 'fired' ? 'Nothing has gone off yet.' : 'No expired alerts.'}
+              </div>
+            )}
+            {v2Rows.map(renderRowV2)}
+          </div>
+          {!readOnly && (
+            <div className={styles.v2Foot}>
+              <span className={styles.v2FootText}>{active.length} armed{nearCount > 0 ? ` · ${nearCount} within 1%` : ''}</span>
+              <span className={styles.v2Grow} />
+              <button type="button" className={styles.v2FootBtn} onClick={popSampleAlert}>Test alert</button>
+              <button type="button" className={styles.v2FootBtn} onClick={() => openAlertSettings('templates')}>Alert settings</button>
+            </div>
+          )}
+        </>
+      )}
+
       {/* Body */}
-      <div className={styles.list}>
+      {!ALERTS_V2 && <div className={styles.list}>
         {active.length === 0 && triggered.length === 0 && expired.length === 0 && (
           <div className={styles.empty}>
             <span className={styles.emptyIcon}><UIcon name="bell" size={26} /></span>
@@ -444,7 +537,7 @@ export default function AlertsWidget({
             {expired.slice(0, 12).map(a => renderRow(a, true, true))}
           </>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

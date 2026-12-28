@@ -28,6 +28,7 @@ import { AuthContext } from '../context/AuthContext'
 import UIcon from './ui/UIcon'
 import { renderInlineMarkdown, stripMarkdown } from '../lib/inlineMarkdown'
 import styles from './AlertBell.module.css'
+import { ALERTS_V2 } from '../alerts2/flag'
 import { sectionFetcher } from './research/sections/sectionFetch'
 import { hasNativeCapability, setAppBadge } from '../lib/nativeBridge'
 import { showDesktopNotification } from '../lib/desktopBridge'
@@ -216,12 +217,13 @@ export default function AlertBell() {
             if (shown === null) showBrowserNotification(n.title, n.body, undefined, { tag: n.tag, onClick: path ? () => navigate(hubLinkHere(path, hereRef.current)) : undefined })
             return shown
           })
-        })).then((shown) => { if (soundEnabled && shown.some((x) => x !== false)) playAlertSound(soundKey) })
+        })).then((shown) => { if (soundEnabled && !ALERTS_V2 && shown.some((x) => x !== false)) playAlertSound(soundKey) })
         return
       }
 
       // Play sound (if enabled)
-      if (soundEnabled) playAlertSound(soundKey)
+      // Alerts v2: the center alert (alerts2/AlertPopHost) plays the sound, by the member's templates and quiet hours.
+      if (soundEnabled && !ALERTS_V2) playAlertSound(soundKey)
 
       // Show browser notification for each new alert (max 3)
       batch.forEach(a => {

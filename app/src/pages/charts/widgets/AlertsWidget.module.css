@@ -308,3 +308,47 @@
 }
 .renewBtn:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 1024px) { .renewBtn { min-height: var(--tap-min, 44px); } }
+
+/* ── Alerts v2 (build flag, 2026-12-27): tabs, one quiet row per alert, a footer. The widget's own colors
+      (--widget-* in the UCT frame, --alerts-* from its ⚙) carry through; no gold here. ── */
+.v2Tabs { display: flex; gap: 14px; padding: 0 10px; height: 32px; align-items: stretch; flex: 0 0 auto;
+  border-bottom: 1px solid var(--alerts-divider, var(--divider, color-mix(in srgb, var(--text) 8%, transparent))); }
+.v2Tab, .v2TabOn { border: 0; background: none; padding: 0 1px; font: inherit; font-size: 0.86em; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.v2Tab { color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); }
+.v2Tab:hover { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); }
+.v2TabOn { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); font-weight: 600;
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--widget-text-strong, var(--alerts-text, #e0dac8)) 70%, transparent); }
+.v2TabN { font-size: 0.85em; font-weight: 500; opacity: 0.65; font-variant-numeric: tabular-nums; }
+.v2Row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer;
+  border-bottom: 1px solid var(--alerts-row-divider, color-mix(in srgb, var(--text) 5%, transparent)); }
+.v2Row:hover { background: var(--widget-row-hover, var(--alerts-row-hover, color-mix(in srgb, var(--text) 3%, transparent))); }
+.v2Sym { width: 4.6em; flex: none; font-weight: 700; font-size: 0.9em; color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); }
+.v2Main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.v2What { font-size: 0.86em; color: var(--alerts-text, var(--text-bright, #e0dac8)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.v2Sub { font-size: 0.74em; color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2Dist { display: inline-flex; align-items: center; gap: 7px; flex: none; }
+.v2Meter { width: 36px; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--alerts-text, #e0dac8) 12%, transparent); }
+.v2Meter > span { display: block; height: 3px; background: color-mix(in srgb, var(--alerts-text, #e0dac8) 45%, transparent); }
+.v2DistText, .v2DistNear { font-size: 0.78em; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 5.6em; text-align: right; }
+.v2DistText { color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); }
+.v2DistNear { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); font-weight: 600; }
+.v2Foot { display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; flex: 0 0 auto;
+  border-top: 1px solid var(--alerts-divider, var(--divider, color-mix(in srgb, var(--text) 8%, transparent))); }
+.v2FootText { font-size: 0.76em; color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); white-space: nowrap; }
+.v2Grow { flex: 1; }
+.v2FootBtn { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 0.8em; cursor: pointer;
+  color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); white-space: nowrap; }
+.v2FootBtn:hover { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); background: var(--widget-row-hover, color-mix(in srgb, var(--text) 6%, transparent)); }
+.v2Tab:focus-visible, .v2TabOn:focus-visible, .v2FootBtn:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+/* Narrow: the distance drops its bar, then folds under the condition; the footer keeps only its buttons. */
+@container (max-width: 380px) {
+  .v2Meter { display: none; }
+  .v2FootText { display: none; }
+}
+@container (max-width: 300px) {
+  .v2Row { flex-wrap: wrap; row-gap: 2px; }
+  .v2Sym { width: auto; }
+  .v2Main { flex-basis: calc(100% - 5em); }
+  .v2Dist { order: 5; margin-left: 0; }
+  .v2DistText, .v2DistNear { min-width: 0; text-align: left; }
+}
