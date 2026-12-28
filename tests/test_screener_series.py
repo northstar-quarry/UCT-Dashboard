@@ -186,8 +186,8 @@ def test_every_refusal_code_is_raised():
 def test_current_only_is_the_live_sessions_own_columns_and_none_is_a_read():
     from api.services.screener import snapshot_db
     assert ss.current_only() == frozenset(snapshot_db.LIVE_ONLY_COLUMNS)
-    assert not (ss.current_only() & set(ss.READS)) and not (set(ss.TEXT_ONLY) & set(ss.READS))
-    assert set(ss.READS) <= set(snapshot_db.COLUMNS)
+    assert not (ss.current_only() & set(ss.ALL_READS)) and not (set(ss.TEXT_ONLY) & set(ss.ALL_READS))
+    assert set(ss.ALL_READS) <= set(snapshot_db.COLUMNS)
 
 
 # ── the phrases, the vocabulary, the chart, the lanes, the route ─────────────────────────────────────────────────────
@@ -214,7 +214,7 @@ def test_a_reply_denying_a_screener_column_is_a_false_claim():
 def test_the_vocabulary_the_chart_the_lanes_and_the_route_read_the_one_list():
     doc = json.loads((ROOT / "app/src/components/chart/engine/ast/formulaDataReadsUct.json").read_text(encoding="utf-8"))
     mine = {r["ticker"]: r for r in doc["reads"] if r["ticker"].startswith("SCR:")}
-    assert set(mine) == {ss.ticker_of(c) for c in ss.READS}
+    assert set(mine) == {ss.ticker_of(c) for c in ss.ALL_READS}          # (12-27: the shared reads too)
     assert all(r["family"] == ss.FAMILY and r["charts"] == ["D"] and r["venue"] == "bars" for r in mine.values())
     assert all("first drawn on the NEXT session's bar" in r["words"] for r in mine.values())
     js = (ROOT / "app/src/components/chart/engine/memberSeries.js").read_text(encoding="utf-8")

@@ -928,11 +928,11 @@
    "mi_volatility": 8,
    "splits": 2,
    "uct_breadth": 45,
-   "uct_screener_symbol": 48,
+   "uct_screener_symbol": 96,
    "uct_universe_symbol": 12,
    "uct_volume_breadth": 4
   },
-  "reads_total": 871,
+  "reads_total": 919,
   "breadth": [
    {
     "id": "ADD",
@@ -1528,7 +1528,7 @@
    "earnings": 2,
    "financial": 237,
    "splits": 2,
-   "uct_screener_symbol": 48,
+   "uct_screener_symbol": 96,
    "uct_universe_symbol": 12
   },
   "served_topics": [

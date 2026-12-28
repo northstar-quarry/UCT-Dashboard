@@ -136,6 +136,144 @@ READS: Dict[str, Tuple[str, str]] = {
     "factor_r2": ("num", "the factor R squared: the share of the stock's moves the factors explain"),
 }
 
+#: ⭐⭐ (2026-12-27) MORE OF THE SCREENER AS READS: the numbers a member sees on the Screener that no other read holds
+#: and no formula can build (the enterprise value ratios, the debt, liquidity and spending ratios, the float and short
+#: interest as a percent of it, the estimate, guidance and sales-surprise figures, the RS rating over other windows).
+#: Each is the archive's own cell, placed as every read above is (the next session).
+#: ⛔ ONE INDEXER PER COLUMN. These are indexed by the metric history job (``metric_history.indexed_columns``, which
+#: keeps its record per column and year, so a column added here later gets its whole history, the newest year first),
+#: never by ``update_index`` below: two jobs rewriting one panel is a lost update waiting for its night. ``series``
+#: reads their record there (``_shared_manifest``), and says so while a column's earlier years are still being indexed.
+#: ⛔ NOT HERE, each for its reason: a number another read already holds from a dated source (the margins, ROE, EPS,
+#: shares outstanding, the RS Rating, UCT 20 membership, dark-pool prints, price target, days to cover, days to
+#: earnings: ``EV-F...`` reads); a number a formula builds exactly from the chart's own close and a filed figure, on
+#: the bar itself and not a session later (market cap, P/E, P/S, P/B, P/FCF, the earnings and cash flow yields, ROA,
+#: asset turnover, growth against the year-ago quarter, the margin changes); a number a formula computes from the
+#: chart's own bars (ADR, ATR, relative volume, historical volatility, the RS line flags, pocket pivots); a column
+#: whose own name is an everyday word of a request, which the turn matcher would hand to unrelated asks (min, profit,
+#: working, cycle, quality, prior, div); per-share figures and share counts
+#: (the archive keeps those as traded, so a split would draw a cliff that never happened); the five-year growth rates
+#: (two definitions meet under one name where the rebuilt history joins the nightly one); and columns the archive does
+#: not store (the group rank, IPO age).
+SHARED_READS: Dict[str, Tuple[str, str]] = {
+    # float and short interest
+    "float_pct": ("num", "the float as a percent of shares outstanding (float percent, free float percent)"),
+    "short_float_pct": ("num", "the shares sold short as a percent of the float (short float, short interest "
+                               "percent of float), from FINRA's short interest reports, so it changes only with a "
+                               "new report"),
+    "short_interest_chg_pct": ("num", "the percent change in shares sold short since the previous FINRA short "
+                                      "interest report (short interest change): above zero is more shares short"),
+    # valuation
+    "p_ocf": ("num", "the price to operating cash flow ratio (P/OCF, price to cash flow): market value divided by "
+                     "trailing twelve month operating cash flow, a ratio and not a percent"),
+    "ev_sales": ("num", "the enterprise value to sales ratio (EV/Sales, EV/revenue): enterprise value divided by "
+                        "trailing twelve month revenue, a ratio and not a percent"),
+    "ev_ebitda": ("num", "the enterprise value to EBITDA ratio (EV/EBITDA): enterprise value divided by trailing "
+                         "twelve month EBITDA, a ratio and not a percent"),
+    "ev_fcf": ("num", "the enterprise value to free cash flow ratio (EV/FCF): enterprise value divided by trailing "
+                      "twelve month free cash flow, a ratio and not a percent"),
+    "enterprise_value": ("num", "the enterprise value in dollars (EV): market value plus debt less cash, the data "
+                                "vendor's figure; a dollar figure, never in millions"),
+    "dividend_yield": ("num", "the dividend yield in percent: trailing twelve month dividends per share divided by "
+                              "the share price; a stock with no dividend reads zero on recent sessions and has no "
+                              "value on older rebuilt sessions"),
+    "payout_ratio": ("num", "the dividend payout ratio in percent: trailing twelve month dividends divided by "
+                            "earnings"),
+    # profitability, balance sheet and cash
+    "ebitda_margin": ("num", "the EBITDA margin in percent: trailing twelve month EBITDA divided by revenue"),
+    "ebit_margin": ("num", "the EBIT margin in percent: trailing twelve month earnings before interest and taxes "
+                           "divided by revenue"),
+    "roic": ("num", "the return on invested capital in percent (ROIC), the data vendor's figure"),
+    "roce": ("num", "the return on capital employed in percent (ROCE), the data vendor's figure"),
+    "debt_to_equity": ("num", "the debt to equity ratio (D/E): total debt divided by shareholders' equity, a ratio "
+                              "and not a percent"),
+    "current_ratio": ("num", "the current ratio: current assets divided by current liabilities, a ratio and not a "
+                             "percent"),
+    "quick_ratio": ("num", "the quick ratio: liquid current assets divided by current liabilities, a ratio and not "
+                           "a percent; the data vendor's figure"),
+    "cash_ratio": ("num", "the cash ratio: cash and equivalents divided by current liabilities, a ratio and not a "
+                          "percent; the data vendor's figure"),
+    "interest_coverage": ("num", "the interest coverage ratio: operating earnings divided by interest expense, a "
+                                 "ratio and not a percent; the data vendor's figure"),
+    "net_debt_to_ebitda": ("num", "the net debt to EBITDA ratio: total debt less cash, divided by trailing twelve "
+                                  "month EBITDA, a ratio and not a percent"),
+    "tax_rate": ("num", "the effective tax rate in percent: trailing twelve month income tax divided by pretax "
+                        "income; the data vendor's figure"),
+    "capex_to_revenue": ("num", "the capital spending as a percent of revenue (capex to revenue), trailing twelve "
+                                "month, the data vendor's figure"),
+    "rnd_to_revenue": ("num", "the research and development spending as a percent of revenue (R&D to revenue), "
+                              "trailing twelve month; no value, never zero, for a company that reports none"),
+    "sbc_to_revenue": ("num", "the stock compensation as a percent of revenue (SBC to revenue), trailing twelve "
+                              "month"),
+    "lt_debt_to_capital": ("num", "the long-term debt to capital ratio: long-term debt divided by total capital, a "
+                                  "fraction and not a percent"),
+    # growth, from filings
+    "blended_growth": ("num", "the blended growth rate in percent: the screener's blend of quarterly EPS growth and "
+                              "quarterly sales growth, each against the same quarter twelve months earlier, EPS "
+                              "weighing more"),
+    "rev_accel_q": ("num", "the count of quarters in a row in which sales growth against the same quarter twelve "
+                           "months earlier was above the quarter before it (sales acceleration); zero when the "
+                           "newest quarter did not accelerate"),
+    "eps_streak_25": ("num", "the count of quarters in a row, from the newest reported quarter, with diluted EPS up "
+                             "a quarter or more against the same quarter twelve months earlier (EPS growth streak)"),
+    "shares_chg_1y": ("num", "the percent change in shares outstanding against about twelve months earlier, "
+                             "split-adjusted (share count change, dilution, buyback)"),
+    # growth, estimates and surprises, from the earnings record
+    "eps_yoy_last": ("num", "the EPS growth in percent of the newest earnings report against the same quarter "
+                            "twelve months earlier, on the analyst basis (EPS growth of the newest report); no "
+                            "value when the earlier quarter was under zero"),
+    "eps_yoy_low_3": ("num", "the weakest EPS growth in percent among the newest three earnings reports, each "
+                             "against the same quarter twelve months earlier, on the analyst basis; no value until "
+                             "all three reports hold a growth figure"),
+    "eps_accel_reports": ("num", "the count of earnings reports in a row in which EPS growth against the same "
+                                 "quarter twelve months earlier was above the report before it (EPS acceleration); "
+                                 "zero when the newest report did not accelerate"),
+    "sales_yoy_last": ("num", "the sales growth in percent of the newest earnings report against the same quarter "
+                              "twelve months earlier (sales growth of the newest report)"),
+    "sales_yoy_low_3": ("num", "the weakest sales growth in percent among the newest three earnings reports, each "
+                               "against the same quarter twelve months earlier; no value until all three reports "
+                               "hold a growth figure"),
+    "sales_accel_reports": ("num", "the count of earnings reports in a row in which sales growth against the same "
+                                   "quarter twelve months earlier was above the report before it (sales "
+                                   "acceleration); zero when the newest report did not accelerate"),
+    "eps_growth_next_q": ("num", "the EPS growth in percent that the analyst consensus for the next quarter implies "
+                                 "against the same quarter twelve months earlier (next quarter EPS growth "
+                                 "estimate); an estimate, never a reported figure"),
+    "sales_growth_next_q": ("num", "the sales growth in percent that the analyst consensus for the next quarter "
+                                   "implies against the same quarter twelve months earlier (next quarter sales "
+                                   "growth estimate); an estimate, never a reported figure"),
+    "guide_eps_vs_est": ("num", "the company's own EPS guidance for the next quarter against the analyst consensus, "
+                                "as a percent of the consensus (EPS guidance against the estimate)"),
+    "sales_surprise_last": ("num", "the revenue surprise in percent of the newest earnings report: reported revenue "
+                                   "against the analyst consensus (sales surprise, revenue beat)"),
+    "sales_beat_streak": ("num", "the sales beat streak: earnings reports in a row in which revenue beat the "
+                                 "analyst consensus"),
+    # relative strength over other windows, and the leaders list
+    "rs_rating_1m": ("num", "the one month relative strength rating, 1-99 (the one month price return ranked "
+                            "against every rated stock) (RS 1M); not the RS Rating itself (EV-FRR-D0)"),
+    "rs_rating_3m": ("num", "the three month relative strength rating, 1-99 (the price return over one, two and "
+                            "three months ranked against every rated stock) (RS 3M); not the RS Rating itself "
+                            "(EV-FRR-D0)"),
+    "rs_rating_6m": ("num", "the six month relative strength rating, 1-99 (the three and six month price return "
+                            "ranked against every rated stock, the newest three months weighing more) (RS 6M); not "
+                            "the RS Rating itself (EV-FRR-D0)"),
+    "rs_rating_9m": ("num", "the nine month relative strength rating, 1-99 (the three, six and nine month price "
+                            "return ranked against every rated stock, the newest three months weighing more) (RS "
+                            "9M); not the RS Rating itself (EV-FRR-D0)"),
+    "rs_leaders_member": ("num", "UCT RS Leaders list membership, 1 on a session the stock is on UCT's RS Leaders "
+                                 "list, else 0"),
+    # after a report, and index membership
+    "post_earn_drift_5d": ("num", "the post earnings drift in percent: the price change over the five sessions "
+                                  "after the newest earnings report's first session; no value until the fifth "
+                                  "session after it"),
+    "index_dow": ("num", "Dow Jones Industrial Average membership (the Dow, DJIA), 1 a member of the index, else 0"),
+    "index_r2k": ("num", "Russell 2000 membership (R2K, the small-cap index), 1 a member of the Russell 2000 index, "
+                         "else 0"),
+}
+assert not (set(READS) & set(SHARED_READS))
+#: Every screener read: the ones indexed here, then the shared ones.
+ALL_READS: Dict[str, Tuple[str, str]] = {**READS, **SHARED_READS}
+
 #: Columns of names, never one number a formula compares.
 TEXT_ONLY = {
     "pattern_engine_ids": "SCR:PATTERN_ENGINE_VCP / SCR:PATTERN_ENGINE_FLAT_BASE / SCR:PATTERN_ENGINE_DIR",
@@ -447,6 +585,7 @@ _LOCK = threading.Lock()
 def _forget() -> None:
     with _LOCK:
         _MANIFEST["at"], _MANIFEST["m"] = 0.0, None
+        _SHARED["at"], _SHARED["m"] = 0.0, None
         _PANELS.clear()
 
 
@@ -548,7 +687,8 @@ def series(column: str, symbol: str, m: Optional[dict] = None) -> dict:
     """``{bars, begins, first_session, column_begins, archive_begins}``: the symbol's value of one column on every
     archived session that holds it, each drawn on the NEXT session's bar (``next_session``); ``first_session`` is the
     archive session the first value describes."""
-    m = m or manifest()
+    shared = column in SHARED_READS
+    m = m or (_shared_manifest() if shared else manifest())
     bars = []
     for year, published in sorted(((int(y), float(at or 0.0)) for y, at in (m["panels"].get(column) or {}).items())):
         p = _panel(column, year, published)
@@ -561,14 +701,59 @@ def series(column: str, symbol: str, m: Optional[dict] = None) -> dict:
             f = float(v)
             if not math.isfinite(f):
                 continue
+            if shared:
+                # ⛔ a panel holds single precision: a market value of 3.5 trillion comes back as 3,499,999,887,360.
+                # A shared read is said to the seven digits the store holds (the small numbers above are exact)
+                f = float(f"{f:.7g}")
             day = knowable_session(s, (m.get("sessions") or {}).get(str(int(s))))
             if day is None:
                 continue
+            # ⛔ ONE BAR A DAY, AND IT IS THE NEWEST SESSION KNOWN THAT DAY. A session published late lands on a later
+            # day than the next session; a newer session known by then stands in its place (two bars on one day, or an
+            # older session drawn after a newer one, is a chart that cannot be drawn and a value that went backwards)
+            while bars and bars[-1]["t"] >= day:
+                bars.pop()
             bars.append({"t": day, "o": f, "h": f, "l": f, "c": f, "v": 0, "session": _iso(s)})
-    return {"bars": bars, "begins": bars[0]["t"] if bars else None,
-            "first_session": bars[0]["session"] if bars else None,
-            "column_begins": _iso(m["begins"][column]) if m["begins"].get(column) else None,
-            "archive_begins": _iso(m["archive_begins"]) if m.get("archive_begins") else None}
+    out = {"bars": bars, "begins": bars[0]["t"] if bars else None,
+           "first_session": bars[0]["session"] if bars else None,
+           "column_begins": _iso(m["begins"][column]) if m["begins"].get(column) else None,
+           "archive_begins": _iso(m["archive_begins"]) if m.get("archive_begins") else None}
+    if shared:
+        # ⛔ a shared column's years are indexed newest first: until every year holds it, where it "begins" is only
+        # where the index has reached, and the history says so (never "the first session the archive holds")
+        years = m.get("years") or {}
+        out["indexing"] = not years or any(column not in (rec.get("columns") or []) for rec in years.values())
+    return out
+
+
+#: The metric history job's record (``metric_history.MANIFEST_KEY``: kept per column and year).
+#: ⛔ READ BY ITS KEY, NEVER BY IMPORTING THAT MODULE: this file is what the bars service runs, and that service is
+#: restarted for exactly the files it imports (``tools/bars_api_closure.py``).
+SHARED_MANIFEST_KEY = f"{PREFIX}/metric-history-manifest.json"
+_SHARED = {"at": 0.0, "m": None}
+
+
+def _shared_manifest() -> dict:
+    """A shared column's record, in the shape ``series`` reads: its panels, where each column begins, when each session
+    was first read, and every year's own column list."""
+    now = time.time()
+    with _LOCK:
+        if _SHARED["m"] is not None and now - _SHARED["at"] < MANIFEST_TTL_S:
+            return _SHARED["m"]
+        last = _SHARED["m"]
+    own = _parse_manifest(_r2_get(SHARED_MANIFEST_KEY)) or _parse_manifest(_read_local(SHARED_MANIFEST_KEY))
+    if own is None and last is not None:
+        return last                                  # unreadable just now: the record last read stands
+    own = own or {}
+    years = own.get("years") or {}
+    sessions: Dict[str, float] = {}
+    for rec in years.values():
+        sessions.update(rec.get("sessions") or {})
+    built = {"panels": own.get("panels") or {}, "begins": own.get("begins") or {}, "sessions": sessions,
+             "years": years, "archive_begins": manifest().get("archive_begins")}
+    with _LOCK:
+        _SHARED["at"], _SHARED["m"] = now, built
+    return built
 
 
 def parse_ticker(ticker: Any) -> Tuple[str, Optional[str]]:
@@ -587,7 +772,7 @@ def parse_ticker(ticker: Any) -> Tuple[str, Optional[str]]:
     if col in TEXT_ONLY:
         raise ScreenerRefused("screener:text", f"{name} {REFUSALS['screener:text']}, so a formula cannot compare it; "
                                                f"read {TEXT_ONLY[col]} instead.")
-    if col not in READS:
+    if col not in ALL_READS:
         raise ScreenerRefused("screener:unknown", f"{name} {REFUSALS['screener:unknown']}.")
     if symbol is None:
         raise ScreenerRefused("screener:needs-chart",
@@ -604,6 +789,13 @@ def is_ticker(ticker: Any) -> bool:
 def _history(col: str, symbol: str, got: dict) -> str:
     name = f"{ticker_of(col)} on {symbol}"
     arch = got.get("archive_begins")
+    if got.get("indexing"):
+        if not got["begins"]:
+            return (f"{name} holds no values yet: UCT is still indexing this column's history from its screener "
+                    "archive, so no bar is drawn until that reaches this stock.")
+        return (f"{name} begins {got['begins']} for now: UCT is still indexing this column's earlier history from its "
+                "screener archive (the newest years first), so earlier bars may follow (each session's value is drawn "
+                "from the next session, when the nightly build made it public).")
     if not got["begins"]:
         return (f"{name} holds no values yet: UCT's screener history archive holds no session with this column for "
                 f"{symbol}" + (f" (the archive begins {arch})" if arch else "") + ", so no bar is drawn.")
@@ -668,7 +860,7 @@ def formula_reads() -> List[dict]:
     """The rows ``formula_data_reads_uct`` writes into the formula vocabulary."""
     return [{"ticker": ticker_of(c), "family": FAMILY, "field": c, "period": None, "venue": "bars",
              "words": f"{words}, the chart symbol's own screener value, {_AS_SHOWN}", "charts": ["D"]}
-            for c, (_k, words) in sorted(READS.items())]
+            for c, (_k, words) in sorted(ALL_READS.items())]
 
 
 # ── the worker's job ─────────────────────────────────────────────────────────────────────────────────────────────────
