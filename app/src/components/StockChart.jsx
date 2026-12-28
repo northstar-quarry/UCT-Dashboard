@@ -2053,7 +2053,7 @@ import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
 import { prepareFrameConflation } from './chart/prepareFrame'
 import { afterPaint } from '../utils/afterPaint'
 // (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
-import { covers, rangeAlreadyWidest, rangeAsked, RANGE_OLDER_READS, RANGE_READ_WAIT_MS } from './chart/rangeNav'
+import { covers, rangeAlreadyWidest, rangeAsked, ORIGIN_READ_WAIT_MS, ORIGIN_STALL_MS, RANGE_OLDER_READS, RANGE_READ_WAIT_MS } from './chart/rangeNav'
 import { rangeOn } from './chart/rangeSwitches'
 import RangeHint from './chart/RangeHint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
@@ -22189,10 +22189,19 @@ function StockChartBody({
       // come. That is fixed at the proof, by #6617, not here)
       nav.target = _originTarget()
       nav.ready = true
+      if (waits) stallAt(Math.max(ORIGIN_STALL_MS - (Date.now() - t0), RANGE_WINDOW_HOLD_MS))
       setOriginReady((n) => n + 1)
     }
+    // ⛔ (2026-12-28) NEVER A BAR THAT IS NOT THE FIRST WHILE ITS READ RUNS. The 6 s stall timer centred whatever was drawn by then,
+    // and older rows landing after it filled the left half with the view left off the origin. While the reads run the note
+    // stays and the press waits, ORIGIN_READ_WAIT_MS at most; from their end the timer is what it was (6 s from the press),
+    // and never less than the time a hold gives rows to be drawn.
+    const waits = rangeOn('origin')
+    const t0 = Date.now()
+    let stall = null
+    const stallAt = (ms) => { clearTimeout(stall); stall = setTimeout(() => { if (ours()) { applyPendingNav(); dropPendingNav() } }, ms) }
+    stallAt(waits ? ORIGIN_READ_WAIT_MS : ORIGIN_STALL_MS)
     load().catch(() => {})
-    setTimeout(() => { if (ours()) { applyPendingNav(); dropPendingNav() } }, 6000)
   }
   const startNavLoad = (nav) => {
     pendingNavRef.current = nav

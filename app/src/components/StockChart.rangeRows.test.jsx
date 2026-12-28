@@ -281,3 +281,30 @@ describe('D. a press that waits says so', () => {
   }, 90_000)
 })
 
+describe('E. Origin waits for its read', () => {
+  it('E1 a read that outlives the 6 s timer: the note stays, nothing is centred on a blank, then the bar it asked for is', async () => {
+    answerAfter = 7000
+    await mount()
+    const w = watch()
+    await act(async () => { button('Origin').click() })
+    await wait(6600)
+    expect(pill(), 'the note went while its read was running').toBe(true)
+    expect(asks.length, 'NON-VACUITY: it is reading').toBeGreaterThan(0)
+    expect(await until(() => !pill(), 9000), 'never framed').not.toBeNull()
+    await wait(300)
+    const seen = w.stop()
+    expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: the older rows are in').toBeGreaterThan(HELD * 2)
+    // (an intraday Origin centres the first bar held at the press, the older ones drawn left of it)
+    expect(seen.length, `one centred view, not ${JSON.stringify(seen)}`).toBe(1)
+    expect(seen[0].blank, 'centred before its older bars were drawn').toBeLessThan(2)
+  }, 120_000)
+  it('E2 a read that never ends: framed at the bound, never stuck', async () => {
+    answerAfter = null
+    await mount()
+    await act(async () => { button('Origin').click() })
+    await wait(M.nav.ORIGIN_STALL_MS + 1000)
+    expect(pill()).toBe(true)
+    expect(await until(() => !pill(), M.nav.ORIGIN_READ_WAIT_MS), 'stuck').not.toBeNull()
+    expect(shown().blank).toBeGreaterThan(20)
+  }, 120_000)
+})
