@@ -93,7 +93,7 @@ describe('...and every hold that must stand still stands', () => {
     lands(145, { deep: true })
     await after(DAILY_HOLD_MAX_MS + 600)
     expect(h.result.current).toBe('A')
-    st.deep = false                                               // its join settles: nothing more is coming
+    st.deep = false; st.whole = true                              // a copy its pack names whole lands: that is the proof
     await after(30)
     expect(h.result.current).toBe('B')
   })
