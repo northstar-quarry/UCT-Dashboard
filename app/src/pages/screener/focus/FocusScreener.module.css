@@ -43,6 +43,7 @@
 .ticker { font-size: 14px; font-weight: 700; letter-spacing: 0.1px; color: var(--scr-bright); }
 .setup { font-size: 12px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rowNums { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; color: var(--scr-bright); }
+@media (min-width: 641px) { .rowNums { min-width: 66px; } } /* the prices keep one column, so the lines beside them line up */
 /* change figures, in the list and the pane: tabular, so a live tick never shifts the column */
 .up, .down, .flat { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .up { color: var(--success-ink); }
@@ -56,6 +57,11 @@
 .linkBtn { background: none; border: 0; padding: 0; min-height: 28px; display: inline-flex; align-items: center; gap: 0.3em; color: var(--scr-rest); font: inherit; font-size: 12px; cursor: pointer; border-radius: 6px; }
 .linkBtn:hover { color: var(--scr-bright); }
 .linkBtn:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
+/* A choice on a line of controls: what it is in grey, what it is set to in ink, a chevron. */
+.choice { gap: 4px; color: var(--scr-faint); white-space: nowrap; }
+.choice > :is(b, .listHeadValue) { font-weight: 600; color: var(--scr-text); }
+.choice:hover > :is(b, .listHeadValue), .choice[aria-expanded='true'] > :is(b, .listHeadValue) { color: var(--scr-bright); }
+.choice > svg { flex: none; }
 /* Buttons (spec "Buttons"): soft fills, never an outline and never gold. The secondary is the
    pill; the primary is the same pill one step brighter; a toggle that is on (Flagged) holds the
    selected tone. */

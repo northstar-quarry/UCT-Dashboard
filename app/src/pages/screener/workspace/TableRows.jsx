@@ -27,7 +27,7 @@ export const TableRow = memo(function TableRow({ idBase, r, i, sel, price, chg, 
         {tag && !setup && <span className={css.tag} title={tag} aria-label={tag} role="img" />}
       </span>
       {setup && <span role="gridcell" className={css.setup} title={caption || undefined}><span className={board.cSetupText}>{(caption || '').split(' · ')[0]}</span>{tag && <span className={board.softTag}>{tag}</span>}</span>}
-      {showSpark && <span role="gridcell" className={css.spark} title="Last 3 months, daily closes">{spark && spark.length > 1 && <Sparkline values={spark} width={52} height={16} fill={false} />}</span>}
+      {showSpark && <span role="gridcell" className={css.spark} title="Last 3 months, daily closes">{spark && spark.length > 1 && <Sparkline values={spark} width={52} height={16} fill={false} stroke={1.25} />}</span>}
       {columns.map(c => (c.key === 'base_render' && structure
         ? <span key={c.key} role="gridcell" className={css.text} title={structureTip}>{structure}</span>
         : <Cell key={c.key} c={c} r={r} price={price} chg={chg} />))}

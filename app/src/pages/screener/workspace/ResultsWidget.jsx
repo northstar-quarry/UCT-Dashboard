@@ -61,20 +61,24 @@ const NO_ROWS = Object.freeze([])
 const SHOW_AS = [['line', 'List'], ['table', 'Table'], ['charts', 'Charts']]
 
 // "7 new · 7 dropped" stands beside the list's name where there is room for both, and under the list where there is not: a
-// long name is never cut for it. Read before the first paint, and only that yes or no is kept, so a drag draws the list twice at most.
-const ROOM_BESIDE = 286, PER_LETTER = 7.2
-function useRoomBeside(ref, name) {
-  const need = ROOM_BESIDE + PER_LETTER * name.length
-  const [room, setRoom] = useState(false)
+// name is never cut for it. Read off the name as it is drawn, before the first paint. The answer is 'line' (a hairline between the
+// two), 'close' (no room for the hairline) or null, and only that is kept, so a drag draws the list a few times at most.
+const AROUND = { line: 27, close: 18 }, PER_LETTER_SAID = 6.1 // px: what stands around the two texts, and a letter of the second
+function useRoomBeside(row, name, said) {
+  const [room, setRoom] = useState(null)
   useLayoutEffect(() => {
-    const el = ref.current, View = el?.ownerDocument.defaultView // its own window's, for a list in one
-    if (!View?.ResizeObserver) return undefined
-    const read = () => setRoom(el.clientWidth >= need)
+    const View = row?.ownerDocument.defaultView, button = row?.querySelector('[data-guide="screener.screens"]') // its own window's, for a list in one
+    if (!View?.ResizeObserver || !button) return undefined
+    const read = () => {
+      const text = button.querySelector('span'), cut = text ? Math.max(0, text.scrollWidth - text.clientWidth) : 0
+      const left = row.clientWidth - button.offsetWidth - cut - PER_LETTER_SAID * said.length
+      setRoom(left >= AROUND.line ? 'line' : left >= AROUND.close ? 'close' : null)
+    }
     read()
     const sized = new View.ResizeObserver(read)
-    sized.observe(el)
+    sized.observe(row); sized.observe(button)
     return () => sized.disconnect()
-  }, [ref, need])
+  }, [row, name, said])
   return room
 }
 
@@ -277,7 +281,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // named here does: while this list has the keyboard, none of them moves with it.
   const ownKeys = useCallback(() => { if (!past && activeWatchlistRef) activeWatchlistRef.current = id }, [past, activeWatchlistRef, id])
   const [choosing, setChoosing] = useState(false), chooseBtn = useRef(null)
-  const touch = useIsTouch(), room = useRoomBeside(pageRef, current?.name || 'Custom screen')
+  const touch = useIsTouch(), room = useRoomBeside(row, current?.name || 'Custom screen', x.newLineSays)
   const market = useMarketNote(x.rsRow ? x.marketLine : null, x.rsMarket)
   // Chosen columns are kept by the widget and by its open screen, so they stay when another screen is opened
   // here and go with this one when it is saved.
@@ -307,7 +311,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
   }
   // On a phone it stands in the title row, where every widget there has its own (`more`, phone/PhoneWidget.jsx).
   const menu = (
-      <Menu label="More for this list" trigger={moreSlot ? <UIcon name="more" size={18} gold={false} /> : '⋯'} triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
+      <Menu label="More for this list" trigger={<UIcon name="more" size={moreSlot ? 18 : 15} gold={false} />} triggerClassName={`${focus.linkBtn} ${css.quiet}`} align="right" width={250} testId="results-more">
         {!past && <>
           <MenuHeading>Show as</MenuHeading>
           {SHOW_AS.map(([style, label]) => {
@@ -332,8 +336,8 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const under = counts && !beside && !touch && !phone && !asCharts && !x.rsRow?.list
   const among = counts && !beside && !under
   const bar = (
-    <div className={css.bar}>
-      <button type="button" className={focus.linkBtn} data-guide="screener.filters" onClick={() => x.openFilters()}>
+    <div className={css.bar} data-table={tableCols ? '' : undefined}>
+      <button type="button" className={`${focus.linkBtn} ${css.filters}`} data-guide="screener.filters" onClick={() => x.openFilters()}>
         Filters{x.filterCount > 0 && <span className={css.n}>{x.filterCount}</span>}
       </button>
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
@@ -408,7 +412,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
     <FloatMenusContext.Provider value={true}>
       <div ref={pageRef} className={css.results} style={lookStyle(opts.settings)} data-testid={`results-${id}`} data-lead={lead ? '' : undefined}
         onKeyDownCapture={x.markTouched} onPointerDownCapture={x.markTouched} onFocusCapture={ownKeys} onWheelCapture={x.markTouched}>
-        {row ? createPortal(beside ? <>{head}<div className={css.counts}>{x.newLine}</div></> : head, row) : head}
+        {row ? createPortal(beside ? <>{head}<div className={css.counts} style={inkStyle(opts.settings)} data-close={room === 'close' ? '' : undefined}>{x.newLine}</div></> : head, row) : head}
         {moreSlot && createPortal(menu, moreSlot)}
         {bar}
         {narrowed && <PartsLine parts={parts} shown={count} whole={whole} onDrop={drop} onAll={showAll}

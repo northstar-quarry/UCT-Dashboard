@@ -21,7 +21,7 @@ export function sparkPaths(values) {
   return { line, area, up: pts[n - 1] >= pts[0] }
 }
 
-export default function Sparkline({ values, width = 96, height = 32, fill = true, className = '' }) {
+export default function Sparkline({ values, width = 96, height = 32, fill = true, stroke = 2, className = '' }) {
   const gradId = useId()
   const spark = sparkPaths(values)
   if (!spark) return null
@@ -48,7 +48,7 @@ export default function Sparkline({ values, width = 96, height = 32, fill = true
         d={spark.line}
         fill="none"
         stroke={color}
-        strokeWidth="2"
+        strokeWidth={stroke}
         vectorEffect="non-scaling-stroke"
         strokeLinejoin="round"
         strokeLinecap="round"

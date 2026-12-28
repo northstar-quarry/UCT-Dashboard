@@ -4,6 +4,7 @@ import { setupLine } from './setupLine'
 import { livePriceOf } from './livePrice'
 import Sparkline from '../../../components/Sparkline'
 import useSparks from './useSparks'
+import Facts from './Facts'
 import RsResultRow from './RsResultRow'
 import { rowDisplay, leadOf, setupWords } from './rsRows'
 import BoardRow, { BoardCols } from './board/BoardRow'
@@ -29,11 +30,11 @@ const ResultRow = memo(function ResultRow({ r, i, sel, price, chg, onRadar, onSe
         {/* New today (spec 2026-10-16 s1): in the screen now, not at the previous nightly build. */}
         <span className={styles.ticker}>{r.ticker}{isNew && <span className={styles.newPill}><span className="sr-only">, </span>New</span>}</span>
         {showCompany && r.company && <span className={styles.rowCompany}>{r.company}</span>}
-        <span className={styles.setup} title={s.title || undefined}>{s.text}{s.detail ? ` · ${s.detail}` : ''}</span>
+        <span className={styles.setup} title={s.title || undefined}><Facts text={`${s.text}${s.detail ? ` · ${s.detail}` : ''}`} /></span>
       </span>
       {/* ~3 months of daily closes; the cache hands the same array each render, so the memo holds. */}
       <span className={styles.rowSpark} title="Last 3 months, daily closes">
-        {spark && spark.length > 1 && <Sparkline values={spark} width={56} height={20} fill={false} />}
+        {spark && spark.length > 1 && <Sparkline values={spark} width={56} height={20} fill={false} stroke={1.25} />}
       </span>
       <span className={styles.rowNums}>
         <span>{fmtPrice(price)}</span>

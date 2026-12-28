@@ -10,7 +10,7 @@
 .head .sym { padding: 0 !important; }
 .head .sym[data-text] .name { padding: 0 2px 0 20px; }
 .sym [data-mark] { margin-left: -1px; }
-.setup { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; }
+.setup { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--scr-rest); white-space: nowrap; overflow: hidden; }
 .still { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; padding: 0 8px; }
 /* Scrolled sideways, the symbols stay and the numbers pass under them. */
 .list[data-scrolled] .sym { background: var(--scr-pane, var(--widget-canvas, var(--bg-elevated))); box-shadow: 1px 0 0 var(--scr-line); }
@@ -53,6 +53,8 @@
 .lineHead .lineCell { position: relative; overflow: visible; }
 .lineName { width: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
 .lineCell[data-text] .lineName { justify-content: flex-start; }
+/* the way it is sorted: a lighter arrow, a step away from the word */
+:is(.name, .lineName) > [aria-hidden='true'] { margin-left: 1px; font-size: 0.92em; font-weight: 500; }
 .lineName:hover, .lineCell[data-on] .lineName { color: var(--scr-bright); }
 .lineName:focus-visible, .lineAdd:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; border-radius: 4px; }
 .lineSetup { overflow: visible !important; }

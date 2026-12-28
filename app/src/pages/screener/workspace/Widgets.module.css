@@ -11,20 +11,24 @@
 .head > :global(*) { min-width: 0; }
 .head :global([data-guide='screener.screens']) { height: 26px; margin-left: 0; padding: 1px 7px 0; gap: 6px; font-size: 13px; min-width: 0; max-width: 100%; }
 
-/* "7 new · 7 dropped", after the name */
-.counts { flex: none; display: flex; align-items: center; margin-left: 10px; }
+/* "7 new · 7 dropped", right after the name, past a hairline */
+.head:has(+ .counts) { flex: 0 1 auto; }
+.counts { flex: none; display: flex; align-items: center; margin-left: 5px; }
+.counts::before { content: ''; width: 1px; height: 14px; margin-right: 11px; background: color-mix(in srgb, var(--scr-text) 14%, transparent); }
+.counts[data-close] { margin-left: 8px; }
+.counts[data-close]::before { content: none; }
 .counts > * { margin-right: 0; }
 
 /* One line of controls; in a narrow widget it takes a second line rather than cutting anything off. */
 .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; flex: none; min-height: 34px; box-sizing: border-box; padding: 2px 8px 2px 12px; border-bottom: 1px solid var(--scr-line); font-size: 12px; color: var(--scr-faint); white-space: nowrap; }
 .bar button { flex: none; }
-.pick b { font-weight: 600; color: var(--scr-text); }
 .pick b[data-changed] { color: var(--ut-gold); }
 /* Save and the rest stay together at the end of the last line */
 .ends { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.quiet { padding: 0 8px; }
+.quiet { padding: 0 8px; gap: 4px; }
+.filters { gap: 6px; color: var(--scr-text); }
 .quiet:hover { background: var(--scr-soft); }
-.n { margin-left: 5px; padding: 0 5px; border-radius: 5px; background: var(--scr-soft-hi); color: var(--scr-bright); font-size: 11px; font-variant-numeric: tabular-nums; }
+.n { min-width: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 5px; background: var(--scr-soft-hi); color: var(--scr-text); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 .spacer { flex: 1 1 0; min-width: 0; }
 .under { flex: none; white-space: nowrap; }
 .under > * { margin-right: 0; }
@@ -75,22 +79,37 @@ p.checking { display: block; }
 
 /* The day a list is on (Charts' own button). */
 .day { display: inline-flex; }
-.day > button { margin-left: 0; }
+/* one of the line's choices, drawn as the others are; a past day keeps its fill */
+.day > button { margin-left: 0; padding: 0 6px; font-size: 12px; }
+.day:not([data-past]) > button { background: transparent; }
+.day:not([data-past]) > button:hover, .day > button[aria-expanded='true'] { background: var(--scr-soft); }
+.day > button > svg { color: var(--scr-faint); }
 /* A narrow widget keeps its controls on one line by standing them closer. */
-@container screener-results (max-width: 600px) { .bar { column-gap: 9px; } .bar .quiet { padding: 0 6px; } }
+@container screener-results (max-width: 640px) { .spare { display: none; } }
+@container screener-results (max-width: 600px) { .bar { column-gap: 7px; } .bar .quiet { padding: 0 6px; } }
+/* a choice says what it is without its chevron; the words then stand a little further apart */
+@container screener-results (max-width: 510px) {
+  .bar { column-gap: 10px; }
+  :is(.bar, .bar > *) > :global(button[aria-haspopup]) > svg:last-child:not(:first-child) { display: none; }
+}
+/* a table has one more choice on the line (its columns), so the same steps come sooner */
+@container screener-results (max-width: 670px) {
+  .bar[data-table] .day:not([data-past]) > button { padding: 0 5px; }
+  .bar[data-table] .day:not([data-past]) > button > :not(:first-child) { display: none; }
+}
+@container screener-results (max-width: 545px) { :is(.bar[data-table], .bar[data-table] > *) > :global(button[aria-haspopup]) > svg:last-child:not(:first-child) { display: none; } }
 @container screener-results (max-width: 460px) {
-  .bar { column-gap: 6px; padding-left: 10px; padding-right: 4px; }
+  .bar { column-gap: 8px; padding-left: 10px; padding-right: 4px; }
   .bar .quiet { padding: 0 4px; }
 }
 /* Words that say no more go before the row takes a second line. */
 @container screener-results (max-width: 530px) {
-  .spare { display: none; }
   .day:not([data-past]) > button { padding: 0 5px; } /* today: the calendar alone */
   .day:not([data-past]) > button > :not(:first-child) { display: none; }
 }
 /* "Save" beside the last words, not on a line of its own */
 @container screener-results (max-width: 340px) { .bar { column-gap: 4px; } .bar > *:not(.ends) { margin-right: 0; } }
-/* "Min RS Rating: 80" and "7 new" are two things. The room is after the choice, so counts on a line of their own start at its edge. */
+/* "Min RS 80" and "7 new" are two things. The room is after the choice, so counts on a line of their own start at its edge. */
 @container screener-results (max-width: 460px) { .bar .beforeCounts { margin-right: 8px; } }
 @container screener-results (max-width: 270px) {
   .note > :global([role='note']) { flex-wrap: wrap; row-gap: 4px; }
