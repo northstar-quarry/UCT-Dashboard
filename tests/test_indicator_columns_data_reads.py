@@ -186,3 +186,64 @@ def test_CONTROL_an_output_that_reads_only_its_own_bars_is_held_as_long_as_the_b
     isc.columns_on(own, ["value"], "AAPL", list(BARS), data_reads=True, now=NIGHT)
     isc.columns_on(own, ["value"], "AAPL", list(BARS), data_reads=True, now=NIGHT + 10 * isc.DATA_READ_TTL_S)
     assert isc.cache_stats() == {"entries": 1, "hits": 1, "misses": 1}
+
+
+# ─── a scan over a small list, and a small table's condition column (2026-12-28) ──────────────────────────────
+
+ABOVE = {"kind": "level", "condition": "above", "threshold": 1.5}        # WANT is 1.75
+BELOW = {"kind": "level", "condition": "below", "threshold": 1.5}
+
+
+def _run(row, output, rule, syms):
+    return isc.run(row, output, rule, syms, now=NIGHT, reader=Reader(), pause=lambda _s: None)
+
+
+def test_a_scan_over_a_small_list_judges_an_output_that_reads_uct_data(served):
+    row = ROWS["u_aaaaaaaaaaa1"]
+    hit = _run(row, "value", ABOVE, ["AAPL", "MSFT"])
+    assert hit["hits"] == ["AAPL", "MSFT"]
+    assert hit["results"]["AAPL"]["state"] == isc.HIT and hit["results"]["AAPL"]["value"] == pytest.approx(WANT)
+    assert hit["coverage"]["answered"] == 2 and hit["coverage"]["refused"] == 0
+    miss = _run(row, "value", BELOW, ["AAPL"])            # CONTROL: the rule is read, not every answer a hit
+    assert miss["hits"] == [] and miss["results"]["AAPL"]["state"] == isc.MISS
+
+
+def test_a_scan_over_a_larger_universe_still_names_it_on_every_symbol_and_reads_no_feed(served):
+    syms = [f"S{i:02d}" for i in range(ic.DATA_READ_SYMBOLS + 1)]
+    out = _run(ROWS["u_aaaaaaaaaaa1"], "value", ABOVE, syms)
+    assert out["hits"] == []
+    assert out["coverage"]["refused"] == len(syms) and out["coverage"]["answered"] == 0
+    for sym in syms:
+        r = out["results"][sym]
+        assert r["state"] == isc.REFUSED and r["reason"] == isc.R_NOT_COMPUTABLE
+        assert "UCT data" in r["why"] and DID in r["why"]
+    assert served["calls"] == 0
+
+
+def test_a_small_scan_still_names_a_higher_timeframe_and_no_longer_blames_uct_data(served):
+    out = _run(ROWS["u_aaaaaaaaaaa3"], "a", ABOVE, ["AAPL"])
+    r = out["results"]["AAPL"]
+    assert r["state"] == isc.REFUSED and r["reason"] == isc.R_NOT_COMPUTABLE
+    assert "the W timeframe" in r["why"]
+    assert "UCT data" not in r["why"] and DID not in r["why"]
+
+
+def _condition(syms, rule=ABOVE):
+    cond = {"key": "cond:adr-up", "def_id": "u_aaaaaaaaaaa1", "output": "value", "test": rule}
+    out = ic.columns_for(USER, [], syms, now=NIGHT, reader=Reader(), load=lambda _u, d: ROWS.get(d), conditions=[cond])
+    return out["cond:adr-up"]
+
+
+def test_a_small_tables_condition_column_judges_an_output_that_reads_uct_data(served):
+    col = _condition(["AAPL"])
+    assert "refused" not in col
+    cell = col["cells"]["AAPL"]
+    assert cell["state"] == ic.STATE_SIGNAL and cell["fired"] is True and cell["value"] == pytest.approx(WANT)
+    assert _condition(["AAPL"], BELOW)["cells"]["AAPL"]["fired"] is False
+
+
+def test_a_larger_tables_condition_column_still_names_it(served):
+    syms = [f"S{i:02d}" for i in range(ic.DATA_READ_SYMBOLS + 1)]
+    cells = _condition(syms)["cells"]
+    assert len(cells) == len(syms)
+    assert all(c["state"] == ic.STATE_REFUSED and DID in c["why"] for c in cells.values())
