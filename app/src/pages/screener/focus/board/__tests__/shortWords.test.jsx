@@ -33,7 +33,7 @@ describe('short words', () => {
   // A list 402 wide (a window 1440 across) on Windows, whose scrollbar takes ten of it: what its other cells leave for the
   // longest names, each beside its dot. Widths of the names: the page's own type at 12.5px, measured 2026-12-28.
   test('the longest names and the dot beside them fit the narrowest list that shows them', () => {
-    const css = readFileSync(join(process.cwd(), 'src/pages/screener/focus/board/Board.module.css'), 'utf8')
+    const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/screener/focus/board/Board.module.css'), 'utf8')
     const at = (from, re) => Number(re.exec(css.slice(css.indexOf(from)))[1])
     const band = '@container screener-results (min-width: 400.1px) and (max-width: 460px)', cells = '@container screener-results (min-width: 400.1px) and (max-width: 440px)'
     expect(css.indexOf(band)).toBeGreaterThan(css.indexOf(cells)) // the later one counts
@@ -45,7 +45,7 @@ describe('short words', () => {
   })
   // The widths are the page's own (12.5px, measured 2026-12-27): the cell of a laptop's list holds about 90 pixels.
   test('every name in the base library fits the narrowest list that shows it', () => {
-    const lib = readFileSync(join(process.cwd(), '../api/services/screener/base_catalog.py'), 'utf8')
+    const lib = readFileSync(join(globalThis.process.cwd(), '../api/services/screener/base_catalog.py'), 'utf8')
     const labels = [...lib.matchAll(/\blabel="([^"]+)"/g)].map(m => m[1])
     expect(labels.length).toBeGreaterThan(25)
     const wide = new Set(['High Tight Flag']) // 15 letters, 88 pixels
@@ -55,7 +55,7 @@ describe('short words', () => {
       expect(wide.has(drawn) || drawn.length <= 14, `${label}: ${drawn}`).toBe(true)
     }
     expect(tightWords('No trades in the last session')).toBe('No trades')
-    const css = readFileSync(join(process.cwd(), 'src/pages/screener/focus/board/Board.module.css'), 'utf8')
+    const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/screener/focus/board/Board.module.css'), 'utf8')
     expect(css).toContain('.rLine[data-near] .cSetupText[data-tight]::after { content: attr(data-tight); }')
     expect(tightWords('Flat Base')).toBeNull()
   })
@@ -80,7 +80,7 @@ describe('short words', () => {
     const cell = getByText('Uptrend, no setup').parentElement
     expect(cell.dataset.short).toBe('Uptrend')
     expect(cell.parentElement.title).toBe('Uptrend, no setup')
-    const css = readFileSync(join(process.cwd(), 'src/pages/screener/focus/board/Board.module.css'), 'utf8')
+    const css = readFileSync(join(globalThis.process.cwd(), 'src/pages/screener/focus/board/Board.module.css'), 'utf8')
     expect(css).toContain('.cSetupText[data-short]::after { content: attr(data-short); }')
   })
 })
