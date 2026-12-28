@@ -16,6 +16,9 @@
 //                                         P5: only while the room is still short at this ask)
 //                                         inView: the timeframes of the page's charts on screen (the FIRST SEED,
 //                                         DOWNLOAD_JITTER_MS); an ask without it changes nothing of an ingest
+//                                         morning: 'order' | 'start' (MORNING FIRST, below): the at-once files in screen
+//                                         order; ifExpired: an early ask, answered 'serves' (no ingest) unless a held
+//                                         main file no longer serves
 //   `skew` on any ask (2026-12-08): the page's server time minus its clock (lib/serverClock.serverSkewMs), when known;
 //                                         the leader keeps the newest and reads the server's time with it (`clock`)
 //   `urgent: true` on a read: the page's URGENT lane (the member's own ask, client.js TWO LANES); only such a read
@@ -49,7 +52,7 @@ import { createLiveOverlay } from './live'
 import { createLiveFeed } from './liveFeed'
 import { createDayKeep, KEEP_FILE } from '../../lib/minuteFrames/dayKeep'
 import { jitterMoment } from './jitterKeep'
-import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, FIRST_SEED_D, IN_VIEW_TFS, EXT_TFS, extSlot, isExtSlot, isEthSlot, tfOfSlot } from './tfs'
+import { workerServesTf, PACK_TFS, FILE_TFS, FIRST_SEED_TFS, FIRST_SEED_D, IN_VIEW_TFS, EXT_TFS, ETH_TFS, extSlot, ethSlot, isExtSlot, isEthSlot, tfOfSlot } from './tfs'
 import { MINUTE_APPLIED_CHANNEL, appliedSignal } from '../../lib/minuteFrames/applied'
 import { OFFSET_MAX_MS } from '../../lib/serverClock'
 import { SUCCESSOR_RECHECK_MS, successorDue } from './successor'
@@ -133,8 +136,51 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * normal morning state, and a night whose D delta failed would otherwise send every member's full D at the bell, the herd
  * the 11-28 ruling prevents (the off-screen D waits DOWNLOAD_JITTER_MS as ruled). Not xD; not W / M (their packs never
  * have a delta, so they would skip the jitter every morning). The page's EXPIRED_D_NOW_KEY = '0' turns it off.
+ * ⭐ MORNING FIRST (2026-12-29; OFF unless the asking page's switch says so: morningFirst.js, the ask's `morning`). The
+ * files the exceptions above take AT ONCE went in the engine's fixed order (tfs.SLOTS: D, 5, 60, 15, 30, 1, W, M, then
+ * the ext packs), one at a time, and a nightly delta is no patch: the engine rebuilds and re-reads the whole pack. So a
+ * returning browser, whose every held copy is expired (the normal morning state above), rebuilt the 147 MB D first while
+ * the 5-minute chart on screen read the server, and the extended-hours copy of that chart came after the whole main
+ * pass. With the switch on they go ONE FILE A TURN, picked again each turn (a timeframe named meanwhile moves up):
+ *   1. the extended-hours copy (`e<tf>`) of an intraday timeframe on screen, when this worker keeps those copies
+ *      (`ethOn`), one is HELD and it no longer serves: never a first download of them (ethFirst.js spreads those)
+ *   2. the intraday timeframes on screen, then D if a daily chart is on screen, then W / M on screen (they answer only
+ *      beside that D)
+ *   3. the ext packs of the intraday timeframes on screen
+ *   4. the other intraday timeframes, then D, then the other ext packs, xD, and a W / M pack not on screen
+ *   5. a file that failed once, asked once more (FIRST_SEED_RETRY_MS) after everything else instead of before it
+ * ⛔ ONLY THE ORDER. Which files are taken at once is `smallFirst`'s list, unchanged; every one still goes through
+ * engine.ingestAll / ingestEth with its room rule, backoff and "no room"; an ext pack still waits for its main pack
+ * of the same build; nothing about which copy may ANSWER changes (the split guard is the engine's). The first call of
+ * the ordered pass is engine.ingestAll with NO file: the main pass's own opening (the room re-check, the disk floor,
+ * this manifest's split list), so no download of the ingest comes before it, the `e` copy's included.
+ * ⭐ ...AND THE EARLY ASK (`ifExpired`, the switch at 'start'): a page may ask before its first chart paint; that ask
+ * starts an ingest only when a held main file no longer serves, else it is answered 'serves' and nothing begins.
  */
 export const DOWNLOAD_JITTER_MS = 10 * 60_000
+/**
+ * ⭐ MORNING FIRST (see above): the slots `only` (main: '5', 'D', 'W'; ext: 'x5', 'xD') in the order a member's charts
+ * need them, given the timeframes on screen (`onScreen`, a Set of timeframes) and the slots that failed once
+ * (`failedOnce`). By rank, then in the order given (the engine's own):
+ *   0 an intraday timeframe on screen      1 D, a daily chart on screen       2 W / M on screen (beside that D)
+ *   3 the ext pack of 0                    4 another intraday timeframe       5 D, no daily chart on screen
+ *   6 the ext pack of 4                    7 xD                               8 a W / M pack not on screen
+ *   9 a slot that failed once (asked once more, last)
+ * Pure: it orders, it never adds or drops a slot.
+ */
+export function screenOrder(only, onScreen, failedOnce = new Set()) {
+  const rank = (slot) => {
+    const x = isExtSlot(slot)
+    const tf = tfOfSlot(slot)
+    const on = onScreen.has(tf)
+    if (failedOnce.has(slot)) return 9
+    if (PACK_TFS.includes(tf)) return on ? 2 : 8
+    if (tf === FIRST_SEED_D) return x ? 7 : on ? 1 : 5
+    if (!x) return on ? 0 : 4
+    return on ? 3 : 6
+  }
+  return only.map((slot, i) => [rank(slot), i, slot]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((r) => r[2])
+}
 /** The fourth exception's own short jitter (see above): its start is spread over this, not DOWNLOAD_JITTER_MS. */
 export const EXPIRED_D_JITTER_MS = 60_000
 /** ⭐ (2026-12-26) A FIRST SEED THAT FAILED IS ASKED ONCE MORE in the same ingest, this long after (the engine already asks
@@ -325,6 +371,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let wake = null            // ...and what ends its jitter wait early, for one named meanwhile
   let smallWake = null      // the expired D's short jitter, woken by a smaller first seed named (_yieldD)
   let expiredDOn = true      // this ingest's EXPIRED_D_NOW switch (the asking page's)
+  let morningOn = false      // this ingest's MORNING FIRST switch (the asking page's): the at-once files in screen order
   let dSeed = null           // ...and D's first seed downloading now (tfs.FIRST_SEED_D): {ctl, smallDue}
   let lastIngest = null     // the last ingest's per-timeframe outcome (diagnostics: `info`)
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
@@ -487,12 +534,14 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** The extended-hours packs, after everything of the main manifest: their own manifest, beside it (`eth/latest.json`). A
    *  server that publishes none answers 404: nothing. */
   // `ext`: this ingest may ask for EXT packs (the page's switch, data saver): their ext packs too (engine.ingestEth)
-  async function _ingestEth(manifestUrl, ext = true) {
+  // `onlyTf` (MORNING FIRST): that timeframe's `e` copy alone, never an ext one: the same manifest narrowed to it
+  async function _ingestEth(manifestUrl, ext = true, onlyTf = null) {
     const url = new URL('eth/latest.json', manifestUrl).href
     const r = await fetchFn(url, { credentials: 'same-origin', cache: 'no-cache' })
     if (!r.ok) return []
     const m = await r.json()
     if (!engine || !m || m.v !== 1 || m.kind !== 'ffseed' || m.session !== 'eth' || !m.build || !m.tfs) return []
+    if (onlyTf != null) return engine.ingestEth({ ...m, tfs: { [onlyTf]: m.tfs[onlyTf] } }, { base: url, ext: false })
     return engine.ingestEth(m, { base: url, ext })
   }
 
@@ -629,7 +678,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     } finally { if (t != null) clearTimeout(t) }
   }
 
-  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false, expiredD = true) {
+  async function _kickIngest(manifestUrl, recheck = false, inView = null, ext = true, eth = false, expiredD = true, morning = null) {
     if (!engine) return { status: 'unsupported' }
     const named = Array.isArray(inView) ? IN_VIEW_TFS.filter((tf) => inView.includes(tf)) : []
     // one ingest at a time: an ask that names timeframes on screen only tells the one in flight (it wakes a jitter wait,
@@ -652,6 +701,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     lastManifestAt = now()
     firstWant = new Set(named)
     expiredDOn = expiredD !== false
+    morningOn = morning === 'order' || morning === 'start'
     // this ingest may ask for EXT packs: the asking page's switch, and ⭐ DATA SAVER (SAVE_DATA above)
     let saveData = false
     try { saveData = connection()?.saveData === true } catch { saveData = false }
@@ -705,11 +755,55 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         }
         return only
       }
+      // ⭐ MORNING FIRST (see the header): the order of `smallFirst`'s files, and the `e` copy that goes ahead of them
+      const failedOnce = new Set()   // slots that failed once in the ordered pass: asked once more, last
+      const ethTried = new Set()     // timeframes whose `e` copy this ingest already took ahead
+      let opened = false             // the ordered pass made the main pass's opening call (this manifest's split list)
+      /** The intraday timeframe on screen whose HELD extended-hours copy no longer serves, not taken yet: or null. */
+      const _ethAhead = (held) => {
+        if (!ethOn || saveData || !held.eth) return null
+        for (const tf of ETH_TFS) {
+          // (engine.info lists an `e` copy under its SLOT, 'e5': tfs.tfOfSlot strips the ext packs' 'x' only)
+          if (!firstWant.has(tf) || ethTried.has(tf) || !held.eth[ethSlot(tf)]) continue
+          let gone = false
+          try { gone = engine.expired(ethSlot(tf)) === true } catch { gone = false }
+          if (gone) return tf
+        }
+        return null
+      }
       const seedFirst = async () => {
         for (;;) {
           const held = engine ? engine.info() : null
           if (!held) return
           const only = smallFirst(held)
+          const ahead = morningOn ? _ethAhead(held) : null
+          if (morningOn && (ahead || only.length)) {
+            // the main pass's opening, once, with no file, before any download: the room re-check, the disk floor and
+            // THIS manifest's split list (engine.ingestAll's first lines)
+            if (!opened) {
+              opened = true
+              try { await engine.ingestAll(manifest, { base: manifestUrl, only: [], ext: useExt }) } catch { /* the first file's own call says */ }
+              continue
+            }
+            if (ahead) {
+              ethTried.add(ahead)
+              ethLoading = true
+              try { first.push(...await _ingestEth(manifestUrl, false, ahead)) } catch { /* the extended pass asks again */ } finally { ethLoading = false }
+              continue
+            }
+            const slot = screenOrder(only, firstWant, failedOnce)[0]
+            if (failedOnce.has(slot) && firstSeedRetryMs > 0) await wait(firstSeedRetryMs)
+            tried.add(slot)
+            const got = await engine.ingestAll(manifest, { base: manifestUrl, only: [slot], ext: useExt })
+            first.push(...got)
+            _startFeedWhenQuiet()
+            if (!retried.has(slot) && got.some((r) => r?.status === 'error' && _slotOf(r) === slot)) {
+              retried.add(slot)
+              tried.delete(slot)
+              failedOnce.add(slot)
+            }
+            continue
+          }
           if (only.length) {
             for (const slot of only) tried.add(slot)
             const got = await engine.ingestAll(manifest, { base: manifestUrl, only, ext: useExt })
@@ -833,7 +927,12 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     switch (req.op) {
       case 'info': return { ...engine.info(), ...(pieces && pieces.stats().asked ? { pieces: pieces.stats() } : {}), lastIngest, live: feed?.status() ?? null, ingestState: engine.ingestState(), crossTab: xt.stats(), jitter: { waiting: jittering, lastMs: lastJitterMs, until: jitterUntil, kept: jitterKept }, downloads: engine.downloads(), space: _space() }
       // M5b: the PC's free disk, where the page's host measured it (the desktop app), for this and the next ingests
-      case 'ingest': if (req.disk) engine.setDisk(req.disk); _noteEth(req); return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false)
+      case 'ingest':
+        if (req.disk) engine.setDisk(req.disk)
+        _noteEth(req)
+        // ⭐ MORNING FIRST: a page's EARLY ask (before its first paint) is for a held copy that no longer serves, and for nothing else
+        if (req.ifExpired === true && !FILE_TFS.some((tf) => !PACK_TFS.includes(tf) && engine.expired(tf))) return { status: 'serves' }
+        return _kickIngest(req.manifestUrl, req.recheck === true, req.inView, req.ext !== false, req.eth === true, req.expiredD !== false, req.morning)
       case 'live': _noteEth(req); return _live(req.visible, { atOpen: req.atOpen === true, openedAt: req.openedAt, sentAt: req.sentAt, keepToday: req.keepToday === true })
       case 'liveTiming': return _liveTiming()
       // diagnostics (data/deviceStore/diag.js): the rule behind what read() answers for (sym, tf)
@@ -934,7 +1033,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** A page message's request to the leader: the ONE builder, for a message of its own and for each read of a batch
    *  (review of #6215: a field a page read gains reaches the batched read too). */
   function _reqOf(msg, op) {
-    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
       ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
   }
 

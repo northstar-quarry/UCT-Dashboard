@@ -133,6 +133,7 @@ import { deviceStoreKeyNow, deviceStoreKeyState } from './switch'
 import { WORKER_SERVED_TFS, FIRST_SEED_TFS, FIRST_SEED_D, FIRST_SEED_NEEDS_D, ETH_SLOTS, DEVICE_WM_STORAGE_KEY, isEthSlot, setDeviceWmNamed } from './tfs'
 import { ethPacksWanted, onEthPacksWanted } from './extHours'
 import { ethFirstWait, noteEthHeld } from './ethFirst'
+import { morningFirst } from './morningFirst'
 import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
@@ -295,6 +296,7 @@ export function createDeviceClient({
   firstSeedNow = _firstSeedNow,
   firstSeedD = _firstSeedD,
   expiredDNow = _expiredDNow,
+  morning = morningFirst,
   extPacks = _extPacks,
   ethPacks = ethPacksWanted, keepToday = _keepToday,
   onEthPacks = onEthPacksWanted,
@@ -346,6 +348,14 @@ export function createDeviceClient({
     if (edOn == null) { try { edOn = expiredDNow() !== false } catch { edOn = true } }
     return edOn ? {} : { expiredD: false }
   }
+  /** ⭐ (2026-12-29) MORNING FIRST (morningFirst.js, read once): the ingest ask's part, nothing when the switch is off.
+   *  'order': the leader takes the at-once files in screen order (workerCore). 'start': ...and start() asks early. */
+  let mfOn
+  const _morning = () => {
+    if (mfOn === undefined) { try { const m = morning(); mfOn = m === 'order' || m === 'start' ? m : null } catch { mfOn = null } }
+    return mfOn
+  }
+  const _morningAsk = () => (_morning() ? { morning: _morning() } : {})
   const _ethAsk = () => {
     const e = _eth()
     if (!e || ethOpen) return e
@@ -789,13 +799,15 @@ export function createDeviceClient({
     return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ..._eth(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
   }
 
-  /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
-  function _askIngest(recheck) {
+  /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds).
+   *  `early` (MORNING FIRST at 'start'): the ask start() sends before the first paint; the leader begins an ingest for it
+   *  only when a held copy no longer serves (`ifExpired`). */
+  function _askIngest(recheck, early = false) {
     lastIngestAt = now()
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ...(early ? { ifExpired: true } : {}) }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -817,11 +829,14 @@ export function createDeviceClient({
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
    *  (see the header): a re-check, so with no ingest waiting it costs no manifest. */
   function _noteInView(tf) {
+    // ⭐ MORNING FIRST: an extended-hours copy read for a chart ('e5') is its timeframe on screen ('5'), so the leader
+    // orders by it and takes that `e` copy first (workerCore `_ethAhead`). Off: an `e` read names nothing, as before.
+    if (isEthSlot(tf) && _morning()) tf = tf.slice(1)
     // (a W / M chart names D first: its pack answers only beside the D copy; D itself, unless this browser's '0' says not)
     if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
     if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk() })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk() })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -891,6 +906,11 @@ export function createDeviceClient({
           try { t0 = openedAt() } catch { t0 = null }
           _call({ op: 'live', visible: true, atOpen: true, sentAt: now(), ..._eth(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
         }
+        // ⭐ MORNING FIRST at 'start': the same ask NOW, for a held copy that no longer serves (the leader answers
+        // 'serves' and begins nothing otherwise). The gate below waits for the first chart paint and an idle page because
+        // "reads keep serving the held generation": that is not so for an expired copy, whose every read is the server's
+        // until its successor lands. The member's Off was read fresh a few lines up (the first start of this page load).
+        if (_morning() === 'start') { try { _askIngest(false, true) } catch { /* the ask below goes as ever */ } }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins

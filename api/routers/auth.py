@@ -5788,10 +5788,56 @@ def _set_chart_speed_cookie(response: Response) -> None:
     `uct_device_store=0` or `=purge` while DEVICE_STORE_ENABLED kills; each cleared otherwise (`_kill_cookie_values`).
     Two cookies, two tries: a failure on one never skips the other, and a kill that cannot be read is left as the
     browser holds it. Then, after them, the extended-hours packs' switch (`_set_eth_packs_cookie`: on the auth answers
-    only, never the live-prices poll).
+    only, never the live-prices poll), and last the morning-first switch (`_set_morning_first_cookie`: a cookie only
+    while DEVICE_MORNING_FIRST_ENABLED names a value; unset, nothing is written and the list is the three above).
 
     ⛔ NEVER RAISES: it rides every sign-in, and a kill switch must never cost a login (`_kill_cookie_values`,
-    `_set_kill_cookie` and `_set_eth_packs_cookie` never raise)."""
+    `_set_kill_cookie`, `_set_eth_packs_cookie` and `_set_morning_first_cookie` never raise)."""
     for name, value in _kill_cookie_values():
         _set_kill_cookie(response, name, value)
     _set_eth_packs_cookie(response)
+    _set_morning_first_cookie(response)
+
+
+# ── MORNING FIRST (2026-12-29) ── an ON switch through the same channel, for the device store's first files of a day.
+# DEVICE_MORNING_FIRST_ENABLED on web, read PER REQUEST, OFF unless set. A returning browser's held bar copies are all
+# expired on its first visit of a trading day, and every chart reads the server until the night's files have landed;
+# the switch changes the ORDER those files are taken in and WHEN the page asks (app/src/data/deviceStore/morningFirst.js,
+# workerCore.js "MORNING FIRST"). It changes no rule about which copy may answer.
+#   unset, or any other value -> NOTHING is written: every auth answer is byte for byte what it was (the state at merge)
+#   order -> cookie `uct_morning_first=order`: the files taken at once go in screen order
+#   1     -> cookie `uct_morning_first=1`:     ...and the page asks when its worker starts, before its first paint
+#   0     -> cookie `uct_morning_first=0`:     OFF, said out loud: the way to take it back at once from browsers that hold it
+# A SET, never a deletion, and short-lived (MORNING_FIRST_COOKIE_MAX_AGE): an unset variable lets each browser's copy run
+# out by itself, so turning it off for good needs no request to carry anything. Not HttpOnly (page scripts read it); it
+# carries no secret. docs/feature_flags.json DEVICE_MORNING_FIRST_ENABLED; tests/test_morning_first_switch.py.
+MORNING_FIRST_COOKIE = "uct_morning_first"
+MORNING_FIRST_COOKIE_MAX_AGE = 86400
+MORNING_FIRST_VALUES = ("0", "order", "1")
+
+
+def _morning_first_value():
+    """DEVICE_MORNING_FIRST_ENABLED, read PER REQUEST: the cookie's value ("0", "order" or "1"), or None when the variable
+    is unset or holds anything else (nothing is written then)."""
+    v = (os.environ.get("DEVICE_MORNING_FIRST_ENABLED") or "").strip().lower()
+    return v if v in MORNING_FIRST_VALUES else None
+
+
+def _set_morning_first_cookie(response: Response) -> None:
+    """`uct_morning_first=<value>` while DEVICE_MORNING_FIRST_ENABLED names one, NOTHING otherwise. ⛔ NEVER RAISES: it
+    rides every sign-in, and a speed switch must never cost a login."""
+    try:
+        value = _morning_first_value()
+        if value is None:
+            return
+        response.set_cookie(
+            key=MORNING_FIRST_COOKIE,
+            value=value,
+            httponly=False,         # app/src/data/deviceStore/morningFirst.js reads it from document.cookie
+            secure=COOKIE_SECURE,
+            samesite="lax",
+            path="/",               # every page: the chart code runs under many routes
+            max_age=MORNING_FIRST_COOKIE_MAX_AGE,
+        )
+    except Exception:  # noqa: BLE001 -- the universal auth path must not fail on a speed switch
+        pass

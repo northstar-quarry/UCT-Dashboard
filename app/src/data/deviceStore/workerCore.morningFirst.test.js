@@ -1,0 +1,350 @@
+// @vitest-environment node
+// MORNING FIRST (2026-12-29; workerCore.js header): a returning browser's held copies are all expired on its first
+// visit of a trading day, and the files that bring them back were taken in the engine's fixed order, D (the longest
+// rebuild) first. With the asking page's switch on (`morning` on the ask) they go one file a turn in SCREEN order, the
+// extended-hours copy of a chart on screen ahead of them when one is held and expired. ONLY THE ORDER: the same files,
+// through the same engine calls. Each scenario takes the module under test, so one run can also be made on a changed copy.
+import { describe, it, expect, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import * as workerCore from './workerCore'
+import { memoryIO } from './io'
+import { SPLITS_FILE } from './engine'
+import { seedPackOf, synthBars } from './testing/fixtures'
+
+const sha = (b) => createHash('sha256').update(b).digest('hex')
+const BASE = 'https://x.test/seed/'
+const MANIFEST = `${BASE}latest.json`
+const ETH_MANIFEST = `${BASE}eth/latest.json`
+const settle = async (n = 250) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)) }
+/** The ingest in flight has ended (use only where nothing waits: no jitter, no retry, no held file). */
+const finished = async (T) => { await settle(20); await T.core.ingesting(); await settle(20) }
+/** ...the same where a wait may stand in the way (a jitter): each is let through as it appears. */
+const through = async (T) => {
+  for (let i = 0; i < 200; i++) {
+    await settle(40)
+    for (const w of T.waits.splice(0)) w.resolve()
+    const p = T.core.ingesting()
+    if (!p) break
+    if (await Promise.race([p.then(() => true), settle(40).then(() => false)])) break
+  }
+  await settle(20)
+}
+const STEP = { 1: 60, 5: 300, 15: 900, 30: 1800, 60: 3600, D: 86400 }
+const rowsThrough = (tf, day, n, seed) => {
+  const [y, m, d] = day.split('-').map(Number)
+  const last = tf === 'D' ? Date.UTC(y, m - 1, d) / 1000 : Date.UTC(y, m - 1, d, 21, 0) / 1000 - STEP[tf]
+  return synthBars(n, { step: STEP[tf], seed, t0: last - (n - 1) * STEP[tf] })
+}
+// the as-of session's 04:00 .. 20:00 ET at `tf` (an extended-hours copy; 192 bars at 5m)
+const ethRows = (day, seed, tf = '5') => { const [y, m, d] = day.split('-').map(Number); return synthBars(57600 / STEP[tf], { step: STEP[tf], seed, t0: Date.UTC(y, m - 1, d, 9, 0) / 1000 }) }
+
+const TFS = ['D', '5', '15', '1']
+const EXT = ['5', '15']
+/** A site publishing main packs (AAA), ext packs (SMALL) and, with `eth`, an extended-hours manifest of `eth` timeframes
+ *  (`ethExt`: and their ext packs of those timeframes). */
+function siteOf(build, asof, { tfs = TFS, ext = EXT, session, eth = null, ethExt = [], ethBuild = `h-${build}` } = {}) {
+  const site = { docs: {}, packs: {} }
+  const manifest = { v: 1, kind: 'ffseed', build, tfs: {}, splits: { session, symbols: {} } }
+  for (const tf of tfs) {
+    const pack = seedPackOf({ AAA: rowsThrough(tf, asof, 300, 3) }, { tf, build, asof })
+    site.packs[`${build}/${tf}.ffs`] = pack
+    manifest.tfs[tf] = { url: `${build}/${tf}.ffs`, bytes: pack.length, sha256: sha(pack) }
+  }
+  for (const tf of ext) {
+    const pack = seedPackOf({ SMALL: rowsThrough(tf, asof, 300, 7) }, { tf, build, asof })
+    site.packs[`${build}/ext/${tf}.ffs`] = pack
+    manifest.ext = { ...(manifest.ext || {}), [tf]: { url: `${build}/ext/${tf}.ffs`, bytes: pack.length, sha256: sha(pack) } }
+  }
+  site.docs[MANIFEST] = manifest
+  if (eth) withEth(site, asof, eth, ethBuild, ethExt)
+  return site
+}
+/** ...and its extended-hours manifest of `tfs` (build `ethBuild`), beside the main one; `ext`: their ext packs (SMALL). */
+function withEth(site, asof, tfs, ethBuild, ext = []) {
+  const m = { v: 1, kind: 'ffseed', session: 'eth', build: ethBuild, tfs: {} }
+  for (const tf of tfs) {
+    const pack = seedPackOf({ AAA: ethRows(asof, 3, tf) }, { tf, build: ethBuild, asof })
+    site.packs[`eth/${ethBuild}/${tf}.ffs`] = pack
+    m.tfs[tf] = { url: `${ethBuild}/${tf}.ffs`, bytes: pack.length, sha256: sha(pack), complete: { proven: true } }
+  }
+  for (const tf of ext) {
+    const pack = seedPackOf({ SMALL: ethRows(asof, 7, tf) }, { tf, build: ethBuild, asof })
+    site.packs[`eth/${ethBuild}/ext/${tf}.ffs`] = pack
+    m.ext = { ...(m.ext || {}), [tf]: { url: `${ethBuild}/ext/${tf}.ffs`, bytes: pack.length, sha256: sha(pack), complete: { proven: true }, build: ethBuild } }
+  }
+  site.docs[ETH_MANIFEST] = m
+  return site
+}
+/** The edge over `site`. `fails`: pack paths that answer 404 once. `holds`: pack paths whose answer waits for `release`.
+ *  `onFile`: told each pack path as it is asked for. */
+function edgeOf(site, { fails = [], holds = [], onFile = null } = {}) {
+  const failing = new Set(fails)
+  const gates = new Map(holds.map((name) => { let open; const p = new Promise((r) => { open = r }); return [name, { p, open }] }))
+  const fetchFn = vi.fn(async (url) => {
+    const u = String(url)
+    if (site.docs[u]) return new Response(JSON.stringify(site.docs[u]))
+    const name = u.slice(BASE.length)
+    onFile?.(name)
+    if (gates.has(name)) await gates.get(name).p
+    if (failing.delete(name)) return new Response('nope', { status: 404 })
+    return site.packs[name] ? new Response(site.packs[name]) : new Response('nope', { status: 404 })
+  })
+  /** The FILES asked so far, in order, without their build: '5', 'ext/5', 'eth/5', 'D' (a delta file: its own name).
+   *  Manifests are not files. */
+  fetchFn.files = () => fetchFn.mock.calls.map((c) => String(c[0])).filter((u) => !site.docs[u]).map((u) => {
+    const p = u.slice(BASE.length).split('/')
+    if (p.length === 1) return p[0]
+    return (p[0] === 'eth' ? ['eth', ...p.slice(2)] : p.slice(1)).join('/').replace(/\.ffs$/, '')
+  })
+  fetchFn.manifests = () => fetchFn.mock.calls.filter((c) => String(c[0]) === MANIFEST).length
+  fetchFn.release = (name) => gates.get(name).open()
+  return fetchFn
+}
+function tab(mod, disk, fetchFn, clock, extra = {}) {
+  const posted = []
+  const waits = []
+  const core = mod.createWorkerCore({
+    tabId: 'A', makeIO: async () => memoryIO(disk), fetchFn,
+    post: (m) => posted.push(m), now: () => clock.t, engineOpts: { now: () => clock.t },
+    jitterMs: 600_000, random: () => 0.5,
+    wait: (ms) => new Promise((resolve) => { waits.push({ ms, resolve }) }),
+    ...extra,
+  })
+  let n = 0
+  const ask = async (msg) => {
+    const id = `A${++n}`
+    await core.onMessage({ ...msg, id })
+    return posted.find((m) => m.id === id)?.res
+  }
+  return { core, ask, waits }
+}
+const B1 = '20261127T0131Z'      // as of 11-26, its split list for Friday 11-27: what a member on the site that Friday holds
+const B2 = '20261130T0131Z'      // as of Friday 11-27, its split list for Monday 11-30: the build of Monday morning
+const FRIDAY = Date.UTC(2026, 10, 27, 14, 25)                    // 09:25 ET: the held copy answers (its next session)
+const MONDAY = Date.UTC(2026, 10, 30, 14, 25)                    // 09:25 ET: past its sessions, it answers nothing
+
+/** A browser that took B1 on Friday 11-27 (`eth`: and the extended-hours copies of those timeframes; `site`: the
+ *  timeframes it publishes, when not the usual four). */
+async function friday(mod, { eth = null, site: shape = {} } = {}) {
+  const clock = { t: FRIDAY }
+  const disk = new Map()
+  const site = siteOf(B1, '2026-11-26', { ...shape, session: '2026-11-27', eth, ethBuild: 'h1' })
+  const A = tab(mod, disk, edgeOf(site), clock)
+  await A.ask({ op: 'ingest', manifestUrl: MANIFEST, ...(eth ? { eth: true } : {}) })
+  await through(A)                      // (a first download of the extended copies waits out its spread: let through)
+  A.core.close()
+  return { clock, disk, site }
+}
+/**
+ * ...back on Monday 11-30: every held copy is past its sessions. The site now publishes B2 with a delta from B1 for
+ * every file (the delta entries are not usable, so each file is taken as its full pack: the ORDER of the asks is read).
+ */
+async function returning(mod, { eth = null, site: shape = {}, edge: edgeOpts = {}, change = () => {}, tabOpts = {} } = {}) {
+  const { clock, disk } = await friday(mod, { eth, site: shape })
+  const site = siteOf(B2, '2026-11-27', { ...shape, session: '2026-11-30', eth, ethBuild: 'h2' })
+  const m = site.docs[MANIFEST]
+  for (const tf of Object.keys(m.tfs)) m.tfs[tf].delta = { base: B1, url: `nope-${tf}.delta`, bytes: 10, sha256: '00' }
+  for (const tf of Object.keys(m.ext || {})) m.ext[tf].delta = { base: B1, url: `nope-x${tf}.delta`, bytes: 10, sha256: '00' }
+  change(site)
+  const edge = edgeOf(site, edgeOpts)
+  clock.t = MONDAY
+  return { edge, B: tab(mod, disk, edge, clock, tabOpts), clock, site, disk }
+}
+/** The files of the new build asked so far (the missing delta files left out). */
+const asked = (edge) => edge.files().filter((f) => !f.includes('nope'))
+
+export const scenarios = {
+  'the order is a pure rank: on screen first, D after the intraday packs unless a daily chart is on screen, W / M and a failed slot last': async (mod) => {
+    const all = ['D', '5', '60', '15', '30', '1', 'W', 'M', 'x5', 'x60', 'x15', 'x30', 'x1', 'xD']
+    const on = (...tfs) => new Set(tfs)
+    expect(mod.screenOrder(all, on())).toEqual(['5', '60', '15', '30', '1', 'D', 'x5', 'x60', 'x15', 'x30', 'x1', 'xD', 'W', 'M'])
+    expect(mod.screenOrder(all, on('15'))).toEqual(['15', 'x15', '5', '60', '30', '1', 'D', 'x5', 'x60', 'x30', 'x1', 'xD', 'W', 'M'])
+    expect(mod.screenOrder(all, on('5', 'D'))).toEqual(['5', 'D', 'x5', '60', '15', '30', '1', 'x60', 'x15', 'x30', 'x1', 'xD', 'W', 'M'])
+    expect(mod.screenOrder(all, on('60', 'D', 'W'))).toEqual(['60', 'D', 'W', 'x60', '5', '15', '30', '1', 'x5', 'x15', 'x30', 'x1', 'xD', 'M'])
+    expect(mod.screenOrder(all, on('15'), new Set(['15']))).toEqual(['x15', '5', '60', '30', '1', 'D', 'x5', 'x60', 'x30', 'x1', 'xD', 'W', 'M', '15'])
+    // it orders and nothing else: the same slots, each once
+    expect([...mod.screenOrder(all, on('1', 'M'))].sort()).toEqual([...all].sort())
+    expect(mod.screenOrder([], on('5'))).toEqual([])
+  },
+
+  'the switch OFF (an ask with no morning): the fixed order of the engine, D first, as before': async (mod) => {
+    const { edge, B } = await returning(mod)
+    expect(await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'] })).toEqual({ status: 'started' })
+    await finished(B)
+    expect(asked(edge)).toEqual(['D', '5', '15', '1', 'ext/5', 'ext/15'])
+    expect(B.waits).toHaveLength(0)                                   // every file had a delta from the build held: nothing waits
+  },
+
+  'the switch ON: the timeframe on screen, its ext pack, the other intraday packs, then D, then the other ext packs': async (mod) => {
+    const { edge, B } = await returning(mod)
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'], morning: 'order' })
+    const out = await B.core.ingesting()                              // (asked for while it runs: null once it has ended)
+    expect(asked(edge)).toEqual(['15', 'ext/15', '5', '1', 'D', 'ext/5'])
+    // the same files as with the switch off, each taken once, each at the new build
+    expect(out.map((r) => `${r.ext ? 'x' : ''}${r.tf}:${r.status}`).sort()).toEqual(['15:ingested', '1:ingested', '5:ingested', 'D:ingested', 'x15:ingested', 'x5:ingested'].sort())
+    const info = await B.ask({ op: 'info' })
+    expect([...Object.values(info.tfs), ...Object.values(info.ext)].map((f) => f.build)).toEqual(Array(6).fill(B2))
+    expect(B.waits).toHaveLength(0)
+  },
+
+  'a daily chart on screen beside a 5-minute one: 5, then D, then the 5-minute ext pack, then the rest': async (mod) => {
+    const { edge, B } = await returning(mod)
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['D', '5'], morning: 'start' })
+    await finished(B)
+    expect(asked(edge)).toEqual(['5', 'D', 'ext/5', '15', '1', 'ext/15'])
+  },
+
+  'a timeframe named while a file is landing moves up for the next turn': async (mod) => {
+    const { edge, B } = await returning(mod, { edge: { holds: [`${B2}/5.ffs`] } })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, morning: 'order' })           // the early ask: nothing on screen yet
+    await settle()
+    expect(asked(edge)).toEqual(['5'])                               // no chart named: the intraday packs first, D after them
+    expect(await B.ask({ op: 'ingest', manifestUrl: MANIFEST, recheck: true, inView: ['1'], morning: 'order' })).toEqual({ status: 'running' })
+    edge.release(`${B2}/5.ffs`)
+    await finished(B)
+    expect(asked(edge)).toEqual(['5', '1', '15', 'D', 'ext/5', 'ext/15'])
+    expect(edge.manifests()).toBe(1)                                 // one ingest: the second ask only told it
+  },
+
+  'a file that fails is asked once more AFTER the others, not before them; its ext pack waits for it': async (mod) => {
+    const { edge, B } = await returning(mod, { edge: { fails: [`${B2}/15.ffs`] } })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['15'], morning: 'order' })
+    await settle()
+    // 15 failed; its ext pack is not taken ahead of it (a pack of another build beside it: 'waits-main'), the rest go on
+    expect(asked(edge)).toEqual(['15', '5', '1', 'D', 'ext/5'])
+    expect(B.waits.map((w) => w.ms)).toEqual([mod.FIRST_SEED_RETRY_MS])
+    B.waits[0].resolve()
+    await settle()
+    expect(asked(edge).slice(5)).toEqual(['15'])
+    expect((await B.ask({ op: 'info' })).tfs['15'].build).toBe(B2)
+  },
+
+  'the extended-hours copy of the chart on screen is the first file, when one is held and expired; and it ANSWERS at once': async (mod) => {
+    const { edge, B } = await returning(mod, { eth: ['5'], edge: { holds: [`${B2}/5.ffs`] } })
+    expect(await B.ask({ op: 'read', sym: 'AAA', tf: 'e5' }), 'the held copy is past its sessions').toBeNull()
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })   // (eth: the worker's ethOn)
+    await settle()
+    expect(asked(edge)).toEqual(['eth/5', '5'])                      // e5 landed; the regular 5 is still downloading
+    expect((await B.ask({ op: 'info' })).eth.e5.build).toBe('h2')
+    const now = await B.ask({ op: 'read', sym: 'AAA', tf: 'e5' })
+    expect([now?.build, now?.t.length], 'judged by the split list of THIS manifest: the opening call').toEqual(['h2', 192])
+    edge.release(`${B2}/5.ffs`)
+    await finished(B)
+    expect(asked(edge)).toEqual(['eth/5', '5', 'ext/5', '15', '1', 'D', 'ext/15'])
+  },
+
+  'the main pass OPENS before the extended copy goes ahead: when that copy is downloaded, the split list kept on the device is already the one of this manifest': async (mod) => {
+    // (engine.ingestAll's opening: the room re-check, the disk floor, then this manifest's lists. No download of this
+    // ingest comes before it, with the switch on as with it off.)
+    let disk = null
+    const kept = () => { const f = disk?.get(SPLITS_FILE); return f ? JSON.parse(new TextDecoder().decode(f.buf.subarray(0, f.size)))?.session ?? null : null }
+    const seen = []
+    const back = await returning(mod, { eth: ['5'], edge: { onFile: (name) => { seen.push([name, kept()]) } } })
+    disk = back.disk
+    expect(kept(), 'the list kept since Friday').toBe('2026-11-27')
+    await back.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await finished(back.B)
+    expect(seen[0]).toEqual(['eth/h2/5.ffs', '2026-11-30'])
+    expect(seen.map((s) => s[1]).every((session) => session === '2026-11-30')).toBe(true)
+  },
+
+  // ⛔ THE NAMES (2026-12-28: a lookup by the bare timeframe found nothing, and no copy went ahead). One scenario per
+  // extended-hours timeframe, tfs.ETH_TFS spelled out: this is the pin for all five `e` packs and for their `y` packs
+  ...Object.fromEntries(['5', '60', '15', '30', '1'].map((tf) => [`the NAMES (a ${tf} chart): the leader lists an extended copy under its slot e${tf} and its ext pack under y${tf}; that copy goes ahead alone, no other e copy and no y pack`, async (mod) => {
+    const MAIN = ['D', '5', '60', '15', '30', '1']
+    const ETH = ['5', '60', '15', '30', '1']
+    const { edge, B } = await returning(mod, { eth: ETH, site: { tfs: MAIN, ext: [], ethExt: ETH }, edge: { holds: [`${B2}/${tf}.ffs`] } })
+    // what `info` calls them (engine.info: tfs.tfOfSlot strips an ext pack's 'x' and nothing else): an ext pack is listed
+    // under the BARE timeframe, these two kinds under their own slot names
+    const held = await B.ask({ op: 'info' })
+    expect(Object.keys(held.eth).sort()).toEqual(['e1', 'e15', 'e30', 'e5', 'e60'])
+    expect(Object.keys(held.ethExt).sort()).toEqual(['y1', 'y15', 'y30', 'y5', 'y60'])
+    expect(Object.keys(held.tfs).sort()).toEqual([...MAIN].sort())
+    expect(await B.ask({ op: 'read', sym: 'AAA', tf: `e${tf}` }), 'the held copy is past its sessions').toBeNull()
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [tf], morning: 'order', eth: true })
+    await settle()
+    // its own e copy, ALONE, then its regular pack (held at the edge here): no other e copy and no y pack went ahead
+    expect(asked(edge)).toEqual([`eth/${tf}`, tf])
+    expect((await B.ask({ op: 'info' })).eth[`e${tf}`].build).toBe('h2')
+    expect((await B.ask({ op: 'read', sym: 'AAA', tf: `e${tf}` }))?.build, 'it answers at once').toBe('h2')
+    edge.release(`${B2}/${tf}.ffs`)
+    await through(B)
+    const rest = ETH.filter((x) => x !== tf)
+    // then the main pass, and only after ALL of it their own pass: the other four e copies, then the five y packs
+    expect(asked(edge)).toEqual([`eth/${tf}`, tf, ...rest, 'D', ...rest.map((x) => `eth/${x}`), ...ETH.map((x) => `eth/ext/${x}`)])
+    const after = await B.ask({ op: 'info' })
+    expect(Object.values(after.eth).map((e) => e.build)).toEqual(['h2', 'h2', 'h2', 'h2', 'h2'])
+    expect(Object.values(after.ethExt).map((e) => e.build)).toEqual(['h2', 'h2', 'h2', 'h2', 'h2'])
+  }])),
+
+  'the NAMES, the expiry asked: with the regular packs already of the day, an expired e1 still goes first of theirs (it is e1 that is asked, not 1)': async (mod) => {
+    const MAIN = ['D', '5', '60', '15', '30', '1']
+    const ETH = ['5', '60', '15', '30', '1']
+    const { edge, B } = await returning(mod, { eth: ETH, site: { tfs: MAIN, ext: [], ethExt: ETH } })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['1'] })         // a page that keeps no extended copies, switch off
+    await through(B)
+    expect(asked(edge)).toEqual(MAIN)                                           // the regular 1-minute pack is the day's now
+    expect((await B.ask({ op: 'read', sym: 'AAA', tf: '1' }))?.build).toBe(B2)
+    expect(await B.ask({ op: 'read', sym: 'AAA', tf: 'e1' }), 'e1 is still past its sessions').toBeNull()
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['1'], morning: 'order', eth: true })
+    await through(B)
+    expect(asked(edge).slice(MAIN.length)).toEqual(['eth/1', 'eth/5', 'eth/60', 'eth/15', 'eth/30', ...ETH.map((x) => `eth/ext/${x}`)])
+    expect((await B.ask({ op: 'read', sym: 'AAA', tf: 'e1' }))?.build).toBe('h2')
+  },
+
+  'no extended-hours copy goes ahead when none is held, with data saver, when no page keeps them, or with the switch off': async (mod) => {
+    // none held (a first download of them keeps its own spread, ethFirst.js): the regular packs first, theirs in their pass
+    const none = await returning(mod, { change: (site) => withEth(site, '2026-11-27', ['5'], 'h2') })
+    await none.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await finished(none.B)
+    expect(asked(none.edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15', 'eth/5'])
+
+    const saver = await returning(mod, { eth: ['5'], tabOpts: { connection: () => ({ saveData: true }) } })
+    await saver.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await finished(saver.B)
+    expect(asked(saver.edge)).toEqual(['5', '15', '1', 'D'])         // (data saver: no ext pack and no e copy at all, as before)
+
+    // held and expired, but no page has said this browser keeps them (no eth: true, so the worker's ethOn is not set)
+    const unasked = await returning(mod, { eth: ['5'] })
+    await unasked.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order' })
+    await finished(unasked.B)
+    expect(asked(unasked.edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15'])
+
+    const off = await returning(mod, { eth: ['5'] })
+    await off.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], eth: true })
+    await finished(off.B)
+    expect(asked(off.edge)).toEqual(['D', '5', '15', '1', 'ext/5', 'ext/15', 'eth/5'])   // theirs last, in their own pass
+  },
+
+  'an extended-hours copy that still SERVES is left to its own pass: its manifest is read once, there, and not ahead': async (mod) => {
+    const { clock, disk, site } = await friday(mod, { eth: ['5'] })
+    const edge = edgeOf(site)                                         // the same Friday: every copy held is current and serves
+    const B = tab(mod, disk, edge, clock)
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await finished(B)
+    expect(edge.files()).toEqual([])
+    expect(edge.mock.calls.map((c) => String(c[0])).filter((u) => u === ETH_MANIFEST)).toHaveLength(1)
+  },
+
+  'the early ask (ifExpired): a copy that still serves is answered serves and nothing begins; an expired one starts': async (mod) => {
+    const { clock, disk, site } = await friday(mod)
+    // the same Friday, a second page load: the copy is in its next session and its list vouches for it
+    const edge = edgeOf(site)
+    const B = tab(mod, disk, edge, clock)
+    expect(await B.ask({ op: 'ingest', manifestUrl: MANIFEST, morning: 'start', ifExpired: true })).toEqual({ status: 'serves' })
+    await settle(30)
+    expect([edge.manifests(), edge.files()]).toEqual([0, []])
+    expect(await B.ask({ op: 'ingest', manifestUrl: MANIFEST, morning: 'start' }), 'the ask after the first paint goes as ever').toEqual({ status: 'started' })
+    await finished(B)
+    expect([edge.manifests(), edge.files()]).toEqual([1, []])       // the manifest names the build held: nothing to take
+    // Monday: past its sessions
+    const back = await returning(mod)
+    expect(await back.B.ask({ op: 'ingest', manifestUrl: MANIFEST, morning: 'start', ifExpired: true })).toEqual({ status: 'started' })
+    await finished(back.B)
+    expect(asked(back.edge)).toEqual(['5', '15', '1', 'D', 'ext/5', 'ext/15'])
+  },
+}
+
+describe('morning first: the files a returning browser takes at once, in screen order', () => {
+  for (const [name, run] of Object.entries(scenarios)) it(name, () => run(workerCore), 20_000)
+})
