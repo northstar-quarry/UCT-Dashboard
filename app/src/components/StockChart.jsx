@@ -7,6 +7,7 @@ import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
+import DateLoadingNote from './chart/DateLoadingNote'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
@@ -22749,12 +22750,11 @@ function StockChartBody({
             : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
         </div>
       )}
-      {/* (2026-12-28) A DATE WHOSE BARS ARE STILL COMING SAYS SO, in the press. The chart it leaves stays on screen until they land
-          (useBarSnapshotBars, the date hold), and nothing showed that the press was heard until the loading cover, 1.2 s later */}
+      {/* (2026-12-28) a date whose bars are not in hand after 200 ms says so, over the chart it leaves; then the loading cover */}
       {_tfSwitchHold && _anchorBox && !showSkeleton && (
-        <div className={styles.replayBadge} role="status" data-view-date-loading="">
+        <DateLoadingNote key={`${sym}|${resolvedTf}|${anchorDate}`} className={styles.replayBadge}>
           {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
-        </div>
+        </DateLoadingNote>
       )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
         // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
