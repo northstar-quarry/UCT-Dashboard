@@ -556,7 +556,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // in this task ({ tok, sym }): the press it belongs to says so in its log entry (`fresh`: swapped, or React-rendered after all)
   const wouldRef = useRef(null)
   const freshRef = useRef(null)
-  const freshNow = (s) => { const fr = freshRef.current; return !!(fr && fr.tok === _task && fr.sym === s) }
+  const freshenedNow = (s) => { const fr = freshRef.current; return !!(fr && fr.tok === _task && fr.sym === s) }
   const carriedFor = (want_sym, b, okSlot, set, cut, anch) => {
     const m = probedRef.current
     if (!m || m.tok !== _task || m.sym !== want_sym || m.b !== b || m.ok !== okSlot || m.set !== set || m.cut !== cut || m.anch !== anch) return null
@@ -710,7 +710,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         frontWasRef.current = null
         const now = _now()
         const tm = timesRef.current
-        noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true, fresh: freshNow(s) })
+        noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true, fresh: freshenedNow(s) })
         tm.press = now
         recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member)
         _swapStats.applied += 1
@@ -768,7 +768,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       d, sym: pressSym, from: f, tf: report?.tf ?? (tfPress ? String(tf) : undefined), bars: report?.bars?.length || 1, press: tfPress ? 'tf' : 'sym',
       pend: s != null && hasPendingCurrent(handles[s]),
       // (2026-12-28) this press freshened the layer in its own task and is React-rendered all the same (`freshenLost`)
-      fresh: symPress && freshNow(pressSym),
+      fresh: symPress && freshenedNow(pressSym),
       view: d.flip ? null : viewSeen, ...clocks(t, s, now),
       // the bars proof the commit may take as it is (see the commit): a flip of the bars proof alone (not the history-whole
       // exemption of a short layer, `short`), the report it read, the store's revision and the task
