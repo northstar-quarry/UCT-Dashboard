@@ -17,7 +17,7 @@ ROUTING = {"version": 1, "selected": ["data", "agent"], "groups": [
 
 
 def said(groups, stop="end_turn"):
-    return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=json.dumps({"groups": groups}))], stop_reason=stop,
+    return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=json.dumps({"asks": "x", "groups": groups}))], stop_reason=stop,
                                  usage=types.SimpleNamespace(input_tokens=900, output_tokens=12))
 
 
@@ -65,13 +65,52 @@ def test_a_change_is_never_held_up_or_replaced(pick):
     assert gp.is_command(env("apply", [WRITE_OP])) and not gp.is_command(env("apply", [PROFILE_OP]))
 
 
-@pytest.mark.parametrize("answer", [[], ["nope"], ["data"], RuntimeError("down")])
+@pytest.mark.parametrize("answer", [[], ["nope"], ["agent"], RuntimeError("down")])
 def test_with_nothing_named_the_planners_answer_stands(pick, answer):
     pick.answer = answer
     m = ScriptedModel()
     m.queue = [env("apply", [PROFILE_OP])]
     out = run(m)
     assert [o["action"] for o in out["envelope"]["ops"]] == ["stock.profile"] and out["usage"]["group_pick"] == "none"
+
+
+def test_an_open_group_is_never_rerouted_to(pick):
+    """(live) "under $50 with heavy volume": the Screener was open and planned, and a closed group replaced it."""
+    pick.answer = ["data"]
+    m = ScriptedModel()
+    m.queue = [env("apply", [PROFILE_OP])]
+    out = run(m)
+    assert out["envelope"]["ops"] and not out["envelope"].get("need_groups") and out["usage"]["model_calls"] == 1
+
+
+@pytest.mark.parametrize("first", [
+    env("answer", reply="Using the latest FINRA report held. GME's short interest, days to cover, and recent reports."),
+    env("clarify", question={"text": "Which kind of buying?", "choices": ["Insiders", "Funds"]})])
+def test_an_open_group_nothing_was_read_from_gets_one_more_try(pick, first):
+    pick.answer = ["data"]
+    m = ScriptedModel()
+    m.queue = [first, env("apply", [PROFILE_OP])]
+    out = run(m, "how shorted is GME")
+    assert out["envelope"]["ops"] and out["usage"]["unused_group"] is True and out["usage"]["model_calls"] == 2
+    m.queue = [first, env("answer", reply="UCT holds no report for it.")]
+    assert run(m, "how shorted is GME")["envelope"]["reply"] == "UCT holds no report for it."
+
+
+def test_the_reroute_says_what_it_opened():
+    seen = []
+
+    class Seen(ScriptedModel):
+        def __call__(self, **kw):
+            seen.append(kw["messages"][-1]["content"])
+            return super().__call__(**kw)
+    m = Seen()
+    m.queue = [env("apply", [PROFILE_OP])] * 3
+    opened = {"groups": ["data"], "actions": ["stock.profile", "stock.profile", "made.up", 7]}
+    run(m, reroute=True, opened=opened)
+    assert "<opened>UCT just opened these actions because one of them answers this message: stock.profile. " in seen[0]
+    run(m, opened=opened)
+    run(m, reroute=True, opened={"actions": "x"})
+    assert "<opened>" not in seen[1] + seen[2]
 
 
 def test_a_late_pick_is_not_waited_for(pick, monkeypatch):
@@ -104,7 +143,8 @@ def test_it_reads_the_words_and_the_groups_and_nothing_else(pick):
     text = kw["messages"][0]["content"]
     assert "how shorted is GME" in text and "FINRA short interest" in text and "21.4" not in json.dumps(kw)
     assert text.count("</request>") == 1 and kw["max_tokens"] == gp.MAX_TOKENS
-    assert kw["output_config"]["format"]["schema"]["properties"]["groups"]["items"]["enum"] == ["shortInterest", "stockStudies"]
+    assert kw["output_config"]["format"]["schema"]["properties"]["groups"]["items"]["enum"] == ["data", "shortInterest", "stockStudies"]
+    assert gp.HOLDS["stockStudies"] in text and "Questions about the Agent" not in text      # a control is never offered
 
 
 def test_it_is_metered_off_the_two_call_ceiling(pick):
@@ -151,6 +191,23 @@ def test_old_words_go_and_what_uct_did_stays():
     rows = [_ask("a"), _words("TSLA reports Jan 27."), _ask("b"), _did("415 stocks match"), _ask("c"), _words("A stop is an exit."),
             _ask("d"), _words("A swing trade lasts days.")]
     assert [r["text"] for r in turn.recent_turns(rows)] == ["b", "415 stocks match", "c", "A stop is an exit.", "d", "A swing trade lasts days."]
+
+
+def test_a_question_the_member_did_not_answer_is_gone():
+    q = {"role": "agent", "text": "Which kind of buying?", "data": {"envelope": {"disposition": "clarify", "ops": []}}}
+    rows = [_ask("a"), _did("415 stocks match"), _ask("what did congress buy"), q]
+    assert turn.without_set_aside(rows) == rows[:2] and turn.without_set_aside(rows[:2]) == rows[:2] and turn.without_set_aside([]) == []
+    seen = []
+
+    class Seen(ScriptedModel):
+        def __call__(self, **kw):
+            seen.append(json.dumps(kw["messages"]))
+            return super().__call__(**kw)
+    m = Seen()
+    m.queue = [env("apply", [PROFILE_OP])] * 2
+    for memory in ({"question_set_aside": True}, {}):
+        turn.run_turn(message="what is moving gold miners", context={**CTX, "conversation_memory": memory}, history=rows, capabilities=CAPS, caller=m)
+    assert "congress" not in seen[0] and "415 stocks" in seen[0] and "congress" in seen[1]
 
 
 def test_a_dead_end_is_kept_only_while_it_is_the_newest():

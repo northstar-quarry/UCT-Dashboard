@@ -212,6 +212,8 @@ class TurnIn(BaseModel):
     # The ONE bounded second call after the model asked for more action groups (need_groups):
     # the member's message is already stored, so it is not stored again.
     reroute: bool = False
+    # What that second call opened: {groups: [id], actions: [name]} (turn.opened_block). Absent: an older browser.
+    opened: Optional[dict] = None
     # NL-1 (model-first interpretation): "nl1" asks for it; turn.run_turn honours it ONLY when the
     # server's UCT_AGENT_NL1 flag is on. Behind the same door as every other field here (require_admin_dark: admin-only
     # unless UCT_AGENT_MEMBERS_ENABLED=1).
@@ -832,7 +834,7 @@ def _admitted_turn(body: TurnIn, background: BackgroundTasks, user: dict, on_eve
                                  conversation_title=nameable, on_event=on_event,
                                  meter=budget.Meter(user_id=uid, request_id=None if v2 else request_id,
                                                     turn_request_id=request_id, heartbeat=lambda: limits.renew(uid), clock=clock),
-                                 reroute=body.reroute,
+                                 reroute=body.reroute, opened=body.opened,
                                  interpreter=body.interpreter, repair=body.repair, reference=body.reference,
                                  repair_admin=user.get("role") == "admin",
                                  # V2 LAYOUT REFS (#4549 AUDIT B1/(4)): the layout rule and anchor schema are an ADMIN arming, server-side
