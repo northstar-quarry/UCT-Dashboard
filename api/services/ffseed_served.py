@@ -36,6 +36,7 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
        known_wrong  the record would hold a bar the known-wrong list names in its wrong form (`ffseed_known_wrong`:
                     the packs' own corrections, and the vendor's 22 bad prints by minute): a listed bar never reaches
                     a device from the server's store either (review H3)
+       stale        every answer was marked stale (below): bars-api was still refreshing the series behind it
        no_rows / warming / refused / not_public / http / edge / unread / market_hours / door_failing / error: no
                     usable answer
      A pack never loses a symbol, and never a bar, because of this module.
@@ -70,7 +71,9 @@ CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here 
   * never in market hours (14:30 to 21:00Z on a weekday, or the regular session of a trading day): no read is made and
     every record keeps the worker's.
   * an answer the server marks stale (`Server-Timing: bars;desc="stale-swr"`: the stored rows, a refresh running behind
-    them) is read once more after 2 s and only the second answer is used.
+    them that may rewrite the newest bars) is NEVER taken (review M1). It is read again after 2 s, and once more 30 s
+    after that; the first answer that is not marked stale is the one used, and a record whose third answer is still
+    marked keeps the worker's (`stale`).
   * the read budget (FFSEED_SERVED_BUDGET_S, default 1200): the build waits for reads at most this long in all, and
     for one pack only when its reads can land inside what is left; a record not read by its pack's turn keeps the
     worker's.
@@ -127,7 +130,8 @@ RTH_ROWS = 1000
 #: reads that land in time must be the ones that remove the most repaints; a pack whose reads cannot land inside what
 #: is left of the budget is not waited for at all (`Run.apply`).
 READ_ORDER = ("60", "D", "30", "15", "5", "1")
-#: GETs one record costs, for the wait's estimate alone: every daily answer was marked stale on 2026-12-28 (read twice)
+#: GETs one record costs, for the wait's estimate alone: every daily answer was marked stale on 2026-12-28 (read
+#: twice; a third read, where the second is still marked, is not in the estimate)
 GETS_PER_READ = {"D": 2}
 PACE = 5.0                          # reads a second (FFSEED_SERVED_PACE can only lower it)
 PACE_OVERLAP = 3.0                  # ...between OVERLAP_UTC (the cloud rig's nightly sweep and its calibration)
@@ -146,7 +150,9 @@ BREAKER_FAILS = 6                   # failed tries
 BREAKER_WINDOW_S = 600.0            # ...inside this window: the pace halves and every read rests BREAKER_REST_S
 BREAKER_REST_S = 120.0
 BREAKER_TRIPS = 3                   # the third burst ends the reads of this build
-STALE_REREAD_S = 2.0                # a stale-marked answer is read again this much later
+STALE_REREAD_S = 2.0                # a stale-marked answer is read again this much later,
+STALE_LATER_S = 30.0                # ...and once more this much after that (then the record keeps the worker's)
+STALE_REREADS_S = (STALE_REREAD_S, STALE_LATER_S)
 FRONT_POLL_S = 0.05                 # how often a queued read looks again while a caller's reads go ahead of it
 BUDGET_S = 1200                     # the longest a build waits for reads, in all (FFSEED_SERVED_BUDGET_S)
 CLOSE_TOL = 0.005                   # the two newest closes: further apart is another basis
@@ -316,8 +322,8 @@ class Reader:
                  fetch: Optional[Callable[[str], Tuple[int, Dict[str, str], bytes]]] = None,
                  now: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep, threads: int = THREADS):
-        self._jobs = deque((tf, sym, False) for tf, sym in jobs)
-        self._later: List[Tuple[float, Tuple[str, str, bool]]] = []      # a stale answer's second read: (not before, job)
+        self._jobs = deque((tf, sym, 0) for tf, sym in jobs)             # (timeframe, symbol, re-reads made so far)
+        self._later: List[Tuple[float, Tuple[str, str, int]]] = []       # a stale answer's next read: (not before, job)
         self._left: Dict[str, int] = {}
         for tf, _sym, _again in self._jobs:
             self._left[tf] = self._left.get(tf, 0) + 1
@@ -335,7 +341,8 @@ class Reader:
         self._last_slow = -1e18
         self._workers: List[threading.Thread] = []
         self._front = 0                               # callers whose own reads go ahead of the queued ones (`front`)
-        self.n = {"gets": 0, "ok": 0, "reread": 0, "backoff": 0, "edge_web": 0, "slow": 0, "bursts": 0, "bare_401": 0}
+        self.n = {"gets": 0, "ok": 0, "reread": 0, "stale": 0, "backoff": 0, "edge_web": 0, "slow": 0, "bursts": 0,
+                  "bare_401": 0}
         #: {timeframe: {the serve layer the answer names (Server-Timing `bars;desc=`): answers}}: `sqlite` / `mem` are
         #: plain store reads; `stale-swr`, `sd-partial`, `fetch`, `cold-*` are answers behind which bars-api asked, or
         #: is asking, the vendor (the side effect a member's first visit has too). Counted, never a reason.
@@ -511,8 +518,8 @@ class Reader:
         return Answer(True, rev=rev, tf=tf, blob=blob, facts=facts, at=self._now(), stale=_served_stale(headers))
 
     # ---- the queue
-    def _take(self) -> Optional[Tuple[str, str, bool]]:
-        """The next read: a second read that is due, else the next first read; None when none is left (or stopped)."""
+    def _take(self) -> Optional[Tuple[str, str, int]]:
+        """The next read: a re-read that is due, else the next first read; None when none is left (or stopped)."""
         while True:
             with self._cv:
                 if self.stopped:
@@ -528,14 +535,18 @@ class Reader:
                 wait = min(at for at, _job in self._later) - now
             self._sleep(max(0.01, wait))
 
-    def _finish(self, job: Tuple[str, str, bool], a: Answer) -> None:
+    def _finish(self, job: Tuple[str, str, int], a: Answer) -> None:
         tf, sym, again = job
         with self._cv:
-            if a.ok and a.stale and not again and not self.stopped:
-                # the stored rows, a refresh running behind them: read once more, and only that answer is used
-                self.n["reread"] += 1
-                self._later.append((self._mono() + STALE_REREAD_S, (tf, sym, True)))
-                return
+            if a.ok and a.stale:
+                # the stored rows, a refresh running behind them that may rewrite the newest bars: NEVER the answer
+                # used. Read again (STALE_REREADS_S); still marked after the last one, the record keeps the worker's.
+                if again < len(STALE_REREADS_S) and not self.stopped:
+                    self.n["reread"] += 1
+                    self._later.append((self._mono() + STALE_REREADS_S[again], (tf, sym, again + 1)))
+                    return
+                self.n["stale"] += 1
+                a = Answer.no("stale")
             if a.ok:
                 self.n["ok"] += 1
             self._ans[(tf, sym)] = a

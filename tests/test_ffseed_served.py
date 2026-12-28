@@ -782,10 +782,11 @@ def test_R12_no_read_is_made_in_market_hours_and_every_record_keeps_the_workers(
     assert [round(c[0] - 5000.0, 4) for c in door.calls] == [0.0, 0.2, 0.4, 0.6, 0.8]   # none at 14:30:00Z or after
 
 
-def test_R13_a_stale_marked_answer_is_read_once_more_and_only_the_second_is_used():
+def test_R13_a_stale_marked_answer_is_never_taken_it_is_read_again_until_one_is_not():
+    """(review M1) Behind a stale-marked answer bars-api is refreshing the series and may rewrite its newest bars."""
     table, door = _world(("AAA", "BBB"))
     first, second = _five(vol=1111), _five(vol=2222)
-    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second, stale=True)]
+    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second)]
     door.rows[("AAA", "5")] = second
     f = _factory(door, "on")
     data = _build(table, served=f)["packs"]["5"]
@@ -793,14 +794,38 @@ def test_R13_a_stale_marked_answer_is_read_once_more_and_only_the_second_is_used
     a1, a2 = door.asked("AAA")[:2]
     assert a2[0] - a1[0] >= 2.0                                                  # 2 s later, never sooner
     assert len(door.asked("BBB")) == 2                                           # unmarked: one read, and the check's
-    assert f.runs[0].reader.n["reread"] >= 1
-    assert f.runs[0].report["5"]["layers"] == {"sqlite": 1, "stale-swr": 2}      # (counted when the pack was judged)
-    # a second answer that failed is not replaced by the first
+    assert f.runs[0].reader.n["reread"] == 1 and f.runs[0].reader.n["stale"] == 0
+    assert f.runs[0].report["5"]["layers"] == {"sqlite": 2, "stale-swr": 1}      # (counted when the pack was judged)
+    # the second answer still marked: once more, 30 s later, and that one is used
+    table, door = _world(("AAA", "BBB"))
+    third = _five(vol=3333)
+    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second, stale=True), _ok(third)]
+    door.rows[("AAA", "5")] = third
+    f = _factory(door, "on")
+    data = _build(table, served=f)["packs"]["5"]
+    assert fmt.read_served(data, "AAA") == _rth(third)
+    a1, a2, a3 = door.asked("AAA")[:3]
+    assert a2[0] - a1[0] >= 2.0 and a3[0] - a2[0] >= 30.0 and f.runs[0].reader.n["reread"] == 2
+    # the third still marked: the record keeps the worker's, counted, and the pack loses nothing
+    table, door = _world(("AAA", "BBB"))
+    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second, stale=True), _ok(third, stale=True)]
+    plain = _build(table)["packs"]["5"]
+    f = _factory(door, "on")
+    data = _build(table, served=f)["packs"]["5"]
+    _kept(plain, data, f.runs[0].report["5"], "stale")
+    assert len(door.asked("AAA")) == 3 and f.runs[0].reader.n["stale"] == 1
+    # a re-read that failed is not replaced by the stale answer before it
     door = Door(latency=0.0)
     door.script[("AAA", "5")] = [_ok(_bars(), stale=True)] + [(503, {}, b"")] * 9
     r = _reader(door, [("5", "AAA")])
     r.wait("5", 1e9)
     assert r.answer("5", "AAA").why == "http"
+    # ...and a stale-marked answer that arrives after the reads have stopped is not one either
+    r = _reader(Door(latency=0.0), [("5", "AAA")])
+    _status, headers, body = _ok(_bars(), stale=True)
+    r.stop("closed")
+    r._finish(("5", "AAA", 0), r._parse(body, headers, "5"))
+    assert r.answer("5", "AAA").why == "stale" and r._later == []
 
 
 def test_R14_what_is_not_read_inside_the_budget_keeps_the_workers_record():
