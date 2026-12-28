@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, lazy, Suspense } from 'react'
+import { useEffect, useRef, useState, Suspense } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import useMediaQuery from '../../hooks/useMediaQuery'
 import { MQ } from '../../styles/breakpoints'
@@ -20,6 +20,8 @@ import Select from '../ui/Select'
 // (2026-11-29, first-open bytes) the compare picker is its own chunk, and its failed load never reloads the page
 // (CompareSymbolSearchLazy.jsx / lazyDoor.jsx)
 import CompareSymbolSearch from '../CompareSymbolSearchLazy'
+import { lazyDoor, DoorBody, DoorBoundary } from '../lazyDoor'
+import { announceUpdateRequired } from '../../lib/reloadGuard'
 // The ticker's long-press menu (color tag, flag, add to list, alert, send to note), behind this sheet's visible ⋯ door.
 import TickerActionsMenu, { useTickerActions } from '../TickerActions'
 import MoreDoor from './MoreDoor'
@@ -38,9 +40,40 @@ function hubMove(row) {
   const usd = quoteChange(row?.change, { price: row?.price, dollar: true, absent: '' })
   return pct ? (usd ? `${usd} (${pct})` : pct) : '\u00a0'
 }
-const StockChartBlock = lazy(() => loadStockPage().then((m) => ({ default: m.StockChartBlock })))
-const StockSections = lazy(() => loadStockPage().then((m) => ({ default: m.StockSections })))
-const FundamentalSnapshot = lazy(() => import('../FundamentalSnapshot'))
+// ⛔ (iPad crash, 2026-12-27) DOORS, never a bare React.lazy. A deploy deletes the previous build's chunk files, so a member
+// whose page loaded before it gets a rejected import the first time the hub asks for one of these (WebKit: "TypeError:
+// Importing a module script failed."). A bare lazy rethrew that past the hub to the app's outermost boundary, OUTSIDE the
+// shell: the whole page became "Something went wrong" with no tab bar (production report, /today, 2026-12-27 22:46Z,
+// TickerHubSheet -> Lazy). Now a failed load stays inside its own block: a "Try again" there, the page and the hub keep
+// working, and the update toast offers the reload that fetches the new build (lazyDoor.jsx: a door never reloads).
+// Both stock-page blocks come from the same module, so the second still costs no second request.
+const stockChartDoor = lazyDoor(() => loadStockPage().then((m) => ({ default: m.StockChartBlock })))
+const stockSectionsDoor = lazyDoor(() => loadStockPage().then((m) => ({ default: m.StockSections })))
+const fundamentalsDoor = lazyDoor(() => import('../FundamentalSnapshot'))
+
+/** A block that could not load: says so where the block would be, and tries again on a press. Online, a chunk that
+ *  will not load is almost always a build that moved on (a deploy), so the update toast is asked for too; offline it
+ *  is the connection, and the press after it comes back loads the block. */
+export function HubPartRetry({ retry, label, className }) {
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) announceUpdateRequired()
+  }, [])
+  return (
+    <div className={className || styles.partRetry} role="status">
+      <span>{label} didn&apos;t load.</span>
+      <button type="button" className={styles.partRetryBtn} onClick={retry}>Try again</button>
+    </div>
+  )
+}
+
+/** One lazily loaded block of the hub: its Suspense placeholder while it loads, `HubPartRetry` if the load failed. */
+function HubPart({ door, placeholder, label, retryClassName, ...props }) {
+  return (
+    <DoorBoundary door={door} fallback={(retry) => <HubPartRetry retry={retry} label={label} className={retryClassName} />}>
+      <Suspense fallback={placeholder}><DoorBody door={door} {...props} /></Suspense>
+    </DoorBoundary>
+  )
+}
 
 // What the hub's chart draws: `density="compact"` drops the meta row, session toggle and clock (the range tabs under
 // it are the interval control now, so its own timeframe bar is off). `data-ticker-hub-chart` on the wrap scopes the
@@ -197,16 +230,16 @@ function TickerHubBody({ sym, onClose }) {
         {/* Session line + chart + range tabs (StockPage.jsx StockChartBlock). Until the chunk lands, the fallback holds
             the block's own three heights (the session line, the chart box, the 44px tab row), so the action row under
             it never moves. Rail: `mobile/TickerHubSheet.stableHeight.test.jsx`. */}
-        <Suspense fallback={(
-          <>
-            <div className={styles.sessionReserve} aria-hidden="true" />
-            <div className={styles.chartWrap} data-ticker-hub-chart=""><div className={styles.chartLoading}>Loading chart…</div></div>
-            <div className={styles.rangeReserve} aria-hidden="true" />
-          </>
-        )}>
-          <StockChartBlock sym={sym} row={live}
-            chartProps={{ wrapClassName: styles.chartWrap, stockChartProps: HUB_STOCK_CHART_PROPS }} />
-        </Suspense>
+        <HubPart door={stockChartDoor} label="The chart" sym={sym} row={live}
+          chartProps={{ wrapClassName: styles.chartWrap, stockChartProps: HUB_STOCK_CHART_PROPS }}
+          placeholder={(
+            <>
+              <div className={styles.sessionReserve} aria-hidden="true" />
+              <div className={styles.chartWrap} data-ticker-hub-chart=""><div className={styles.chartLoading}>Loading chart…</div></div>
+              <div className={styles.rangeReserve} aria-hidden="true" />
+            </>
+          )}
+          retryClassName={`${styles.partRetry} ${styles.partRetryChart}`} />
 
         {/* Action row */}
         <div className={styles.actions}>
@@ -299,9 +332,8 @@ function TickerHubBody({ sym, onClose }) {
 
         {/* Fundamentals snapshot — lazy + fetch-gated on open */}
         {showFund && (
-          <Suspense fallback={<div className={styles.chartLoading}>Loading fundamentals…</div>}>
-            <FundamentalSnapshot sym={sym} enabled={showFund} />
-          </Suspense>
+          <HubPart door={fundamentalsDoor} label="Fundamentals" sym={sym} enabled={showFund}
+            placeholder={<div className={styles.chartLoading}>Loading fundamentals…</div>} />
         )}
 
         {/* Inline alert form */}
@@ -348,9 +380,7 @@ function TickerHubBody({ sym, onClose }) {
 
         {/* Key stats, About, Earnings, News + Share / Watch on Lock Screen in the phone app (StockPage.jsx). LAST, so
             whenever it lands it moves nothing above it. */}
-        <Suspense fallback={null}>
-          <StockSections sym={sym} row={live} />
-        </Suspense>
+        <HubPart door={stockSectionsDoor} label="Stats and news" placeholder={null} sym={sym} row={live} />
       </div>
     </Sheet>
   )
