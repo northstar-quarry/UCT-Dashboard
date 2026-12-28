@@ -3360,6 +3360,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     del recent_outcome
     if conversation_title:
         blocks.append(_block("conversation_title", conversation_title))
+    from api.services.uct_agent import clock
+    blocks.append(_block("clock", clock.line()))
     blocks.append(_block("member_request", msg))
     messages = history_messages(history) + [{"role": "user", "content": "\n".join(blocks)}]
 
