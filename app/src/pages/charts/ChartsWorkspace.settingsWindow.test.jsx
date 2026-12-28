@@ -10,9 +10,11 @@
  *      beside the widget and jump); of two presses the last one's page opens
  *   W6 offline: it says so, the board stays, the page is not reloaded, and the next press online opens it
  *   W7 online with the file gone (a deploy): it says so, and the page is not reloaded
+ *   W8 the member goes to another page before the code lands, this board kept behind it: no window opens over that page, then or on the way
+ *      back; the next press opens it
  * Mutation proof: useIdleWhen's line removed -> W1, W2 red; its wait dropped -> W1 red; the page set before the code is here -> W5 red; the button not
  * marked -> W3, W5 red; not unmarked -> W3 red; the failure swallowed -> W6, W7 red; one sentence for both -> W6 red; `!isMobile` dropped -> W4 red;
- * as it was at ee5b3cd7cd (React's lazy, lazyWithRetry) -> W3, W5, W6, W7 red.
+ * the window opened wherever the member is -> W8 red; as it was at ee5b3cd7cd (React's lazy, lazyWithRetry) -> W3, W5, W6, W7 red.
  */
 import { Suspense, useContext } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -66,7 +68,8 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); delete window.requestIdleCallback; delete window.cancelIdleCallback })
 
 // (the app draws every page inside a boundary of its own: what suspends without one nearer takes the whole page off the screen)
-const open = async () => { render(<MemoryRouter><Suspense fallback={<div data-testid="page-gone" />}><ChartsWorkspace /></Suspense></MemoryRouter>); await wait(50) }
+const page = props => <MemoryRouter><Suspense fallback={<div data-testid="page-gone" />}><ChartsWorkspace {...props} /></Suspense></MemoryRouter>
+const open = async props => { const r = render(page(props)); await wait(50); return r }
 const settle = async () => { for (const fn of timers.splice(0)) act(() => fn()); await wait(50) }
 const press = () => fireEvent.click(screen.getByTestId('open-widget-settings'))
 
@@ -151,6 +154,22 @@ describe('Widget settings on the Charts page', () => {
       press()
       expect(await screen.findByTestId('widget-settings-window')).toBeTruthy()
     } finally { delete navigator.onLine }
+  })
+  test('W8 the member on another page by then: no window over it, and the next press on the board opens it', async () => {
+    const land = codeLater()
+    const { rerender } = await open({ routeLayer: true })
+    press()
+    rerender(page({ routeLayer: true, routeHidden: true }))
+    land()
+    await wait(60)
+    expect(st.asked, 'NON-VACUITY: the code landed').toBe(1)
+    expect(screen.queryByTestId('widget-settings-window'), 'over the page the member went to').toBeNull()
+    rerender(page({ routeLayer: true }))
+    await wait(60)
+    expect(screen.queryByTestId('widget-settings-window'), 'back on the board').toBeNull()
+    expect(held(button())).toEqual([null, false])
+    press()
+    expect(screen.getByTestId('widget-settings-window').dataset.page).toBe('looks')
   })
   test('W7 online with the file gone it says so and reloads nothing', async () => {
     expect(await failed()).toMatch(/could not load.*reload the page when it suits you/)

@@ -1095,7 +1095,8 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const button = window.event?.target?.closest?.('button') || null
     const held = (on) => { button?.toggleAttribute('data-opening', on); if (on) button?.setAttribute('aria-busy', 'true'); else button?.removeAttribute('aria-busy') }
     held(true)
-    loadWidgetSettings().then(() => setWsPage(page), () => {
+    // (the window is drawn over the whole page: never when the member has gone on to another one, with this board kept behind it)
+    loadWidgetSettings().then(() => { if (!routeHiddenRef.current) setWsPage(page) }, () => {
       workspaceNoticeRef.current?.(offlineNow()
         ? 'You are offline, so Widget settings could not load. Your board is as you left it. Press it again once you are back online.'
         : 'Widget settings could not load. Press it again. If it still does not open, a newer version of the site may be out: reload the page when it suits you.')
