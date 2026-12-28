@@ -150,7 +150,7 @@ describe('fix round 1: an open note owns the tab', () => {
 describe('QA pass 3: every member page the phone app opens names itself', () => {
   it.each([
     ['/today', 'Today'],
-    ['/alerts', 'Price alerts'],
+    ['/alerts', 'My alerts'],
     ['/setup-library', 'Setup Library'],
     ['/formulas/library', 'Formula library'],
     ['/research/NVDA', 'Research'],

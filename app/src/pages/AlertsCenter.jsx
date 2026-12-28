@@ -167,10 +167,10 @@ export default function AlertsCenter() {
     <div className={styles.page} data-testid="alerts-center" ref={pageRef} onKeyDown={onRowKey}>
       {/* Lane AL (round 3, #3): "New alert" beside the title: pick a symbol, then the phone alert sheet (NewAlertDoor). */}
       <div className={styles.head}>
-        <h1 className={styles.title}>Price alerts</h1>
+        <h1 className={styles.title}>My alerts</h1>
         <NewAlertDoor />
       </div>
-      <p className={styles.sub}>Open an alert on its chart to change it or set it again.</p>
+      <p className={styles.sub}>Your price and indicator alerts. Open one on its chart to change it or set it again. What has reached you is in Notifications (the bell).</p>
       {note && <p className={styles.note} role="status">{note}</p>}
       {/* a failed read is said, with Retry that asks again in place (never a page reload) */}
       {error && !data && <ErrorState compact testId="alerts-error" message="Your alerts could not be loaded right now." onRetry={() => mutate()} />}

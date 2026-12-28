@@ -260,9 +260,9 @@ describe('Sign out', () => {
 })
 
 // Lane AL (top-tier audit round 3, #3): the alert center is one tap from the menu, not only behind the bell.
-test('the Alerts row opens /alerts', () => {
+test('the My alerts row opens /alerts', () => {
   renderSheetAndWatch()
-  fireEvent.click(screen.getByText('Alerts'))
+  fireEvent.click(screen.getByText('My alerts'))
   expect(screen.getByTestId('where').textContent).toBe('/alerts')
 })
 
