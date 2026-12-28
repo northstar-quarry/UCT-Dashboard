@@ -4,6 +4,7 @@ import { sessionCloseLabel, isStaleSnapshot } from './dates'
 import { plainColumnLabel } from './plainWords'
 import { COLUMN_DEFS } from '../columnDefs'
 import useFloatMenu from './floatMenus'
+import Facts, { Dot } from './Facts'
 import styles from './FocusScreener.module.css'
 
 // eslint-disable-next-line react-refresh/only-export-components -- a pure helper the orchestrator shares with this receipt
@@ -104,7 +105,7 @@ export default function DataReceipt({ snapshotDate, live, premarket, coverage, n
   const extLabel = ah === 'current' ? 'After hours' : 'Pre-market'
   const preClock = isPre ? liveClock(premarket) : null
   const isLive = !isPre && live?.state === 'live'
-  const clock = isLive ? liveClock(live) : null
+  const clock = isLive ? liveClock(live) : null, liveSays = `Live${clock ? ` · ${clock}` : ''}`
   const liveCols = isLive ? (live.columns || []).map(columnName) : []
   const nightlyShort = when ? when.replace(/ close$/, '') : null
   return (
@@ -116,9 +117,9 @@ export default function DataReceipt({ snapshotDate, live, premarket, coverage, n
           ? <span>{extLabel}{preClock && <>{' '}<span className={styles.extClock}>{`· ${preClock}`}</span></>}</span>
           : isLive
           ? (stale && nightlyShort
-            ? <><span className={styles.liveWords}>Live{clock ? ` · ${clock}` : ''}</span> <span className={styles.liveWords}>·</span> <span className={styles.staleTag}>nightly {nightlyShort}</span></>
-            : <>Live{clock ? ` · ${clock}` : ''}</>)
-          : <span className={stale ? styles.staleTag : undefined}>{day(snapshotDate)}{stale ? ' · stale' : ''}</span>}
+            ? <><span className={styles.liveWords}><Facts text={liveSays} /></span> <span className={styles.liveWords}><Dot /></span> <span className={styles.staleTag}>nightly {nightlyShort}</span></>
+            : <Facts text={liveSays} />)
+          : <span className={stale ? styles.staleTag : undefined}><Facts text={`${day(snapshotDate)}${stale ? ' · stale' : ''}`} /></span>}
         <span className={styles.infoMark} aria-hidden="true">i</span>
       </button>
       {open && float.draw(

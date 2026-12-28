@@ -13,6 +13,7 @@
 // (RsScreens.module.css) only decides where each sits.
 import { memo } from 'react'
 import Sparkline from '../../../components/Sparkline'
+import Facts from './Facts'
 import { leadOf, NEW_TAG } from './rsRows'
 import { fmtPrice, fmtChg } from './rowNumbers'
 import focus from './FocusScreener.module.css'
@@ -41,13 +42,13 @@ const RsResultRow = memo(function RsResultRow({ r, i, sel, price, chg, onRadar, 
       <span className={styles.below}>
         {showCompany && r.company && <span className={focus.rowCompany}>{r.company}</span>}
         <span className={styles.capLine}>
-          <span className={`${focus.setup} ${styles.caption}`} title={caption || undefined} data-testid="rs-caption">{caption}</span>
+          <span className={`${focus.setup} ${styles.caption}`} title={caption || undefined} data-testid="rs-caption"><Facts text={caption} /></span>
           {/* ONE tag. "New" is the list's existing pill; the others are plain outlined words. */}
           {tag && <span className={tag === NEW_TAG ? `${focus.newPill} ${styles.newTag}` : styles.tag} data-testid="rs-tag"><span className="sr-only">, </span>{tag}</span>}
         </span>
       </span>
       <span className={`${focus.rowSpark} ${styles.spark}`} title="Last 3 months, daily closes">
-        {spark && spark.length > 1 && <Sparkline values={spark} width={56} height={20} fill={false} />}
+        {spark && spark.length > 1 && <Sparkline values={spark} width={56} height={20} fill={false} stroke={1.25} />}
       </span>
       <span className={`${focus.rowNums} ${styles.nums}`}>
         <span>{fmtPrice(price)}</span>

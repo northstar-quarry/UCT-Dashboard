@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
+import Down from '../focus/Down'
 import useFloatMenu from '../focus/floatMenus'
 import Menu, { MenuItem } from '../focus/Menu'
 import { COLUMN_DEFS } from '../columnDefs'
@@ -19,7 +20,7 @@ export default function ColumnChooser({ keys, own, meta, open, setOpen, onChange
   const float = useFloatMenu(open, btn, { width: WIDTH, height: 480 })
   return (
     <>
-      {drawn && <button ref={btn} type="button" className={focus.linkBtn} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Columns</button>}
+      {drawn && <button ref={btn} type="button" className={`${focus.linkBtn} ${focus.choice}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}><b className={focus.listHeadValue}>Columns</b><Down /></button>}
       {open && (!float.floats || float.style) && float.draw(
         <Panel keys={keys} own={own} meta={meta} onChange={onChange} setup={setup} onSetup={onSetup} table={drawn} button={btn} style={float.style ? { ...float.style, height: 480 } : { width: WIDTH }}
           onClose={back => { setOpen(false); if (back) btn.current?.focus() }} />)}

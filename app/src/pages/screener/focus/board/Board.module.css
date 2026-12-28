@@ -70,7 +70,7 @@
 /* the member's color tag, after the symbol */
 .mark { display: inline-block; flex: none; width: 7px; height: 7px; margin-left: 5px; border-radius: 2px; vertical-align: 1px; }
 .cTickerGrow { flex: 1 1 auto; min-width: 0; font-weight: 700; color: var(--scr-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cSetup { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--scr-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cSetup { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--scr-rest); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cSetupText { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cols .cSetup, .cols .cNear { color: var(--scr-faint); font-size: inherit; }
 /* What the screen is about (rowFact.js: the distance from the buy point, the growth) stands at the cell's end, whole,
@@ -86,9 +86,10 @@
 .cChg { flex: none; width: calc(54px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; font-size: calc(12.5px * var(--scr-size, 1)) !important; }
 .cPrice { flex: none; width: calc(60px * var(--scr-size, 1)); text-align: right; font-variant-numeric: tabular-nums; } /* in the row's own ink */
 .cols .cRs, .cols .cChg, .cols .cPrice { font-weight: 600; color: var(--scr-faint); font-size: calc(11.5px * var(--scr-size, 1)) !important; }
-.softTag { flex: none; padding: 0 6px; border-radius: 5px; background: var(--scr-soft-hi); font-size: calc(10.5px * var(--scr-size, 1)); font-weight: 600; line-height: 16px; color: var(--scr-text); white-space: nowrap; }
+/* a caution beside the setup, never louder than it */
+.softTag { flex: none; padding: 0 5px; border-radius: 5px; background: var(--scr-soft); font-size: calc(10.5px * var(--scr-size, 1)); font-weight: 500; line-height: 16px; color: var(--scr-dim); white-space: nowrap; }
 /* A narrower list says its setups in fewer words (shortWords.js) before it cuts one. */
-@container screener-results (max-width: 620px) {
+@container screener-results (max-width: 680px) {
   .rLine .cSetupText[data-short] > span { display: none; }
   .rLine .cSetupText[data-short]::after { content: attr(data-short); }
 }
@@ -100,8 +101,8 @@
 @container screener-results (max-width: 460px) { .rLine { gap: 6px; padding-right: 8px; } }
 @container screener-results (min-width: 400.1px) and (max-width: 436px) { .rLine .cPlace { display: none; } }
 /* With a mini chart in the row the number goes sooner, then the caution is a dot with its words in the title (as in the table). */
-@container screener-results (min-width: 400.1px) and (max-width: 560px) { [data-spark] .rLine .cPlace { display: none; } }
-@container screener-results (max-width: 520px) {
+@container screener-results (min-width: 400.1px) and (max-width: 560px) { [data-spark] .rLine .cPlace { display: none; } [data-spark] .rLine { gap: 6px; } }
+@container screener-results (max-width: 530px) {
   [data-spark] .rLine .softTag { width: 5px; height: 5px; padding: 0; border-radius: 50%; background: var(--scr-dim); }
   [data-spark] .rLine .softTag > span { display: none; }
 }
@@ -114,6 +115,12 @@
   .rLine .cRs { width: var(--w-rs_rank, calc(28px * var(--scr-size, 1))); }
   .rLine .cChg { width: var(--w-chg_pct_1d, calc(54px * var(--scr-size, 1))); }
   .rLine .cPrice { width: var(--w-price, calc(60px * var(--scr-size, 1))); }
+}
+/* the numbers' cells give the setup a little of their room before one of its words is cut */
+@container screener-results (min-width: 400.1px) and (max-width: 440px) {
+  .rLine .cTicker { width: var(--w-ticker, calc(54px * var(--scr-size, 1))); }
+  .rLine .cChg { width: var(--w-chg_pct_1d, calc(50px * var(--scr-size, 1))); }
+  .rLine .cPrice { width: var(--w-price, calc(54px * var(--scr-size, 1))); }
 }
 /* In a narrow Results widget (workspace/Widgets.module.css names the container) the setup's words go
    first, then the place and the RS column, then the price: the symbol and its change always fit whole. */
@@ -171,11 +178,13 @@
 .side { flex: 0 0 212px; display: flex; flex-direction: column; min-height: 0; background: var(--scr-card); border: 1px solid var(--scr-line); border-radius: 10px; overflow: hidden; }
 .sideTitle { flex: none; padding: 11px 14px 6px; font-size: calc(14px * var(--scr-size, 1)); font-weight: 700; color: var(--scr-bright); }
 .sideScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 6px 10px; }
-.sideSec { margin-top: 8px; }
+.sideSec { margin-top: 12px; }
+.sideSec:first-child { margin-top: 6px; }
 .sideHead { margin: 0; padding: 4px 8px; font-size: calc(11.5px * var(--scr-size, 1)); font-weight: 600; color: var(--scr-faint); }
 .sideItem, .sideItemOn { display: block; width: 100%; box-sizing: border-box; min-height: calc(30px * var(--scr-size, 1)); padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--scr-rest); font: 500 calc(12.5px * var(--scr-size, 1))/1.3 var(--font-sans); text-align: left; cursor: pointer; }
 .sideItem:hover { background: var(--scr-soft); color: var(--scr-bright); }
-.sideItemOn { background: var(--scr-selected); color: var(--scr-bright); font-weight: 600; box-shadow: inset 2px 0 0 var(--ut-gold); cursor: default; }
+/* square on the left, so the bar is a straight line and not bent round the corners */
+.sideItemOn { border-radius: 0 7px 7px 0; background: var(--scr-selected); color: var(--scr-bright); font-weight: 600; box-shadow: inset 2px 0 0 var(--ut-gold); cursor: default; }
 
 /* ── the details card ── */
 .details { font-size: calc(12.5px * var(--scr-size, 1)); color: var(--scr-text); }
@@ -192,17 +201,30 @@
 .dTags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .dFacts { margin: 0; font-size: calc(12px * var(--scr-size, 1)); line-height: 1.45; }
 .dFacts, .dWhySub { color: var(--scr-dim); font-variant-numeric: tabular-nums; }
-.dWhy { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
-.dWhyItem { display: flex; align-items: baseline; gap: 8px; }
-.dWhyText { flex: 1 1 auto; min-width: 0; color: var(--scr-rest); }
+/* The rules it met, as a small table: the mark, the rule, the stock's own number. Never wider than an eye follows across. */
+.dWhy { list-style: none; margin: 0; padding: 0; max-width: calc(540px * var(--scr-size, 1)); display: flex; flex-direction: column; }
+.dWhyItem { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; padding: calc(4px * var(--scr-size, 1)) 0; border-bottom: 1px solid var(--scr-raised); }
+.dWhyItem:first-child { border-top: 1px solid var(--scr-raised); }
+.dWhyMark { display: inline-flex; align-items: center; justify-content: center; align-self: center; color: var(--success-ink); }
+/* a fact about the stock, not a rule it met */
+.dWhyMark[data-note]::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--scr-faint); }
+.dWhyText { min-width: 0; color: var(--scr-rest); }
 .dWhySub { display: block; }
-.dWhyValue { flex: none; color: var(--scr-bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dWhyValue { color: var(--scr-bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dWhyMore { padding-top: 2px; }
 .dActions { display: flex; gap: 8px; padding-top: 3px; }
 /* in a widget of its own they stand beside the name, in view however short the widget is */
 .dHead > .dActions { flex: none; align-self: center; gap: 6px; margin-left: auto; padding-top: 0; }
 .dBeside { flex-wrap: wrap; }
 .dBeside > .dSub { flex: 1 1 110px; }
-.dClose { gap: 7px; padding: 9px 14px 10px; }
+.dClose { gap: 8px; padding: 9px 14px 10px; }
+/* a wide one: what it is on the left, the rules on the right, instead of one line of words across the whole board */
+@container uctw (min-width: 720px) {
+  .dClose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, calc(540px * var(--scr-size, 1))); grid-template-rows: auto auto minmax(0, 1fr); column-gap: 40px; align-content: start; }
+  .dClose > .dHead { grid-column: 1 / -1; }
+  .dClose > :is(.dTags, .dFacts) { grid-column: 1; }
+  .dClose > .dWhy { grid-column: 2; grid-row: 2 / span 2; align-self: start; width: 100%; }
+}
 .dHead > .dActions button { height: 26px; padding: 0 9px; font-size: calc(12px * var(--scr-size, 1)); }
 @media (max-width: 1024px) { .dHead > .dActions button { height: var(--tap-min); } }
 .dNews { flex: 1 1 auto; min-height: 200px; display: flex; flex-direction: column; }

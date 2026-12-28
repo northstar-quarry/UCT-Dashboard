@@ -6,6 +6,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import { useUctHeaderSlotAlways } from '../../../charts/uctHeaderSlot'
 import { fmtDay } from '../../../charts/widgets/scanLibrary'
 import DataReceipt from '../../focus/DataReceipt'
+import Facts from '../../focus/Facts'
 import { FloatMenusContext } from '../../focus/floatMenus'
 import focus from '../../focus/FocusScreener.module.css'
 import { cleanBag } from '../boardModel'
@@ -42,7 +43,7 @@ export function Picture({ about, got, box, size, notes, legend, always = false, 
       {ready && ((about.own && a.snapshot_date) || key || said.length > 0) && (
         <div className={css.foot}>
           {key}
-          <span title={said.join('. ') || undefined}>{said.join(' · ')}</span>
+          <span title={said.join('. ') || undefined}><Facts text={said.join(' · ')} /></span>
           {about.own && a.snapshot_date && <DataReceipt snapshotDate={a.snapshot_date} live={a.snapshot?.live} premarket={a.snapshot?.premarket} coverage={a.coverage} />}
         </div>
       )}

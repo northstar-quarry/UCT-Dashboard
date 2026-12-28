@@ -21,6 +21,7 @@ import { __resetRevisionStateForTests } from '../../../../hooks/usePreferences'
 import { __resetCountCache } from '../../focus/useLazyCounts'
 import { META, installFetch, net, pin, prefPosts, resetNet } from '../../focus/__tests__/rsHarness'
 import { PLAIN_STARTERS } from '../../focus/__tests__/rsScreensFixture'
+import { line } from '../../focus/__tests__/line'
 import { WORKSPACE_PREF } from '../boardModel'
 import { CONTRACTS, RESULTS } from '../widgetTypes'
 import { SCREENER_BOARD_CHUNKS, preloadLazyChunks } from '../../../../testing/lazyChunks'
@@ -339,7 +340,7 @@ describe('the other kinds of answer', () => {
   test('the list in use is shown as charts, on a past day, and as a plain list again', async () => {
     answer = { kind: 'columns', name: '', notes: [], columns: [], rows: 'charts', day: '2026-12-01' }
     const plan = await start('as charts, on December 1')
-    expect(plan.getByText('As charts, a small one for each stock · As it was on Dec 1, 2026')).toBeInTheDocument()
+    expect(plan.getByText(line('As charts, a small one for each stock · As it was on Dec 1, 2026'))).toBeInTheDocument()
     expect(plan.getByText('A past day is the whole screen, in a list of its own. The charts are there when you go back to today.')).toBeInTheDocument()
     fireEvent.click(plan.getByRole('button', { name: `Change ${ONE.name}` }))
     expect((await kept()).find(w => w.id === 'w-r').opts).toMatchObject({ rows: 'charts', asOf: '2026-12-01', screen: { id: ONE.id } })

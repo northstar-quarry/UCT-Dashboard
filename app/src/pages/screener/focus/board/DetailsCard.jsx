@@ -5,11 +5,14 @@ import { useState } from 'react'
 import { NO_STRUCTURE_TEXT, setupLine } from '../setupLine'
 import { earningsText } from '../dates'
 import { paneFacts } from '../paneFacts'
+import UIcon from '../../../../components/ui/UIcon'
+import Facts from '../Facts'
 import focus from '../FocusScreener.module.css'
 import s from './Board.module.css'
 
 const BUSY_TITLE = 'Waiting for the new screen to load'
 
+const Met = () => <span className={s.dWhyMark} aria-hidden="true"><UIcon name="check" size={12} gold={false} /></span>
 const MAX_RULES = 4
 const dayOf = iso => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 const daysOf = p => (p.days?.length ? `: ${p.days.map(dayOf).join(', ')}${p.n > p.days.length ? ` and ${p.n - p.days.length} earlier` : ''}` : '')
@@ -56,7 +59,7 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
         <div className={framed ? s.dBody : `${s.dBody} ${s.dClose}`}>
           <div className={framed ? s.dHead : `${s.dHead} ${s.dBeside}`}>
             <span className={s.dTicker}>{row.ticker}</span>
-            <span className={s.dSub}>{[row.company, industry].filter(Boolean).join(' · ')}</span>
+            <span className={s.dSub}><Facts text={[row.company, industry].filter(Boolean).join(' · ')} /></span>
             {!framed && actions}
           </div>
           <div className={s.dTags}>
@@ -65,23 +68,23 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
             {theme && <span className={focus.setupTag}>{theme}</span>}
             {earn && <span className={earn.soon ? focus.paneEarnSoon : focus.paneFacts}>{earn.text}</span>}
           </div>
-          {(shape || factText) && <p className={s.dFacts}>{shape && <span title={shape.title || undefined}>{shape.text}</span>}{shape && factText ? ' · ' : ''}{factText}</p>}
+          {(shape || factText) && <p className={s.dFacts}><Facts wrap tip={shape?.title} text={[shape?.text, factText].filter(Boolean).join(' · ')} /></p>}
           {(items.length > 0 || own) && (
             <ul className={s.dWhy}>
               {(own || []).map(r => (
                 <li key={r.id} className={s.dWhyItem}>
-                  <span aria-hidden="true" className={focus.whyCheck}>✓</span>
+                  <Met />
                   <span className={s.dWhyText}>{r.name}{r.parts?.map((p, i) => ((p.text !== r.name || p.days?.length > 0) && <span key={i} className={s.dWhySub}>{p.text}{daysOf(p)}</span>))}</span>
                 </li>
               ))}
               {items.slice(0, MAX_RULES).map((it, i) => (
                 <li key={i} className={s.dWhyItem}>
-                  <span aria-hidden="true" className={it.kind === 'check' ? focus.whyCheck : focus.whyPool}>{it.kind === 'check' ? '✓' : '○'}</span>
+                  {it.kind === 'check' ? <Met /> : <span className={s.dWhyMark} data-note="" aria-hidden="true" />}
                   <span className={s.dWhyText}>{it.label}</span>
                   {it.value && <span className={s.dWhyValue}>{it.value}</span>}
                 </li>
               ))}
-              {hidden > 0 && <li><button type="button" className={focus.linkBtn} onClick={onOpenFilters}>Show all {why.filters == null ? `${why.items.length + (why.more || 0)} rules` : why.filters === 1 ? '1 filter' : `${why.filters} filters`}</button></li>}
+              {hidden > 0 && <li className={s.dWhyMore}><button type="button" className={focus.linkBtn} onClick={onOpenFilters}>Show all {why.filters == null ? `${why.items.length + (why.more || 0)} rules` : why.filters === 1 ? '1 filter' : `${why.filters} filters`}</button></li>}
             </ul>
           )}
           {framed && actions}

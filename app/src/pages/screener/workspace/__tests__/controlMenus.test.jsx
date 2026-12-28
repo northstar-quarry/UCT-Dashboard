@@ -1,4 +1,4 @@
-// The room between a list's last quick control and the counts beside it ("Min RS Rating: 80", "7 new") is the control's.
+// The room between a list's last quick control and the counts beside it ("Min RS Rating 80", "7 new") is the control's.
 import { render, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import ControlMenus from '../ControlMenus'
@@ -18,6 +18,7 @@ test('with nothing beside them, none does', () => {
 test('a rating is named in full, with the word a narrow list can do without in a part of its own', () => {
   draw()
   const button = screen.getByRole('button', { name: /^Min RS/ })
-  expect(button).toHaveTextContent('Min RS Rating: All')
+  expect(button).toHaveTextContent(/^Min RS Rating All$/)
+  expect(button).toHaveAccessibleName(/^Min RS Rating: All/)
   expect([...button.querySelectorAll('span')].map(s => s.textContent)).toContain(' Rating')
 })

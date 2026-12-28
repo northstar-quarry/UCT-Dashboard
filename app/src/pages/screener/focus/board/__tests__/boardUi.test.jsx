@@ -304,7 +304,8 @@ describe('the details card', () => {
     const sec = screen.getByRole('region', { name: 'MU details' })
     expect(sec).toHaveTextContent('MU')
     expect(sec).toHaveTextContent('Micron · Semiconductors')
-    expect(within(sec).getAllByRole('listitem').map(li => li.textContent)).toEqual(['✓Rule 1v1', '✓Rule 2v2', '✓Rule 3v3', '✓Rule 4v4', 'Show all 9 rules'])
+    expect(within(sec).getAllByRole('listitem').map(li => li.textContent)).toEqual(['Rule 1v1', 'Rule 2v2', 'Rule 3v3', 'Rule 4v4', 'Show all 9 rules'])
+    expect(within(sec).getAllByRole('listitem').map(li => !!li.querySelector('svg'))).toEqual([true, true, true, true, false]) // the check of a rule that is met
     fireEvent.click(screen.getByRole('button', { name: 'Show all 9 rules' })); expect(onOpenFilters).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Flag' })); expect(onFlag).toHaveBeenCalledWith(row)
     fireEvent.click(screen.getByRole('button', { name: 'Add to watchlist' })); expect(onWatch).toHaveBeenCalledWith(row)

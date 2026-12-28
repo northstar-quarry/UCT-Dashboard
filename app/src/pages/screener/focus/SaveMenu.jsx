@@ -1,3 +1,4 @@
+import Down from './Down'
 import Menu, { MenuItem, MenuHeading } from './Menu'
 
 // Always rendered, so the top bar never shifts when it becomes usable (B12): disabled until
@@ -7,7 +8,7 @@ export default function SaveMenu({ canSaveScreen, canFrozenList, canAlert, canNo
   const none = !canSaveScreen && !canFrozenList && !canAlert && !canNotebook
   const disabled = hasResult === false || none
   return (
-    <Menu label="Save" trigger="Save ▾" triggerClassName={triggerClassName} align="right" testId="focus-save-menu" width={300}
+    <Menu label="Save" trigger={<>Save<Down /></>} triggerClassName={triggerClassName} align="right" testId="focus-save-menu" width={300}
       disabled={disabled} disabledTitle="Available once the list has loaded">
       <MenuHeading>Save as…</MenuHeading>
       {canSaveScreen && <MenuItem onSelect={onSaveScreen} hint="reruns live">Save as a screen</MenuItem>}

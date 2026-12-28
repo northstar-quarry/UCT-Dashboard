@@ -28,6 +28,7 @@ import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { prefetchBars } from '../../../utils/barsWarm'
 import { chartsLinkPath } from '../../../lib/chartDeepLink'
+import Down from './Down'
 import Menu, { MenuItem, MenuHeading } from './Menu'
 import { coverageHasDrop } from './DataReceipt'
 import NewTodayLine from './NewTodayLine'
@@ -748,8 +749,8 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // shows in the trigger and "Reverse order" still flips it.
   const sortKeys = sortableColumns({ meta, columns: s.visibleColumns || result?.view_columns || [], sortKey, defaultKey: DEFAULT_SORT.key })
   const sortMenu = (
-    <Menu label={`Sort: ${sortLabel}`} trigger={<>Sort: <span className={styles.listHeadValue}>{sortLabel}</span></>}
-      triggerClassName={styles.linkBtn} width={240} testId="focus-sort-menu">
+    <Menu label={`Sort: ${sortLabel}`} trigger={<>Sort <span className={styles.listHeadValue}>{sortLabel}</span><Down /></>}
+      triggerClassName={`${styles.linkBtn} ${styles.choice}`} width={240} testId="focus-sort-menu">
       <MenuHeading>Sort by</MenuHeading>
       {sortKeys.map(k => (
         <MenuItem key={k} hint={!s.rank && k === sortKey ? sortArrow : undefined}
@@ -827,6 +828,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     : null), [rsRow, reasonFilters, metaFiltersAll, rsSteady])
   const newLine = <NewTodayLine nt={nt} newOnly={newOnlyOn} onToggleNewOnly={() => setNewOnly(v => !v)} reasonsFor={reasonsFor} />
   const newLineShows = nt?.state === 'ok' || nt?.state === 'live_screen'
+  const newLineSays = nt?.state === 'ok' ? `${nt.entered?.length || 0} new · ${nt.exited?.length || 0} dropped` : '' // how long it is
   const newWaits = nt?.state === 'live_screen'
   // Shown until dismissed, and only once the preferences have answered, so it never flashes at a
   // member who dismissed it (a refused read says nothing either way, so it stays hidden).
@@ -883,7 +885,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
     resetControls, chooseScreen, markTouched, myScans, applyScanFilter, undoLast, serverExport, serverExportAs,
     exportCsv, everyTicker, doors, saveAsScreen, saveChanges, rename, frozenList, standingAlert, toNotebook, hasResult, filterCount,
     selected, pool, lists, structures, sortLabel, sortMenu, density, setDensity, showCompany, setShowCompany, rsWaiting,
-    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, newWaits, rsNoteOn, marketLine, rsMarket, rsMarketOn,
+    drops, listShowing, rsHeadOn, rsAsOf, rsShare, newLine, newLineShows, newLineSays, newWaits, rsNoteOn, marketLine, rsMarket, rsMarketOn,
     tableKeys, tableOwn, hideMarketLine, alertToggle, rsAlert, rsEmpty, rsEmptyActions, onOpen, paneProps,
   }
 }
