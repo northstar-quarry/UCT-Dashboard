@@ -88,6 +88,19 @@ function askMaintenance() {
   return maintenanceInFlight
 }
 
+/** For a signed-out visitor who followed a link into Support: the login page that brings them back to it.
+ *  The button in a reply email is /support?t=<id>, and the owner's notices and digest open
+ *  /admin?section=support (with &t=<id>, or #from-discord). Until 2026-12-27 the sign-in ended on the home page
+ *  and the conversation was lost, on the one email that says "Reply in the app". Null for every other address:
+ *  those go to plain /login, as before. Login follows `next` only when it is a path of this site
+ *  (pages/Login.jsx safeNextPath), and after sign-in this guard still decides who may open the page. */
+function supportLoginPath(location) {
+  const { pathname = '', search = '', hash = '' } = location || {}
+  const inbox = pathname === '/admin' && new URLSearchParams(search).get('section') === 'support'
+  if (pathname !== '/support' && !inbox) return null
+  return `/login?next=${encodeURIComponent(`${pathname}${search}${hash}`)}`
+}
+
 export default function AuthGuard() {
   const { user, isPaid, loading, authTransient, retryAuth, authProvisional } = useAuth()
   const location = useLocation()
@@ -155,7 +168,8 @@ export default function AuthGuard() {
 
   if (!user) {
     // A home-screen quick action of the phone app (lib/quickActions.js): sign in first, then the target.
-    return <Navigate to={quickActionLoginPath(location) || '/login'} replace />
+    // A link into Support (a reply email, the owner's notice) comes back to its conversation the same way.
+    return <Navigate to={quickActionLoginPath(location) || supportLoginPath(location) || '/login'} replace />
   }
 
   // Require email verification (admins exempt)

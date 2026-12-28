@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { SWRConfig } from 'swr'
 import WhatsNewEditor, { CARD_ID, WHATS_NEW_ADMIN_URL } from './WhatsNewEditor'
 import {
-  counter, editorWeeks, lineCount, linesOf, postedLine, publishAsk, publishedLine, weekOption, withEntry,
+  counter, editorWeeks, lineCount, linesOf, openingWeek, postedLine, publishAsk, publishedLine, weekOption, withEntry,
 } from './whatsNewEditorCopy'
 import WhatsNewWeek from '../help/WhatsNewWeek'
 
@@ -151,6 +151,61 @@ describe('the card', () => {
     const options = Array.from(weekSelect().options).map((o) => [o.value, o.textContent])
     expect(options).toEqual([[THIS, 'Week of December 21 · Draft'], [LAST, 'Week of December 14 · Published']])
     expect(weekSelect().value).toBe(THIS)
+  })
+
+  // 2026-12-27: a line drafted for a week that is already published goes to the next week (tools/fix_desk "news add"),
+  // and the editor still opened on the published week. The waiting line was one list away with nothing saying so.
+  describe('the week it opens on', () => {
+    const NEXT = `${YEAR}-12-28`
+    const WAITING = 'Screener: the filter list keeps its place when you tick a box.'
+    const publishThisWeek = () => { db.weeks[0].status = 'published'; db.weeks[0].published_at = `${YEAR}-12-22 15:00:00` }
+    const addNextWeek = (lines) => db.weeks.unshift({
+      week: NEXT, label: 'Week of December 28', status: 'draft', published_at: null, discord_at: null,
+      entries: lines.map((text, i) => ({ id: 'n' + i, grp: 'fixed', line: text, credit: true, source: 'session', ref: 'R-1067', position: i })),
+    })
+
+    it('this week is published and a draft week holds a line: it opens on that draft week', async () => {
+      publishThisWeek()
+      addNextWeek([WAITING])
+      renderEditor()
+      await ready()
+      expect(weekSelect().value).toBe(NEXT)
+      expect(weekSelect().selectedOptions[0].textContent).toBe('Week of December 28 · Draft')
+      expect(textsIn('fixed')).toEqual([WAITING])
+      expect(publishBox().dataset.wnPublish).not.toBe('published')
+      // this week is still the first one in the list, and one pick away
+      expect(weekSelect().options[0].value).toBe(THIS)
+      fireEvent.change(weekSelect(), { target: { value: THIS } })
+      expect(weekSelect().value).toBe(THIS)
+      expect(publishBox().dataset.wnPublish).toBe('published')
+    })
+
+    it('CONTROL: this week is published and no draft week holds a line: it opens on this week', async () => {
+      publishThisWeek()
+      addNextWeek([])
+      renderEditor()
+      await ready()
+      expect(weekSelect().value).toBe(THIS)
+    })
+
+    it('CONTROL: this week is a draft: it opens on this week, whatever another draft week holds', async () => {
+      addNextWeek([WAITING])
+      renderEditor()
+      await ready()
+      expect(weekSelect().value).toBe(THIS)
+    })
+
+    it('publishing the week he is on does not move him to the other draft week', async () => {
+      addNextWeek([WAITING])
+      renderEditor()
+      await ready()
+      press('Publish this week', publishBox())
+      press('Publish', publishBox())
+      await waitFor(() => expect(said('publish').textContent).toBe('Published. Members see it now.'))
+      await settled()
+      expect(weekSelect().value).toBe(THIS)
+      expect(publishBox().dataset.wnPublish).toBe('published')
+    })
   })
 
   it('this week is offered even when the server sends no row for it, with "No lines yet for this week."', async () => {
@@ -1029,6 +1084,16 @@ describe('the digest link (#whats-new-editor)', () => {
 })
 
 describe('the words and their shaping (whatsNewEditorCopy.js)', () => {
+  it('openingWeek: this week, unless it is published and a draft week holds lines (then the first such week)', () => {
+    const wk = (week, status, n) => ({ week, status, entries: Array.from({ length: n }, (_, i) => ({ id: week + i, grp: 'new', line: 'x', position: i })) })
+    expect(openingWeek([])).toBeNull()
+    expect(openingWeek(undefined)).toBeNull()
+    expect(openingWeek([wk('a', 'draft', 0), wk('b', 'draft', 2)]).week).toBe('a')
+    expect(openingWeek([wk('a', 'published', 1), wk('b', 'published', 2)]).week).toBe('a')
+    expect(openingWeek([wk('a', 'published', 1), wk('b', 'draft', 0)]).week).toBe('a')
+    expect(openingWeek([wk('a', 'published', 1), wk('b', 'draft', 0), wk('c', 'draft', 2), wk('d', 'draft', 1)]).week).toBe('c')
+  })
+
   it('the question, by how many lines and whether Discord rides along', () => {
     expect(publishAsk(6)).toBe('Publish 6 lines to every member?')
     expect(publishAsk(6, true)).toBe('Publish 6 lines to every member and post them in Discord?')
