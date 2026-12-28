@@ -15,6 +15,7 @@ import { createPriceAlert } from '../hooks/useWatchlistAlerts'
 import { alertRefusal } from '../lib/priceAlert'
 import { PCT_MOVE, EXPIRY_CHOICES, REPEAT_CHOICES, levelOk, newAlertBody } from '../lib/alertKinds'
 import IndicatorAlertPopover from '../components/chart/IndicatorAlertPopover'
+import EditAlertWindow from './EditAlertWindow'
 import s from './AlertSettings.module.css'
 import c from './CreateAlert.module.css'
 
@@ -33,6 +34,8 @@ export default function CreateAlertHost() {
     return () => window.removeEventListener(CREATE_EVENT, on)
   }, [])
   if (!open) return null
+  // openCreateAlert({ edit: row }): the same host opens the edit window for one waiting alert.
+  if (open.edit) return <EditAlertWindow key={open.at} alert={open.edit} onClose={() => setOpen(null)} />
   return <CreateAlertWindow key={open.at} start={open} onClose={() => setOpen(null)} />
 }
 

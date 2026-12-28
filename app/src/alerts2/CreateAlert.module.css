@@ -18,3 +18,18 @@
 .indicatorHost :global([data-testid='indicator-alert-dialog']) {
   position: static; width: auto; max-height: none; box-shadow: none; border: 0; padding: 0; background: transparent;
 }
+
+/* ── Edit alert (owner 12-28): the same window, no rail, centered and only as tall as it needs ── */
+.editDialog { width: min(440px, calc(100vw - 32px)); height: auto; max-height: calc(100vh - 48px); }
+.editHead { gap: 9px; padding: 16px 14px 2px 18px; }
+.editHead h2 { flex: none; font-size: 16px; }
+.editLight { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ut-green-bright, #34d17c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ut-green-bright, #34d17c) 16%, transparent); }
+.editKind { font-size: 12px; font-weight: 500; color: var(--signature-dim, #a9a59b); white-space: nowrap; }
+.grow { flex: 1; }
+.editScroll { flex: 0 1 auto; padding: 12px 18px 14px; }
+.editFoot { display: flex; align-items: center; gap: 8px; padding: 12px 14px 14px 18px; border-top: 1px solid var(--signature-line, #2a2c31); }
+.delete { height: 30px; padding: 0 10px; margin-left: -10px; border: 0; border-radius: 7px; background: none; cursor: pointer;
+  color: var(--signature-down, #e8665a); font: inherit; font-size: 12.5px; font-weight: 600; }
+.delete:hover:not(:disabled) { background: color-mix(in srgb, var(--signature-down, #e8665a) 12%, transparent); }
+.delete:disabled { opacity: .5; cursor: default; }

@@ -372,7 +372,7 @@ export default function AlertsWidget({
             )}
             {armed && !followsLine(a) && (
               <button type="button" className={styles.v2Act} data-testid="alert-row-edit"
-                onClick={(e) => { e.stopPropagation(); editAlert(a) }} title="Edit alert" aria-label={`Edit the ${sym} alert`}>
+                onClick={(e) => { e.stopPropagation(); goToSym(a.sym); openCreateAlert({ edit: a }) }} title="Edit alert" aria-label={`Edit the ${sym} alert`}>
                 <UIcon name="edit" size={12} strokeWidth={2.2} gold={false} />
               </button>
             )}

@@ -1,0 +1,151 @@
+// app/src/alerts2/EditAlertWindow.jsx — Alerts v2: edit one waiting alert in the middle of the screen (owner 12-28: "fix
+// and redesign the menu that pops up when the user clicks an alert to edit it… middle of screen"). The Create alert
+// window's look, without the rail: what it is, the level and side, template / goes off / expires / sound, then
+// Delete · Close · Save. Opened by openCreateAlert({ edit: alertRow }).
+// ⛔ ONE WRITER PER VERB: editPriceAlert / deletePriceAlert (hooks/priceAlertEdits.js). Save sends only what changed,
+// so an untouched option is never rewritten (the same rule as the chart's alert card).
+import { useEffect, useMemo, useRef, useState } from 'react'
+import useAlertSettings, { soundFor } from './alertSettings'
+import { templateById, templateOf, rememberTemplate, templateSummary } from './alertTemplates'
+import { playSound, soundName } from './alertSounds'
+import { editPriceAlert, deletePriceAlert } from '../hooks/priceAlertEdits'
+import { PCT_MOVE, EXPIRY_CHOICES, REPEAT_CHOICES, levelOk, expiryFor, isMoveAlert } from '../lib/alertKinds'
+import { alertPriceText } from '../lib/alertPrice'
+import s from './AlertSettings.module.css'
+import c from './CreateAlert.module.css'
+
+const fmtDay = (iso) => {
+  const d = new Date(iso)
+  return Number.isFinite(d.getTime()) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
+}
+
+export default function EditAlertWindow({ alert: a, onClose }) {
+  const { settings, soundOn, defaultSound } = useAlertSettings()
+  const move = isMoveAlert(a)
+  const sym = String(a.sym || '').toUpperCase()
+  const startLevel = Number(a.target_price)
+  const startSide = a.direction === 'below' ? 'below' : 'above'
+  const startRepeat = !!a.repeat
+  const hadExpiry = !!a.expires_at
+  const [dir, setDir] = useState(startSide)
+  const [value, setValue] = useState(Number.isFinite(startLevel) ? String(startLevel) : '')
+  const startTplId = (templateOf(settings, a.id) || templateById(settings, settings.defaultTemplate))?.id
+  const [tplId, setTplId] = useState(startTplId)
+  const tpl = templateById(settings, tplId)
+  const [fires, setFires] = useState(startRepeat ? 'every' : 'once')
+  const [expires, setExpires] = useState(hadExpiry ? 'keep' : 'never')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const priceRef = useRef(null)
+  useEffect(() => { priceRef.current?.focus(); priceRef.current?.select?.() }, [])
+
+  const pickTemplate = (id) => {
+    setTplId(id)
+    const t = templateById(settings, id)
+    setFires(t?.fires === 'every' ? 'every' : 'once')
+    setExpires(t?.expires || 'never')
+  }
+  const level = Number(value)
+  const ok = levelOk(move ? PCT_MOVE : 'price', value, dir)
+  const changes = {}
+  if (level !== startLevel) changes.target_price = level
+  if (dir !== startSide) changes.direction = dir
+  if ((fires === 'every') !== startRepeat) changes.repeat = fires === 'every'
+  if (expires !== 'keep' && !(expires === 'never' && !hadExpiry)) changes.expires_at = expiryFor(expires)
+  const tplChanged = !!tpl && tpl.id !== startTplId
+  const changed = Object.keys(changes).length > 0 || tplChanged
+  const sound = soundFor(settings, { template: tpl, direction: dir }, defaultSound)
+  const summary = useMemo(() => templateSummary({ ...tpl, fires, expires: expires === 'keep' ? tpl?.expires : expires },
+    soundOn ? soundName(sound) : 'sounds off'), [tpl, fires, expires, sound, soundOn])
+  const sentence = move ? `${sym} ${dir === 'above' ? 'is up' : 'is down'} ${value || '…'}% on the day`
+    : `${sym} crosses ${dir} ${value ? alertPriceText(sym, level, { dollar: false }) : '…'}`
+
+  const save = async () => {
+    if (!ok || !changed || busy) return
+    setBusy(true); setMsg(null)
+    if (Object.keys(changes).length > 0) {
+      // The server takes level and side together; send both when either changed.
+      const r = await editPriceAlert(a.id, { target_price: level, direction: dir, repeat: changes.repeat, expires_at: changes.expires_at })
+      if (!r.ok) { setBusy(false); setMsg({ ok: false, text: r.error }); return }
+    }
+    if (tpl) rememberTemplate(a.id, tpl.id)
+    setBusy(false)
+    onClose()
+  }
+  const remove = async () => {
+    if (busy) return
+    setBusy(true)
+    const done = await deletePriceAlert(a.id)
+    setBusy(false)
+    if (done) onClose()
+    else setMsg({ ok: false, text: 'Could not delete it. Check your connection and try again.' })
+  }
+  const onEnter = (e) => { if (e.key === 'Enter') save() }
+
+  return (
+    <div className={s.scrim} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className={`${s.dialog} ${c.editDialog}`} role="dialog" aria-modal="true" aria-label={`Edit the ${sym} alert`} tabIndex={-1}
+        data-testid="edit-alert" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+        <div className={s.body}>
+          <div className={`${s.head} ${c.editHead}`}>
+            <span className={c.editLight} aria-hidden="true" />
+            <h2 className={s.h}>{sym}</h2>
+            <span className={c.editKind}>{move ? '% move today' : 'Price alert'} · Waiting</span>
+            <span className={c.grow} />
+            <button type="button" className={s.close} onClick={onClose} aria-label="Close">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          </div>
+          <div className={`${s.scroll} ${c.editScroll}`}>
+            <div className={s.card}>
+              <label className={s.line}><span>Condition</span>
+                <select className={s.select} value={dir} onChange={(e) => setDir(e.target.value)}>
+                  {move ? <><option value="above">Moves up</option><option value="below">Moves down</option></>
+                    : <><option value="above">Crosses above</option><option value="below">Crosses below</option></>}
+                </select>
+              </label>
+              <label className={s.line}><span>{move ? 'By (percent)' : 'Price'}</span>
+                <input ref={priceRef} className={s.field} type="number" inputMode="decimal" step={move ? '0.1' : '0.01'} min="0"
+                  value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onEnter} aria-invalid={!ok} data-testid="edit-alert-level" />
+              </label>
+            </div>
+            <div className={s.card}>
+              <label className={s.line}><span>Template</span>
+                <select className={s.select} value={tplId} onChange={(e) => pickTemplate(e.target.value)}>
+                  {settings.templates.map((t) => <option key={t.id} value={t.id}>{(t.name || 'Untitled') + (t.id === settings.defaultTemplate ? ' (default)' : '')}</option>)}
+                </select>
+              </label>
+              <label className={s.line}><span>Goes off</span>
+                <select className={s.select} value={fires} onChange={(e) => setFires(e.target.value)}>
+                  {REPEAT_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </label>
+              <label className={s.line}><span>Expires</span>
+                <select className={s.select} value={expires} onChange={(e) => setExpires(e.target.value)}>
+                  {hadExpiry && <option value="keep">{`Until ${fmtDay(a.expires_at)}`}</option>}
+                  {EXPIRY_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </label>
+              <div className={s.line}><span>Sound</span>
+                <span className={s.inline}>
+                  <span className={s.hint}>{soundOn ? soundName(sound) : 'Sounds are off'}</span>
+                  <button type="button" className={s.iconBtn} aria-label="Play the sound" onClick={() => playSound(sound, settings.volume)}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                  </button>
+                </span>
+              </div>
+            </div>
+            <div className={s.hint}>{summary}</div>
+            {msg && <div role="alert" className={c.bad}>{msg.text}</div>}
+          </div>
+          <div className={c.editFoot}>
+            <button type="button" className={c.delete} onClick={remove} disabled={busy} data-testid="edit-alert-delete">Delete</button>
+            <span className={c.sentence}>{sentence}</span>
+            <button type="button" className={s.ghost} onClick={onClose}>Close</button>
+            <button type="button" className={c.create} disabled={!ok || !changed || busy} onClick={save} data-testid="edit-alert-save">{busy ? 'Saving…' : 'Save'}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
