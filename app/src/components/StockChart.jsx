@@ -5745,6 +5745,14 @@ function StockChartBody({
     if (cur !== want && !(cur === '' && want === '0px')) {
       host.style.setProperty('--price-pane-top', want)
     }
+    // The price scale's real width, so the drawing toolbar (and its show/hide arrow) ends right at
+    // the axis instead of a fixed 84px that left a wide gap on narrow-price charts. Written only on change.
+    let axisW = 0
+    try { axisW = Math.round(candleSeriesRef.current?.priceScale?.()?.width?.() || 0) } catch { axisW = 0 }
+    if (axisW > 0) {
+      const wantW = `${axisW}px`
+      if (host.style.getPropertyValue('--price-axis-w') !== wantW) host.style.setProperty('--price-axis-w', wantW)
+    }
   }, [])
   const wmCtrlRef = useRef(null)        // watermark primitive controller
   const wmAttachedRef = useRef(false)   // guard: primitive attached once
