@@ -1361,3 +1361,23 @@ def test_C12_a_stale_marked_second_answer_that_differs_is_read_once_more(monkeyp
     f = _factory(door, "on")
     _build(table, served=f)
     assert f.runs[0].report["5"]["result"].startswith("REFUSED: 1 of 3 sampled records differ")
+
+
+# ---- M (review M5 of #6670): what the pack reconcile no longer sees is counted --------------------------------------
+
+def test_M5_the_replaced_bars_that_differ_from_the_workers_row_are_counted_by_session(caplog):
+    """A record taken here equals bars-api's store, so the pack reconcile never flags its bars again. The line says how
+    many replaced bars are not the worker's row: on the as-of session (the night's settle still reads it) and older
+    (only bars-api's own vendor check still can)."""
+    table, door = _world()
+    door.rows[("BBB", "5")] = _five()                           # equal: nothing of it is counted
+    last = [b["t"] for b in _rth(_five())][-78:]                # the as-of session's 78 bars
+    door.rows[("CCC", "5")] = [dict(b, v=4321) if b["t"] in last[:5] or b["t"] == last[0] - 86400 else b for b in _five()]
+    f = _factory(door, "on")
+    with caplog.at_level(logging.WARNING):
+        _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["replaced"] == 2 and rep["bars"] == {"changed": DEPTH + 6, "added": 0}
+    assert rep["differs_from_worker"] == {"asof_session": 78 + 5, "older": (DEPTH - 78) + 1}
+    done = [r.getMessage() for r in caplog.records if "[ffseed-served] on build=" in r.getMessage() and " done: " in r.getMessage()]
+    assert done and json.loads(done[-1].split(" done: ", 1)[1])["differs_from_worker_older"] == (DEPTH - 78) + 1

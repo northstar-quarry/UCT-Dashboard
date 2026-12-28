@@ -58,6 +58,15 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
      pack's symbols and carries no changed day from a difference with it (the build before, or the undo build after):
      bars-api, with ONE_WRITER_INSTALL=1, would write them over its own rows. In code, on the build's own record: it
      holds through a restart and whatever a variable says.
+  7. WHAT THE PACK RECONCILE NO LONGER SEES (review M5). `pack_reconcile` compares the PUBLISHED packs with bars-api's
+     store and has the vendor arbitrate each difference, correcting bars-api where it is the wrong one. A record taken
+     here equals that store, so its bars are never flagged again. What still puts bars-api right for them is on
+     bars-api alone: the night's settle (the as-of session), the daily settle (the daily), and the vendor check
+     (`bars_vendor_check`: every stored 5m / 15m / 30m / 60m bar of its span against Massive's own; BARS_VENDOR_CHECK
+     must be 1 for it to write). Each pack's line counts the bars it replaced that differ from the worker's row
+     (`differs_from_worker`: `asof_session`, `older`): the bars that went to arbitration before. A night where `older`
+     does not fall while BARS_VENDOR_CHECK is dry says nothing is correcting them. Kept records, the ext packs and
+     the extended-hours packs are compared and arbitrated as before.
 
 CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here and a test in tests/test_ffseed_served.py):
   * retry with back-off: a 429, a 5xx, a network error, or a 401 / 403 (the edge asked WEB, which refuses a read with no
@@ -876,6 +885,10 @@ class Run:
                 "reads": dict(self.reader.n), "asked": self.reader.total, "secs": round(secs, 1),
                 "budget_s": round(self.budget, 1), "waited_s": round(self.budget - self._budget_left, 1),
                 "stopped": None if self.reader.stopped == "closed" else self.reader.stopped,
+                # (review M5) the replaced bars that differ from the worker's row and are older than the as-of session:
+                # the pack reconcile no longer sees them; only bars-api's own vendor check still can
+                "differs_from_worker_older": sum((r.get("differs_from_worker") or {}).get("older", 0)
+                                                 for r in self.report.values()),
                 "packs": {tf: {k: r.get(k) for k in ("symbols", "served", "kept", "result")}
                           for tf, r in self.report.items()}}, sort_keys=True))
         except Exception:  # noqa: BLE001
@@ -932,6 +945,7 @@ class Run:
         moved: Dict[str, dict] = {}
         ages: List[float] = []
         bars = {"changed": 0, "added": 0}
+        differs = {"asof_session": 0, "older": 0}          # (review M5) replaced bars that are not the worker's row
         now = self.reader._now()
 
         def keep(sym: str, why: str) -> None:
@@ -991,8 +1005,12 @@ class Run:
                 donor.mark_series_from(sym, int(series_from[sym]))
             taken.append(sym)
             was = {b["t"]: b for b in worker}
-            bars["changed"] += sum(1 for b in rows if b["t"] in was and was[b["t"]] != b)
-            bars["added"] += sum(1 for b in rows if b["t"] not in was)
+            for b in rows:
+                if b["t"] not in was:
+                    bars["added"] += 1
+                elif was[b["t"]] != b:
+                    bars["changed"] += 1
+                    differs["asof_session" if ffseed.session_ymd_of(b, tr["tf"]) == self._asof_ymd else "older"] += 1
             d = {("bars", None): facts["bars"] - len(worker)}
             if not whole_pack:
                 d[("short", None)] = int(facts["bars"] < n) - int(len(worker) < n)
@@ -1001,6 +1019,7 @@ class Run:
         served_n = len(equal) + len(taken)
         rep.update({"served": served_n, "equal": len(equal), "replaced": len(taken), "kept": dict(sorted(kept.items())),
                     "share": round(served_n / max(1, len(tr["symbols"])), 4), "bars": bars, "names": names,
+                    "differs_from_worker": differs,
                     "waited_s": round(waited, 1), "unread": self.reader.left(tf),
                     "layers": dict(sorted((self.reader.layers.get(tf) or {}).items())),
                     "age_s": round(max(ages), 1) if ages else None,
