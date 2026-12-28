@@ -414,6 +414,8 @@ button.drawnOpen:hover .drawnName { color: var(--ci-bright); }
 .resNameInput:focus-visible { outline: 2px solid rgb(var(--csm-ink, 248 247 243) / 0.4); outline-offset: 0; }
 .resAsk { flex: 1 1 100%; font-size: 11.5px; line-height: 1.4; color: var(--color-warning, var(--ci-text)); }
 .resProblem { flex: 1 1 100%; font-size: 11.5px; line-height: 1.4; color: var(--color-warning, var(--ci-text)); }
+/* what the board answered to "Show on my board" (`YourIndicatorActions`): a line of its own under the doors */
+.resSaid { flex: 1 1 100%; font-size: 11.5px; line-height: 1.4; color: var(--ci-dim); }
 .resActive { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: auto; }
 .resActiveTag { font-size: 11px; font-weight: 500; color: var(--ci-dim); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .resOnDot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ci-gold); } /* §2b-7: already in use */

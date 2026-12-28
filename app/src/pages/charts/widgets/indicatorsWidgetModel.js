@@ -147,6 +147,9 @@ export function planBoardPin(widgets, key) {
 }
 
 /** What the member is told happened, by outcome. '' for an outcome with nothing to say (not a key, no board). */
+/** What the door is called wherever it is offered (the save receipt, a row of Your indicators). */
+export const PIN_LABEL = 'Show on my board'
+
 export function pinSentence(how) {
   switch (how) {
     case PIN_ADDED: return 'Added to the My Indicators widget on this board.'

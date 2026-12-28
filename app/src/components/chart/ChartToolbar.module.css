@@ -674,6 +674,11 @@
 @media (hover: none) {
   .toolbar { opacity: 1; }
 }
+/* Where the chart draws its ⋯ button (StockChart.module.css .chartMoreDoor: 44px, 2px left of the price scale) the row ends
+   before it: the button lay on the row's last two, and the show/hide arrow could not be pressed. A phone's row is its own, above. */
+@media (min-width: 641px) and (pointer: coarse), (min-width: 641px) and (hover: none) {
+  .toolbar { right: calc(var(--price-axis-w, 80px) + 48px); }
+}
 
 
 /* ── Compare button + badge ── */

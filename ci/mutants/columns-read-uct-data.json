@@ -69,8 +69,8 @@
       "id": "CRD-8",
       "mutant": "the scan lane drops the request: nothing is computed with data on",
       "file": "api/services/indicator_scan.py",
-      "from": "    more = {\"data_reads\": True, \"other_reads\": True} if data_reads else {}\n    if params:",
-      "to": "    more = {}\n    if params:",
+      "from": "    more = {\"data_reads\": True, \"other_reads\": True} if data_reads else {}\n    more[\"name_blanks\"]",
+      "to": "    more = {}\n    more[\"name_blanks\"]",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
       "expectRed": "test_a_caller_that_left_data_off_never_reads"
     },

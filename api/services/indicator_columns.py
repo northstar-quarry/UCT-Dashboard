@@ -321,6 +321,9 @@ def _skip_cell(why: str) -> dict:
     looking at a table can use. A read outside the row's own bars is named only in a table of more than
     ``DATA_READ_SYMBOLS`` symbols (2026-12-28: a smaller one computes UCT data, another symbol and a higher
     timeframe, so these sentences are not reached there)."""
+    from api.services import definition_recheck as dr
+    if dr.short_history(why):
+        return refused(R_NO_VALUE, why)
     other = _ANOTHER_SYMBOL_RE.search(why)
     if other:
         return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a table of more than "

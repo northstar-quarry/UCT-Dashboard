@@ -24,7 +24,7 @@ import { useInRouterContext, useNavigate } from 'react-router-dom'
 import { screenerColumnHref } from '../../../../pages/watchlist/indicatorColumns'
 import styles from './SaveReceipt.module.css'
 import { SET_ALERT_LABEL } from './receiptAlert'
-import { pinSentence } from '../../../../pages/charts/widgets/indicatorsWidgetModel'
+import { pinSentence, PIN_LABEL } from '../../../../pages/charts/widgets/indicatorsWidgetModel'
 
 const EvidenceTab = lazy(() => import('../EvidenceTab'))
 const SharePanel = lazy(() => import('../SharePanel'))
@@ -34,7 +34,7 @@ export const EVIDENCE_LABEL = 'How has it done?'
 export const SCREENER_COLUMN_LABEL = 'Use as a screener column'
 // ⭐ (2026-12-28) "Show on my board": the saved indicator's value for the board's symbol, kept in the My Indicators
 // widget (the host's `onShowOnBoard(columnKey)` answers what happened; the receipt says it and stays).
-export const BOARD_LABEL = 'Show on my board'
+export const BOARD_LABEL = PIN_LABEL
 // ⭐ (2026-12-21) the receipt stopped one step short: nothing said where the saved indicator lives or how to send it.
 //   • "Share" opens the share window for THAT saved indicator, in the receipt (private until a link is made there);
 //   • "Open Your indicators" goes to the list that holds it, where it is renamed, shared, changed and deleted.
