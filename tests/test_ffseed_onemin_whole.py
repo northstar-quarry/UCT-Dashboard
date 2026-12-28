@@ -78,6 +78,10 @@ def _env(monkeypatch, tmp_path):
     bs.bump_db_epoch()
     bs.init_db()
     bars_fetch._proven_cache.clear()
+    # the invented tickers here must not meet the real run / company tables: a test that wants a start sets it itself
+    from api.services import bars_series_start, bars_symbol_since
+    monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: None)
+    monkeypatch.setattr(bars_series_start, "start_of", lambda s: None)
     yield
     bars_fetch._proven_cache.clear()
     bs.bump_db_epoch()
