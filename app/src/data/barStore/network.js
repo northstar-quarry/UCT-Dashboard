@@ -325,6 +325,11 @@ export function lastTypedInput() { _ensureTypedClock(); return _lastTypedInput }
 
 /** A background deepening's window lands within this long even when the page is never idle. */
 export const DEEPEN_IDLE_TIMEOUT_MS = 1000
+/** (2026-12-28) How long a dated window just read answers the chart that opens it (`_windowJustRead`): the date box reads it as
+ *  the date is typed, Go follows a moment later. `localStorage['uct.barStore.windowOnce'] = '0'`: read again, as before. */
+export const WINDOW_JUST_READ_MS = 30_000
+export const WINDOW_ONCE_KEY = 'uct.barStore.windowOnce'
+const windowOnceOn = () => { try { return globalThis.localStorage?.getItem(WINDOW_ONCE_KEY) !== '0' } catch { return true } }
 /** ⭐ (2026-12-01, a 1W press downloaded MRVL's whole 60m lake at +211 ms: the double buffer's hidden pane on the habitual
  *  60m subscribed, and every subscribed chart got the lake's depth) A key whose subscribers are ALL hidden (a double-buffer
  *  shadow, a kept board) gets its first answer as any other, but its DEPTH (the lake's prime, its whole-depth join, the
@@ -921,6 +926,11 @@ export function createNetwork({
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
       // which stages the re-read again, until it covers or the rise ENDS
       _noteEnd(r.key, refused ? `refused:${refused}` : after?.needsFull ? `needs-full:${after.invalidatedFor ?? '-'}` : 'answered')
+      if (p?.window && isIntradayTf(p.tf)) {
+        if (!delta && !refused && !after?.needsFull && json.filling !== true && json.partial !== true && after?.bars?.length) {
+          _noteWindowRead(r.key, { rows: after.bars, depth: bars, session: p.session ?? session, at: steady(), drawn: trimmedFrom && windowStood.has(r.key) ? windowStood.get(r.key).drawn : Infinity })
+        } else windowReads.delete(r.key)
+      }
       // (FIX E) a full answer that leaves the copy short is all the server holds now: the key's next record asks a delta
       if (!delta && !refused && !after?.needsFull) _noteShortAnswer(r, p, after, json, session)
       const riseHeld = finite(after?.historyRev) && finite(Number(json.history_rev)) && after.historyRev < Number(json.history_rev)
@@ -1115,6 +1125,28 @@ export function createNetwork({
     const w = _stood(key)
     if (!w || !(drawn > 0) || !(drawn <= w.drawn)) return 0
     return w.depth
+  }
+  // ⚡ (2026-12-28, the design-7 cloud A/A rows: 601 of 756 intraday date jumps read their window twice; 480 had its rows in hand
+  // at Enter, and 193 of them were painted only after the second read had landed) A WINDOW JUST READ IS NOT READ AGAIN WHEN THE
+  // CHART OPENS IT. A dated window is read once and never polled (`_nextDelay`), but its first subscriber always asked it
+  // (`start`), whatever the date box's read-ahead had landed a moment before: one more 8,000-row lake read, decoded and
+  // merged on the page, in front of the paint. Window key -> the read that landed the rows held: they answer the chart's own
+  // ask (`_windowJustRead`) while they are those very rows, read in the chart's session, for at least the rows it asks, at most
+  // WINDOW_JUST_READ_MS ago. ⛔ Never an answer the server called unfinished, or one the entry refused or doubts (`_tail`).
+  const windowReads = new Map()
+  function _noteWindowRead(key, read) {
+    windowReads.delete(key)
+    windowReads.set(key, read)
+    if (windowReads.size > 500) windowReads.delete(windowReads.keys().next().value)
+  }
+  function _windowJustRead(r, session, drawn) {
+    if (!windowOnceOn()) return null
+    const w = windowReads.get(r.key)
+    if (!w) return null
+    const s = registry.peek(r.key)
+    if (s?.bars !== w.rows || !s.restSeen || s.needsFull || s.error || fillRounds.has(r.key) || steady() - w.at > WINDOW_JUST_READ_MS) { windowReads.delete(r.key); return null }
+    if ((parseKey(r.key)?.session ?? session) !== w.session || !(drawn <= w.drawn)) return null
+    return w.depth >= barsCountFor(r.key, { depth: r.depth, session, cover: r.cover }) ? w : null
   }
   const windowSources = new Map()   // window key -> 'lake' | 'origin' | 'held': where its last read was answered (bounded)
   function _noteWindowSource(key, src) {
@@ -2825,7 +2857,14 @@ export function createNetwork({
         const coin = parseKey(key).window ? null : pairCandidate(parseKey(key).sym)
         if (coin) r.offPush = push.on(coin, () => _pushed(r))
         _onHold(key)
-        _schedule(r, 0)
+        // ⚡ (2026-12-28, `_windowJustRead`) the date box read this very window a moment ago: that answer is this chart's
+        const read = parseKey(key).window ? _windowJustRead(r, session, drawn) : null
+        if (read) {
+          r.answeredAt = read.at
+          if (!r.answeredIn) r.answeredIn = new Set()
+          r.answeredIn.add(session)
+          Promise.resolve().then(() => { if (r.refs > 0) _noteAnswered(r) })   // (its watchers subscribe in this same task)
+        } else _schedule(r, 0)
         // the lake's first window, fetched IN PARALLEL with this first request (historyFeed `prime`); a hidden-only key owes it
         // ⭐ (2026-12-04) ...ONLY FOR A KEY WITH NO ROWS, whose first paint may come from the lake (index._start asks that
         // load `awaited` beside this). A shown key that already paints rows downloads the lake's whole depth for
