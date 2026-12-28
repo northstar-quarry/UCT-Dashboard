@@ -18,6 +18,8 @@
 //
 // ⛔ ONLY A STATIC IMPORT PROVES A FILE IS LOADED. A file reached through an `import()` stays in the list.
 
+import path from 'node:path'
+
 /** the empty module -> the module whose files its `import()` fetches */
 export const FILES_ONLY = Object.freeze({
   'src/components/chart/pane/chartPaneFiles.js': 'src/components/chart/pane/ChartPane.jsx',
@@ -50,12 +52,21 @@ export function listedFor(code, target) {
   return list ? list[1].split(',').filter((n) => n.trim()).map((n) => files[Number(n)]) : []
 }
 
+/** Is this the app's own build? It takes `index.html`: said by its input, or by none (Vite's own default). A harness names another page. */
+export function buildsTheApp(config) {
+  const input = config?.build?.rollupOptions?.input
+  const pages = !input ? ['index.html'] : typeof input === 'string' ? [input] : Object.values(input)
+  const root = config?.root || process.cwd()
+  return pages.some((p) => path.resolve(root, p) === path.resolve(root, 'index.html'))
+}
+
 export function leanPreload({ filesOnly = FILES_ONLY } = {}) {
   let imports = new Map()
   let entries = []
   let closures = new Map()
   let stands = new Map()   // the stand's file -> the file of the module it stands for
   let css = new Map()
+  let theApp = true   // (until the config says otherwise: the strict one)
   const closureOf = (file) => {
     if (!closures.has(file)) closures.set(file, staticClosure(imports, file))
     return closures.get(file)
@@ -64,6 +75,7 @@ export function leanPreload({ filesOnly = FILES_ONLY } = {}) {
     plugin: {
       name: 'uct-lean-preload',
       apply: 'build',
+      configResolved(config) { theApp = buildsTheApp(config) },
       // before Vite's own generateBundle, which writes the lists
       generateBundle: {
         order: 'pre',
@@ -75,11 +87,10 @@ export function leanPreload({ filesOnly = FILES_ONLY } = {}) {
           css = new Map(chunks.map((c) => [c.fileName, [...(c.viteMetadata?.importedCss || [])]]))
           const holding = (mod) => chunks.find((c) => (c.moduleIds || []).some((id) => id.split('\\').join('/').endsWith(`/${mod}`)))
           stands = new Map()
-          // (a build of another page, a test harness, holds neither of the two: nothing to hand over. Said by module ids that can be read: in a build
-          // whose ids cannot, neither would be found either, and that one must stop)
-          const readable = chunks.some((c) => (c.moduleIds || []).some((id) => /\.m?jsx?$/.test(id.split('?')[0])))
+          // ⛔ ONLY A HARNESS MAY HOLD NEITHER OF THE TWO, and it is one because it names another page than index.html (buildsTheApp). In the app's own
+          // build "neither is there" is the silent failure this check is for: a Vite whose module ids read otherwise looks just like it.
           for (const [stand, real] of Object.entries(filesOnly)) {
-            if (readable && !holding(stand) && !holding(real)) continue
+            if (!theApp && !holding(stand) && !holding(real)) { console.log(`[uct] leanPreload: a build of another page, without ${real}: nothing to hand over`); continue }
             const [s, r] = [stand, real].map((mod) => {
               const c = holding(mod)
               if (!c) throw new Error(`[uct] leanPreload: ${stand} stands for ${real}, and no chunk of this build holds ${mod}`)
