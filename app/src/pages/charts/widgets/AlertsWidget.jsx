@@ -421,7 +421,7 @@ export default function AlertsWidget({
         {/* Cluster note (panel finding): .gearBtn here is ABSOLUTE right:8 —
             a position:static door floated beside the title instead of beside
             the gear. right:34 pairs them, same geometry as the calendar's. */}
-        {journalDoor && !readOnly && allAlerts.length > 0 && (
+        {!ALERTS_V2 && journalDoor && !readOnly && allAlerts.length > 0 && (
           <>
             <button
               type="button"

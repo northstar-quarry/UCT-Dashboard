@@ -331,6 +331,7 @@
 .v2Input::placeholder { color: var(--widget-text, #cfcac0); }
 .v2Input:focus { border-color: color-mix(in srgb, var(--widget-accent, var(--accent, #dcbb5e)) 32%, transparent); }
 .v2Ticker { flex: 0 1 84px; font-weight: 700; text-transform: uppercase; }
+.v2Ticker::placeholder { text-transform: none; font-weight: 500; }
 .v2Price { flex: 1 1 70px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
 .v2Price::-webkit-outer-spin-button, .v2Price::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .v2Side { display: inline-flex; gap: 2px; flex: 0 0 auto; }
@@ -462,7 +463,7 @@
 /* Title row (owner 12-28: "the top border of the widget needs to be the same as others") — the frame draws the
    icon and hairline as for the Watchlist; this is the Watchlist's list name (13.5px 700, strong text) and its
    count (LibraryRail .count: 12px 500, quiet text). */
-.v2Title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 2px; }
+.v2Title { display: inline-flex; align-items: center; align-self: stretch; gap: 6px; min-width: 0; padding: 0 2px; }
 .v2TitleName {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 13.5px; font-weight: 700; line-height: 1;
