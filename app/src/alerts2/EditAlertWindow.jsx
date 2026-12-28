@@ -36,6 +36,7 @@ export default function EditAlertWindow({ alert: a, onClose }) {
   const [expires, setExpires] = useState(hadExpiry ? 'keep' : 'never')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
+  const [confirmDel, setConfirmDel] = useState(false)       // Delete asks first: Delete → Delete? → gone
   const priceRef = useRef(null)
   useEffect(() => { priceRef.current?.focus(); priceRef.current?.select?.() }, [])
 
@@ -74,6 +75,7 @@ export default function EditAlertWindow({ alert: a, onClose }) {
   }
   const remove = async () => {
     if (busy) return
+    if (!confirmDel) { setConfirmDel(true); return }
     setBusy(true)
     const done = await deletePriceAlert(a.id)
     setBusy(false)
@@ -139,7 +141,8 @@ export default function EditAlertWindow({ alert: a, onClose }) {
             {msg && <div role="alert" className={c.bad}>{msg.text}</div>}
           </div>
           <div className={c.editFoot}>
-            <button type="button" className={c.delete} onClick={remove} disabled={busy} data-testid="edit-alert-delete">Delete</button>
+            <button type="button" className={confirmDel ? `${c.delete} ${c.deleteAsk}` : c.delete} onClick={remove} onBlur={() => setConfirmDel(false)} disabled={busy}
+              data-testid="edit-alert-delete" aria-label={confirmDel ? `Confirm: delete the ${sym} alert` : undefined}>{confirmDel ? "Delete?" : "Delete"}</button>
             <span className={c.sentence}>{sentence}</span>
             <button type="button" className={s.ghost} onClick={onClose}>Close</button>
             <button type="button" className={c.create} disabled={!ok || !changed || busy} onClick={save} data-testid="edit-alert-save">{busy ? 'Saving…' : 'Save'}</button>

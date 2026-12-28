@@ -495,3 +495,11 @@
 }
 .v2Create:hover { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 16%, transparent); }
 @container (max-width: 300px) { .v2BarBtn { display: none; } }
+.v2DelConfirm {
+  height: 22px; padding: 0 8px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  background: color-mix(in srgb, var(--signature-down, #e8665a) 14%, transparent); color: var(--signature-down, #e8665a);
+  font: 600 11.5px var(--font-sans);
+}
+.v2DelConfirm:hover { background: color-mix(in srgb, var(--signature-down, #e8665a) 22%, transparent); }
+/* while asking, keep the row's buttons showing even when the pointer leaves */
+.v2Acts:has(.v2DelConfirm) { opacity: 1; visibility: visible; pointer-events: auto; }

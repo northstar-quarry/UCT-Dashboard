@@ -28,9 +28,12 @@ describe('Edit alert window', () => {
     await waitFor(() => expect(editPriceAlert).toHaveBeenCalledWith('a9', { target_price: 145, direction: 'above', repeat: undefined, expires_at: undefined }))
     await waitFor(() => expect(screen.queryByTestId('edit-alert')).toBeNull())
   })
-  it('Delete removes it; Escape closes', async () => {
+  it('Delete asks first, then removes it; Escape closes', async () => {
     render(<CreateAlertHost />)
     act(() => openCreateAlert({ edit: row }))
+    fireEvent.click(screen.getByTestId('edit-alert-delete'))
+    expect(deletePriceAlert).not.toHaveBeenCalled()
+    expect(screen.getByTestId('edit-alert-delete').textContent).toBe('Delete?')
     fireEvent.click(screen.getByTestId('edit-alert-delete'))
     await waitFor(() => expect(deletePriceAlert).toHaveBeenCalledWith('a9'))
     act(() => openCreateAlert({ edit: row }))

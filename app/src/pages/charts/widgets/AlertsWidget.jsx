@@ -216,6 +216,8 @@ export default function AlertsWidget({
   }, [goToSym])
 
   // Renew an expired alert in one tap: the same alert with a fresh expiry; the expired row is cleared once it is set.
+  // Delete asks first (owner 12-28): the first click turns the x into a red "Delete?", the second deletes.
+  const [confirmDel, setConfirmDel] = useState(null)
   const [renewing, setRenewing] = useState(null)
   const renewAlert = useCallback(async (a) => {
     setRenewing(a.id)
@@ -376,8 +378,15 @@ export default function AlertsWidget({
                 <UIcon name="edit" size={12} strokeWidth={2.2} gold={false} />
               </button>
             )}
-            <button type="button" className={styles.v2Act} data-guide="alerts.delete" onClick={(e) => { e.stopPropagation(); removeAlert(a.id) }}
-              title="Delete alert" aria-label="Delete alert"><UIcon name="x" size={12} strokeWidth={2.4} gold={false} /></button>
+            {confirmDel === a.id ? (
+              <button type="button" className={styles.v2DelConfirm} data-testid="alert-row-delete-confirm" autoFocus
+                onClick={(e) => { e.stopPropagation(); setConfirmDel(null); removeAlert(a.id) }} onBlur={() => setConfirmDel(null)}
+                aria-label={`Confirm: delete the ${sym} alert`}>Delete?</button>
+            ) : (
+              <button type="button" className={styles.v2Act} data-guide="alerts.delete" data-testid="alert-row-delete"
+                onClick={(e) => { e.stopPropagation(); setConfirmDel(a.id) }}
+                title="Delete alert" aria-label="Delete alert"><UIcon name="x" size={12} strokeWidth={2.4} gold={false} /></button>
+            )}
           </span>
         )}
       </div>
