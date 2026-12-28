@@ -1,0 +1,78 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-28: an alert reads the chart symbol's own earnings, dividends and splits (EV-EA-00, EV-EE-00, EV-DG-00, EV-SN-00, EV-SD-00) as the chart reads them: the events door's document, placed by the port of pineEvents.js::placeEvents. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "EVT-1",
+   "mutant": "an event is read on its own day, not on the session after it",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        i = _first_where(n, lambda j, d=day: days[j] > d)",
+   "to": "        i = _first_where(n, lambda j, d=day: days[j] >= d)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "EVT-2",
+   "mutant": "an event dated before our record is landed and carried",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        if isinstance(known_from, str) and day[:10] < known_from:\n            continue\n",
+   "to": "",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_an_event_before_our_record_is_never_landed_and_earnings_begin_at_the_windows_cut"
+  },
+  {
+   "id": "EVT-3",
+   "mutant": "a dividend is read at double precision, not the single precision the chart reads",
+   "file": "api/services/ast_data_supply.py",
+   "from": "(_fround(v) if read.get(\"float32\") else v) if _finite(v)",
+   "to": "(v) if _finite(v)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_the_server_column_is_the_charts_on_the_charts_bars"
+  },
+  {
+   "id": "EVT-4",
+   "mutant": "a family UCT could not refresh is read from its kept copy",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if state != \"ok\" or not isinstance(rows, list) or not isinstance(fam.get(\"knownFrom\"), str):",
+   "to": "    if not isinstance(rows, list) or not isinstance(fam.get(\"knownFrom\"), str):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_every_state_the_chart_refuses_answers_nothing_here_by_name"
+  },
+  {
+   "id": "EVT-5",
+   "mutant": "another symbol's document is read as this symbol's",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        return (UNAVAILABLE, \"the %s in hand is another symbol's, so `sym('%s', close)` answers nothing\" % (family, t))",
+   "to": "        pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_every_state_the_chart_refuses_answers_nothing_here_by_name"
+  },
+  {
+   "id": "EVT-6",
+   "mutant": "a dividend declared in another currency is read as dollars",
+   "file": "api/services/ast_data_supply.py",
+   "from": "        if foreign:\n            return (UNAVAILABLE, \"%s declares dividends in %s",
+   "to": "        if False:\n            return (UNAVAILABLE, \"%s declares dividends in %s",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_a_dividend_in_another_currency_is_refused_and_the_door_switched_off_reads_nothing"
+  },
+  {
+   "id": "EVT-7",
+   "mutant": "a record that begins before its first event is treated as beginning at that event",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if known and coverage_start:\n        start = _first_where(n, lambda j: days[j] >= known_from)\n    elif known:",
+   "to": "    if known:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_a_record_that_begins_before_its_first_event_is_known_from_its_first_day"
+  },
+  {
+   "id": "EVT-8",
+   "mutant": "the events door switched off is still read",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if pine_events.stage() == \"off\":\n        return None\n    return pine_events.read(",
+   "to": "    return pine_events.read(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_a_dividend_in_another_currency_is_refused_and_the_door_switched_off_reads_nothing"
+  }
+ ]
+}
