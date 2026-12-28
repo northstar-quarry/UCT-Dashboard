@@ -72,6 +72,27 @@ WHILE_SERVED = {
     "marketAnswers": (("earnings.callSearch", "what companies said on calls"),),
 }
 
+#: On a page of UCT every member can open, and not readable by this Agent while its kind is off. Said as it is: live 2026-12-28
+#: "what did congress buy lately" was told the data is outside UCT and to search another site, with CONG in the same window.
+#: Only what the web cannot stand in for (an economic figure is looked up instead).
+ON_A_PAGE = (
+    ("congress.trades", "trades by members of Congress", "CONG"), ("insider.market", "insider buys and sells across the market", "INS"),
+    ("market.deals", "mergers and deals", "MNA"), ("market.periodChange", "top movers between two dates", "PCHG"),
+    ("market.setupStudy", "how chart setups did across the market", "SETH"), ("filings.feed", "the feed of SEC filings", "FEED"),
+    ("options.positioning", "options positioning and max pain", "POS"), ("options.straddleHistory", "the history of straddle prices", "OHIS"),
+)
+
+
+def on_a_page() -> str:
+    """What to say of a page whose data this Agent is not given now ("" when it is given them all)."""
+    from api.services.uct_agent.marketdata import gateway
+    served = gateway.served_kinds()
+    pages = "; ".join(f"{words}: {code}" for kind, words, code in ON_A_PAGE if kind not in served)
+    return pages and ("UCT shows these on its Terminal page, and you cannot read them here: " + pages + ". When the member asks for one of "
+                      "them and no listed action reads it, say that UCT has it, that you cannot read it here, and which code to type in the "
+                      "Terminal's command box. Never say UCT does not have it, and never send the member to another site for it.")
+
+
 SYSTEM = (
     "You route a trader's message inside the UCT app to the SECTION of UCT's own data that answers it.\n"
     "First write `asks`: the one thing asked for, in a few plain words. Then `groups`: the section whose description holds exactly "

@@ -66,15 +66,19 @@ def _load_universe() -> list[str]:
 
 
 def _price_legs(sym: str) -> tuple:
-    """(rs_return, accdis_ratio) from the local daily bars; None where there are too few or the read fails."""
+    """(rs_return, accdis_ratio) from the local daily bars; None where there are too few or the read fails.
+
+    A row with no close is not a session. From 2026-12-24 to 12-28 ONE such row (SCVL, 2026-07-06) raised here, outside
+    every guard, and ended the whole run before the ranks were rebuilt: four nights and every restart."""
     try:
-        rows = bars_sqlite.get_bars(sym, "D", 300)  # local, no network; oldest-first (ts,o,h,l,c,v)
-    except Exception:
+        rows = [r for r in bars_sqlite.get_bars(sym, "D", 300) or [] if r[4] is not None]  # local; oldest-first (ts,o,h,l,c,v)
+        if not rows:
+            return None, None
+        closes, vols = [r[4] for r in rows], [r[5] for r in rows]
+        return _weighted_rs_return(closes), _accdis_ratio(closes, vols)
+    except Exception as exc:  # noqa: BLE001 -- one ticker's bars are not the run's
+        _logger.warning("ratings_universe: price legs unreadable for %s: %s", sym, exc)
         return None, None
-    if not rows:
-        return None, None
-    closes, vols = [r[4] for r in rows], [r[5] for r in rows]
-    return _weighted_rs_return(closes), _accdis_ratio(closes, vols)
 
 
 def refresh_price_legs(skip: set | None = None) -> int:
