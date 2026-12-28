@@ -4,6 +4,12 @@
 /* UCT Agent's panel is open beside the board (useAgentRoom.js), which keeps the least width /charts leaves its own. */
 @media (min-width: 1025px) { .page { box-sizing: border-box; padding-right: min(var(--agent-room, 0px), calc(100vw - 580px)); } }
 .modes { display: flex; align-items: center; align-self: center; flex: none; margin-right: 4px; }
+/* Stocks | Options: on a computer the open one is text only, as the boards beside it are (UCT Signature 2c). */
+@media (min-width: 1025px) {
+  .modes [role='tab'] { height: 28px; }
+  .modes [role='tab']:not(:hover, [aria-selected='true']) { color: var(--scr-dim); }
+  .modes [role='tab'][aria-selected='true']::after { content: none; }
+}
 .dock { flex: 0 1 auto; }
 .strip { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }

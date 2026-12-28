@@ -18,7 +18,7 @@ export default function ControlMenus({ controls, filters, sort, rank = null, onC
     const changed = isChanged(c, spec)
     return (
       <Menu key={c.id} label={`${c.label}: ${now?.label || 'Custom'}${changed ? ', changed' : ''}`} width={210} testId={`control-${c.id}`}
-        triggerClassName={`${focus.linkBtn} ${focus.choice} ${css.pick}${lastClass && i === controls.length - 1 ? ` ${lastClass}` : ''}`} trigger={<>{labelled(c.label)} <b data-changed={changed ? '' : undefined}>{now?.label || 'Custom'}</b><Down /></>}>
+        triggerClassName={`${focus.linkBtn} ${focus.choice} ${css.pick}${lastClass && i === controls.length - 1 ? ` ${lastClass}` : ''}`} trigger={<>{labelled(c.label)} <b className={focus.listHeadValue} data-changed={changed ? '' : undefined}>{now?.label || 'Custom'}</b><Down /></>}>
         {c.options.map(o => <MenuItem key={o.id} hint={o.id === now?.id ? '✓' : undefined} onSelect={() => { if (o.id !== now?.id) onChoose(c, o) }}>{o.label}</MenuItem>)}
         {changed && <><MenuDivider /><MenuItem onSelect={onReset}>Reset</MenuItem></>}
       </Menu>

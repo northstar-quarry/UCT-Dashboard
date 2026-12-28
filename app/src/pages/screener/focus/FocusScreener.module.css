@@ -57,10 +57,9 @@
 .linkBtn { background: none; border: 0; padding: 0; min-height: 28px; display: inline-flex; align-items: center; gap: 0.3em; color: var(--scr-rest); font: inherit; font-size: 12px; cursor: pointer; border-radius: 6px; }
 .linkBtn:hover { color: var(--scr-bright); }
 .linkBtn:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 2px; }
-/* A choice on a line of controls: what it is in grey, what it is set to in ink, a chevron. */
-.choice { gap: 4px; color: var(--scr-faint); white-space: nowrap; }
-.choice > :is(b, .listHeadValue) { font-weight: 600; color: var(--scr-text); }
-.choice:hover > :is(b, .listHeadValue), .choice[aria-expanded='true'] > :is(b, .listHeadValue) { color: var(--scr-bright); }
+/* A choice on a line of controls: what it is in the line's own grey, what it is set to in ink (.listHeadValue), a chevron. */
+.choice { gap: 4px; color: inherit; white-space: nowrap; }
+.choice:hover > .listHeadValue:not([data-changed]) { color: inherit; }
 .choice > svg { flex: none; }
 /* Buttons (spec "Buttons"): soft fills, never an outline and never gold. The secondary is the
    pill; the primary is the same pill one step brighter; a toggle that is on (Flagged) holds the

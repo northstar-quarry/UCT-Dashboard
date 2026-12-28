@@ -58,11 +58,6 @@
 .modeTab[aria-selected='true'] { color: var(--scr-bright); }
 .modeTab[aria-selected='true']::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 1px; height: 2px; border-radius: 1px; background: var(--ut-gold); }
 .modeTab:focus-visible { outline: 2px solid var(--scr-ring); outline-offset: 1px; }
-/* On a computer the open one is text only, as the boards beside it are (UCT Signature 2c). */
-@media (min-width: 1025px) {
-  .modeTab { height: 28px; color: var(--scr-dim); }
-  .modeTab[aria-selected='true']::after { content: none; }
-}
 /* The same switch on its own slim bar: the Options tab, and Table view (neither has the top bar). */
 .modeBar { display: flex; align-items: center; flex: none; box-sizing: border-box; min-height: 44px; padding: 6px 52px 6px 16px; background: var(--bg); border-bottom: 1px solid var(--scr-line); }
 .modeBar .modeTabs { border-right: 0; }

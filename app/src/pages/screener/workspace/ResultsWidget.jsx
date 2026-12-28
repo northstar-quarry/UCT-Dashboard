@@ -265,18 +265,6 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const rules = narrowed ? rulesOf(parts, s) : null
   const tableCols = useMemo(() => (x.tableKeys ? describeColumns(x.tableKeys, x.meta, x.rows) : null), [x.tableKeys, x.meta, x.rows])
   const columnsChanged = !!tableCols && JSON.stringify(current?.spec?.columns || null) !== JSON.stringify(s.columns || null)
-  const head = (
-    <div className={css.head} style={inkStyle(opts.settings)}>
-      <ScreenMenu apiRef={screensDoor} landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
-        count={whole} countPending={!past && whole == null && pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
-        onApply={acts.chooseScreen}
-        onSaveChanges={current?.kind === 'saved' && (x.isEdited || columnsChanged) ? x.saveChanges : null}
-        onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
-        onRename={current?.kind === 'saved' ? x.rename : null}
-        onNewScreen={() => { showAll(); ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
-        myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
-    </div>
-  )
   // Charts' lists on this board (a watchlist, a past day) answer the arrow keys anywhere on the page, and only the one
   // named here does: while this list has the keyboard, none of them moves with it.
   const ownKeys = useCallback(() => { if (!past && activeWatchlistRef) activeWatchlistRef.current = id }, [past, activeWatchlistRef, id])
@@ -335,6 +323,18 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // that asks "Why isn't a stock here?" there, the charts, and a finger keep them among the controls.
   const under = counts && !beside && !touch && !phone && !asCharts && !x.rsRow?.list
   const among = counts && !beside && !under
+  const head = (
+    <div className={css.head} data-beside={beside ? '' : undefined} style={inkStyle(opts.settings)}>
+      <ScreenMenu apiRef={screensDoor} landing={!x.landed} pool={x.pool} currentName={current?.name} currentId={current?.id} isEdited={x.isEdited}
+        count={whole} countPending={!past && whole == null && pending && !x.error} starters={x.starters} saved={x.saved} pinned={x.effectivePinned} onTogglePin={x.togglePin}
+        onApply={acts.chooseScreen}
+        onSaveChanges={current?.kind === 'saved' && (x.isEdited || columnsChanged) ? x.saveChanges : null}
+        onSaveAsNew={x.savedLoaded && !x.savedError ? x.saveAsScreen : null}
+        onRename={current?.kind === 'saved' ? x.rename : null}
+        onNewScreen={() => { showAll(); ed.clearFilters(); ed.setLogic(null); x.setCurrent(null); x.openFilters() }}
+        myScans={x.myScans} onUseScan={x.applyScanFilter} meta={x.meta} />
+    </div>
+  )
   const bar = (
     <div className={css.bar} data-table={tableCols ? '' : undefined}>
       <button type="button" className={`${focus.linkBtn} ${css.filters}`} data-guide="screener.filters" onClick={() => x.openFilters()}>

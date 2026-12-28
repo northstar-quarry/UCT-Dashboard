@@ -12,7 +12,7 @@
 .head :global([data-guide='screener.screens']) { height: 26px; margin-left: 0; padding: 1px 7px 0; gap: 6px; font-size: 13px; min-width: 0; max-width: 100%; }
 
 /* "7 new · 7 dropped", right after the name, past a hairline */
-.head:has(+ .counts) { flex: 0 1 auto; }
+.head[data-beside] { flex: 0 1 auto; }
 .counts { flex: none; display: flex; align-items: center; margin-left: 5px; }
 .counts::before { content: ''; width: 1px; height: 14px; margin-right: 11px; background: color-mix(in srgb, var(--scr-text) 14%, transparent); }
 .counts[data-close] { margin-left: 8px; }
