@@ -251,27 +251,29 @@ def test_every_market_wide_family_is_read_by_the_server_or_named_as_not_yet():
 
 def test_a_series_is_asked_of_the_family_the_route_serves_it_from(served):
     """ONE dispatch (`bars.serve_family`), ONE producer per family (`bars.formula_read_payload`): a UCT breadth series
-    is the lane's named exception (reconstructed, `UCT_BREADTH_AS_PUBLISHED`), a Breadth Library one the series AS
-    PUBLISHED, an economic one the econ door's, a FRED one the FRED door's."""
+    and a Breadth Library one are the series AS PUBLISHED (the chart's, `UCT_BREADTH_AS_PUBLISHED`), an economic one
+    the econ door's, a FRED one the FRED door's."""
     row = {"t": "2026-12-04", "o": 1, "h": 1, "l": 1, "c": 1, "v": 0}
     for t in ("UCTA50", "NYSE:ADV", "ECON:UST10Y2Y", "FRED:DGS10", "FRED:AMTMNO", "CBOE:VVIX"):
         served["bars"][t] = {"ticker": t, "tf": "D", "bars": [row]}
         assert fds.bars_payload(t)["bars"] == [row], t
-    assert [b[:2] for b in served["builds"]] == [("breadth", "UCTA50"), ("published", "NYSE:ADV"), ("econ", "ECON:UST10Y2Y"),
+    assert [b[:2] for b in served["builds"]] == [("published", "UCTA50"), ("published", "NYSE:ADV"), ("econ", "ECON:UST10Y2Y"),
                                                  ("fred", "FRED:DGS10"), ("fred", "FRED:AMTMNO"), ("mi", "CBOE:VVIX")]
     # a ticker that is no such series reads nothing here (a stock is the bar store's, never this door's)
     assert fds.bars_payload("AAPL") == {}
 
 
 def test_the_owners_switch_reads_a_uct_breadth_series_as_published_like_the_chart(served, monkeypatch):
-    """`UCT_BREADTH_AS_PUBLISHED`: off (today), the reconstructed series; on, the route's own (`breadth_published`)."""
+    """`UCT_BREADTH_AS_PUBLISHED`: on (since 2026-12-28), the route's own (`breadth_published`), the chart's series;
+    off (the rollback), the reconstructed one."""
     row = {"t": "2026-12-04", "o": 1, "h": 1, "l": 1, "c": 1, "v": 0}
     served["bars"]["UCTA50"] = {"ticker": "UCTA50", "tf": "D", "bars": [row]}
-    assert fds.UCT_BREADTH_AS_PUBLISHED is False
-    assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("breadth", "UCTA50")
-    fds.clear_cache()
-    monkeypatch.setattr(fds, "UCT_BREADTH_AS_PUBLISHED", True)
+    assert fds.UCT_BREADTH_AS_PUBLISHED is True
     assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("published", "UCTA50")
+    assert not any(b[0] == "breadth" for b in served["builds"])        # the reconstructed series is never built
+    fds.clear_cache()
+    monkeypatch.setattr(fds, "UCT_BREADTH_AS_PUBLISHED", False)
+    assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("breadth", "UCTA50")
 
 
 @pytest.mark.parametrize("ticker", ["EV-EA-00", "EV-DG-00", "EV-SN-00", "ADVN.NY"])

@@ -11,7 +11,7 @@ THE TWO SUPPLIES, EACH A PORT OF THE CHART'S
     exchange breadth, McClellan; and since 2026-12-27 the Breadth Library, UCT's economic series and FRED). The chart
     reads ``/api/bars/<ticker>`` (``secondaryBars.js::_read``); this module asks that route which family it serves the
     ticker from (``bars.serve_family``) and reads that family's ONE producer (``bars.formula_read_payload``), so the
-    rows are the rows. ⛔ ONE EXCEPTION, named and measured (``UCT_BREADTH_AS_PUBLISHED``): a UCT breadth series is
+    rows are the rows. (Until 2026-12-28 one exception, behind ``UCT_BREADTH_AS_PUBLISHED``, now on:) a UCT breadth series was
     still read as reconstructed, which is not the published series the chart draws. Each answer's ``freshness`` block (``data_freshness.block``) rides the
     series (``otherSymbols.js::dataFreshnessRecordOf`` / ``markDataFreshness``): a bar dated on or after ``lateFrom``
     is WITHHELD (``ast_interpret.sym_alignment_mask``, the port of ``interpret.js::symAlignmentMasks``' late arm), so a
@@ -82,15 +82,17 @@ SERVER_BARS_FAMILIES = frozenset(("uct_breadth", "mi_positioning", "mi_volatilit
 #: The route families (``api.routers.bars.serve_family``) whose answer is such a series, each from ONE producer
 #: (``bars.formula_read_payload``).
 ROUTE_PRODUCED = ("breadth_published", "breadth", "market_indicator", "econ", "fred")
-#: ⛔⛔ (2026-12-27) THE ONE SERIES THIS LANE STILL READS DIFFERENTLY FROM THE CHART, ON PURPOSE AND BY NAME. A UCT breadth
-#: series (``uct_breadth``: UCTA50, UCTHS, ...) is drawn on the chart AS UCT PUBLISHED IT (``secondaryBars.js`` asks
-#: ``pit=1``), and read here as RECONSTRUCTED (``breadth_symbols.build_breadth_bars``). MEASURED on production that day:
-#: UCTA50 published 193 sessions (from 2026-03-20), reconstructed 4,776 (from 2008-01-02), and 139 of the 193 shared
-#: sessions differ (2026-12-23: 40.0 published, 40.9 reconstructed); UCTHS 174 of 193 differ. True reads the published
-#: series here too (the chart's number, and nine months of history, so a screen backtest over earlier years loses it);
-#: False keeps years of history on values the chart does not draw. An owner's call: one line, both ways tested
-#: (``tests/test_ast_data_supply.py``).
-UCT_BREADTH_AS_PUBLISHED = False
+#: ⭐⭐ (2026-12-28, the owner delegated the call) A UCT BREADTH SERIES IS READ HERE AS THE CHART READS IT: AS UCT
+#: PUBLISHED IT (``uct_breadth``: UCTA50, UCTHS, ...; ``secondaryBars.js`` asks ``pit=1``, this lane asks the same
+#: producer, ``breadth_published``). ⚰️ Until that day this lane read the RECONSTRUCTED series
+#: (``breadth_symbols.build_breadth_bars``). MEASURED on production 2026-12-27: UCTA50 published 193 sessions (from
+#: 2026-03-20), reconstructed 4,776 (from 2008-01-02), and 139 of the 193 shared sessions differ (2026-12-23: 40.0
+#: published, 40.9 reconstructed); UCTHS 174 of 193 differ. So an alert could fire on a number its own chart did not
+#: draw, and a screen backtest ran years on values the chart says are never read (rebuilt after the fact, not what
+#: anyone could have known that day). WHY PUBLISHED: one number per product, and point in time. WHAT IT COSTS, said
+#: plainly: a backtest reading UCT breadth has it from the first published session only; earlier bars answer nothing.
+#: False is the rollback (one line, both ways tested, ``tests/test_ast_data_supply.py``).
+UCT_BREADTH_AS_PUBLISHED = True
 #: ⭐⭐ (2026-11-30) UCT's evening record (``universe_pit.READS``): its volume breadth (``VOL:*``, one series for the
 #: whole market) and its sector / industry / theme reads (``SECTOR:ETF`` ..., read on the chart's OWN symbol, which the
 #: chart asks as ``SECTOR:ETF@<symbol>``). The route's own builder (``universe_pit.build_bars``) answers both lanes.
