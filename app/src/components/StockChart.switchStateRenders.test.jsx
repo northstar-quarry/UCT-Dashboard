@@ -183,6 +183,50 @@ async function scanSwitches(M, tf) {
   return out
 }
 
+/**
+ * ⭐ (from PR #5868) THE PRESS ITSELF, with the new symbol's rows already in the store (a watchlist neighbour, a symbol seen
+ * before): what a member's cold switch is once its data is on hand. The switch is ONE synchronous update, as a press is, and
+ * `press` counts the body's renders inside it: the commit, its layout and passive effects, and every further synchronous pass
+ * those start (React runs them all before the browser paints). `commits`: how many commits of the chart's tree those were.
+ * `drawnInPress` = the last close the candle series holds when the press returns.
+ */
+async function scanHeldSwitches(M, tf) {
+  let commits = 0
+  const view = (sym) => <Profiler id="chart" onRender={() => { commits += 1 }}><M.StockChart sym={sym} tf={tf} backgroundWarm alwaysShowLegend /></Profiler>
+  const lastClose = () => (candle()?.points || []).filter((pt) => Number.isFinite(pt.close)).at(-1)?.close
+  S.series.length = 0
+  const r = render(view('AAA'))
+  await wait(2500)
+  expect(candle()?.points.length, 'AAA painted').toBeGreaterThan(100)
+  // the key this chart reads on `tf` (its session): the one of the two the mounted chart holds
+  const keyOf = (sym, ext) => M.chartKeyFor({ sym, resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
+  const ext = M.store.isActive(keyOf('AAA', true))
+  expect(M.store.isActive(keyOf('AAA', ext)), 'the mounted chart holds the key the test prepares the next one under').toBe(true)
+  const out = []
+  for (const sym of ['BBB', 'CCC', 'DDD']) {
+    const key = keyOf(sym, ext)
+    M.store.registry.acquire(key)
+    await act(async () => { await M.store.ensure(key, { priority: 'urgent' }) })
+    await wait(400)
+    const held = M.store.getSnapshot(key)?.bars?.length ?? 0
+    S.renders = 0; commits = 0
+    act(() => { r.rerender(view(sym)) })
+    const press = S.renders, pressCommits = commits
+    const drawnInPress = lastClose()
+    await wait(2500)
+    out.push({ sym, held, press, commits: pressCommits, renders: S.renders, drawnInPress, painted: lastClose() })
+  }
+  r.unmount()
+  console.log(`[held switch renders] ${tf} ${JSON.stringify(out)}`)
+  return out
+}
+const loadHeld = () => loadWithBarStore(true, async () => ({
+  StockChart: (await import('./StockChart')).default,
+  store: (await import('../data/barStore/index')).getBarStore(),
+  chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
+  press: await import('./chart/pressSwitches'),
+}))
+
 describe('one symbol switch, one chart, on the bar store', () => {
   let M
   beforeAll(async () => {
@@ -225,6 +269,29 @@ describe('one symbol switch, one chart, on the bar store', () => {
       expect(s.renders, `${s.sym}: StockChart renders per switch`).toBeLessThanOrEqual(INTRADAY_MAX_RENDERS)
     }
   }, 60_000)
+})
+
+// ⭐ (2026-12-28, press design B; press-profile 2026-12-28: a React-rendered press rendered the chart body 2.35 times and
+// committed three times) WHAT A PRESS ONTO HELD ROWS COSTS, piece by piece: each switch of chart/pressSwitches.js off, and on.
+describe('a press onto rows the store holds', () => {
+  let M
+  beforeAll(async () => { stubFetch(); M = await loadHeld() }, 60_000)
+  afterAll(() => { M?.press.__setPressSwitchForTests('heldSpan', null); cleanup() })
+
+  // (60m: 90, 195 and 120 sessions of rows are the rungs 128, 256 and 128, so every press here moves the rung)
+  it('item 1: the depth other symbols are held at is decided by the render that binds the rows: no body render of its own', async () => {
+    M.press.__setPressSwitchForTests('heldSpan', false)
+    const off = await scanHeldSwitches(M, '60')
+    M.press.__setPressSwitchForTests('heldSpan', true)
+    const on = await scanHeldSwitches(M, '60')
+    for (let i = 0; i < on.length; i++) {
+      const s = on[i], was = off[i]
+      expect(s.held, `${s.sym}: non-vacuity, the store held its rows before the press`).toBeGreaterThan(100)
+      expect(s.drawnInPress, `${s.sym}: drawn by the press itself`).toBe(100 * SYMS[s.sym])
+      expect(s.painted, `${s.sym} still drawn`).toBe(100 * SYMS[s.sym])
+      expect(s.press, `${s.sym}: body renders inside the press, against ${was.press} with the switch off`).toBeLessThan(was.press)
+    }
+  }, 120_000)
 })
 
 /** The most StockChart renders one switch may cost (measured; see the header). */

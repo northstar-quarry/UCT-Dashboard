@@ -83,7 +83,11 @@ describe('the chart feeds the hook the held span (StockChart.jsx), code, not pro
     const args = call[1].split(',').map((x) => x.trim())
     expect(args[3]).toBe('_heldSpan')
     // ⭐⭐ (2026-11-22) the span starts at the timeframe's full target and only its own rows raise it (`chart/heldSpanPlan.js`)
-    expect(code).toMatch(/const _heldSpan = heldSpanOn\(resolvedTf, _heldLoaded\.n, _heldLoaded\.tf, barCount\)/)
+    // (2026-12-28, press design B item 1) decided in the render that binds the rows (`heldSpanPlan.heldLatchNext`); with the
+    // switch off, by the effect that did it one render late
+    expect(code).toMatch(/const _heldSpan = heldSpanOn\(resolvedTf, _heldRows\.n, _heldRows\.tf, barCount\)/)
+    expect(code).toMatch(/const _heldRows = _heldInRender \? _heldNow\.loaded : _heldLoaded/)
+    expect(code).toMatch(/const _heldNow = heldLatchNext\(_heldLatchRef\.current, resolvedTf, displayBars\?\.length \|\| 0, heldNewestTRef\.current,/)
     expect(code).toMatch(/const loaded = heldRowsFor\(resolvedTf, barCountRef\.current, heldNewestTRef\.current\)/)
     // CONTROL: the matcher sees the real call (a reverted line, `barCount` 4th, would read here); the 9th argument is
     // the chart's symbol binding (`ownDailyFollowsChartSymbol.test.js`, the e83 live capture)
@@ -94,6 +98,7 @@ describe('the chart feeds the hook the held span (StockChart.jsx), code, not pro
     // ⭐⭐ (e91) the 10th is the chart's span of sessions on a rung (`ownDailyDepth.test.js`), counted where the rows are bound
     expect(args[9]).toBe('_heldSessions')
     expect(code).toMatch(/const rung = heldSessionsRung\(heldSessionsRef\.current\)/)
+    expect(code).toMatch(/const _heldSessions = _heldInRender \? _heldNow\.sessions : _heldSessionsLate/)
     expect(code).toMatch(/heldSessionsRef\.current = useMemo\(\(\) => sessionsSpanned\(_spanFirstT, _spanLastT\)/)
   })
 })

@@ -12,16 +12,20 @@
 //                                        (Watchlists warmAroundSelection), the live-quote registrations (lib/liveQuote)
 //   'tfOnePass'   uct.press.tfOnePass    a timeframe press is one commit, and a flip renders neither pane (ChartWidget's stable
 //                                        date-box handle and typed timeframes, groupTfStore useGroupTfSet)
+//   'heldSpan'    uct.press.heldSpan     the depth other symbols are held at (an RS line's SPX rows) is decided in the render
+//                                        that binds the chart's rows, not by an effect one render late (heldSpanPlan heldLatchNext)
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 export const PRESS_AFTER_PAINT_KEY = 'uct.press.afterPaint'
 export const PRESS_TF_ONE_PASS_KEY = 'uct.press.tfOnePass'
+export const PRESS_HELD_SPAN_KEY = 'uct.press.heldSpan'
 
-const BUILD = Object.freeze({ afterPaint: true, tfOnePass: true })
+const BUILD = Object.freeze({ afterPaint: true, tfOnePass: true, heldSpan: true })
 // (each reads its own key by NAME: the settings census resolves a storage key from the call that names it)
 const READ = {
   afterPaint: () => globalThis.localStorage?.getItem(PRESS_AFTER_PAINT_KEY),
   tfOnePass: () => globalThis.localStorage?.getItem(PRESS_TF_ONE_PASS_KEY),
+  heldSpan: () => globalThis.localStorage?.getItem(PRESS_HELD_SPAN_KEY),
 }
 
 let _on = {}

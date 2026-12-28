@@ -2088,7 +2088,8 @@ import { chromePlan, lookbackTight, lookbackOverPrice, capturedPriceRange, viewL
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
-import { heldRowsFor, heldSpanOn } from './chart/heldSpanPlan'
+import { heldRowsFor, heldSpanOn, heldLatchNext, HELD_LATCH_EMPTY } from './chart/heldSpanPlan'
+import { pressOn } from './chart/pressSwitches'
 import { useCalcFrames } from './chart/engine/useCalcFrames'
 import { useFundamentalSources } from './chart/engine/useFundamentalSources'
 import { useMarketCapAuthority } from './chart/engine/useMarketCapAuthority'
@@ -10054,24 +10055,26 @@ function StockChartBody({
   // ⭐⭐ (2026-11-22) …and IT STARTS AT THE DEPTH THIS TIMEFRAME'S CHART IS ABOUT TO HOLD (`chart/heldSpanPlan.js`): one
   // page, one run, instead of climbing the ladder behind the chart's own fills (20 requests and a 0.6-1.1 s blank Fred RS
   // legend on every first intraday visit, measured on production). Only THIS timeframe's own rows can raise it.
+  // ⭐ (2026-12-28, press design B item 1, switch `uct.press.heldSpan`; the rule is PR #5868's) WITH THE SWITCH ON THE DEPTH AND
+  // THE SESSIONS ARE DECIDED IN THE RENDER THAT BINDS THE ROWS (search `_heldLatchRef`), and this state is not written. The
+  // effect below read the rows AFTER the render that bound them, so every press onto a symbol on another session rung wrote
+  // `_setHeldSessions` in its own passive phase and rendered this whole body again before the paint (0.7 of these
+  // writes a React-rendered press: press-profile 2026-12-28, 26 presses), and the other symbol's rows were asked at the old rung first. `useSecondarySources`
+  // is called below the rows on both settings: nothing between here and there reads it.
+  const _heldInRender = pressOn('heldSpan')
   const [_heldLoaded, _setHeldLoaded] = useState({ tf: null, n: 0 })
-  const _heldSpan = heldSpanOn(resolvedTf, _heldLoaded.n, _heldLoaded.tf, barCount)
   // ⭐⭐ (e91, the e88 in-session capture) — AND THE SESSIONS THOSE BARS SPAN (`heldSessionsRef`, counted on the exchange
   // calendar where the rows are bound), kept on a rung (`heldSessionsRung`), so the held daily rows reach the chart's first
   // session: a count of bars / 78 held RDDT's regular-hours 5m chart 7 sessions short and its run was refused
-  const [_heldSessions, _setHeldSessions] = useState(0)
+  const [_heldSessionsLate, _setHeldSessions] = useState(0)
   useEffect(() => {
+    if (_heldInRender) return
     const loaded = heldRowsFor(resolvedTf, barCountRef.current, heldNewestTRef.current)
     // (a chart with no rows keeps both: the sessions of no rows are no sessions, the same false dip)
     if (loaded > 0 && heldSpanOn(resolvedTf, loaded, resolvedTf, barCount) !== _heldSpan) _setHeldLoaded({ tf: resolvedTf, n: loaded })
     const rung = heldSessionsRung(heldSessionsRef.current)
     if (loaded > 0 && rung !== _heldSessions) _setHeldSessions(rung)
   })
-  // ⭐⭐ (2026-11-19, e83 live) — and the symbol BINDING the run is handed (`symbolMeta`), so the own-daily question
-  // is asked of the script as the run builds it (Fred RS branches on `syminfo.industry`)
-  const secondarySources = useSecondarySources(
-    _storedInstances, _defOf, resolvedTf, _heldSpan, instFetcher, _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta,
-    _heldSessions, !!showExtended)
   // ⭐ C26 — our store's exchange for each other symbol a Pine document reads
   // (`request.security("AMEX:SPY", …)`), so the bind can match the spelling.
   const otherSymbolExchangeOf = useOtherSymbolExchanges(_storedInstances, _defOf, _otherSymbolsRevalidate)
@@ -11725,6 +11728,21 @@ function StockChartBody({
   const _spanFirstT = displayBars?.length ? displayBars[0].t : null
   const _spanLastT = displayBars?.length ? displayBars[displayBars.length - 1].t : null
   heldSessionsRef.current = useMemo(() => sessionsSpanned(_spanFirstT, _spanLastT), [_spanFirstT, _spanLastT])
+  // ⭐ (press design B item 1) ...and read HERE, in the render that bound the rows (`chart/heldSpanPlan.js` heldLatchNext: the
+  // rule the effect above applies, one render earlier). The latch is what the last COMMITTED render held (a chart with no
+  // rows keeps it), written in the layout phase, so a render React discards leaves no trace.
+  const _heldLatchRef = useRef(HELD_LATCH_EMPTY)
+  const _heldNow = heldLatchNext(_heldLatchRef.current, resolvedTf, displayBars?.length || 0, heldNewestTRef.current,
+    heldSessionsRung(heldSessionsRef.current), barCount)
+  useLayoutEffect(() => { _heldLatchRef.current = _heldNow })
+  const _heldRows = _heldInRender ? _heldNow.loaded : _heldLoaded
+  const _heldSpan = heldSpanOn(resolvedTf, _heldRows.n, _heldRows.tf, barCount)
+  const _heldSessions = _heldInRender ? _heldNow.sessions : _heldSessionsLate
+  // ⭐⭐ (2026-11-19, e83 live) — and the symbol BINDING the run is handed (`symbolMeta`), so the own-daily question
+  // is asked of the script as the run builds it (Fred RS branches on `syminfo.industry`)
+  const secondarySources = useSecondarySources(
+    _storedInstances, _defOf, resolvedTf, _heldSpan, instFetcher, _otherSymbolsRevalidate, _chartFormingOf, sym, symbolMeta,
+    _heldSessions, !!showExtended)
   // ⭐⭐ (2026-11-23, coordinator ruling) THE INDEX-HISTORY DISCLOSURE: an instance whose index series (SPX / NDX) is served
   // with our data vendor's older intraday history JOINED before Yahoo's window, on a chart whose oldest loaded bar reaches
   // that history (`indexHistoryNotice.readsVendorPrefix`), carries one sentence in its pane's disclosure strip. Decided
