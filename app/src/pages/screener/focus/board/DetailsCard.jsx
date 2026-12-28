@@ -41,6 +41,7 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
   const shape = theirs && st.text !== NO_STRUCTURE_TEXT ? st : null
   const items = (why?.items || []).filter(it => (it.kind !== 'note' || !names.includes(it.label)) && !(own && it.own))
   const hidden = why?.filters == null ? (why?.items?.length || 0) - MAX_RULES + (why?.more || 0) : Math.max(0, why.tested - (own ? why.items.filter(it => it.own).length : 0) - MAX_RULES) + why.more
+  const waiting = why?.naming || 0 // their names are on their way: the same lines, empty (whyItsHere.namingOf)
   const earn = earningsText(row.next_earnings_date, now)
   const industry = row.industry || row.sector
   const actions = (
@@ -69,12 +70,18 @@ export default function DetailsCard({ row, why, now, onOpenFilters, onFlag, isFl
             {earn && <span className={earn.soon ? focus.paneEarnSoon : focus.paneFacts}>{earn.text}</span>}
           </div>
           {(shape || factText) && <p className={s.dFacts}><Facts wrap tip={shape?.title} text={[shape?.text, factText].filter(Boolean).join(' · ')} /></p>}
-          {(items.length > 0 || own) && (
-            <ul className={s.dWhy}>
+          {(items.length > 0 || own || waiting > 0) && (
+            <ul className={s.dWhy} aria-busy={waiting > 0 || undefined}>
               {(own || []).map(r => (
                 <li key={r.id} className={s.dWhyItem}>
                   <Met />
                   <span className={s.dWhyText}>{r.name}{r.parts?.map((p, i) => ((p.text !== r.name || p.days?.length > 0) && <span key={i} className={s.dWhySub}>{p.text}{daysOf(p)}</span>))}</span>
+                </li>
+              ))}
+              {waiting > 0 && <li className="sr-only">Loading the reasons</li>}
+              {Array.from({ length: waiting }, (_, i) => (
+                <li key={`wait-${i}`} className={s.dWhyItem} aria-hidden="true">
+                  <span className={s.dWhyMark} data-note="" /><span><span className={s.dWhyWait} style={{ width: `${38 + (i * 17) % 30}%` }}>&nbsp;</span></span>
                 </li>
               ))}
               {items.slice(0, MAX_RULES).map((it, i) => (

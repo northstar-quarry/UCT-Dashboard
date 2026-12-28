@@ -1133,3 +1133,12 @@ def test_the_boot_catch_ups_never_start_together():
     from api.services.research import iv_rank_leaders as ivr
     delays = [ics.CATCHUP_BOOT_DELAY_S, ivr.CATCHUP_BOOT_DELAY_S, M.CATCHUP_BOOT_DELAY_S]
     assert delays == sorted(delays) and all(b - a >= 300 for a, b in zip(delays, delays[1:])), delays
+
+
+def test_a_trust_with_no_series_name_is_called_by_its_own():
+    """Live 2026-12-28: the holders of PLTR listed "N/A" with 27.8M shares between two named funds."""
+    from api.services import fund_holders_nport as svc
+    row = lambda name, family: (None, name, family, "884394", "0000884394-26-000001", "2026-09-30", "2026-11-25", 1.0, None, None, None)  # noqa: E731
+    assert svc._fund(row("N/A", "SPDR S&P 500 ETF TRUST"))["name"] == "SPDR S&P 500 ETF TRUST"
+    assert svc._fund(row(None, "A Trust"))["name"] == "A Trust" and svc._fund(row("N/A", None))["name"] == "N/A"
+    assert svc._fund(row("VANGUARD 500 INDEX FUND", "VANGUARD INDEX FUNDS"))["name"] == "VANGUARD 500 INDEX FUND"

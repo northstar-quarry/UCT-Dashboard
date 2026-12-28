@@ -8,6 +8,10 @@ import UIcon from '../../../components/ui/UIcon'
 import lazy from '../../../utils/lazyWithRetry'
 import { UctHeaderSlotContext, useUctHeaderSlotAlways } from '../../charts/uctHeaderSlot'
 import { useWorkspace } from '../../charts/WorkspaceContext'
+import useGroupRowPress from '../../charts/useGroupRowPress'
+import useNameNextRows from '../../../components/chart/useNameNextRows'
+import { useListPointer } from '../../../components/chart/useRowPress'
+import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { scanErrorText, scanErrorReportable } from '../shell/scanErrorText'
 import FlaggedActions from '../shell/FlaggedActions'
 import { useIsTouch } from '../../../hooks/useBreakpoint'
@@ -131,12 +135,18 @@ function OpenScreen({ id, color, opts, setOpts }) {
   // chart beside it switches at once; picking makes this the list its colour follows.
   const following = useRef(false)
   const picked = useRef(null) // the list a stock was last picked from
+  // The stocks a pick may land on next are named to the charts on the colour, which draw one of them out of sight: the pick then
+  // shows it, and draws nothing. The same path as a watchlist's rows (useRowPress.js). Not for a finger, which rests on nothing.
+  const names = listPressOn('screener') && !phone && !copy
+  const rowPress = useGroupRowPress(color, linked)
+  const { clickCame } = rowPress
   const onMove = useCallback((row, key) => {
+    clickCame()
     if (following.current) return
     picked.current = key
     bus.use(id)
     setGroupSym(color, row.ticker)
-  }, [bus, id, color, setGroupSym])
+  }, [bus, id, color, setGroupSym, clickCame])
   const asTable = opts.rows === 'table', asCharts = opts.rows === 'charts'
   const { pageRef, ...x } = useFocusScreen({ groupRows: !!opts.group && !asCharts && opts.rows !== 'chips', home, warm: drives, onMove, table: asTable, tableCols: opts.cols,
     only: past || !parts.length ? null : parts, alsoRead: wanted?.[color] || '' })
@@ -145,6 +155,17 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const inRules = !past && !!x.listed, listFilters = s.baseSpec?.filters
   const rulesOwn = useMemo(() => (inRules ? rulesIn(listFilters, ...parts.map(p => p.filters)) : NO_ROWS), [inRules, listFilters, parts])
   const checked = useOwnList(rulesOwn, x.listed?.scan_joins, setRetryNonce)
+
+  // Only the list whose stock is on the chart names any, for the arrows and for the mouse alike (`drives`: it leads a colour with
+  // a chart on it), and not while a watchlist of Charts' own has the arrow keys: the chart draws one stock ahead, and that one is
+  // the watchlist's next. The rows of a screen being left (`pending`) are never named.
+  const order = useMemo(() => listRows.map(r => r.ticker), [listRows])
+  const hasKeys = () => { const last = activeWatchlistRef?.current; return last == null || !!bus.get(last) } // (boardKeys.js stepFrom)
+  useNameNextRows({ sym: selected?.ticker || null, order, index: sel.index, on: names && drives && !pending && !past, mayName: hasKeys })
+  const rowPointer = useListPointer(names ? rowPress : null, el => {
+    const row = pending || !bus.drives(id) || !hasKeys() ? null : el.closest?.('[data-index]')
+    return (row && order[row.dataset.index]) || null
+  })
 
   // A NEW screen puts its first stock on the colour, from the leading list only. A refresh never does:
   // when the selected stock leaves the list, the chart stays on what the member was looking at.
@@ -342,7 +363,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       </button>
       {(earliest || past) && <span className={css.day} data-past={past ? '' : undefined}><AsOfPicker value={past} onChange={setDay} earliest={earliest || undefined} /></span>}
       {x.listShowing && x.sortMenu}
-      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} open={choosing} setOpen={setChoosing} onChange={pickCols}
+      {(tableCols || (asLine && !phone)) && !past && <ColumnChooser keys={x.tableKeys || LINE_NUMBERS} own={x.tableOwn} meta={x.meta} failed={!!x.metaError} open={choosing} setOpen={setChoosing} onChange={pickCols}
         btn={chooseBtn} drawn={!!tableCols} setup={asLine || !!opts.setup} onSetup={setSetup} />}
       {x.rsControls.length > 0 && <ControlMenus controls={x.rsControls} filters={s.filters} sort={s.sort} rank={s.rank} onChoose={x.chooseOption} onReset={x.resetControls} lastClass={among ? css.beforeCounts : ''} />}
       {among && x.newLine}
@@ -395,7 +416,7 @@ function OpenScreen({ id, color, opts, setOpts }) {
       <List idBase={`list-${id.replace(/[^A-Za-z0-9_-]/g, '-')}`} rows={listRows} index={sel.index} onSelect={phone ? acts.press : sel.select} onKeyDown={x.onListKeyDown} livePrices={x.prices} radar={x.radar}
         sortLabel={x.sortLabel} total={x.newOnlyOn ? listRows.length : x.shownTotal} hasMore={x.listHasMore} onLoadMore={s.loadMore} isLoading={x.isLoading}
         showCompany={!!opts.company} pending={pending} structures={x.structures} newSet={x.newSet} rsRow={x.rsRowShown} themes={x.rsRow ? x.themeData : null}
-        board={list} title={current?.name || 'Custom screen'}
+        board={list} title={current?.name || 'Custom screen'} rowPointer={rowPointer}
         headBelow={<>
           {under && <span className={css.under}>{x.newLine}</span>}
           {x.rsRow?.list && (
@@ -443,7 +464,7 @@ function Overlays({ x, from }) {
   if (!body) return null
   return createPortal(
     <FloatMenusContext.Provider value={false}>
-      <FiltersDrawer open={x.filtersOpen} onClose={() => x.setFiltersOpen(false)} meta={x.meta} filters={s.filters} logic={s.logic}
+      <FiltersDrawer open={x.filtersOpen} onClose={() => x.setFiltersOpen(false)} meta={x.meta} metaError={x.metaError} onRetry={x.retryMeta} filters={s.filters} logic={s.logic}
         onSetFilter={ed.setFilter} onClear={() => { ed.clearFilters(); ed.setLogic(null) }} onSetLogic={ed.setLogic}
         count={capToTopN(x.count, s.baseSpec)} countLoading={x.countLoading} countError={x.countError} lists={x.lists} />
       {x.nameDialog}

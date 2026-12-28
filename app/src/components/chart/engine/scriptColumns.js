@@ -30,6 +30,7 @@ import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scrip
 import { formulaDataReadOf } from './ast/parse.js'
 import { financialChartsOf, financialReadOf, financialTimeframeCode } from './pineFinancial.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
+import { emptyWhyOf } from './emptyWhy.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
 import DRAWING_BOUNDS from './jsLane/drawingBounds.json'
 import { withRuntimeObjects } from './runtime/runtimeObjects.js'
@@ -145,8 +146,15 @@ function readName(ticker) {
   return words ? `${words} (\`${ticker}\`)` : `\`${ticker}\``
 }
 
-/** The member's words for a read with no data. */
-export function missingReadSentence(ticker) {
+/** The server's own reason `ticker` holds no rows on this chart ('' when it gave none): `emptyWhy.js`. */
+export function noDataWhyOf(ticker, ctx) {
+  const secondary = ctx && ctx.secondary
+  return emptyWhyOf(secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null)
+}
+
+/** The member's words for a read with no data: the server's own reason when it gave one (`why`), else that it has none. */
+export function missingReadSentence(ticker, why = '') {
+  if (why) return `${why}. It is left blank; the rest of this indicator still draws`
   return `${readName(ticker)} has no data here, so it is left blank; the rest of this indicator still draws`
 }
 
@@ -741,7 +749,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     if (blank.length || breadth.length || notes.length) {
       withOtherSymbolReport(entry.columns, { served: breadth, notes, refused: blank.map((t) => (off[t]
         ? { ticker: t, code: off[t], reason: timeframeReadSentence(t, ctx && ctx.tf) }
-        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t) })) })
+        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })) })
     }
     // (2026-12-24) a window longer than these bars, said by the run itself: the chart asks for older ones (`olderBars.js`)
     if (r.meta && r.meta.reach) withScriptReach(entry.columns, r.meta.reach)

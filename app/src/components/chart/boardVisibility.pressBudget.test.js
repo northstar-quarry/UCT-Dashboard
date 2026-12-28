@@ -221,8 +221,9 @@ describe('the press pre-render budget', () => {
     expect(pressChartsFor()).toBe(0)
   })
 
-  it("B10 Watchlists' row press asks with the count of charts the press would draw", () => {
-    const src = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/pages/Watchlists.jsx'), 'utf8').replace(/\r\n/g, '\n')
+  it("B10 a list's row press asks with the count of charts the press would draw", () => {
+    // (2026-12-28) the row press every list calls (Watchlists, the Themes widget, the screener's Results)
+    const src = fs.readFileSync(path.resolve(globalThis.process.cwd(), 'src/components/chart/useRowPress.js'), 'utf8').replace(/\r\n/g, '\n')
     const i = src.indexOf('const onRowPress = useCallback(')
     expect(i, 'NON-VACUITY: the row press').toBeGreaterThan(0)
     const body = src.slice(i, src.indexOf('}, [])', i))

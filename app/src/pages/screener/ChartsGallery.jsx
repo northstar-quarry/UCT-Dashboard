@@ -33,7 +33,7 @@ export default function ChartsGallery({ rows, livePrices }) {
           const chg = lp?.change_pct ?? r.chg_pct_1d
           return (
             <div key={r.ticker} className={styles.galleryCard}>
-              <TickerPopup sym={r.ticker} as="div">
+              <TickerPopup sym={r.ticker} as="div" className={styles.galleryOpen}>
                 <div className={styles.galleryCardInner} data-testid={`gallery-card-${r.ticker}`}>
                   <div className={styles.galleryHead}>
                     <span className={styles.symCell}>{r.ticker}</span>

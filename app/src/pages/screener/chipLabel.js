@@ -4,13 +4,27 @@ import { optionText } from './shell/optionText'
 // flag), so a blank passes an exclude list and "Why it's here" may tick it. Every other filter's blank is a gap.
 export const CODE_ENUM_KEYS = new Set(['rs_setup', 'rs_flag'])
 
-// One stored value in the registry's own word for it: `at_pivot` is "At pivot", ",hammer," is "Hammer". A value the
-// registry does not offer is said as it is stored.
+// A stored code said in words, for when nothing offers a name for it: "flat_base" is "Flat base". Anything that is not
+// a code ("Technology", "A+", 80, a date) is itself.
+const CODE = /^,?[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+,?$|^,[a-z][a-z0-9]*,$/
+export function codeWords(value) {
+  const said = String(value)
+  if (!CODE.test(said)) return said
+  const words = said.replace(/^,|,$/g, '').replace(/[_-]+/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** The registry's own word for a stored value, or null when it offers none. */
+export function offeredWord(def, value) {
+  const hit = (def?.presets || []).find(o => o && o.value === value && typeof o.label === 'string' && o.label && o.label !== 'Any')
+  return hit ? hit.label : null
+}
+
+// One stored value in the registry's own word for it: `at_pivot` is "At pivot", ",hammer," is "Hammer".
 // ⚰️ Lists used to be printed value by value with an "s" added, which is right for the Type filter alone (Stocks,
 // ETFs): two sectors read "Technologys, Energys", and a candle ",hammer,s".
 export function valueWord(def, value) {
-  const hit = (def?.presets || []).find(o => o && o.value === value && typeof o.label === 'string' && o.label && o.label !== 'Any')
-  return hit ? hit.label : String(value)
+  return offeredWord(def, value) ?? codeWords(value)
 }
 
 // Human-readable label for an active filter spec, for the removable chips row.
@@ -43,8 +57,8 @@ export function chipLabel(def, spec) {
     // Printing ≥/≤ for them would state a different filter than the one running.
     case 'gt': return `${def.label}: > ${n(spec.min)}`
     case 'lt': return `${def.label}: < ${n(spec.max)}`
-    case 'eq': return `${def.label}: ${spec.value}`
-    case 'contains': return `${def.label}: ${spec.value}`
+    case 'eq':
+    case 'contains': return `${def.label}: ${valueWord(def, spec.value)}`
     // Fallback only (SharedScreen and any surface without the scan chip):
     // the filter object may carry the scan's name as `label`.
     case 'in': return spec.label || def.label

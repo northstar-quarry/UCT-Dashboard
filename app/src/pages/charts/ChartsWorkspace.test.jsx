@@ -1640,3 +1640,41 @@ describe('UCT News in the WIDGETS menu, for every signed-in role', () => {
     }
   })
 })
+
+// ⭐ (2026-12-28) THE TOOLBAR'S MENUS CLOSE ON ESCAPE AND ON A PRESS ANYWHERE ELSE (useToolbarMenuDismiss.js). Before, Add
+// widget closed only when the pointer left it: opened and never entered, it stayed open over whatever came next.
+describe('the Add widget menu closes the way a menu does', () => {
+  const menu = () => document.querySelector('[data-guide="workspace.widgetsMenu"]')
+  const trigger = () => document.querySelector('[data-guide="workspace.widgets"]')
+  const open = () => {
+    mockUser = { id: 42, role: 'user' }
+    mockPrefs = { charts_workspace_layout: JSON.stringify({ widgets: [], cols: 24 }) }
+    renderWS()
+    act(() => { trigger().click() })
+    expect(menu()).toBeTruthy()
+  }
+
+  test('Escape closes it', () => {
+    open()
+    act(() => { fireEvent.keyDown(document.body, { key: 'Escape' }) })
+    expect(menu()).toBeNull()
+    expect(trigger().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  test('a press anywhere else closes it', () => {
+    open()
+    act(() => { fireEvent.pointerDown(document.body) })
+    expect(menu()).toBeNull()
+  })
+
+  test('⛔ CONTROL: a press inside it, or on its own button, does not (the widget chips stay clickable)', () => {
+    open()
+    act(() => { fireEvent.pointerDown(document.querySelector('[data-guide="workspace.widgets.chart"]')) })
+    expect(menu()).toBeTruthy()
+    act(() => { fireEvent.pointerDown(trigger()) })
+    expect(menu()).toBeTruthy()
+    act(() => { fireEvent.keyDown(document.body, { key: 'Enter' }) })
+    expect(menu()).toBeTruthy()
+  })
+})
+

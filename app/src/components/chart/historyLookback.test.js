@@ -1,9 +1,9 @@
 // (2026-12-26) chart/historyLookback: how far back of a view's left edge a chart's drawing reads, or null (unknown). One
 // authority for the switch floor (paintLog viewNeedOfSpan) and the date-window trim. Exact values pinned in the shared
-// table (historyLookback.cases.js); every whole-history or anchored study, and any key the module does not name, is null.
+// table (__fixtures__/historyLookback.cases.js); every whole-history or anchored study, and any key the module does not name, is null.
 import { describe, it, expect } from 'vitest'
 import { historyLookbackOf, maLookback, sessionRows, HVC_LOOKBACK, SETTLE_LN } from './historyLookback'
-import { LOOKBACK_CASES, lookbackBase as base, maInstance as ma } from './historyLookback.cases'
+import { LOOKBACK_CASES, lookbackBase as base, maInstance as ma } from './__fixtures__/historyLookback.cases'
 
 describe('historyLookbackOf: the shared table', () => {
   it('non-vacuity: the default chart carries the four averages as instances and the HVC', () => {

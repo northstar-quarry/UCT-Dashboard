@@ -31,6 +31,18 @@
       ]
     },
     {
+      "key": "alert_center_settings",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Alert settings: templates, sounds, center alert and quiet hours",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/alerts2/alertSettings.js"
+      ]
+    },
+    {
       "key": "alert_sound",
       "store": "server-preference",
       "scope": "cross-device",
@@ -4174,6 +4186,28 @@
       "label": "Chart line guard switch",
       "files": [
         "app/src/data/barStore/network.js"
+      ]
+    },
+    {
+      "key": "uct.listPress.screener",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "internal",
+      "label": "Results list: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.listPress.themes",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Themes widget: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
       ]
     },
     {

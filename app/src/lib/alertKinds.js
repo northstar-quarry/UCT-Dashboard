@@ -77,12 +77,18 @@ export function optionTags(a) {
   return `${a?.repeat ? ' · every time' : ''}${a?.expires_at ? ` · until ${fmtDay(a.expires_at)}` : ''}`
 }
 
+/** A note is one short line the member reads in the alert (the server's NOTE_MAX). */
+export const NOTE_MAX = 200
+
 /** "+5% on the day" / "−3% on the day" for a move alert. */
 export const moveText = (a) => `${a?.direction === 'below' ? '−' : '+'}${fmtPct(a?.target_price)} on the day`
 
 /** The body of a NEW alert with these options (POST /api/watchlist-alerts). Absent keys are the server's defaults. */
-export function newAlertBody({ sym, kind = 'price', value, direction, repeat = false, expiry = 'never' }, now = new Date()) {
+export function newAlertBody({ sym, kind = 'price', value, direction, repeat = false, expiry = 'never', note = '', templateId = null }, now = new Date()) {
   const body = { sym, target_price: Number(value), direction }
+  const n = String(note || '').replace(/\s+/g, ' ').trim()
+  if (n) body.note = n.slice(0, NOTE_MAX)
+  if (templateId) body.template_id = templateId
   if (kind === PCT_MOVE) body.alert_type = PCT_MOVE
   if (repeat) body.repeat = true
   const exp = expiryFor(expiry, now)

@@ -28,7 +28,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: var(--alerts-accent, var(--alerts-chrome-strong, var(--ut-gold, #dcbb5e)));
+  color: var(--alerts-accent, var(--alerts-chrome-strong, var(--text-bright)));
 }
 .title {
   font-weight: 700;
@@ -36,16 +36,7 @@
   letter-spacing: 0.5px;
   text-transform: uppercase;
 }
-.countBadge {
-  font-variant-numeric: tabular-nums;
-  font-size: 0.68em;
-  font-weight: 700;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: var(--radius-lg);
-  background: var(--menu-accent-bg, rgba(220, 187, 94, 0.16));
-  color: var(--alerts-accent, var(--ut-gold, #dcbb5e));
-}
+
 .gearBtn {
   position: absolute;
   right: 8px;
@@ -62,249 +53,338 @@
   border-radius: 5px;
 }
 .gearBtn:hover, .gearBtnActive {
-  color: var(--alerts-accent, var(--ut-gold, #dcbb5e));
+  color: var(--alerts-accent, var(--text-bright));
   background: var(--alerts-row-hover, color-mix(in srgb, var(--text) 6%, transparent));
 }
 
-/* Quick-add — any ticker, a level, above/below (wraps to 2 rows when narrow) */
-.quickAdd {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 7px 8px;
-  border-bottom: 1px solid var(--alerts-row-divider, color-mix(in srgb, var(--text) 5%, transparent));
-  flex: 0 0 auto;
-}
-.tickerInput {
-  flex: 0 0 auto;
-  width: 5.8em;
-  min-width: 0;
-  background: var(--alerts-track, color-mix(in srgb, var(--text) 5%, transparent));
-  border: 1px solid var(--alerts-divider, var(--divider, color-mix(in srgb, var(--text) 10%, transparent)));
-  border-radius: var(--radius-md);
-  color: var(--alerts-accent, var(--alerts-chrome-strong, var(--ut-gold, #dcbb5e)));
-  font-family: var(--font-mono, monospace);
-  font-weight: 700;
-  font-size: 0.85em;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  padding: 4px 7px;
-  outline: none;
-}
-.tickerInput::placeholder { color: var(--alerts-chrome, var(--text-muted, #8b8674)); font-weight: 500; letter-spacing: 0; }
-.tickerInput:focus { border-color: var(--alerts-accent, var(--ut-gold, #dcbb5e)); }
-.dirToggle { display: inline-flex; border-radius: var(--radius-md); overflow: hidden; flex: 0 0 auto; }
-.dirBtn {
-  background: var(--alerts-track, color-mix(in srgb, var(--text) 6%, transparent));
-  border: none;
-  color: var(--alerts-chrome, var(--text-muted, #8b8674));
-  font-family: inherit;
-  font-size: 0.8em;
-  font-weight: 600;
-  padding: 4px 8px;
-  cursor: pointer;
-  line-height: 1.2;
-}
-.dirBtnAbove.dirBtnOn { background: color-mix(in srgb, var(--alerts-above, var(--ut-green-bright)) 22%, transparent); color: var(--alerts-above, var(--ut-green-bright)); }
-.dirBtnBelow.dirBtnOn { background: color-mix(in srgb, var(--alerts-below, var(--ut-red-bright)) 22%, transparent); color: var(--alerts-below, var(--ut-red-bright)); }
-.priceInput {
-  flex: 1 1 auto;
-  min-width: 3.5em;
-  max-width: 7em;
-  background: var(--alerts-track, color-mix(in srgb, var(--text) 5%, transparent));
-  border: 1px solid var(--alerts-divider, var(--divider, color-mix(in srgb, var(--text) 10%, transparent)));
-  border-radius: var(--radius-md);
-  color: var(--alerts-text, var(--text-bright, #e0dac8));
-  font-family: var(--font-mono, monospace);
-  font-size: 0.85em;
-  padding: 4px 7px;
-  outline: none;
-}
-.priceInput:focus { border-color: var(--alerts-accent, var(--ut-gold, #dcbb5e)); }
-.addBtn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  background: transparent;
-  border: 1.5px solid var(--alerts-gold-strong, var(--ut-gold));
-  color: var(--alerts-gold-strong, var(--ut-gold));
-  font-family: inherit;
-  font-size: 0.8em;
-  font-weight: 800;
-  padding: 4px 9px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.addBtn:hover { background: color-mix(in srgb, var(--alerts-gold-strong, var(--ut-gold)) 15%, transparent); }
-.addBtn:disabled { opacity: 0.45; cursor: default; }
-
-/* List */
-.list { flex: 1; min-height: 0; overflow-y: auto; }
-.sectionLabel {
-  padding: 8px 10px 3px;
-  font-size: 0.7em;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  color: var(--alerts-chrome, var(--text-muted, #8b8674));
-  opacity: 0.8;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--alerts-row-divider, color-mix(in srgb, var(--text) 5%, transparent));
-  cursor: pointer;
-}
-.row:hover { background: var(--alerts-row-hover, color-mix(in srgb, var(--text) 3%, transparent)); }
-.rowTriggered { opacity: 0.62; }
-
-.dirIcon {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.55em;
-  height: 1.55em;
-  border-radius: 5px;
-  font-size: 0.7em;
-  line-height: 1;
-}
-.dirIcon.above { color: var(--alerts-above, var(--ut-green-bright)); background: color-mix(in srgb, var(--alerts-above, var(--ut-green-bright)) 14%, transparent); }
-.dirIcon.below { color: var(--alerts-below, var(--ut-red-bright)); background: color-mix(in srgb, var(--alerts-below, var(--ut-red-bright)) 14%, transparent); }
-
-.main { min-width: 0; flex: 1; }
-.line1 { display: flex; align-items: baseline; gap: 6px; }
-.rowSym {
-  font-family: var(--font-mono, monospace);
-  font-weight: 700;
-  font-size: 0.9em;
-  letter-spacing: 0.3px;
-  color: var(--alerts-accent, var(--alerts-chrome-strong, var(--ut-gold, #dcbb5e)));
-}
-.cond {
-  font-size: 0.82em;
-  color: var(--alerts-text, var(--text-bright, #e0dac8));
-  opacity: 0.85;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.target { font-family: var(--font-mono, monospace); font-weight: 600; opacity: 1; }
-
-/* Created / triggered date label under the condition line. */
-.sub {
-  margin-top: 3px;
-  font-size: 0.7em;
-  letter-spacing: 0.3px;
-  color: var(--alerts-chrome, var(--text-muted, #8b8674));
-  opacity: 0.85;
-}
-
-/* Right column: live price + its position vs the alert level. */
-.right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: 0 0 auto; }
-.live {
-  font-family: var(--font-mono, monospace);
-  font-size: 0.82em;
-  font-variant-numeric: tabular-nums;
-  color: var(--alerts-text, var(--text-bright, #e0dac8));
-}
-.status { font-size: 0.66em; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--alerts-chrome, var(--text-muted, #8b8674)); white-space: nowrap; }
-.statusAbove { color: var(--alerts-above, var(--ut-green-bright)); }
-.statusBelow { color: var(--alerts-below, var(--ut-red-bright)); }
-
-.delBtn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.5em;
-  height: 1.5em;
-  padding: 0;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--alerts-gold-strong, var(--ut-gold));
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
-}
-.row:hover .delBtn { opacity: 0.85; }
-.delBtn:hover { opacity: 1; color: var(--alerts-gold-strong, var(--ut-gold)); background: var(--alerts-row-hover, color-mix(in srgb, var(--text) 6%, transparent)); }
-
-/* States */
-.empty {
-  padding: 18px 14px;
-  font-size: 0.85em;
-  color: var(--alerts-chrome, var(--text-muted, #8b8674));
-  line-height: 1.55;
-  text-align: center;
-}
-.emptyIcon { display: block; margin: 0 auto 8px; opacity: 0.5; }
-
-/* Responsive: collapse at narrow widget widths (root = .widgetBody container) */
-@container (max-width: 300px) {
-  .cond { font-size: 0.76em; }
-  .live { display: none; }
-}
-@container (max-width: 230px) {
-  .right { display: none; }
-}
-
-
 /* ── UCT frame (owner 11-13, /charts board only — :global(.uct-frame) set by WidgetHost):
-      the frame header already names the widget, so the inner title row folds away; its
-      gear (and Send-to-Journal buttons) ride at the right end of the quick-add row with the
-      active-count badge beside them. Above / Below read as plain text, the active one in its
-      colour with a short bar — the chart widget's style. ── */
+      the frame header already names the widget, so the inner title row folds away. ── */
 :global(.uct-frame) .bar { height: 0; padding: 0; border: none; z-index: 2; }
-:global(.uct-frame) .bar .titleWrap > :not(.countBadge) { display: none; }
-:global(.uct-frame) .bar .titleWrap { position: absolute; right: 84px; top: 13px; }
-:global(.uct-frame) .bar .gearBtn { top: 8px; transform: none; width: 22px; height: 22px; padding: 0; border-radius: 6px; color: var(--widget-text, var(--alerts-chrome, #cfcac0)); }
+
+/* Live check 12-28: on the board the frame's title row already says Alerts; the old inner title showed through
+   the empty Expired tab and above the first row, so it is not drawn there at all. */
+:global(.uct-frame) .bar .titleWrap { display: none; }
+:global(.uct-frame) .bar .gearBtn { top: 8px; transform: none; width: 22px; height: 22px; padding: 0; border-radius: 6px; color: var(--widget-text, var(--text-muted)); }
 :global(.uct-frame) .bar .gearBtn:hover,
-:global(.uct-frame) .bar .gearBtnActive { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }
-:global(.uct-frame) .quickAdd { padding: 6px 112px 6px 8px; min-height: 38px; gap: 8px; }
-:global(.uct-frame) .tickerInput,
-:global(.uct-frame) .priceInput { border-radius: 8px; border-color: transparent; background: color-mix(in srgb, var(--widget-text, #cfcac0) 8%, transparent); padding: 6px 9px; }
-:global(.uct-frame) .tickerInput { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
-:global(.uct-frame) .tickerInput:focus,
-:global(.uct-frame) .priceInput:focus { border-color: color-mix(in srgb, var(--widget-accent, var(--accent, #dcbb5e)) 32%, transparent); }
-:global(.uct-frame) .dirToggle { gap: 2px; overflow: visible; }
-:global(.uct-frame) .dirBtn { position: relative; background: none; padding: 5px 7px; font-size: 0.88em; color: var(--widget-text, var(--alerts-chrome, #cfcac0)); }
-:global(.uct-frame) .dirBtnAbove.dirBtnOn,
-:global(.uct-frame) .dirBtnBelow.dirBtnOn { background: none; font-weight: 700; }
-:global(.uct-frame) .dirBtnOn::after { content: ''; position: absolute; left: 7px; right: 7px; bottom: 0; height: 2px; border-radius: 2px; background: currentColor; }
-:global(.uct-frame) .status { text-transform: none; letter-spacing: 0; font-size: 0.72em; }
+:global(.uct-frame) .bar .gearBtnActive { color: var(--widget-text-strong, var(--text-bright)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }
 
-/* why an alert was not set, or can never be checked: the server's own sentence */
-.refused {
-  color: var(--danger-ink);
-  font-size: 12px;
-  line-height: 1.4;
-  margin: 6px 8px;
-  overflow-wrap: anywhere;
+/* ── Alerts v2 (build flag; owner 12-28: "match the other widgets perfectly"). Every value below is copied from a
+      widget already on the board, so nothing here is new styling:
+      · add row      = the UCT News search row (36px, 26px controls, 7px corners, 8% fill, no border)
+      · Above/Below and the tabs = the Watchlist's RTH / EXT toggle (700 11px, 2px underline in the widget accent)
+      · column heads + rows = the Watchlist table (Symbol 12.5px 700 with a logo, 11px heads with 8% gridlines,
+        rows 6px padding with a 4% line, 4% hover)
+      No gold of our own: the only accent is the same underline the Watchlist's RTH / EXT already carries. ── */
+
+.v2Tab, .v2TabOn  {
+  position: relative; height: 22px; padding: 0 5px; border: none; border-radius: 5px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px;
+  font: 700 11px var(--font-sans); letter-spacing: 0.02em;
+  color: var(--widget-text, var(--text-muted)); opacity: 0.8;
+}
+.v2Tab:hover  { opacity: 1; color: var(--widget-text-strong, var(--text-bright)); }
+.v2TabOn  { opacity: 1; color: var(--widget-text-strong, var(--text-bright)); }
+.v2TabOn::after  {
+  content: ''; position: absolute; left: 5px; right: 5px; bottom: 1px; height: 2px; border-radius: 2px;
+  background: var(--widget-accent, var(--accent, #dcbb5e));
+}
+/* "Set": the News widget's list button (neutral fill, white text) */
+
+.v2Refused {
+  flex: 0 0 auto; padding: 6px 12px; font-size: 11.5px; line-height: 1.35;
+  color: var(--danger-ink, var(--signature-down, #e8665a));
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 8%, transparent);
 }
 
-/* Lane R1: kind / goes off / expires under the quick-add's ticker, side and level (wraps to its own line). */
-.quickOptions { flex: 1 1 100%; }
-/* Lane R1 #2: Renew on an expired row. */
-.renewBtn {
-  flex: 0 0 auto;
-  align-self: center;
-  padding: 3px 9px;
-  border: 1px solid color-mix(in srgb, var(--alerts-gold-strong, var(--ut-gold, #c9a84c)) 55%, transparent);
-  border-radius: var(--radius-md, 6px);
-  background: color-mix(in srgb, var(--alerts-gold-strong, var(--ut-gold, #c9a84c)) 12%, transparent);
-  color: inherit;
-  font: inherit;
-  font-size: 0.78em;
-  font-weight: 600;
-  cursor: pointer;
+/* Tabs row — the same height and line as the Watchlist's list header row */
+.v2Bar {
+  display: flex; align-items: center; gap: 4px; flex: 0 0 auto;
+  height: 32px; padding: 0 8px 0 7px; box-sizing: border-box;
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 8%, transparent);
 }
-.renewBtn:disabled { opacity: 0.5; cursor: default; }
-@media (max-width: 1024px) { .renewBtn { min-height: var(--tap-min, 44px); } }
+.v2Tabs { display: inline-flex; gap: 6px; min-width: 0; }
+.v2TabN { font-weight: 500; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.v2Grow { flex: 1 1 auto; }
+.v2Sample { font-size: 10px; font-weight: 500; color: var(--widget-text, var(--text-muted)); opacity: 0.7; white-space: nowrap; margin-right: 4px; }
+.v2BarBtn, .v2BarIcon {
+  height: 22px; border: none; border-radius: 5px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--widget-text, var(--text-muted));
+  font: 600 11px var(--font-sans);
+}
+.v2BarBtn { padding: 0 7px; }
+.v2BarIcon { width: 24px; }
+.v2BarIcon svg { color: inherit !important; filter: none !important; }
+.v2BarIcon svg * { stroke: currentColor !important; }
+.v2BarBtn:hover, .v2BarIcon:hover { color: var(--widget-text-strong, var(--text-bright)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }
+
+/* The table — the Watchlist's grid */
+.v2List { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; --v2-grid: 108px minmax(0, 1fr) 66px 56px; }
+.v2Head {
+  display: grid; grid-template-columns: var(--v2-grid); align-items: stretch;
+  min-height: 30px; padding: 0 8px; box-sizing: border-box;
+  position: sticky; top: 0; z-index: 2;
+  background: var(--widget-canvas, var(--alerts-bg, var(--bg-elevated)));
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 8%, transparent);
+}
+.v2Head > span {
+  display: flex; align-items: center; padding: 0 7px; min-width: 0; white-space: nowrap; overflow: hidden;
+  border-right: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 8%, transparent);
+  font: 500 11px var(--font-sans);
+  color: color-mix(in srgb, var(--widget-text, var(--text-muted)) 78%, transparent);
+}
+.v2Head > .v2HeadAway, .v2Head > .v2HeadLast { justify-content: flex-end; }
+.v2Row {
+  position: relative;
+  display: grid; grid-template-columns: var(--v2-grid); align-items: center;
+  padding: 6px 8px; box-sizing: border-box; cursor: pointer;
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 4%, transparent);
+  transition: background 0.1s;
+}
+.v2Row:hover { background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 4%, transparent); }
+.v2SymCell { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 7px; }
+.v2Logo { flex: 0 0 auto; display: inline-flex; }
+.v2Sym {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; font-weight: 700; letter-spacing: 0.2px;
+  color: var(--widget-text-strong, var(--text-bright));
+}
+.v2Main { display: flex; flex-direction: column; min-width: 0; padding: 0 7px; gap: 1px; }
+.v2What, .v2Sub, .v2Note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v2What { font-size: 12px; font-weight: 500; color: var(--widget-text-strong, var(--text-bright)); font-variant-numeric: tabular-nums; }
+.v2Sub { font-size: 10.5px; font-weight: 500; color: var(--widget-text, var(--text-muted)); }
+.v2Note { font-size: 10.5px; color: var(--danger-ink, var(--signature-down, #e8665a)); white-space: normal; }
+.v2Away, .v2AwayNear {
+  padding: 0 7px; text-align: right; white-space: nowrap;
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  color: var(--widget-text-strong, var(--text-bright));
+}
+.v2Away { font-weight: 500; }
+.v2AwayNear { font-weight: 700; }
+/* Row actions appear on hover, over the right edge (the Watchlist shows its row star the same way) */
+.v2Acts {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; gap: 2px; padding-left: 10px;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease;
+  background: linear-gradient(to right, transparent, var(--widget-canvas, var(--alerts-bg, var(--bg))) 10px);
+}
+.v2Row:hover .v2Acts, .v2Row:focus-within .v2Acts { opacity: 1; pointer-events: auto; }
+.v2Act, .v2ActText {
+  height: 22px; border: none; border-radius: 5px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--widget-text, var(--text-muted, #a9a59b));
+}
+.v2Act { width: 22px; }
+.v2ActText { padding: 0 7px; font: 600 11px var(--font-sans); }
+.v2Act svg { color: inherit !important; filter: none !important; }
+.v2Act svg * { stroke: currentColor !important; }
+.v2Act:hover, .v2ActText:hover { color: var(--widget-text-strong, var(--text-bright)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.08)); }
+.v2Empty { margin: 18px auto 12px; padding: 0 16px; max-width: 280px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--widget-text, var(--text-muted)); }
+
+/* Narrow: the logo, then the Away column, then the Above/Below labels give way */
+@container (max-width: 360px) {
+  .v2List { --v2-grid: 84px minmax(0, 1fr) 52px; }
+  .v2Last, .v2HeadLast { display: none; }
+  .v2Logo { display: none; }
+  .v2Sample { display: none; }
+}
+@container (max-width: 280px) {
+  .v2List { --v2-grid: 74px minmax(0, 1fr); }
+  .v2Away, .v2AwayNear, .v2HeadAway { display: none; }
+  
+  
+}
+
+/* Title row (owner 12-28: "the top border of the widget needs to be the same as others") — the frame draws the
+   icon and hairline as for the Watchlist; this is the Watchlist's list name (13.5px 700, strong text) and its
+   count (LibraryRail .count: 12px 500, quiet text). */
+.v2Title { display: inline-flex; align-items: center; align-self: stretch; gap: 6px; min-width: 0; padding: 0 2px; }
+.v2TitleName {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13.5px; font-weight: 700; line-height: 1;
+  color: var(--widget-text-strong, var(--text-bright));
+}
+
+/* ── Round 5 (owner 12-28): option A, in the new UCT look — no gold underlines (the selected tab is the Multi Chart
+      bar's soft filled pill), a status light before each ticker (the Peer fill button's green), a Last column, and
+      Create alert in place of the add row. ── */
+.v2TabOn::after { content: none; }
+.v2Tab, .v2TabOn { height: 24px; padding: 0 8px; border-radius: 6px; }
+.v2TabOn { background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 11%, transparent); }
+.v2Tab:hover { background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 6%, transparent); }
+.v2Dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; }
+.v2DotOn { background: var(--ut-green-bright, #34d17c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ut-green-bright, #34d17c) 16%, transparent); }
+.v2DotFired { background: var(--widget-text-strong, var(--text-bright)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 12%, transparent); }
+.v2DotExpired { background: var(--signature-down, #e8665a); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signature-down, #e8665a) 16%, transparent); }
+.v2DotIdle { background: var(--widget-text, var(--text-muted)); opacity: 0.6; }
+.v2SymCell { gap: 9px; }
+.v2Last { padding: 0 7px; text-align: right; white-space: nowrap; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--widget-text-strong, var(--text-bright)); }
+.v2Create {
+  flex: 0 0 auto; height: 24px; padding: 0 10px; margin-left: 4px; border: 0; border-radius: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 11%, transparent);
+  color: var(--widget-text-strong, var(--text-bright));
+  font: 600 11.5px var(--font-sans); white-space: nowrap;
+}
+.v2Create:hover { background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 16%, transparent); }
+@container (max-width: 300px) { .v2BarBtn { display: none; } }
+.v2DelConfirm {
+  height: 22px; padding: 0 8px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  background: color-mix(in srgb, var(--signature-down, #e8665a) 14%, transparent); color: var(--danger-ink, var(--signature-down, #e8665a));
+  font: 600 11.5px var(--font-sans);
+}
+.v2DelConfirm:hover { background: color-mix(in srgb, var(--signature-down, #e8665a) 22%, transparent); }
+/* while asking, keep the row's buttons showing even when the pointer leaves */
+.v2Acts:has(.v2DelConfirm) { opacity: 1; pointer-events: auto; }
+
+/* ── Narrow widget (owner 12-28): nothing overlaps. The tabs row sheds in order: the Sample label and Test, then the
+      words on Create alert (a + stays), then the tab counts. The table drops Last, then the logo, then Away, and the
+      header always drops the same columns as the rows (it needs the .v2Head > selector to win). ── */
+.v2Tab, .v2TabOn { flex: none; white-space: nowrap; }
+.v2Tabs { flex: 0 1 auto; overflow: hidden; }
+.v2Bar > * { flex-shrink: 0; }
+.v2Bar > .v2Tabs { flex-shrink: 1; }
+@container (max-width: 480px) {
+  .v2Sample, .v2BarBtn { display: none; }
+  .v2Create { width: 26px; padding: 0; justify-content: center; }
+  .v2CreateLabel { display: none; }
+  .v2List { --v2-grid: 96px minmax(0, 1fr) 58px; }
+  .v2Last, .v2Head > .v2HeadLast { display: none; }
+}
+@container (max-width: 360px) {
+  .v2TabN { display: none; }
+  .v2Tab, .v2TabOn { padding: 0 6px; }
+  .v2List { --v2-grid: 76px minmax(0, 1fr) 52px; }
+}
+@container (max-width: 280px) {
+  .v2List { --v2-grid: 70px minmax(0, 1fr); }
+  .v2Head > .v2HeadAway { display: none; }
+}
+/* Owner 12-28 (round 2): compacted, keep the company logos and drop Away — Symbol (with logo) | Alert. */
+@container (max-width: 480px) {
+  .v2List { --v2-grid: 104px minmax(0, 1fr); }
+  .v2Logo { display: inline-flex; }
+  .v2Away, .v2AwayNear, .v2Head > .v2HeadAway { display: none; }
+  .v2Head > span:nth-child(2) { border-right: 0; }
+}
+@container (max-width: 280px) { .v2List { --v2-grid: 92px minmax(0, 1fr); } }
+/* Owner 12-28: compacted, Create alert reads "New" (no plus). */
+.v2CreateShort { display: none; }
+@container (max-width: 480px) {
+  .v2Create { width: auto; padding: 0 10px; }
+  .v2CreatePlus { display: none; }
+  .v2CreateShort { display: inline; }
+}
+/* Owner 12-28: compacted, "+ New". */
+@container (max-width: 480px) { .v2CreatePlus { display: inline-block; } }
+/* Owner 12-28: rows as compact as the default Watchlist's (~33px): one line per alert, its options beside it, dimmer. */
+.v2Row { padding: 0 8px; min-height: 33px; }
+.v2Main { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 7px; row-gap: 0; padding-block: 4px; }
+.v2What { flex: 0 1 auto; }
+.v2Sub { flex: 0 1 auto; opacity: 0.85; }
+.v2Note { flex: 1 0 100%; }
+
+/* ── Owner 12-28: line up with the Watchlist. The tabs moved into the title row, the header is the Watchlist's 30px and
+      each row its 34px, so the column headers and every row line up across side-by-side widgets. ── */
+.v2Title { flex: 1 1 auto; gap: 8px; }
+.v2TitleSep { width: 1px; align-self: center; height: 16px; flex: none; background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 12%, transparent); }
+.v2TopBar { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; }
+.v2TopBar > * { flex-shrink: 0; }
+.v2TopBar > .v2Tabs { flex-shrink: 1; }
+.v2TopBar .v2Tab, .v2TopBar .v2TabOn { height: 24px; font-size: 12px; }
+.v2TopBar .v2Create { height: 24px; }
+.v2Row { min-height: 34px; padding-block: 0; }
+.v2Main { padding-block: 3px; }
+/* The title row is shared with the widget's own icons, so it sheds sooner than the old tabs row did. */
+@container (max-width: 640px) {
+  .v2Sample, .v2BarBtn { display: none; }
+  .v2Create { width: auto; padding: 0 9px; }
+  .v2CreateLabel { display: none; }
+  .v2CreatePlus { display: inline-block; }
+  .v2CreateShort { display: inline; }
+}
+@container (max-width: 470px) { .v2TabN { display: none; } .v2Tab, .v2TabOn { padding: 0 6px; } }
+@container (max-width: 400px) { .v2TitleName, .v2TitleSep { display: none; } }
+@container (max-width: 330px) { .v2BarIcon { display: none; } .v2CreateShort { display: none; } .v2Create { padding: 0 7px; } }
+/* Owner 12-28: nothing in the title row is ever cut off. The name never squeezes; it hides (the bell icon says what
+   the widget is) before the tabs would be clipped, and the tabs never clip — the extras go first. */
+.v2TitleName { flex: none; }
+.v2TopBar > .v2Tabs { flex-shrink: 0; overflow: visible; }
+@container (max-width: 600px) { .v2TitleName, .v2TitleSep { display: none; } .v2TabN { display: none; } }
+@container (max-width: 470px) { .v2CreateShort { display: none; } .v2Create { padding: 0 7px; } }
+@container (max-width: 400px) { .v2BarIcon { display: none; } }
+@container (max-width: 340px) { .v2Tab, .v2TabOn { padding: 0 5px; font-size: 11.5px; } }
+/* Owner 12-28 (measured in the browser): the Watchlist's frame header is 28px and its rows are 4px + one line + 4px.
+   Same here, so headers and rows line up side by side. The rows keep data-chrome-row, so the board's row-spacing
+   setting moves both widgets together. */
+.v2Head { min-height: 28px; }
+.v2Row { min-height: 0; padding: 4px 8px; }
+.v2Main { padding-block: 0; }
+.v2What, .v2Sub { line-height: 18px; }
+.v2SymCell { height: 18px; }
+.v2Logo { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; }
+.v2SymCell { height: 18.4px; }  /* the Watchlist symbol cell is 18.4px; rows match to the pixel */
+/* Owner 12-28 (measured): the Watchlist's type and logo sizes — ticker 11.5px 700, logo 16px, cells 11px 500,
+   column titles 10.5px. */
+.v2Sym { font-size: 11.5px; line-height: 18.4px; }
+.v2Logo { width: 16px; height: 16px; }
+.v2What, .v2Last, .v2Away, .v2AwayNear { font-size: 11px; }
+.v2Sub { font-size: 10px; }
+.v2Head > span { font-size: 10.5px; }
+/* The narrow-widget pick list: the selected tab's soft pill with a small arrow; replaces the tabs below 430px. */
+.v2TabPick {
+  display: none; flex: none; height: 24px; padding: 0 22px 0 9px; border: 0; border-radius: 6px; cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+  background: color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 11%, transparent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 24 24' fill='none' stroke='%23c9c6be' stroke-width='3'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;
+  color: var(--widget-text-strong, var(--text-bright)); font: 600 12px var(--font-sans);
+}
+.v2TabPick option { background: var(--signature-panel, #111214); color: var(--signature-text, #ededed); }
+@container (max-width: 430px) {
+  .v2TopBar > .v2Tabs, .v2Bar > .v2Tabs { display: none; }
+  .v2TabPick { display: inline-block; }
+}
+@container (max-width: 300px) {
+  .v2Title { gap: 4px; }
+  .v2TopBar { gap: 2px; }
+  .v2TabPick { padding: 0 17px 0 7px; font-size: 11.5px; background-position: right 6px center; }
+  .v2TabPick option { font-size: 12px; }
+}
+/* The title slot is shared with the frame's own icons: the pick list gives way first, so nothing runs into them. */
+.v2Title { min-width: 0; overflow: hidden; }
+.v2TopBar > .v2TabPick { flex: 0 1 auto; min-width: 46px; text-overflow: ellipsis; }
+.v2TopBar > .v2TabPick { min-width: 58px; }
+/* Very narrow (under 300px): the title row can't hold both; the pick list keeps its words and Create alert stays one
+   click away in the bell menu. */
+@container (max-width: 300px) {
+  .v2TopBar > .v2Create { display: none; }
+  .v2TabPick { padding: 0 16px 0 7px; }
+}
+@container (max-width: 300px) { .v2TopBar > .v2TabPick { padding: 0 13px 0 5px; font-size: 11px; letter-spacing: -0.15px; background-position: right 4px center; } }
+.v2TopBar > .v2Grow { flex: 1 1 0; min-width: 0; }
+@container (max-width: 300px) { .v2TopBar > .v2TabPick { flex: 0 0 auto; width: 68px; min-width: 68px; } }
+
+/* ── Round 10 (2026-12-28) ── */
+/* Compacted: Symbol (logo) | Alert | Last. The last price stays (it was blank space before); only the narrowest drops it. */
+@container (max-width: 480px) {
+  .v2List { --v2-grid: 104px minmax(0, 1fr) 62px; }
+  .v2Last { display: block; }
+  .v2Head > .v2HeadLast { display: flex; border-right: 0; }
+  .v2Head > span:nth-child(2) { border-right: 1px solid color-mix(in srgb, var(--widget-text-strong, var(--text-bright)) 8%, transparent); }
+}
+@container (max-width: 300px) {
+  .v2List { --v2-grid: 92px minmax(0, 1fr); }
+  .v2Last, .v2Head > .v2HeadLast { display: none; }
+  .v2Head > span:nth-child(2) { border-right: 0; }
+}
+/* Paused: a grey light, the row a little quieter. */
+.v2DotPaused { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--widget-text, var(--text-muted)) 80%, transparent); }
+.v2RowPaused .v2Sym, .v2RowPaused .v2What, .v2RowPaused .v2Last { opacity: 0.62; }
+/* Triggered → the bell's Inbox */
+.v2Foot { display: flex; align-items: center; gap: 8px; padding: 9px 15px 12px; font-size: 11.5px;
+  color: color-mix(in srgb, var(--widget-text, var(--text-muted)) 85%, transparent); }
+.v2FootLink { border: 0; padding: 0; background: none; cursor: pointer; font: inherit; font-weight: 600;
+  color: var(--widget-text-strong, var(--text-bright)); }
+.v2FootLink:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Send to Journal in the title row: it leaves before the settings icon as the widget narrows. */
+@container (max-width: 470px) { .v2JournalBtn { display: none; } }

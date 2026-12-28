@@ -12,7 +12,8 @@ const GAP = 14
 // ONE line at every width: items never wrap inside themselves. Items that do not fit are left
 // out and counted into the "+N more" cue (with `more`, the items the strip never had room for),
 // which opens the full list.
-export default function WhyStrip({ items, more = 0, onMore }) {
+// `naming`: the rules' names are still on their way, and this many places are kept for them.
+export default function WhyStrip({ items, more = 0, onMore, naming = 0 }) {
   const labelId = useId()
   // The list element as state (a callback ref), so the resize observer attaches whenever the
   // list exists: a strip that mounts empty and gets items later is observed too.
@@ -49,6 +50,17 @@ export default function WhyStrip({ items, more = 0, onMore }) {
     ro.observe(ul)
     return () => ro.disconnect()
   }, [ul])
+  if (naming > 0) {
+    return (
+      <div className={styles.why} role="status">
+        <span className={styles.whyLabel}>Why it&apos;s here</span>
+        <span className="sr-only">Loading</span>
+        <span className={styles.whyWait} aria-hidden="true">
+          {Array.from({ length: naming }, (_, i) => <span key={i} className={styles.skelA} style={{ width: 96 + (i * 29) % 52 }} />)}
+        </span>
+      </div>
+    )
+  }
   if (!items?.length) return null
   const shown = Number.isFinite(shownN) ? items.slice(0, shownN) : items
   const hidden = items.length - shown.length + (more || 0)

@@ -88,7 +88,7 @@ export async function openFirst(urls, ms = OPEN_WAIT_MS) {
   const timer = setTimeout(() => stop.abort(), ms)
   try {
     const done = await Promise.all(urls.map(u => fetch(u, { credentials: 'include', signal: stop.signal })
-      .then(async r => { await r.arrayBuffer().catch(() => null); return r.ok }, () => false)))
+      .then(r => r.arrayBuffer().then(() => r.ok, () => r.ok), () => false)))   // the body is not used: its status is the answer
     return done.some(Boolean)
   } finally { clearTimeout(timer) }
 }

@@ -6,12 +6,11 @@ import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import Textarea from '../../../components/ui/Textarea'
 import UIcon from '../../../components/ui/UIcon'
-import { COLUMN_DEFS } from '../columnDefs'
 import { fmtDay } from '../../charts/widgets/scanLibrary'
 import { capToTopN } from '../focus/counts'
 import DataReceipt from '../focus/DataReceipt'
 import { emptyReason, presenceKeys, reasonBody, usePresence } from '../focus/emptyReason'
-import { plainColumnLabel } from '../focus/plainWords'
+import { bareName } from '../focus/bareDef'
 import { fmtChg } from '../focus/rowNumbers'
 import { DESCRIBE_BUSY, DESCRIBE_DOWN } from '../focus/useDescribe'
 import useScreenerMeta from '../hooks/useScreenerMeta'
@@ -69,7 +68,7 @@ const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a
 const LATER = { charts: ' The charts are there when you go back to today.', table: ' The table is there when you go back to today.' }
 /** A past day has a list of its own (PastDay.jsx): said when the plan asks for something that list does not do. */
 const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the whole screen, in a list of its own.${LATER[rows] || ''}` : '')
-const named = (columns, fields) => columns.map(c => (fields.of(c) ? labelOf(fields.of(c)) : plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c)).join(', ')
+const named = (columns, fields) => columns.map(c => (fields.of(c) ? labelOf(fields.of(c)) : bareName(c))).join(', ')
 
 /** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words),
  *  newBoard(board) and roomForBoard, say?(note), done?() }. `tier`: whose boards this page has.

@@ -93,7 +93,10 @@ def test_an_intraday_read_is_refused_at_admission_by_the_evaluators_own_refusal(
 
 @pytest.fixture
 def served(monkeypatch):
-    state = {"bars": {}, "financial": None}
+    state = {"bars": {}, "financial": None, "events": None}
+    monkeypatch.setattr("api.services.pine_events.read", lambda s, now=None: state["events"] or
+                        {"symbol": s, "state": "pending"})
+    monkeypatch.setattr("api.services.pine_events.stage", lambda: "admins")
     monkeypatch.setattr("api.services.breadth_symbols.build_breadth_bars",
                         lambda t, tf="D", n=0: state["bars"].get(t, {"ticker": t, "tf": tf, "bars": []}))
     monkeypatch.setattr("api.services.market_indicators.series.build_bars",
@@ -119,6 +122,7 @@ def test_the_plain_cases_are_not_vacuous():
 def test_a_scripts_data_read_is_the_charts_formula_column(case, served):
     served["bars"] = case["bars"]
     served["financial"] = case["financial"]
+    served["events"] = case.get("events")
     did = case["tree"]["value"]
     d = _doc(data=[did])
     fns = aus._script_data_fns(DEF_ID, d)
@@ -164,6 +168,7 @@ def qjs():
 def test_a_scripts_bar_data_column_is_the_charts_formula_column(qjs, case, served):
     served["bars"] = case["bars"]
     served["financial"] = case["financial"]
+    served["events"] = case.get("events")
     did = case["tree"]["value"]
     src = ("indicator({ data: ['%s'], outputs: { a: {} }, compute(bar) { return { a: bar.data('%s') } } })" % (did, did))
     d = _doc(src, data=[did])
