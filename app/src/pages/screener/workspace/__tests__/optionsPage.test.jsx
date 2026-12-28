@@ -353,8 +353,8 @@ describe('the other lists', () => {
     open(board([W('w-1', VOLUME, 0, 0, 12, 20), CHART]))
     expect(within(await grid('Unusual options volume')).getAllByRole('columnheader').map(h => h.textContent.replace(/[↑↓]/, ''))).toEqual(['Stock', 'Times usual', 'Contracts', 'Calls and puts', 'Average'])
   })
-  // A window 1280 wide leaves the two lists that stand at the side of their boards 345 and 396.
-  test.each([[VOLUME, 'Unusual options volume', 396], [IV_RANK, 'IV rank', 345]])('at 1280 across, %s is not scrolled sideways', async (type, name, room) => {
+  // A window 1280 wide leaves the two lists that stand at the side of their boards 396 and 345.
+  test.each([[VOLUME, 'Unusual options volume', 380], [IV_RANK, 'IV rank', 345]])('at 1280 across, %s is not scrolled sideways', async (type, name, room) => {
     width = room
     open(board([W('w-1', type, 0, 0, 12, 20), CHART]))
     const g = await grid(name)
@@ -414,6 +414,8 @@ describe('one contract', () => {
     const foot = screen.getByText(line('The most held near the price · After the close of Dec 24, not live'))
     expect(foot.closest('[title]').title).toContain('Recorded around 4:30 p.m. Eastern')
     expect(screen.getByText(/stock at \$100\.00/).closest('[title]').title).toContain('Recorded around 4:30 p.m. Eastern')
+    // Each fact in a box of its own: where they need two lines, the line breaks between two of them.
+    expect([...screen.getByText(/stock at \$100\.00/).parentElement.children].map(f => f.textContent.replace(' · ', ''))).toEqual(['22 days left', 'stock at $100.00', '5.0% out of the money'])
     expect(screen.getByRole('img', { name: /^At expiry one contract loses at most \$200, breaks even with NVDA at \$112\.00, and makes more the higher it goes/ })).toBeInTheDocument()
   })
   test('one pressed in an open interest list, which has no quote, is looked up', async () => {
