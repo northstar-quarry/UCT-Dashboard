@@ -6304,6 +6304,12 @@ function StockChartBody({
   // is read by updateChart so a data-poll can't re-enable the tags.
   const [lastBarOff, setLastBarOff] = useState(false)
   const lastBarOffRef = useRef(false)
+  // ⭐ (2026-12-27, the press frame of #6577) `lastBarOffRef` is THE authority every axis tag reads (the candle's, the
+  // averages', the volume's, the Pre/Post price lines); the state follows it after the frame (the to-present button, the
+  // pill, the narrow Pre/Post word). `candleTagOnRef` / `sessionTagsInRef`: the newest render's candle-tag rule and the
+  // session tags it last applied, so a view the app asks for sets every tag straight on the library, with no render.
+  const candleTagOnRef = useRef(null)
+  const sessionTagsInRef = useRef(null)
   const barCountRef = useRef(0)
   // ⭐ (2026-11-22) the newest shown bar's time: its KIND says which timeframe the shown rows belong to (`heldRowsFor`)
   const heldNewestTRef = useRef(null)
@@ -11779,18 +11785,22 @@ function StockChartBody({
     // lastBarOff), which also carries the session-tag suppression — so we must NOT
     // toggle it here or the off→on restore double-shows it beside the 'rth' chip.
     // This effect owns only the MA + volume tags (no session-tag suppression there).
-    const apply = () => {
-      let lr = null
-      try { lr = ts.getVisibleLogicalRange() } catch { return }
-      // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
-      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
-      const N = barCountRef.current
-      if (!lr || N < 1) return
-      const lastIdx = N - 1
-      const off = lr.to < lastIdx - 0.5
-      if (off === lastBarOffRef.current) return
+    // (A view the app ASKED for applies the candle's rule and the session tags' applier straight, below: the same
+    // functions, the newest render's, reading the same `lastBarOffRef` their effects read when the state lands.)
+    // The state behind the to-present button, the pill and the narrow Pre/Post word, for an asked view: committed AFTER the
+    // frame that draws it (a task after the next animation frame), never inside the asking task. See `tagsFor`.
+    let stateF = 0, stateT = 0
+    // (the narrow DOM Pre/Post word hidden by a view that left, with its display then: put back on THAT element when the
+    // view returns before the state lands, since the state never went true, the chip never remounted and its loop rewrites
+    // `display` only when its placement changes. Review R4 F2; rail: StockChart.viewTagsSession.test S2)
+    let chipHid = null
+    const stateAfterPaint = () => {
+      if (stateF || stateT) return
+      stateF = requestAnimationFrame(() => { stateF = 0; stateT = setTimeout(() => { stateT = 0; setLastBarOff(lastBarOffRef.current) }, 0) })
+    }
+    const tagsFor = (off, asked = false) => {
+      if (off == null || off === lastBarOffRef.current) return
       lastBarOffRef.current = off
-      setLastBarOff(off)   // drives the candle-tag effect + drops the session tags
       overlaySeriesRefs.current.forEach((s) => { try { s?.applyOptions({ lastValueVisible: off ? false : !!cs.showMaLabels }) } catch { /* */ } })
       // ⭐ The averages that are instances now obey the same rule; the next
       // `updateChart` re-derives it from `lastBarOffRef` via `averageLook`.
@@ -11798,8 +11808,61 @@ function StockChartBody({
         try { b.series.applyOptions({ lastValueVisible: off ? false : !!cs.showMaLabels }) } catch { /* */ }
       })
       try { volumeSeriesRef.current?.applyOptions?.({ lastValueVisible: off ? false : defaultVolTag() }) } catch { /* */ }
+      // ⭐ THE LIBRARY'S TAGS FOLLOW THE REF ON BOTH PATHS (review R4 F1). The candle's price tag and the Pre/Post price lines
+      // are set here straight from `lastBarOffRef`, whichever path flipped it: an asked view's state is owed until after the
+      // frame, and a reported range that flips `off` back inside that window would set the state to the value it still holds
+      // (React bails out, no effect re-runs), leaving these at the asked value. Rail: viewTagsOnePaint P1.
+      try { const on = candleTagOnRef.current?.(off); if (on !== undefined) candleSeriesRef.current?.applyOptions({ lastValueVisible: on }) } catch { /* older LWC */ }
+      try { _applySessionTagsRef.current?.(sessionTagsInRef.current) } catch { /* series gone */ }
+      const chip = sessionExtChipRef.current
+      if (off && chip) { if (!chipHid) chipHid = { el: chip, display: chip.style.display }; chip.style.display = 'none' } else if (!off && chipHid) { if (chipHid.el === chip) chip.style.display = chipHid.display; chipHid = null }
+      if (!asked) { setLastBarOff(off); return }
+      // ⛔⛔ (2026-12-27, the cloud A/B of #6577 at 1b409c76cd: slow-device date jumps <=60 ms 13% -> 8%, NO-ARM) A VIEW THE APP
+      // ASKED FOR RENDERS NOTHING IN THE ASKING TASK. This was `flushSync(() => setLastBarOff(off))`: a whole StockChart render,
+      // commit and passive effects inside the press (the facade's microtask runs in the task that asked: a date press's
+      // keydown), so the moved view's first frame waited for it (keydown processing +4 ms median on matched warm date jumps,
+      // slow device). Even a plain set there renders in that task: under a real click or keydown React gives it Sync priority
+      // (window.event is still the event in its microtasks). So every axis tag the library draws is set here, straight on
+      // the library, from the same rules and the same ref their effects read: the candle's price tag (`candleTagOn`), the
+      // Pre/Post price lines (`_applySessionTags`), the averages and the volume, all above. The moved view is drawn once
+      // with its final tags. The state follows after that frame (`stateAfterPaint`): its effects then re-apply the same
+      // values. Late by a frame, as on master: the to-present button and the pill (placed after a paint in any case, see
+      // `_toPresent`'s effect) and, on a narrow plot coming back to the present, the DOM Pre/Post word (hidden here when the
+      // view leaves). Rail: StockChart.viewTagsOnePaint.test T4 / T5.
+      stateAfterPaint()
+    }
+    const apply = () => {
+      let lr = null
+      try { lr = ts.getVisibleLogicalRange() } catch { return }
+      // the view this member shows, for its next switch (noteChartView: never from a hidden layer)
+      if (lr) noteChartView(lr, paintMemberRef, activeTfRef, boardVisibilityRef)
+      if (!lr) return
+      tagsFor(offFor(lr))
     }
     visLabelApplyRef.current = apply
+    // ⭐⭐ (2026-12-26, first paint is final: the sweep's Origin presses) THE TAGS FOLLOW THE VIEW THE APP ASKS FOR, IN THE ASKING
+    // TASK. The library applies `setVisibleLogicalRange` in its next frame and reports the range change from inside that
+    // frame; `onRange` below then waits one more frame, and the options it sets are drawn in the frame after that. So an
+    // Origin / go-to-date / year / range press drew its new view with the newest bar's price, average and volume tags
+    // still on the axis, and took them off two frames later (and a press back to the present drew the newest bar without
+    // its tags, then added them): every such press painted twice. The render window's facade tells of the view asked for
+    // (`window.onTarget`, full indices, once, in a microtask of the asking task; nothing when the same task corrected it with
+    // another view move), so the tags are set from that view, before the library's frame, and the moved view is drawn once
+    // with its final tags. `apply` still reads the range the library REPORTS (a clamped view, a pan, a resize, a corrected
+    // frame): the same rule. The to-present button's animated scroll is not told (no single range): late by design.
+    // ONE newest bar for both readers (review of #6577, F2): the library's own logical index of the newest real candle,
+    // the candle count only where it cannot say. The view and the newest bar are then in the same index space whatever
+    // else the axis holds (a compare series' extra times, a series of the last symbol still on it).
+    const offFor = (r) => {
+      if (!r || !Number.isFinite(r.to)) return null
+      const last = newestLogicalIndex(chart, cSeries, barCountRef.current)
+      return Number.isFinite(last) && last >= 0 ? r.to < last - 0.5 : null
+    }
+    // (unsubscribed at the cleanup: a microtask the facade queued before then tells nothing, as the facade reads its
+    // listeners when it tells; rail: windowedChart.onTarget.test O3)
+    const onTarget = (r) => { const off = offFor(r); if (off != null) tagsFor(off, true) }
+    let offTarget = null
+    try { offTarget = chart.window?.onTarget?.(onTarget) || null } catch { offTarget = null }
     const onRange = () => {
       cancelAnimationFrame(raf); raf = requestAnimationFrame(apply)
       // (2026-12-09) a range press waiting on this chart: its view moved, drawn in the library's next frame (switch-speed)
@@ -11810,11 +11873,15 @@ function StockChartBody({
     return () => {
       cancelAnimationFrame(raf)
       try { ts.unsubscribeVisibleLogicalRangeChange(onRange) } catch { /* */ }
+      try { offTarget?.() } catch { /* */ }
+      // (a state still owed to an asked view: the reset below decides it now)
+      const owed = stateF || stateT
+      cancelAnimationFrame(stateF); clearTimeout(stateT); stateF = 0; stateT = 0
       if (lastBarOffRef.current) {
         lastBarOffRef.current = false
         setLastBarOff(false)   // candle-tag effect restores the price tag
         try { volumeSeriesRef.current?.applyOptions?.({ lastValueVisible: (volumeLastValue || (!boldCandles && !hidePriceLine)) && !volTagOffRef.current }) } catch { /* */ }
-      }
+      } else if (owed) setLastBarOff(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chartReady, cs.showMaLabels, hideLastValue, cs.showPriceLabels])
@@ -16985,7 +17052,9 @@ function StockChartBody({
     // Price labels off ⇒ suppress the Pre/Post chip + locked RTH close too, so the
     // one toggle governs every last-value tag on the axis. Empty list ⇒ the count
     // check below tears down any existing session price lines.
-    const tags = (cs.showPriceLabels === false || lastBarOff) ? [] : (activeSessionTags || [])
+    // (`lastBarOffRef`, the state's authority: a view the app asks for applies these before the state lands, see `tagsFor`)
+    sessionTagsInRef.current = activeSessionTags
+    const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
       price: t.price,
       color: t.color || cs.textColor,
@@ -17038,8 +17107,9 @@ function StockChartBody({
   // The newest render's function, so it reads that render's settings; the quote is read fresh.
   const _liveExtAppliedRef = useRef(undefined)
   _liveExtAppliedRef.current = sessionExtPrice   // what this render's tags were built from
+  // (the committed render's: set in a layout effect, never during a render that may be discarded. Review R4 F4)
   const _applySessionTagsRef = useRef(null)
-  _applySessionTagsRef.current = _applySessionTags
+  useLayoutEffect(() => { _applySessionTagsRef.current = _applySessionTags })
   const _activeSessionTagsForRef = useRef(null)
   _activeSessionTagsForRef.current = _activeSessionTagsFor
   _onLiveTickRef.current = () => {
@@ -17220,14 +17290,17 @@ function StockChartBody({
   // exactly one price label. Gated on the tag actually existing (a pre-market
   // session with no prints yet has none) — otherwise the scale would go bare.
   const intradayExtTagActive = !!intradaySessionTagLines?.length
+  // THE candle tag's rule, ONE copy: this effect and the tags effect's asked-view path (`candleTagOnRef`, no render) apply it.
+  const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !off
+  useLayoutEffect(() => { candleTagOnRef.current = candleTagOn })   // (the committed render's rule: review R4 F4)
   useEffect(() => {
     if (!chartReady || !candleSeriesRef.current) return
     // lastBarOff: the whole-axis hide when the latest bar is scrolled off-screen.
     // This is the SINGLE authority for the candle last-value tag — including the
     // session-tags suppression — so the off→on restore can't re-add a tag the
     // session 'rth' chip is already showing (the duplicate-716.43 bug).
-    const on = !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !lastBarOff
-    try { candleSeriesRef.current.applyOptions({ lastValueVisible: on }) } catch { /* older LWC */ }
+    // (read from `lastBarOffRef`, which an asked view sets before the state lands: `lastBarOff` re-runs it)
+    try { candleSeriesRef.current.applyOptions({ lastValueVisible: candleTagOn(lastBarOffRef.current) }) } catch { /* older LWC */ }
   }, [sessionTagsActive, intradayExtTagActive, hideLastValue, chartReady, cs.chartType, cs.showPriceLabels, lastBarOff])
 
   // Once the tabular-figures axis font ('Instrument Sans Tab') has actually
