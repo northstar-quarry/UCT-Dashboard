@@ -1,7 +1,9 @@
 // @vitest-environment node
 // A page's preload list names only what is not loaded yet (scripts/leanPreload.mjs).
 import { describe, expect, it } from 'vitest'
-import { leanPreload, staticClosure } from '../../scripts/leanPreload.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
+import { FILES_ONLY, leanPreload, staticClosure } from '../../scripts/leanPreload.mjs'
 import config from '../../vite.config.js'
 
 const chunk = (fileName, imports = [], dynamicImports = [], isEntry = false) => ({ type: 'chunk', fileName, imports, dynamicImports, isEntry })
@@ -37,6 +39,29 @@ describe('the preload lists', () => {
   it('a closure is static imports only', () => {
     const imports = new Map(Object.values(BUNDLE).map((c) => [c.fileName, c.imports]))
     expect([...staticClosure(imports, 'page.js')].sort()).toEqual(['deep.js', 'page.js', 'react.js', 'shared.js'])
+  })
+
+  it("give the empty module the list of the one it stands for, styles too, less what is loaded", () => {
+    const [[stand, real]] = Object.entries(FILES_ONLY)
+    const bundle = { ...BUNDLE,
+      'page.js': { ...BUNDLE['page.js'], dynamicImports: ['panel.js', 'late.js', 'stand.js'] },
+      'stand.js': { ...chunk('stand.js'), moduleIds: [`C:\\repo\\app\\${stand.split('/').join('\\')}`] },
+      'panel.js': { ...BUNDLE['panel.js'], moduleIds: ['/repo/app/src/x.js', `/repo/app/${real}`], viteMetadata: { importedCss: new Set(['panel.css']) } },
+      'table.js': { ...BUNDLE['table.js'], viteMetadata: { importedCss: new Set(['table.css', 'panel.css']) } },
+    }
+    const l = ready(bundle)
+    expect(l.resolveDependencies('stand.js', [], js('page.js'))).toEqual(['stand.js', 'panel.js', 'table.js', 'panel.css', 'table.css'])
+    expect(l.resolveDependencies('panel.js', ['panel.js', 'react.js'], js('page.js')), 'the module itself, as ever').toEqual(['panel.js'])
+    const { moduleIds: _gone, ...panel } = bundle['panel.js']
+    expect(() => ready({ ...bundle, 'panel.js': panel })).toThrow(/stands for .*ChartPane\.jsx/)
+  })
+
+  it('name files that exist, and the empty module is empty', () => {
+    const root = path.resolve(__dirname, '../..')
+    for (const [stand, real] of Object.entries(FILES_ONLY)) {
+      expect(fs.existsSync(path.join(root, real)), real).toBe(true)
+      expect(fs.readFileSync(path.join(root, stand), 'utf8').replace(/^\/\/.*$/gm, '').trim()).toBe('export default true')
+    }
   })
 
   it('is wired: one instance gives the build both the graph and the filter', () => {

@@ -12,6 +12,7 @@
 // ⛔ A CODE THAT CANNOT BE FETCHED NEVER RELOADS THE PAGE. The host says what is shown instead (`failed`), and asking again is a press.
 import { useEffect, useState } from 'react'
 import { lazyDeferrable } from '../../../utils/lazyWithRetry'
+import { fetchOnly } from '../../../lib/fetchOnly'
 
 let here = null   // ChartPane, once its code has landed
 let asking = null
@@ -19,6 +20,16 @@ let asking = null
 export const loadChartPane = () => (asking ??= import('./ChartPane')
   .then((m) => { here = m.default; return m }, (e) => { asking = null; throw e }))
 export const chartPaneHere = () => !!here
+
+const idleMoment = () => new Promise((go) => { if (typeof requestIdleCallback === 'function') requestIdleCallback(() => go()); else setTimeout(go, 2500) })
+/** The code for a click that has not come yet: its files fetched, then, in a moment when the browser is idle, RUN. (Run where the last file
+ *  happened to arrive, that one task, 40 to 60 ms, 127 to 259 on a slow PC, lands on whatever the member is doing by then.) */
+export async function prepareChartPane() {
+  if (here) return
+  await fetchOnly(() => import('./chartPaneFiles'))
+  await idleMoment()
+  await loadChartPane()
+}
 
 const PlainChartPane = lazyDeferrable(loadChartPane)
 /**

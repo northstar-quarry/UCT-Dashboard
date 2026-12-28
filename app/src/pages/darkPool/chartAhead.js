@@ -6,12 +6,12 @@
 // with a click handler of 21 to 94 ms: on two of the three the ticker's days were not even asked for until 2.6 and 3.2 s after the
 // click, because the code that asks for them was still on its way (SCREENS1228 / SCREENS1228B, live site).
 //
-//   loadChartCode   once the page has its rows and the browser is idle. A mouse only, and never on a metered or slow line: a phone
-//                   and a member who saves data fetch it when they open a row, as before
+//   loadChartCode   once the page has its rows and the browser is idle: its files first, and run in a later idle moment. A mouse only, and
+//                   never on a metered or slow line: a phone and a member who saves data fetch it when they open a row, as before
 //   askRow          the row a mouse has stayed on, or presses (components/chart/useRowAsk.js has the rules): its days. On a metered or slow line it
 //                   starts no download of the code either: only the click that opens a row does
 // The switch: components/chart/listPressSwitch.js 'darkpool'.
-import { chartPaneHere, loadChartPane } from '../../components/chart/pane/ReadyChartPane'
+import { chartPaneHere, loadChartPane, prepareChartPane } from '../../components/chart/pane/ReadyChartPane'
 import { prefetchBarOnIntent } from '../../utils/barsWarm'
 import { listPressOn } from '../../components/chart/listPressSwitch'
 import { ROW_PRESS_INTENT } from '../../components/chart/useRowAsk'
@@ -39,7 +39,7 @@ function lineToSpare() {
 
 /** The chart's code, for a click that has not come yet. A head start only: a failure is the click's to meet. */
 export function loadChartCode() {
-  if (lineToSpare()) loadChartPane().catch(() => {})
+  if (lineToSpare()) prepareChartPane().catch(() => {})
 }
 
 let wanted = null
