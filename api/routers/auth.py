@@ -5653,8 +5653,10 @@ DEVICE_STORE_PURGE = "purge"
 #   1 / true / yes / on                   -> every browser:        cookie `uct_eth_packs=100`
 #   N%   (1% to 100%, e.g. 10%)           -> that share of them:   cookie `uct_eth_packs=N`. Each browser decides by a
 #                                            number it drew once and keeps in its own localStorage (ethSwitch.js): no
-#                                            id leaves the device, a browser never flips between loads, and one that
-#                                            is in at 10% is in at 50%. The server sends every browser the SAME cookie.
+#                                            id leaves the device, and one that is in at 10% is in at 50%. A browser
+#                                            that can keep its draw never flips between loads; one whose localStorage
+#                                            is full or blocked draws again on each load (lib/persistence/
+#                                            rolloutBucket). The server sends every browser the SAME cookie.
 # ⛔ ON POLARITY: a value it does not know is OFF, never "everyone" (a bare 25 is off: the share is written 25%).
 # ⛔ IT RIDES THE AUTH ANSWERS ONLY (`_set_chart_speed_cookie`, so tests/test_chart_speed_kill.py's AST rail covers it),
 # NEVER THE LIVE-PRICES POLL: it is not a kill, and it would be a Set-Cookie on every price poll of every member for as

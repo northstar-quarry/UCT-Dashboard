@@ -137,6 +137,9 @@ def test_on_sets_a_readable_site_wide_cookie_carrying_the_share(auth, value, sha
     assert "path=/;" in low or low.endswith("path=/")
     assert "httponly" not in low, "page scripts must be able to read it"
     assert f"max-age={auth.CHART_SPEED_COOKIE_MAX_AGE}" in low
+    attrs = [a.strip() for a in low.split(";")]
+    assert "samesite=lax" in attrs, c
+    assert ("secure" in attrs) is bool(auth.COOKIE_SECURE), c
 
 
 @pytest.mark.parametrize("value", [None, "0", "off", "25", "0%", "101%", "junk"])

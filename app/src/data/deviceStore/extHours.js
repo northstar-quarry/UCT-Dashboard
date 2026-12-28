@@ -7,7 +7,7 @@
 // the ACCOUNT shows extended hours: no other member's device downloads a byte.
 import { ETH_TFS, ethSlot, deviceServesTf } from './tfs'
 import { viewShowExtended, viewShowOvernight } from '../../utils/viewSession'
-import { ethSwitchOn, _setEthSwitch } from './ethSwitch'
+import { ethSwitchOn, _setEthSwitch, noteAccountHoursAsked } from './ethSwitch'
 
 export { ethSwitchOn, ETH_PACKS_KEY, ETH_PACKS_DEFAULT } from './ethSwitch'
 
@@ -21,8 +21,10 @@ export function setAccountHours(on) {
   _account = on === true
   if (!was && ethPacksWanted()) for (const cb of [..._listeners]) { try { cb() } catch { /* a listener is a speed-up only */ } }
 }
-/** `cb` when they become wanted (the device client asks for them then). */
-export function onEthPacksWanted(cb) { _listeners.add(cb); return () => _listeners.delete(cb) }
+/** `cb` when they become wanted (the device client asks for them then). The call itself says a device client runs on this
+ *  page and waits for the account's word: only then does the shell load the code that reads it (ethSwitch.js
+ *  `noteAccountHoursAsked`, components/AccountHoursGate.jsx). */
+export function onEthPacksWanted(cb) { _listeners.add(cb); noteAccountHoursAsked(); return () => _listeners.delete(cb) }
 
 /** Store key -> the session of the chart that last asked for it (true: extended). Bounded, oldest out. */
 const _asker = new Map()

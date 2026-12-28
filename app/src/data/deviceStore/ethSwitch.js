@@ -5,13 +5,16 @@
 //   1. THIS BROWSER'S OWN WORD: localStorage `uct.deviceStore.eth` '1' on, '0' off (a tester; the ticker sweep's --eth / --no-eth).
 //   2. THE SERVER'S WORD (2026-12-28): the cookie `uct_eth_packs=<share>` that web writes beside every sign-in answer while
 //      ETH_PACKS_ENABLED is on (api/routers/auth.py `_set_eth_packs_cookie`: the channel of the chart-speed kill,
-//      lib/chartSpeed.js). `100`: every browser. `1` to `99`: that share of browsers, each by its own stable draw
+//      lib/chartSpeed.js). `100`: every browser. `1` to `99`: that share of browsers, each by its own draw
 //      (lib/persistence/rolloutBucket: a number 0 to 99 this browser draws once and keeps in its own localStorage; nothing
 //      of it is sent anywhere, and a browser that is in at 10 is in at 50). Anything else, or no cookie: not on.
+//      ⚠️ The draw is kept only where localStorage can keep it: a browser whose storage is full or blocked draws again on
+//      each page load (rolloutBucket's rule: a failed write never means OUT), so under a share it is in on some loads.
 //   3. ETH_PACKS_DEFAULT (false).
 // So the packs go on for every member, or a share of them, and off again, with no deploy. Until this they were a constant in
-// the bundle. A page load reads the cookie its browser holds when it starts, so the server's word holds from the page load
-// AFTER the sign-in answer that carried it, on and off alike, and an open tab keeps its answer until it is reloaded.
+// the bundle. The shell renders only after the page's own /api/auth/me has answered (AuthGuard), and that answer carries the
+// cookie, so the server's word holds from a browser's NEXT page load, on and off alike (the load after that, if a page is
+// ever started from a kept auth answer: VITE_BOARD_SNAPSHOT). An open tab keeps its answer until it is reloaded.
 // ⛔ NOT THE LEVER FOR WRONG CANDLES IN OPEN TABS: that is DEVICE_STORE_ENABLED (lib/chartSpeed.js), which stops the whole
 // device store on a page's next beat. With the store off (either kill, a phone, a metered line) nothing here downloads or
 // reads anything, whatever this says: the device client is never started.
@@ -67,3 +70,27 @@ export function ethSwitchOn() {
 
 /** (tests) */
 export function _setEthSwitch(on) { _switch = on }
+
+// ── WHEN THE ACCOUNT'S HOURS ARE READ FOR THE STORE (2026-12-28, review of #6708) ────────────────────────────────────────
+// components/AccountHours.jsx tells the store whether the member's own chart shows extended hours, and it reads the chart
+// settings to know: its static imports reach the chart engine (pane/ownChartSettings -> chartDefaults -> engine: 789 KB
+// compressed). Mounted by the shell for every browser whose switch is on, it carried that engine onto EVERY page, phones
+// included, the moment the switch went on for members (the defect #5818 removed on 2026-12-22, by another door). So the
+// shell mounts it (components/AccountHoursGate.jsx) only once a device client on this page has ASKED for the account's
+// word: extHours.onEthPacksWanted, which the client calls after its first chart paint (client.js `start`), so only where
+// the device store runs and the chart engine is already loaded. A page with no chart, a phone, a browser whose store is
+// off or killed: nothing asks, nothing is fetched, whatever the switch says.
+let _asked = false           // a device client on this page has asked (never cleared: that client lives as long as the page)
+const _askWatchers = new Set()
+/** A device client on this page waits for the account's word (extHours.onEthPacksWanted). Told once. Never throws. */
+export function noteAccountHoursAsked() {
+  if (_asked) return
+  _asked = true
+  for (const cb of [..._askWatchers]) { try { cb() } catch { /* one watcher never stops the rest */ } }
+}
+/** Has one asked on this page? */
+export function accountHoursAsked() { return _asked }
+/** `cb` when the first one asks. Returns the unsubscribe. */
+export function onAccountHoursAsked(cb) { _askWatchers.add(cb); return () => { _askWatchers.delete(cb) } }
+/** (tests) a new page */
+export function _resetAccountHoursAsked() { _asked = false; _askWatchers.clear() }
