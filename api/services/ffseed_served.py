@@ -92,11 +92,8 @@ ENV = "FFSEED_SERVED"
 #: the switch's default and vocabulary, as the flag ledger's index reads them (feature_flag_index.mode_flags)
 SERVED_MODE_FLAGS = {"FFSEED_SERVED": ("0", ("0", "dry", "1"))}
 
-#: THE PACKS A BUILD CAN TAKE THE SERVER'S ROWS FOR, whatever a variable says (FFSEED_SERVED_TFS only narrows it).
-#: ⛔ THE D-ONLY SLICE: this commit arms the DAILY pack alone (one pack, one read a symbol and one more while the answer
-#: is marked stale: 3,620 to 7,240 reads, 12 to 24 minutes, ended before the build reaches the daily pack). The intraday
-#: code below is the same module's and is tested, but no build can reach it until this names those packs.
-SUPPORTED_TFS = ("D",)
+#: the packs this module knows how to take the server's rows for (FFSEED_SERVED_TFS narrows it: "D" is the daily alone)
+SUPPORTED_TFS = ("1", "5", "15", "30", "60", "D")
 #: the public door (FFSEED_SERVED_BASE overrides: a test, never a member's or a private origin)
 BASE = "https://uctintelligence.com"
 #: its own name in the edge's and bars-api's logs

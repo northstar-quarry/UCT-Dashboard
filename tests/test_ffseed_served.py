@@ -257,14 +257,14 @@ def test_S7_the_flag_ledger_names_the_switch_with_its_values():
 
 def test_S8_the_packs_a_build_can_take(monkeypatch):
     """SUPPORTED_TFS is the ceiling whatever a variable says: `begin` makes a run for those packs of the build alone."""
-    assert sv.SUPPORTED_TFS == ("D",)                                   # the D-only slice
+    assert sv.SUPPORTED_TFS == ("1", "5", "15", "30", "60", "D")
     monkeypatch.setattr(sv.Run, "start", lambda self: None)             # (no reader thread, no read)
     monkeypatch.setattr(sv, "_popular", lambda asof, syms: list(syms))
     monkeypatch.setenv("FFSEED_SERVED", "dry")
     monkeypatch.setenv("FFSEED_SERVED_TFS", "1,5,15,30,60,D,W,M")
     by_tf = {tf: ["AAA", "BBB"] for tf in ("1", "5", "15", "30", "60", "D")}
     run = sv.begin(ASOF, "B", by_tf)
-    assert run.how == "dry" and run.dry and run.tfs == ("D",) and run.reader.total == 2      # never an intraday pack
+    assert run.how == "dry" and run.dry and set(run.tfs) == set(sv.SUPPORTED_TFS) and run.reader.total == 12
     monkeypatch.setenv("FFSEED_SERVED_TFS", "D")                        # the daily pack alone, by variable
     run = sv.begin(ASOF, "B", by_tf)
     assert run.tfs == ("D",) and run.reader.total == 2
@@ -819,7 +819,7 @@ def test_R14_what_is_not_read_inside_the_budget_keeps_the_workers_record():
 
 
 def test_R15_the_packs_are_read_where_the_most_bars_differ_first_whatever_order_the_build_takes_them_in():
-    assert set(sv.SUPPORTED_TFS) <= set(sv.READ_ORDER) and sv.READ_ORDER[:3] == ("60", "D", "30")
+    assert sorted(sv.READ_ORDER) == sorted(sv.SUPPORTED_TFS) and sv.READ_ORDER[:3] == ("60", "D", "30")
     door = Door(latency=0.0)
     by_tf = {tf: [f"B{tf}", f"A{tf}"] for tf in ("1", "5", "15", "30", "60", "D")}       # the build's order
     run = sv.Run(ASOF, "B", by_tf, how="dry", order=lambda a, s: sorted(s),
