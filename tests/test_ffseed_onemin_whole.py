@@ -189,7 +189,7 @@ def test_dry_counts_what_1_would_ask_and_asks_writes_and_names_nothing(monkeypat
     before = (_stored(), _stored("OLD"))
     got = _pass(_never, syms=("THIN", "OLD"), how="dry")
     assert got["mode"] == "dry" and got["short"] == 2 and got["candidates"] == 1 and got["nights"] == 1
-    assert got["read"] == 0 and got["proved"] == 0 and got["rows"] == 0
+    assert got["read"] == 0 and got["proved"] == 0 and got["rows"] == 0 and got["failed"] == 0
     assert got["refused"] == {"long_listed": 1}
     assert (_stored(), _stored("OLD")) == before, "dry stores no row"
     led = depth.load_whole()
@@ -527,16 +527,30 @@ def test_the_top_up_goes_first_and_the_proof_takes_only_a_wait_it_leaves(monkeyp
     assert depth.rest_turn(float(depth.MARGIN_S), NIGHT) is None and len(seen) == 2, "a wait no longer than the margin"
 
 
-def test_the_pass_runs_only_in_the_top_ups_slot(monkeypatch):
+def test_the_pass_shares_every_slot_rule_of_the_top_up(monkeypatch):
     """The slot's rules are the top-up's own (`_slot`): armed (FFSEED_1M_DEPTH=1), outside a session's hours, the packs
     published, the post-market pass complete, the pre-open re-read not due."""
-    monkeypatch.setenv("FFSEED_1M_DEPTH", "0")
-    assert depth._slot(NIGHT) is None and depth.whole_due(NIGHT) is None, "the top-up unarmed: no proof read either"
-    monkeypatch.setenv("FFSEED_1M_DEPTH", "1")
-    monkeypatch.setattr(depth, "_slot", lambda now=None: None)
-    assert depth.whole_due(NIGHT) is None
-    monkeypatch.setattr(depth, "_slot", lambda now=None: ASOF)
+    from api.services import ffseed_preopen
+    monkeypatch.setattr(onemin, "_published", lambda asof: asof <= ASOF)
+    monkeypatch.setattr(onemin, "read_pass_marker", lambda: onemin.eth_marker(ASOF))
+    monkeypatch.setattr(ffseed_preopen, "due", lambda now=None: None)
     assert depth.whole_due(NIGHT) == (ASOF, "on")
+    assert depth.whole_due(datetime(2026, 11, 20, 10, 0, tzinfo=ET)) is None, "inside a trading day's 04:00 to the build"
+    monkeypatch.setattr(ffseed_preopen, "due", lambda now=None: ASOF)
+    assert depth.whole_due(NIGHT) is None, "the pre-open re-read goes first"
+    monkeypatch.setattr(ffseed_preopen, "due", lambda now=None: None)
+    monkeypatch.setattr(onemin, "read_pass_marker", lambda: ASOF.isoformat())
+    assert depth.whole_due(NIGHT) is None, "the post-market pass first"
+    monkeypatch.setattr(onemin, "read_pass_marker", lambda: onemin.eth_marker(ASOF))
+    monkeypatch.setattr(onemin, "_published", lambda asof: False)
+    assert depth.whole_due(NIGHT) is None, "the packs first"
+    monkeypatch.setattr(onemin, "_published", lambda asof: True)
+    assert depth.whole_due(NIGHT) == (ASOF, "on")
+    monkeypatch.setenv("FFSEED_1M_DEPTH", "0")
+    assert depth.whole_due(NIGHT) is None, "the top-up unarmed: no proof read either"
+    monkeypatch.setenv("FFSEED_1M_DEPTH", "1")
+    monkeypatch.setenv("FFSEED_1M_WHOLE", "0")
+    assert depth.whole_due(NIGHT) is None
 
 
 def test_a_pass_stops_at_its_deadline():
