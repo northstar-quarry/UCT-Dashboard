@@ -6,6 +6,8 @@
 //   • `uct.deviceStore`    (data/deviceStore/switch.js)
 //   • `uct.minuteFeed`     (data/barStore/minuteFeedSwitch.js, 2026-11-23: the minute feed into the bar store's
 //                          registry; a page left open reads the cookie fresh before each of its polls and stops)
+//   • `uct.press.*`        (components/chart/pressSwitch.js, 2026-12-28: the chart-speed sprint's eight press switches,
+//                          over the build's VITE_PRESS_* too)
 // Each asks `chartSpeedKilled()` before it reads its own local value.
 //
 // ⭐ THE BROWSER'S COPY IS A COOKIE THE SERVER WRITES: `uct_chart_speed=0`, set beside every auth payload

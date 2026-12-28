@@ -34,14 +34,18 @@
 // ⛔ NEVER 'headerInRender' TOGETHER WITH DESIGN A'S `uct.press.earlyFit` UNTIL THE PAIR IS MEASURED (review of #6669, finding 9):
 // earlyFit reads the header's layout in a microtask of the commit that owes the read, which it takes to be the header's own commit,
 // after the chart drew the row. With 'headerInRender' that commit is the re-target, so for a row whose bars are not held the forced
-// layout read runs before the chart's pass.
+// layout read runs before the chart's pass. HELD IN CODE: with both asked for, the early fit stands down (chart/pane/earlyFit).
 // (Off is the chart as it was, not nearly: a call, an effect or a write each switch moves stands where it stood.)
 //
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
 // turns it on for every browser that has not set the key. Anything else: off. Read once a page.
+// ⛔ THE SERVER'S CHART-SPEED KILL TURNS ALL EIGHT OFF, over a browser's '1' and the build's (`_ask`; lib/chartSpeed, CHART_SPEED_ENABLED=0
+// on web): one setting takes every press change of the sprint from every member at their next page load, with no rebuild.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
+
+import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
 
@@ -51,6 +55,8 @@ export function resolvePressSwitch({ stored = null, buildConst } = {}) {
   if (stored === '0') return false
   return buildConst === '1' || buildConst === 1 || buildConst === true
 }
+/** The switch as this page load has it: the rule above, unless the server has killed chart speed. Every switch here asks this. */
+const _ask = (o) => !chartSpeedKilled() && resolvePressSwitch(o)
 
 let _buildFreshen
 try { _buildFreshen = import.meta.env.VITE_PRESS_FRESHEN } catch { _buildFreshen = undefined }
@@ -62,7 +68,7 @@ function _storedFreshen() {
 let _freshen = null
 /** Does a press bring a drawn, stale hidden layer current and swap to it (design A, part 1)? */
 export function pressFreshenOn() {
-  if (_freshen === null) _freshen = resolvePressSwitch({ stored: _storedFreshen(), buildConst: _buildFreshen })
+  if (_freshen === null) _freshen = _ask({ stored: _storedFreshen(), buildConst: _buildFreshen })
   return _freshen
 }
 /** Tests: force the switch (null re-reads it). */
@@ -81,7 +87,7 @@ let _lateCatchUp = null
 /** Does a swap whose shown layer is behind the store only in the answer stamps catch it up after the paint (design A,
  *  part 2)? */
 export function pressLateCatchUpOn() {
-  if (_lateCatchUp === null) _lateCatchUp = resolvePressSwitch({ stored: _storedLateCatchUp(), buildConst: _buildLateCatchUp })
+  if (_lateCatchUp === null) _lateCatchUp = _ask({ stored: _storedLateCatchUp(), buildConst: _buildLateCatchUp })
   return _lateCatchUp
 }
 /** Tests: force the switch (null re-reads it). */
@@ -99,7 +105,7 @@ function _storedEarlyFit() {
 let _earlyFit = null
 /** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? */
 export function pressEarlyFitOn() {
-  if (_earlyFit === null) _earlyFit = resolvePressSwitch({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
+  if (_earlyFit === null) _earlyFit = _ask({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
   return _earlyFit
 }
 /** Tests: force the switch (null re-reads it). */
@@ -133,7 +139,7 @@ let _on = {}
 /** Is this piece of design B on for this page load? (`name`: the table above) */
 export function pressOn(name) {
   if (name in _on) return _on[name]
-  return (_on[name] = resolvePressSwitch({ stored: _read(KEYS_READ, name), buildConst: _read(BUILD_READ, name) }))
+  return (_on[name] = _ask({ stored: _read(KEYS_READ, name), buildConst: _read(BUILD_READ, name) }))
 }
 /** Tests: force one switch (null re-reads it). */
 export function __setPressSwitchForTests(name, v) { if (v === null || v === undefined) delete _on[name]; else _on[name] = !!v }
