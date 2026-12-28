@@ -135,7 +135,8 @@ ARG VITE_PINE_STRATEGY_BROKER_ENABLED=1
 # (2026-12-28, the chart-speed sprint, press design A) unset = OFF; "1" = a press brings a drawn, stale hidden chart
 # current and swaps to it (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
 ARG VITE_PRESS_FRESHEN
-# ...and "1" = a hidden chart a list row aimed fits its header when it draws the row, not at the click (the same file)
+# ...and a hidden chart a list row aimed fits its header when it draws the row, not at the click (the same file): ON IN
+# CODE since 2026-12-29, so unset = ON; "0" = off for every browser that has not set its own key
 ARG VITE_PRESS_EARLY_FIT
 ARG VITE_REACT_PROFILING
 ARG VITE_REALTIME_BARS

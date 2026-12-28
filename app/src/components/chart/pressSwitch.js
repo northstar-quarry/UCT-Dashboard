@@ -12,12 +12,21 @@
 //   THE HEADER'S FIT WHEN THE HIDDEN LAYER DRAWS   localStorage 'uct.press.earlyFit'   build VITE_PRESS_EARLY_FIT
 //     A hidden pane on a layer a list row aimed reads its header's fit in the task its chart drew the row in, so the
 //     click that shows it reads no layout (chart/pane/earlyFit, chart/pane/useRowLadder `earlyNow`).
+//     ⭐ ON FOR EVERYONE since 2026-12-29 (`resolvePressSwitchOn`, below). The referee's runs on #6671: at 3x CPU clicks
+//     within 16 ms 67% and 73% with it against 16% and 12% without; at normal speed no difference in input wait.
+//     '0' in the browser's key turns it off there; VITE_PRESS_EARLY_FIT=0 turns it off for every browser that has not
+//     set the key; and THE SERVER'S KILL turns it off everywhere, over a member's own '1': CHART_SPEED_ENABLED=0
+//     (lib/chartSpeed.js, the cookie `uct_chart_speed=0`), from the next page load, with no deploy.
+//   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
-// ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
-// localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
-// turns it on for every browser that has not set the key. Anything else: off. Read once a page.
+// ⛔ OFF UNLESS ASKED FOR, every switch here but the one marked ON: no member gets a change until its count test and the
+// scoreboard say so. Per browser: localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the
+// build. Build time: VITE_... = '1' turns it on for every browser that has not set the key. Anything else: off. Read
+// once a page.
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
+
+import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
 
@@ -53,10 +62,23 @@ function _storedEarlyFit() {
   try { return globalThis.localStorage?.getItem(PRESS_EARLY_FIT_KEY) ?? null } catch { return null }
 }
 
+/** Pure: a press switch that is ON FOR EVERYONE unless turned off. The browser's stored value wins both ways ('0' off,
+ *  '1' on); with none, the build's constant turns it off for every browser that has not set the key ('0'); anything
+ *  else, unset and empty included: on. */
+export function resolvePressSwitchOn({ stored = null, buildConst } = {}) {
+  if (stored === '0') return false
+  if (stored === '1') return true
+  return !(buildConst === '0' || buildConst === 0 || buildConst === false)
+}
+
 let _earlyFit = null
-/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? */
+/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? On unless the
+ *  browser or the build turned it off.
+ *  ⭐ THE SERVER'S KILL WINS, over a member's own '1' and over the build: CHART_SPEED_ENABLED=0 (lib/chartSpeed.js; read
+ *  once a page there, as this is). The shape of data/barStore/minuteFeedSwitch.js. */
 export function pressEarlyFitOn() {
-  if (_earlyFit === null) _earlyFit = resolvePressSwitch({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
+  if (chartSpeedKilled()) return false
+  if (_earlyFit === null) _earlyFit = resolvePressSwitchOn({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
   return _earlyFit
 }
 /** Tests: force the switch (null re-reads it). */
