@@ -78,7 +78,7 @@ export default function OptionFrame({ type, opts = null, onOptsChange, choices =
         {row ? createPortal(head, row) : head}
         {(controls || scope?.of === NAMED) && <div className={css.bar}>{scope?.of === NAMED && <Stocks value={opts?.stocks} onSet={stocks => set({ stocks })} />}{controls?.(set)}</div>}
         <div className={css.picture} aria-busy={!ready || late} data-late={ready && late ? '' : undefined}>{body}</div>
-        {(line || said) && <div className={css.foot}><span title={whole || undefined} role={said ? 'status' : undefined}>{said || <Facts text={line} />}</span></div>}
+        {(line || said) && <div className={`${css.foot} ${own.foot}`}><span title={whole || undefined} role={said ? 'status' : undefined}>{said || <Facts wrap text={line} />}</span></div>}
       </div>
     </FloatMenusContext.Provider>
   )

@@ -13,7 +13,10 @@ import sqlite3
 import pytest
 
 from api.services import data_sync
-from api.services.data_sync import SnapshotIntegrityError, _assert_shippable_db
+from api.services.data_sync import _assert_shippable_db
+
+# The error is named through the module (`data_sync.SnapshotIntegrityError`): tests/test_bars_clustered_snapshot.py reloads it,
+# and a class imported here is then no longer the one that is raised (five false failures when both run in one process).
 
 
 def _make_db(path, rows):
@@ -40,13 +43,13 @@ def test_valid_db_passes_and_returns_row_count(tmp_path):
 def test_empty_schema_db_refused_by_row_floor(tmp_path):
     # The exact force_resync-recovery shape: valid schema, zero rows.
     db = _make_db(str(tmp_path / "empty.db"), 0)
-    with pytest.raises(SnapshotIntegrityError):
+    with pytest.raises(data_sync.SnapshotIntegrityError):
         _assert_shippable_db(db, 1000, "full snapshot")
 
 
 def test_truncated_db_below_floor_refused(tmp_path):
     db = _make_db(str(tmp_path / "small.db"), 50)
-    with pytest.raises(SnapshotIntegrityError):
+    with pytest.raises(data_sync.SnapshotIntegrityError):
         _assert_shippable_db(db, 1000, "full snapshot")
 
 
@@ -54,7 +57,7 @@ def test_delta_floor_of_1_allows_small_but_rejects_empty(tmp_path):
     small = _make_db(str(tmp_path / "d.db"), 3)
     assert _assert_shippable_db(small, 1, "delta") == 3
     empty = _make_db(str(tmp_path / "e.db"), 0)
-    with pytest.raises(SnapshotIntegrityError):
+    with pytest.raises(data_sync.SnapshotIntegrityError):
         _assert_shippable_db(empty, 1, "delta")
 
 
@@ -63,12 +66,12 @@ def test_corrupt_db_bytes_refused(tmp_path):
     p = str(tmp_path / "corrupt.db")
     with open(p, "wb") as f:
         f.write(b"SQLite format 3\x00" + b"\xff" * 4096)  # valid magic, garbage pages
-    with pytest.raises(SnapshotIntegrityError):
+    with pytest.raises(data_sync.SnapshotIntegrityError):
         _assert_shippable_db(p, 1, "full snapshot")
 
 
 def test_nonexistent_path_refused(tmp_path):
-    with pytest.raises(SnapshotIntegrityError):
+    with pytest.raises(data_sync.SnapshotIntegrityError):
         _assert_shippable_db(str(tmp_path / "nope.db"), 1, "full snapshot")
 
 

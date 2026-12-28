@@ -101,10 +101,12 @@ describe('Apply', () => {
     expect(out.definition.meta.description).toBe('A 20-day average.')
   })
   it('the data it declares is what the definition is saved with', async () => {
-    const withData = program(50).replace('data: []', "data: ['uct.rs_rating']")
+    // (2026-12-28: a name the vocabulary holds. It was `uct.rs_rating`, a name no read has, and the test pinned the
+    // defect: a definition saved with a read the chart drops and the server refuses. See the last block of this file.)
+    const withData = program(50).replace('data: []', "data: ['SCR:RS_RATING_3M']")
     const out = await applyHandEdit(withData, { chart: CHART, prior: PRIOR })
     expect(out.ok).toBe(true)
-    expect(out.definition.compute.data).toEqual(['uct.rs_rating'])
+    expect(out.definition.compute.data).toEqual(['SCR:RS_RATING_3M'])
   })
   it('⛔ a program that does not run is not applied: the sandbox’s error, and no entry', async () => {
     const out = await applyHandEdit(program(50, 'bar.ta.nosuch(3)'), { chart: CHART, prior: PRIOR })
@@ -185,5 +187,45 @@ describe('where the working script stands', () => {
     expect(carrierOf(list, PRIOR).runs).toBe(true)
     expect(carrierOf(list, { lane: 'pine', source: PRIOR.source, name: '' })).toEqual({ definition: null, runs: false })
     expect(carrierOf(list, null)).toEqual({ definition: null, runs: false })
+  })
+})
+
+// ⭐ (2026-12-28) A NAME IN `data: [ ]` THE VOCABULARY DOES NOT HOLD is refused by name before anything is drawn. ⚰️ It
+// passed ("No errors"), was applied ("It is drawn on your chart now") and drew nothing: the chart drops such a name.
+describe('a data read the vocabulary does not hold', () => {
+  const reading = (id) => `indicator({
+  name: 'Rating', pane: 'own', inputs: {}, data: ['${id}'], symbols: [], timeframes: [],
+  outputs: { r: { type: 'line', label: 'Rating' } },
+  compute(bar) { return { r: bar.data('${id}') } },
+})`
+
+  it('⭐ THE CASE: typing it is told by name, with the nearest names the vocabulary does hold', async () => {
+    const r = await quickCheckJs(reading('SCR:RS_RATING'), CHART)
+    expect(r.ok).toBe(false)
+    const read = readError(r.error)
+    expect(read.message).toContain('`SCR:RS_RATING` is not a UCT data read')
+    expect(read.message).toContain('SCR:RS_RATING_1M, SCR:RS_RATING_3M, SCR:RS_RATING_6M, SCR:RS_RATING_9M')
+    expect(read.line).toBe(null)
+    expect(r.error.startsWith('script:data-unknown: ')).toBe(true)
+  })
+
+  it('applying it is refused the same way: nothing is built, nothing is said', async () => {
+    const out = await applyHandEdit(reading('SCR:RS_RATING'), { chart: CHART, prior: PRIOR })
+    expect(out.ok).toBe(false)
+    expect(out.error).toContain('is not a UCT data read')
+    expect(out.definition).toBeUndefined()
+    expect(out.entry).toBeUndefined()
+  })
+
+  it('⛔ CONTROL: the name the vocabulary does hold runs, and its definition carries the read', async () => {
+    expect((await quickCheckJs(reading('SCR:RS_RATING_3M'), CHART)).ok).toBe(true)
+    const out = await applyHandEdit(reading('SCR:RS_RATING_3M'), { chart: CHART, prior: PRIOR })
+    expect(out.ok).toBe(true)
+    expect(out.definition.compute.data).toEqual(['SCR:RS_RATING_3M'])
+  })
+
+  it('the full check says it too (the one the assistant\'s programs go through)', async () => {
+    const check = await checkJs(reading('NOPE:THING'), CHART)
+    expect(check).toEqual({ ok: false, error: expect.stringContaining('script:data-unknown: `NOPE:THING` is not a UCT data read.') })
   })
 })

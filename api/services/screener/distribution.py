@@ -82,8 +82,27 @@ table again: 10 to 41 s each on prod, 2026-12-24, for as long as the nightly ran
 Until the newest stamp is `BUILD_QUIET_S` old, the last measured bands are served
 (their `basis` names their own date and universe). The build's own last step asks
 with `fresh=True`, so the new bands are there the moment it ends.
+
+⛔ AND NEVER WHILE SOMEONE WAITS, WHEN THERE IS A COPY TO SERVE. 2026-12-28: a restart cut
+the nightly short at 03:25 ET. Three minutes after its last row the table no longer counted
+as being written, no copy had its fingerprint, and the next member's page measured it: 69 s
+on a web process still busy with its own start (0.2 s of work on a quiet one), 29 s for the
+page that waited behind it. Meanwhile the Screener named its rules by their internal keys and
+offered no filters. So a request is served the last blob and the rows are measured behind it
+(`refresh_behind`). Only a snapshot nobody has measured yet is measured while someone waits.
+
+⭐ THE COPY IS ONE FILE EVERY WEB PROCESS READS. It sits beside the snapshot, so a follower
+(`web_follower_proxy`) answers `/api/screener/meta` from it without the leader, and leaves the
+leader a note when the rows have moved on (`ASK`). With no copy at all it hands the request over.
+
+⭐ THE CHOICES ARE MEASURED WITH THE BANDS. A filter that offers the values a column holds
+(sector, theme, the engine's patterns) read the table once per column inside the request, and
+again every ten minutes. They describe the same rows as the bands, so they are the same
+measurement: one more read of the table for all of them, one copy, one fingerprint.
 """
+import json
 import math
+import os
 import sqlite3
 import threading
 import time
@@ -162,8 +181,18 @@ _CACHE = TTLCache(max_size=4)
 #: minute apart; three minutes also covers a slow one.
 BUILD_QUIET_S = 180
 
-#: db path -> the bands measured last, whatever the fingerprint is by now.
+#: db path -> the blob this process measured last, for a volume that cannot be written.
 _LAST = {}
+
+#: db path -> (identity of the saved file, its fingerprint, its blob): parsed once per write.
+_SAVED = {}
+
+#: The note a web follower leaves when the saved copy is behind the rows (`shared_state.ask`);
+#: the leader's next tick reads it (`query.refresh_what_was_asked_for`).
+ASK = "distribution"
+
+#: One refresh behind at a time.
+_REFRESHING = threading.Lock()
 
 #: The refusal reasons, named so a surface can say WHICH floor it hit rather
 #: than rendering an unexplained blank.
@@ -199,8 +228,14 @@ BASIS_NOTE = (
 _NOT_A_MEASUREMENT = {"built_at"}
 
 
-def _column_split(conn):
-    """`(numeric, absent)` — what this table holds, read off the ARTIFACT.
+def _declared(conn) -> dict:
+    """``{column: its declared type}`` of the table on this box, read once per measure."""
+    return {row[1]: (row[2] or "").upper()
+            for row in conn.execute("PRAGMA table_info(screener_rows)")}
+
+
+def _column_split(declared):
+    """`(numeric, absent)` — what this table holds, read off the ARTIFACT (`_declared`).
 
     ⛔ READ OFF THE ARTIFACT (`PRAGMA table_info`), never off a typed list and
     never off `snapshot_db._TEXT`/`_INT`. A pod whose `screener_rows` predates a
@@ -220,9 +255,6 @@ def _column_split(conn):
     """
     from api.services.screener import snapshot_db
 
-    declared = {}
-    for row in conn.execute("PRAGMA table_info(screener_rows)"):
-        declared[row[1]] = (row[2] or "").upper()
     numeric, absent = [], []
     for c in snapshot_db.COLUMNS:
         if c in _NOT_A_MEASUREMENT:
@@ -330,8 +362,32 @@ def _band(values, universe):
     return base
 
 
+def _choices(conn, declared) -> dict:
+    """``{column: the values it holds, in order}`` for every column a filter offers its choices
+    from (`filters.choice_columns`), in one read of the table (47 ms for ten columns on prod,
+    where a read per column took 140). A column that holds several names in a cell gives each
+    name once. ⛔ VALUES ONLY: how a value is said is the code's (`filters`), never a saved copy's.
+    """
+    from api.services.screener import filters
+
+    whole, listed = filters.choice_columns()
+    cols = [c for c in (*whole, *listed) if c in declared]
+    held = {c: set() for c in cols}
+    if cols:
+        select = ", ".join(f'"{c}"' for c in cols)
+        for row in conn.execute(f"SELECT {select} FROM screener_rows"):
+            for c, value in zip(cols, row):
+                if value is None or value == "":
+                    continue
+                if c in listed:
+                    held[c].update(t for t in (x.strip() for x in str(value).split(",")) if t)
+                else:
+                    held[c].add(value)
+    return {c: sorted(vs, key=lambda v: (isinstance(v, str), v)) for c, vs in held.items()}
+
+
 def compute(conn) -> dict:
-    """`{"basis": {...}, "columns": {column: band}}` — ONE pass, no cache.
+    """`{"basis": {...}, "columns": {column: band}, "choices": {column: [value]}}` — no cache.
 
     ⭐ ONE table scan for every column, not one query per column. Measured on
     3,714 rows × 102 columns: ~55 ms this way, ~218 ms as one ordered scan per
@@ -340,7 +396,8 @@ def compute(conn) -> dict:
     """
     from api.services.screener import snapshot_db
 
-    columns, absent = _column_split(conn)
+    declared = _declared(conn)
+    columns, absent = _column_split(declared)
     universe = conn.execute("SELECT COUNT(*) FROM screener_rows").fetchone()[0]
     provenance = snapshot_db.describe_rows(conn)
 
@@ -376,6 +433,7 @@ def compute(conn) -> dict:
         "columns": {**{c: _band((seen[i], buckets[i]), universe)
                        for i, c in enumerate(columns)},
                     **{c: _absent_band(universe) for c in absent}},
+        "choices": _choices(conn, declared),
     }
 
 
@@ -389,7 +447,8 @@ def _fingerprint(conn, path) -> str:
     row = conn.execute(
         "SELECT COUNT(*), MAX(built_at), MAX(snapshot_date) FROM screener_rows"
     ).fetchone()
-    return f"v1|{path}|{row[0]}|{row[1]}|{row[2]}"
+    # v2 (2026-12-28): the blob carries `choices`. A v1 copy is served once and measured again.
+    return f"v2|{path}|{row[0]}|{row[1]}|{row[2]}"
 
 
 #: ⭐ ONE COMPUTES, THE REST WAIT — `live_prices`' Semaphore-plus-re-check idiom,
@@ -415,83 +474,174 @@ def _disk_path(db_path) -> str:
     return f"{db_path}.distribution.json"
 
 
-def _read_disk(db_path, key):
-    """The bands written for THIS fingerprint (`key` None: for any), or None. Never raises.
+def _saved(db_path) -> tuple:
+    """``(fingerprint, blob)`` as last written beside the snapshot, or ``(None, None)``. Never raises.
 
-    ⭐ WHY A DISK COPY: the in-memory cache empties on every deploy, and measured on prod
-    2026-10-09 the first compute after a boot took 83.5 s (vs ~0.1 s warm) while the boot's
-    other warmers held the CPU, so /api/screener/meta and BRKO waited behind it. The bands
-    only change when the nightly snapshot does, and the fingerprint names that snapshot, so a
-    copy keyed on it is exactly as fresh as a recompute.
+    ⭐ WHY A COPY ON THE VOLUME: memory empties on every deploy, and measured on prod 2026-10-09
+    the first compute after a boot took 83.5 s (vs ~0.1 s warm) while the boot's other warmers
+    held the CPU, so /api/screener/meta and BRKO waited behind it. The blob only changes when
+    the snapshot does, and the fingerprint names that snapshot, so a copy that carries it is
+    exactly as fresh as a recompute. Read again only when the file is another one, so what one
+    process writes every process serves, `remeasure` included.
     """
-    import json
+    target = _disk_path(db_path)
     try:
-        with open(_disk_path(db_path), encoding="utf-8") as fh:
-            saved = json.load(fh)
-        if isinstance(saved, dict) and (key is None or saved.get("key") == key) and isinstance(saved.get("out"), dict):
-            return saved["out"]
+        st = os.stat(target)
+        identity = (st.st_mtime_ns, st.st_size, st.st_ino)
+        kept = _SAVED.get(db_path)
+        if kept is None or kept[0] != identity:
+            with open(target, encoding="utf-8") as fh:
+                said = json.load(fh)
+            if not (isinstance(said, dict) and isinstance(said.get("out"), dict)):
+                return None, None
+            kept = _SAVED[db_path] = (identity, said.get("key"), said["out"])
+        return kept[1], kept[2]
     except (OSError, ValueError):
-        pass
-    return None
+        return None, None
+
+
+def _measured(path, key):
+    """The blob of exactly these rows, or None."""
+    saved_key, saved = _saved(path)
+    return saved if saved is not None and saved_key == key else _CACHE.get(key)
+
+
+def _last(path):
+    """The blob measured last for this snapshot, whatever its rows are by now, or None."""
+    saved = _saved(path)[1]
+    return saved if saved is not None else _LAST.get(path)
 
 
 def _write_disk(db_path, key, out) -> None:
     """Atomic write (tmp + replace); best-effort, a failure only costs the next boot a compute."""
-    import json
-    import os as _os
     target = _disk_path(db_path)
     tmp = f"{target}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"key": key, "out": out}, fh)
-        _os.replace(tmp, target)
+        os.replace(tmp, target)
     except (OSError, TypeError, ValueError):
         try:
-            _os.remove(tmp)
+            os.remove(tmp)
         except OSError:
             pass
 
 
+def _db_path() -> str:
+    from api.services.screener import snapshot_db
+    return snapshot_db.get_db_path()
+
+
+def _rows_now(path) -> str:
+    """The fingerprint of the rows as they are now."""
+    from api.services.screener import snapshot_db
+    with closing(snapshot_db.connect()) as conn:
+        return _fingerprint(conn, path)
+
+
+def _measure(path, key, again=False) -> dict:
+    """Measure the rows, or take what the caller ahead of this one just measured. Slow: seconds
+    on a busy process. Of the requests, only one with nothing to serve waits here."""
+    from api.services.screener import snapshot_db
+    with _COMPUTE_LOCK:
+        # The re-check is the whole point: the thread that waited here for
+        # the winner to finish must take its answer, not run the scan again.
+        # `again`: that answer may have been begun before the rows changed.
+        out = None if again else _measured(path, key)
+        if out is None:
+            with closing(snapshot_db.connect()) as conn:
+                out = compute(conn)
+            _write_disk(path, key, out)
+            _CACHE.set(key, out, CACHE_TTL_SECONDS)
+            _LAST[path] = out
+        return out
+
+
+_CANNOT = (sqlite3.Error, OSError, ValueError, TypeError, KeyError)
+
+
 def distributions(fresh=False) -> dict:
-    """The cached `{"basis", "columns"}` blob. NEVER raises.
+    """The `{"basis", "columns", "choices"}` blob to serve. NEVER raises.
 
-    While a build is writing the rows this is the last measured blob, if there is one;
-    `fresh=True` (the build's own last step) measures the rows as they are.
+    Exactly these rows' blob when it has been measured. Otherwise the last one, and the rows are
+    measured behind it, unless a build is still writing them. Measured here and now only when
+    nothing ever was, or for `fresh=True` (the build's own last step).
 
-    An unreadable snapshot costs the panel its bands, never the whole `meta()`
+    An unreadable snapshot costs the panel its newest bands, never the whole `meta()`
     payload — the same honest-absence contract `_distinct_options` and
     `_my_scans_entry` already hold in `filters.py`.
     """
-    from api.services.screener import snapshot_db
-
+    path = _db_path()
     try:
-        path = snapshot_db.get_db_path()
-        with closing(snapshot_db.connect()) as conn:
-            key = _fingerprint(conn, path)
-        hit = _CACHE.get(key)
+        key = _rows_now(path)
+        hit = _measured(path, key)
         if hit is not None:
             return hit
-        if not fresh and _being_written(key):
-            last = _LAST.get(path) or _read_disk(path, None)
-            if last is not None:
-                _LAST[path] = last
-                return last
-        with _COMPUTE_LOCK:
-            # The re-check is the whole point: the thread that waited here for
-            # the winner to finish must take its answer, not run the scan again.
-            hit = _CACHE.get(key)
-            if hit is not None:
-                return hit
-            out = _read_disk(path, key)
-            if out is None:
-                with closing(snapshot_db.connect()) as conn:
-                    out = compute(conn)
-                _write_disk(path, key, out)
-            _CACHE.set(key, out, CACHE_TTL_SECONDS)
-            _LAST[path] = out
-            return out
-    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
-        return {"basis": None, "columns": {}}
+        last = None if fresh else _last(path)
+        if last is None:
+            return _measure(path, key)
+        if not _being_written(key):
+            refresh_behind()
+        return last
+    except _CANNOT:
+        return _last(path) or {"basis": None, "columns": {}}
+
+
+def refresh() -> None:
+    """Measure the rows, unless that is done or a build is writing them. The boot's warm-up and
+    `refresh_behind` call this. ⛔ It waits for the measure: never from a request. Never raises."""
+    path = _db_path()
+    try:
+        key = _rows_now(path)
+        if _measured(path, key) is None and not (_being_written(key) and _last(path) is not None):
+            _measure(path, key)
+    except _CANNOT:
+        pass
+
+
+def remeasure() -> None:
+    """Measure again under the same fingerprint: the rating pass rewrites its columns in place and
+    stamps no row (`api.main._run_rs_post_pass`). First the copy at hand stops counting as these
+    rows' own. So it is served until the new one replaces it, in every process, and if this measure
+    fails the next request has it done behind it. Raises what the measure raises: the job logs it."""
+    path = _db_path()
+    last = _last(path)
+    if last is not None:
+        _write_disk(path, None, last)
+    _CACHE.clear()
+    _measure(path, _rows_now(path), again=True)
+
+
+def _spawn(fn) -> None:
+    threading.Thread(target=fn, name="screener-bands", daemon=True).start()
+
+
+def refresh_behind() -> None:
+    """`refresh`, with nobody waiting for it: a thread here, one at a time; on a web follower a
+    note that the leader's next tick finds. Never raises."""
+    from api.services.screener import shared_state
+    if shared_state.on_follower():
+        shared_state.ask(ASK)
+        return
+    if not _REFRESHING.acquire(blocking=False):
+        return
+
+    def _run():
+        try:
+            refresh()
+        finally:
+            _REFRESHING.release()
+    try:
+        _spawn(_run)
+    except RuntimeError:                    # no thread to be had: the next request asks again
+        _REFRESHING.release()
+
+
+def another_process_must_answer() -> bool:
+    """On a web follower: has nothing been measured for this snapshot yet? Then the leader answers,
+    which measures. Always False on the leader and with one process."""
+    from api.services.screener import shared_state
+    return shared_state.on_follower() and _last(_db_path()) is None
 
 
 def invalidate() -> None:
@@ -500,9 +650,8 @@ def invalidate() -> None:
     fingerprint (same row count, build stamp and date) must not be served from disk."""
     _CACHE.clear()
     _LAST.clear()
+    _SAVED.clear()
     try:
-        import os as _os
-        from api.services.screener import snapshot_db
-        _os.remove(_disk_path(snapshot_db.get_db_path()))
+        os.remove(_disk_path(_db_path()))
     except Exception:  # noqa: BLE001 -- absent file, unreadable path: nothing to drop
         pass

@@ -27,6 +27,7 @@ import PeriodSortWidget from './widgets/PeriodSortWidget'
 import NewHighsLowsWidget from './widgets/NewHighsLowsWidget'
 import VolumeScanWidget from './widgets/VolumeScanWidget'
 import TradeExchangeNewsWidget from './widgets/TradeExchangeNewsWidget'
+import IndicatorsWidget from './widgets/IndicatorsWidget'
 // ⭐ (2026-11-29, the cold first open) THE NH/NL PULSE AND THE SCATTER ARE THEIR OWN CHUNKS: they draw with echarts (echarts-for-react), and their
 // static imports put echarts + zrender into the /charts first-open graph of every board. `lazyDoor` (#3180): synchronous
 // once loaded, the neutral "Loading…" placeholder until then, a failed load is a retry (lazyDoor's DoorBoundary), never a
@@ -121,6 +122,7 @@ export const WORKSPACE_WIDGETS = {
   volumescan: { component: VolumeScanWidget, props: standardProps },
   scatter: { component: ScatterWidget, props: standardProps },
   tradeExchangeNews: { component: TradeExchangeNewsWidget, props: standardProps },
+  indicators: { component: IndicatorsWidget, props: standardProps },
   // RETIRED (UCT News V2): a Research Library already in a saved layout opens as UCT News
   // on its Saved Headlines view, with the same filters (collection / ticker / sort opts).
   // The layout is never rewritten and the instance is never dropped.

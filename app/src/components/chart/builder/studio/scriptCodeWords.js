@@ -7,6 +7,11 @@
  *  waits for a pause, never a keystroke. */
 export const JS_CHECK_MS = 400
 
+/** (2026-12-28) How often, and how many times, the Code tab asks what the chart could not hand the program it draws
+ *  while a read is still on its way (`ScriptCodeView`, `inspect/jsInspection.js::readNotesOf`): about 12 seconds. */
+export const READ_NOTES_MS = 800
+export const READ_NOTES_TRIES = 15
+
 export const CODE_WORDS = Object.freeze({
   same: 'This is the program drawn on your chart. Change it here; nothing changes on the chart until you apply.',
   broken: 'This program did not run on your chart. Fix it here, then apply.',

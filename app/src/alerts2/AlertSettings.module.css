@@ -1,0 +1,97 @@
+/* app/src/alerts2/AlertSettings.module.css — the Alert settings window (the Signature settings-window shape:
+   a rail on the left, grouped cards, dropdowns, soft squares; no gold: the ✓ is the bright text color). */
+.scrim { position: fixed; inset: 0; z-index: 2147482500; background: rgba(5, 6, 7, .5); display: grid; place-items: center; font-family: Inter, system-ui, sans-serif; }
+.dialog {
+  width: min(820px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px)); display: flex; overflow: hidden; outline: 0;
+  background: var(--signature-panel, #111214); border: 1px solid var(--signature-outline, #383b41); border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .6); color: var(--signature-text, #ededed);
+}
+.rail { width: 176px; flex: none; border-right: 1px solid var(--signature-line, #2a2c31); padding: 14px 8px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; }
+.railTitle { font-size: 14.5px; font-weight: 700; color: var(--signature-bright, #f8f7f3); padding: 0 10px 12px; }
+.railItem { height: 32px; border: 0; border-radius: 6px; background: none; color: var(--signature-rest, #c9c6be); text-align: left; padding: 0 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.railItem:hover { background: var(--signature-card, #1a1b1f); }
+.railOn { color: var(--signature-text, #ededed); font-weight: 600; background: var(--signature-card, #1a1b1f); }
+.body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.head { display: flex; align-items: center; padding: 14px 14px 0 18px; }
+.h { flex: 1; margin: 0; font-size: 15px; font-weight: 700; color: var(--signature-bright, #f8f7f3); }
+.close { width: 28px; height: 28px; border: 0; border-radius: 7px; background: rgba(248, 247, 243, .06); color: var(--signature-dim, #a9a59b); display: grid; place-items: center; cursor: pointer; }
+.close:hover { color: var(--signature-text, #ededed); background: rgba(248, 247, 243, .1); }
+.scroll { flex: 1; overflow: auto; padding: 12px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.lede { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--signature-dim, #a9a59b); }
+.cap { font-size: 11.5px; font-weight: 600; color: var(--signature-rest, #c9c6be); margin-top: 4px; }
+.hint { font-size: 11px; font-weight: 500; color: var(--signature-faint, #93939a); }
+/* flex: none: in the scrolling column a card must keep its height (the Sounds card was squeezed and cut its rows off). */
+.card { background: var(--signature-card, #1a1b1f); border-radius: 9px; overflow: hidden; flex: none; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--signature-row, #26282c); font-size: 13px; }
+.line:last-child, .lineToggle:last-child { border-bottom: 0; }
+.lineToggle { border-bottom: 1px solid var(--signature-row, #26282c); }
+.inline { display: inline-flex; align-items: center; gap: 6px; }
+.select, .field {
+  height: 28px; box-sizing: border-box; border: 0; border-radius: 7px; background: var(--signature-well, #0f1012); color: var(--signature-text, #ededed);
+  font: inherit; font-size: 12.5px; outline: 0; padding: 0 8px; min-width: 0;
+}
+.field { width: 200px; }
+.select:focus-visible, .field:focus-visible, .nameField:focus-visible { box-shadow: inset 0 0 0 1px var(--signature-rest, #c9c6be); }
+.range { width: 150px; accent-color: var(--signature-rest, #c9c6be); }
+.num { width: 36px; text-align: right; font-size: 12px; color: var(--signature-dim, #a9a59b); font-variant-numeric: tabular-nums; }
+.btn, .primary, .ghost, .link {
+  height: 28px; padding: 0 11px; border: 0; border-radius: 7px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
+}
+.btn { background: rgba(248, 247, 243, .06); color: var(--signature-text, #ededed); }
+.btn:hover { background: rgba(248, 247, 243, .11); }
+.primary { background: rgba(248, 247, 243, .1); color: var(--signature-bright, #f8f7f3); }
+.primary:hover { background: rgba(248, 247, 243, .15); }
+.ghost { background: none; color: var(--signature-dim, #a9a59b); font-weight: 500; }
+.ghost:hover { color: var(--signature-text, #ededed); }
+.link { background: none; color: var(--signature-rest, #c9c6be); font-weight: 500; padding: 0 6px; }
+.link:hover { color: var(--signature-bright, #f8f7f3); }
+.btn:disabled, .ghost:disabled { opacity: .55; cursor: default; }
+.iconBtn { width: 26px; height: 26px; flex: none; border: 0; border-radius: 50%; background: rgba(248, 247, 243, .06); color: var(--signature-dim, #a9a59b); display: grid; place-items: center; cursor: pointer; }
+.iconBtn:hover { background: rgba(248, 247, 243, .12); color: var(--signature-text, #ededed); }
+.check { color: var(--signature-bright, #f8f7f3); flex: none; }
+.sq { width: 17px; height: 17px; border-radius: 5px; box-sizing: border-box; display: grid; place-items: center; flex: none; box-shadow: inset 0 0 0 1.5px rgba(248, 247, 243, .22); color: var(--signature-bright, #f8f7f3); }
+.sqOn { background: var(--signature-sel, #2c2e33); box-shadow: inset 0 0 0 1px rgba(248, 247, 243, .28); }
+.toggleRow, .radioRow { width: 100%; min-height: 40px; border: 0; background: none; color: var(--signature-text, #ededed); display: flex; align-items: center; gap: 10px; padding: 4px 12px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; box-sizing: border-box; }
+.radioRow { justify-content: space-between; border-bottom: 1px solid var(--signature-row, #26282c); }
+.radioRow:last-child { border-bottom: 0; }
+.toggleRow:hover, .radioRow:hover { background: var(--signature-raised, #222327); }
+.radioText { display: flex; flex-direction: column; line-height: 1.35; }
+.tplGrid { display: flex; gap: 12px; align-items: flex-start; }
+.tplList { width: 190px; flex: none; display: flex; flex-direction: column; gap: 8px; }
+.tplEdit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.listRow { width: 100%; height: 34px; border: 0; background: none; color: var(--signature-text, #ededed); display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.listRow:hover { background: var(--signature-raised, #222327); }
+.listOn { background: var(--signature-sel, #2c2e33); font-weight: 600; }
+.tag { font-size: 10.5px; font-weight: 600; color: var(--signature-dim, #a9a59b); }
+.sum { font-size: 11.5px; color: var(--signature-faint, #93939a); }
+.rowBtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.libGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.groupName { font-size: 11px; font-weight: 600; color: var(--signature-faint, #93939a); padding: 8px 12px 2px; }
+.soundRow { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px 10px; }
+.soundName { flex: 1; min-width: 0; border: 0; background: none; color: var(--signature-text, #ededed); text-align: left; font: inherit; font-size: 13px; cursor: pointer; padding: 0; }
+.soundName:hover { color: var(--signature-bright, #f8f7f3); }
+.nameField { flex: 1; min-width: 0; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--signature-text, #ededed); font: inherit; font-size: 13px; padding: 0 6px; outline: 0; }
+.nameField:hover { background: var(--signature-well, #0f1012); }
+.empty { padding: 12px; font-size: 12.5px; color: var(--signature-faint, #93939a); }
+.recorder { background: var(--signature-card, #1a1b1f); border-radius: 9px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.recTop { display: flex; flex-direction: column; gap: 2px; }
+.recTitle { font-size: 13px; font-weight: 600; }
+.recRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.recRow .field { width: 170px; }
+.recDot { width: 8px; height: 8px; border-radius: 50%; background: var(--signature-down, #e8665a); }
+.stopSq { width: 8px; height: 8px; border-radius: 2px; background: var(--signature-text, #ededed); }
+.meter { flex: 1; min-width: 80px; height: 4px; border-radius: 2px; background: var(--signature-row, #26282c); overflow: hidden; }
+.meter div { height: 4px; background: var(--signature-rest, #c9c6be); }
+.uploadRow { display: flex; align-items: center; gap: 10px; }
+.err { font-size: 12px; color: var(--signature-down, #e8665a); }
+@media (max-width: 640px) {
+  .dialog { flex-direction: column; height: calc(100vh - 24px); }
+  .rail { width: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--signature-line, #2a2c31); padding: 8px; }
+  .railTitle { display: none; }
+  .tplGrid { flex-direction: column; } .tplList { width: 100%; }
+  .libGrid { grid-template-columns: 1fr; }
+}
+/* Price / percent boxes: no browser spinner arrows (the Edit window showed them on focus; Create never did). */
+.field[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+.field[type='number']::-webkit-inner-spin-button, .field[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

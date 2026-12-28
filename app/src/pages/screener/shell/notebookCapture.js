@@ -12,6 +12,7 @@
 // Pure: no React, no fetch. `notebookCapture.test.js` drives it directly.
 import { COLUMN_DEFS } from '../columnDefs'
 import { chipLabel } from '../chipLabel'
+import { bareDef, bareName } from '../focus/bareDef'
 import { SCREENER_CAPTURE_ROW_CAP } from '../../../widgets/registry'
 
 const POOL_KEYS = new Set(['universe', 'list'])
@@ -26,7 +27,7 @@ export function screenerCriteria(meta, filters = {}) {
   const byKey = Object.fromEntries((meta?.filters || []).map((f) => [f.key, f]))
   const chips = Object.entries(filters || {})
     .filter(([k, v]) => v && !POOL_KEYS.has(k))
-    .map(([k, spec]) => chipLabel(byKey[k] || { label: k, presets: [] }, spec))
+    .map(([k, spec]) => chipLabel(byKey[k] || bareDef(k), spec))
     .filter(Boolean)
   return [screenerPoolLabel(filters), ...chips]
 }
@@ -81,7 +82,7 @@ export function buildScreenerCapture({
     criteria: [...screenerCriteria(meta, filters), ...(only || []).map((p) => `Only ${p.text}`)],
     spec: spec || null,
     asOf: screenerAsOf(snapshotDate, snapshot),
-    columns: cols.map((c) => ({ key: c, label: COLUMN_DEFS[c]?.label || c })),
+    columns: cols.map((c) => ({ key: c, label: COLUMN_DEFS[c]?.label || bareName(c) })),
     rows: rows.map((r) => ({ ticker: r.ticker, cells: cols.map((c) => screenerCellText(r, c, livePrices)) })),
     total,
     coverage: coverage.length ? coverage : null,

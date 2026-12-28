@@ -8,12 +8,18 @@ import { describe, it, expect } from 'vitest'
 import { chartRefusalWords } from './memberWords'
 import { replyLines } from './authoringSession'
 import { OTHER_SYMBOL_REFUSAL } from '../../engine/otherSymbols'
+import { emptyReadSentence } from '../../engine/emptyWhy.js'
 import CONVERSE_BOX_SRC from '../ConverseBox.jsx?raw'
 
 const ENGINE = "`SPY`'s bars for this timeframe are not in hand (loading)"
 const ENGINEER_WORDS = /`|in hand|capture-queue|witnessed|spelling|venue/i
 
 describe('chartRefusalWords', () => {
+  // (2026-12-28) a UCT data series with no rows, when the server said why: the reason, never "prices"
+  it('⭐ a data read with no rows says the server\'s reason, not that its "prices" are missing', () => {
+    const why = "SCR:SHORT_FLOAT_PCT on SPY holds no values yet: UCT's screener history archive holds no session with this column for SPY, so no bar is drawn"
+    expect(chartRefusalWords(OTHER_SYMBOL_REFUSAL.NO_BARS, emptyReadSentence('SCR:SHORT_FLOAT_PCT', why))).toBe(`${why}.`)
+  })
   it('no prices for the other symbol: names it, in plain words', () => {
     expect(chartRefusalWords(OTHER_SYMBOL_REFUSAL.NO_BARS, ENGINE)).toBe("SPY's prices are not available on this timeframe.")
     expect(chartRefusalWords(OTHER_SYMBOL_REFUSAL.NO_BARS, '`NASDAQ:qqq` ...')).toBe("QQQ's prices are not available on this timeframe.")

@@ -96,6 +96,49 @@ def test_an_open_group_nothing_was_read_from_gets_one_more_try(pick, first):
     assert run(m, "how shorted is GME")["envelope"]["reply"] == "UCT holds no report for it."
 
 
+@pytest.mark.parametrize("named", [["data"], []])
+def test_asking_for_a_group_it_already_has_is_not_an_answer(pick, named):
+    """(live) "how shorted is GME": short interest was open, the planner asked to open it, and the member was told the reply
+    was unreadable. Its one more try can only read, ask back, or say why not."""
+    pick.answer = named
+    seen = []
+
+    class Seen(ScriptedModel):
+        def __call__(self, **kw):
+            seen.append((kw["messages"][-1]["content"], json.loads(json.dumps(kw["output_config"]))))
+            return super().__call__(**kw)
+    m = Seen()
+    m.queue = [{**env("answer"), "need_groups": ["data", "made.up"]}, env("apply", [PROFILE_OP])]
+    out = run(m, "how shorted is GME")
+    assert out["envelope"]["ops"] and out["usage"]["model_calls"] == 2 and not out["envelope"].get("need_groups")
+    assert "UCT's own data answers this message, in: data (" in seen[1][0]
+    first, second = (o["format"]["schema"]["properties"] for _m, o in seen)
+    assert "answer" in first["disposition"]["enum"] and second["disposition"]["enum"] == list(turn.READ_DISPOSITIONS)
+    assert "need_groups" not in second or second["need_groups"] == {"type": "null"}
+
+
+def test_a_page_the_agent_cannot_read_is_named_never_denied(monkeypatch):
+    """(live) "what did congress buy lately": "That data lives outside UCT's scope", with the CONG page in the same window."""
+    from api.services.uct_agent.marketdata import gateway
+    seen = []
+
+    class Seen(ScriptedModel):
+        def __call__(self, **kw):
+            seen.append(kw["messages"][-1]["content"])
+            return super().__call__(**kw)
+    m = Seen()
+    m.queue = [env("apply", [PROFILE_OP])] * 2
+    monkeypatch.setattr(gateway, "served_kinds", lambda: frozenset())
+    run(m)
+    assert "trades by members of Congress: CONG" in seen[0]
+    monkeypatch.setattr(gateway, "served_kinds", lambda: frozenset(k for k, _w, _c in gp.ON_A_PAGE))
+    run(m)
+    assert "<on_a_page>" not in seen[1]
+    pages = open("app/src/pages/terminal/functions.js", encoding="utf-8").read()
+    assert all(f"code: '{code}'" in pages for _k, _w, code in gp.ON_A_PAGE)
+    assert {k for k, _w, _c in gp.ON_A_PAGE} <= set(gateway.registry().names())
+
+
 def test_the_reroute_says_what_it_opened():
     seen = []
 
@@ -265,3 +308,25 @@ def test_what_the_model_said_itself_is_no_source_for_a_figure():
     m.queue = [env("answer", reply="NVDA reports Jan 27 after the close.")]
     out = turn.run_turn(message="is NVDA safe to hold into earnings", context=CTX, history=[_ask("NVDA?"), _words(old)], capabilities=CAPS, caller=m)
     assert out["usage"]["unread_figures"].startswith("report")
+
+
+@pytest.mark.parametrize("reply", ["", "GME's short interest from FINRA's latest report."])
+def test_a_look_up_planned_under_answer_runs_whichever_list_it_is_on(pick, reply):
+    """(live) "how shorted is GME": stock.shortInterest under `answer` lost its op, so the member was told the reply was
+    unreadable, or was given a title with no figures."""
+    pick.answer = ["shortInterest"]
+    read = {**next(c for c in CAPS if c["name"] == "stock.profile"), "name": "stock.shortInterest"}
+    m = ScriptedModel()
+    m.queue = [env("answer", [{**PROFILE_OP, "action": "stock.shortInterest"}], reply=reply)]
+    routing = {**ROUTING, "selected": ["data", "agent", "shortInterest"]}
+    out = turn.run_turn(message="how shorted is GME", context=CTX, history=[], capabilities=CAPS + [read], caller=m, routing=routing)
+    e = out["envelope"]
+    assert e["disposition"] == "apply" and [o["action"] for o in e["ops"]] == ["stock.shortInterest"] and e["reply"] == ""
+    assert out["usage"]["model_calls"] == 1
+
+
+def test_a_write_under_answer_still_never_runs():
+    for name in ("chart.symbol", "watchlist.addTickers"):
+        ops = [{**PROFILE_OP, "action": "stock.shortInterest"}, {**PROFILE_OP, "action": name}]
+        assert turn.promote_talk_reads(env("answer", ops))["disposition"] == "answer"
+        assert turn._writes_in_talk(ops, {"stock.shortInterest", name}) == [name]
