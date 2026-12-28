@@ -14,10 +14,6 @@
 .ok { font-size: 12px; color: var(--signature-rest, #c9c6be); }
 .bad { font-size: 12px; color: var(--signature-down, #e8665a); }
 .steps { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-size: 13px; line-height: 1.45; color: var(--signature-text, #ededed); }
-/* The chart's indicator alert form, set into the window instead of floating over a chart */
-.indicatorHost :global([data-testid='indicator-alert-dialog']) {
-  position: static; width: auto; max-height: none; box-shadow: none; border: 0; padding: 0; background: transparent;
-}
 
 /* ── Edit alert (owner 12-28): the same window, no rail, centered and only as tall as it needs ── */
 .editDialog { width: min(440px, calc(100vw - 32px)); height: auto; max-height: calc(100vh - 48px); }

@@ -14,6 +14,7 @@ import { setAlertSpotlight } from '../lib/alertSpotlight'
 import { relativeTime } from '../lib/presentation/relativeTime'
 import { stripMarkdown } from '../lib/inlineMarkdown'
 import { popSampleAlert, openAlertSettings, openCreateAlert, POP_EVENT } from './popBus'
+import { followsLine } from '../lib/alertKinds'
 import styles from './WorkspaceBell.module.css'
 
 // When the bell was last opened, per user, so the badge counts only what came in since (row dots still show unread).
@@ -102,7 +103,9 @@ export default function WorkspaceBell({ className = '' }) {
     const sym = String(a.sym || '').toUpperCase()
     setOpen(false)
     navigate(`/charts?sym=${encodeURIComponent(sym)}`)
-    setAlertSpotlight({ id: a.id, sym })
+    // Alerts v2 (owner 12-28): the centered edit window, not the chart's old card. A line alert is moved with its line.
+    if (followsLine(a)) setAlertSpotlight({ id: a.id, sym })
+    else openCreateAlert({ edit: a })
   }
 
 

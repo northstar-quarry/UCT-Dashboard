@@ -28,7 +28,7 @@ export default function EditAlertWindow({ alert: a, onClose }) {
   const startRepeat = !!a.repeat
   const hadExpiry = !!a.expires_at
   const [dir, setDir] = useState(startSide)
-  const [value, setValue] = useState(Number.isFinite(startLevel) ? String(startLevel) : '')
+  const [value, setValue] = useState(Number.isFinite(startLevel) ? String(+startLevel.toFixed(startLevel >= 1 || move ? 2 : 4)) : '')
   const startTplId = (templateOf(settings, a.id) || templateById(settings, settings.defaultTemplate))?.id
   const [tplId, setTplId] = useState(startTplId)
   const tpl = templateById(settings, tplId)
@@ -48,7 +48,7 @@ export default function EditAlertWindow({ alert: a, onClose }) {
   const level = Number(value)
   const ok = levelOk(move ? PCT_MOVE : 'price', value, dir)
   const changes = {}
-  if (level !== startLevel) changes.target_price = level
+  if (Math.abs(level - startLevel) > 1e-9 && value !== String(+startLevel.toFixed(startLevel >= 1 || move ? 2 : 4))) changes.target_price = level
   if (dir !== startSide) changes.direction = dir
   if ((fires === 'every') !== startRepeat) changes.repeat = fires === 'every'
   if (expires !== 'keep' && !(expires === 'never' && !hadExpiry)) changes.expires_at = expiryFor(expires)

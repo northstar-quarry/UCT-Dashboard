@@ -174,7 +174,7 @@ function CreateAlertWindow({ start, onClose }) {
                   </label>
                 </div>
                 {cleanSym
-                  ? <div className={c.indicatorHost}><IndicatorAlertPopover key={cleanSym} sym={cleanSym} onClose={onClose} /></div>
+                  ? <IndicatorAlertPopover key={cleanSym} sym={cleanSym} onClose={onClose} embedded />
                   : <div className={s.hint}>Type a symbol to pick an indicator.</div>}
               </>
             )}

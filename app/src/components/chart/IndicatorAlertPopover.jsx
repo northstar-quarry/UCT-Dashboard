@@ -135,6 +135,8 @@ function fmtTriggeredAt(epochSec) {
  */
 export default function IndicatorAlertPopover({
   sym, onClose, chartInstances = [], initial = null, chartId = null, chartTf = null,
+  // Alerts v2 (owner 12-28): set inside the Create alert window, in its look; the window has its own title and close.
+  embedded = false,
 }) {
   const ownSym = sym ? String(sym).toUpperCase() : ''
   // ⭐ THE CHART ID REACHES THE REQUEST. `useIndicatorAlerts` turns it into
@@ -479,14 +481,14 @@ export default function IndicatorAlertPopover({
   }
 
   return (
-    <div ref={rootRef} className={styles.popover} role="dialog" aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
+    <div ref={rootRef} className={embedded ? `${styles.popover} ${styles.embedded}` : styles.popover} role={embedded ? "group" : "dialog"} aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
       data-guide="chart.alertsPopover" data-testid="indicator-alert-dialog"
       onKeyDown={(e) => {
         // Escape is this form's, not the chart's behind it (an open pick list takes its own Escape before the page sees it)
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.(); return }
         tabStays(e, rootRef.current)
       }}>
-      <div className={styles.header}>
+      {!embedded && <div className={styles.header}>
         <span className={styles.title}>
           Indicator Alerts
           {ownSym && <span className={styles.sym}>{ownSym}</span>}
@@ -494,7 +496,7 @@ export default function IndicatorAlertPopover({
         <button className={styles.close} onClick={onClose} aria-label="Close">
           ×
         </button>
-      </div>
+      </div>}
 
       <form className={styles.form} onSubmit={handleAdd}>
         {catalogError && (
