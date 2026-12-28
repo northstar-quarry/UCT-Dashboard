@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: the workspace toolbar's menus (Add widget, layouts, Tools, Sync) close on Escape and on a press anywhere else (pages/charts/useToolbarMenuDismiss.js, wired in ChartsWorkspace.jsx). Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "TMD-1",
+      "mutant": "Escape no longer closes an open toolbar menu",
+      "file": "app/src/pages/charts/useToolbarMenuDismiss.js",
+      "from": "    const onKey = (e) => { if (e.key === 'Escape') close() }",
+      "to": "    const onKey = (e) => { if (e.key === 'Escape_') close() }",
+      "rail": "cd app && npx vitest run src/pages/charts/useToolbarMenuDismiss.test.jsx --maxWorkers=2",
+      "expectRed": "closes on Escape"
+    },
+    {
+      "id": "TMD-2",
+      "mutant": "any key closes an open toolbar menu",
+      "file": "app/src/pages/charts/useToolbarMenuDismiss.js",
+      "from": "    const onKey = (e) => { if (e.key === 'Escape') close() }",
+      "to": "    const onKey = () => { close() }",
+      "rail": "cd app && npx vitest run src/pages/charts/useToolbarMenuDismiss.test.jsx --maxWorkers=2",
+      "expectRed": "no other key closes it"
+    },
+    {
+      "id": "TMD-3",
+      "mutant": "a press inside the menu closes it before its click lands (no widget can be chosen)",
+      "file": "app/src/pages/charts/useToolbarMenuDismiss.js",
+      "from": "  return !!((menuClass && target.closest(`.${menuClass}`))\n    || target.closest",
+      "to": "  return !!(target.closest",
+      "rail": "cd app && npx vitest run src/pages/charts/useToolbarMenuDismiss.test.jsx --maxWorkers=2",
+      "expectRed": "leaves it alone"
+    },
+    {
+      "id": "TMD-4",
+      "mutant": "a press on a menu's own button closes it, and the click that follows reopens it",
+      "file": "app/src/pages/charts/useToolbarMenuDismiss.js",
+      "from": "    || target.closest('[aria-haspopup=\"menu\"]')\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/pages/charts/useToolbarMenuDismiss.test.jsx --maxWorkers=2",
+      "expectRed": "leaves it alone"
+    },
+    {
+      "id": "TMD-5",
+      "mutant": "a press on the guide's card closes the menu the guide asked for",
+      "file": "app/src/pages/charts/useToolbarMenuDismiss.js",
+      "from": "    || target.closest('[data-testid=\"guide-card\"]'))",
+      "to": "    )",
+      "rail": "cd app && npx vitest run src/pages/charts/useToolbarMenuDismiss.test.jsx --maxWorkers=2",
+      "expectRed": "leaves it alone"
+    },
+    {
+      "id": "TMD-6",
+      "mutant": "a press a widget stops from bubbling (a chart) leaves the menu open",
+      "file": "app/src/pages/charts/useToolbarMenuDismiss.js",
+      "from": "    document.addEventListener('pointerdown', onDown, true)\n    return",
+      "to": "    document.addEventListener('pointerdown', onDown)\n    return",
+      "rail": "cd app && npx vitest run src/pages/charts/useToolbarMenuDismiss.test.jsx --maxWorkers=2",
+      "expectRed": "stopped from bubbling"
+    },
+    {
+      "id": "TMD-7",
+      "mutant": "the listeners stay on with no menu open: Escape anywhere runs the close",
+      "file": "app/src/pages/charts/useToolbarMenuDismiss.js",
+      "from": "    if (!open) return undefined\n",
+      "to": "",
+      "rail": "cd app && npx vitest run src/pages/charts/useToolbarMenuDismiss.test.jsx --maxWorkers=2",
+      "expectRed": "nothing is listened for"
+    },
+    {
+      "id": "TMD-8",
+      "mutant": "the workspace never asks for the dismissal (the Add widget menu stays open again)",
+      "file": "app/src/pages/charts/ChartsWorkspace.jsx",
+      "from": "  useToolbarMenuDismiss(widgetsMenuOpen || layoutsMenuOpen || toolsMenuOpen || syncMenuOpen, dismissToolbarMenus, styles.tbMenu)",
+      "to": "  useToolbarMenuDismiss(false, dismissToolbarMenus, styles.tbMenu)",
+      "rail": "cd app && npx vitest run src/pages/charts/ChartsWorkspace.test.jsx --maxWorkers=2",
+      "expectRed": "Escape closes it"
+    },
+    {
+      "id": "TMD-9",
+      "mutant": "the workspace hands the hook the wrong class: a press on a widget chip closes the menu",
+      "file": "app/src/pages/charts/ChartsWorkspace.jsx",
+      "from": "dismissToolbarMenus, styles.tbMenu)",
+      "to": "dismissToolbarMenus, styles.tbMenuGone)",
+      "rail": "cd app && npx vitest run src/pages/charts/ChartsWorkspace.test.jsx --maxWorkers=2",
+      "expectRed": "a press inside it"
+    }
+  ]
+}
