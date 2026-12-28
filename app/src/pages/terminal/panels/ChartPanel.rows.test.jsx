@@ -11,17 +11,20 @@
  *   P5 a coin is next too, and its bars are not asked for the stocks' way
  *   P6 its switch off, or no chart left on the board: nothing
  *   P7 the name goes once the chart is on the ticker
+ *   P9 the hidden chart is built in an idle moment, on a ticker nobody named, and the first ticker the mouse rests on only redraws it; not with the
+ *      switch off, and never on the ticker shown
  *   P8 a list that draws its own button for a ticker says which one on it, as the shared cell does
  * Mutation proof: the handlers not spread -> P1 to P5 red; the lane not registered -> P1, P2 red; `asked` ignored -> P4 red; one lane's own
  * timeframe for all -> P1 red; clickCame not called -> P2 red; the coin's rule dropped -> P5 red; the switch ignored, the unregister
- * dropped -> P6 red; `shown` not handed on -> P7 red; `data-loads` off one list's button -> P8 red.
+ * dropped -> P6 red; `shown` not handed on -> P7 red; `data-loads` off one list's button -> P8 red; the chart not built ahead -> P9 red;
+ * its ticker left standing -> P9 red; the ticker shown not looked at -> P9 red.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const st = vi.hoisted(() => ({ warmed: [] }))
+const st = vi.hoisted(() => ({ warmed: [], built: 0 }))
 const SETTINGS = vi.hoisted(() => ({ look: 1 }))
 vi.mock('../../../lib/cryptoPairs', async (orig) => ({ ...(await orig()), useCryptoPair: () => null }))
 vi.mock('./marketRead', async (orig) => ({ ...(await orig()), useMarketRead: () => ({ body: null }) }))
@@ -40,7 +43,10 @@ vi.mock('../../../data/barStore/prefetch', async (orig) => ({
 vi.mock('../../../utils/barsWarm', async (orig) => ({ ...(await orig()), prefetchBarOnIntent: (sym, tf) => { st.warmed.push(`${sym} ${tf}`) } }))
 vi.mock('../../../components/chart/engine/serverCompute', () => ({ columnsReadyFor: () => true, whenColumnsReady: () => Promise.resolve(true), warmColumnsFor: () => {} }))
 vi.mock('../../../hooks/usePreferences', async (orig) => ({ ...(await orig()), default: () => ({ prefs: { chart_settings: SETTINGS } }) }))
-vi.mock('../../../components/StockChart', () => ({ default: (p) => <div data-testid="chart">{p.sym}</div> }))
+vi.mock('../../../components/StockChart', async () => {
+  const { useState } = await import('react')
+  return { default: function Chart(p) { useState(() => { st.built += 1 }); return <div data-testid="chart">{p.sym}</div> } }
+})
 
 import ChartPanel from './ChartPanel'
 import PanelSymbol from '../../../components/terminal/PanelSymbol'
@@ -155,6 +161,35 @@ describe("a Terminal list's ticker, before its click", () => {
     await settle(60)
     expect(screen.getAllByTestId('chart').some((c) => c.textContent === 'ARM')).toBe(true)
     expect(typedNextFor('NVDA')).toBe(null)
+  })
+
+  test('P9 the chart ahead is built before anything is named', async () => {
+    const idle = []
+    window.requestIdleCallback = (fn) => { idle.push(fn); return 1 }
+    window.cancelIdleCallback = () => {}
+    const rests = async () => { await act(async () => { for (const fn of idle.splice(0)) fn() }); await settle(400) }
+    const drawn = () => screen.getAllByTestId('chart').map((c) => c.textContent)
+    try {
+      st.built = 0
+      await board()
+      await settle(300)
+      expect(drawn(), 'the browser has not been idle').toEqual(['NVDA'])
+      await rests()
+      expect(drawn().sort(), 'two charts, and nobody named the second').toEqual(['NVDA', 'SPY'])
+      expect([nextShadowSym('NVDA'), st.built], 'its ticker is gone again').toEqual([null, 2])
+      await rest(row('a', 'ARM'))
+      await settle(200)
+      expect(drawn().sort()).toEqual(['ARM', 'NVDA'])
+      expect(st.built, 'redrawn, not built').toBe(2)
+      cleanup(); idle.length = 0
+      render(<ChartPanel sym="SPY" tf="D" />)
+      await settle(30); await rests()
+      expect(drawn().sort()).toEqual(['QQQ', 'SPY'])
+      cleanup(); idle.length = 0
+      __setListPressForTests('terminal', false)
+      await board(); await rests()
+      expect(drawn()).toEqual(['NVDA'])
+    } finally { delete window.requestIdleCallback; delete window.cancelIdleCallback }
   })
 
   test('P8 every list with a button of its own says which ticker it loads', () => {

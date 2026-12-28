@@ -32,6 +32,8 @@ import useSoloSwitch from '../../../components/chart/useSoloSwitch'
 import { useRowPress } from '../../../components/chart/useRowPress'
 import { listPressOn } from '../../../components/chart/listPressSwitch'
 import { fetchTf } from '../../../components/chart/timeframes'
+import { publishScanNeighbors } from '../../../components/chart/neighborFrames'
+import useIdleWhen from '../../../hooks/useIdleWhen'
 import { prefetchBarOnIntent } from '../../../utils/barsWarm'
 import { useDoubleBuffer, doubleBufferEligible } from '../../../components/chart/useDoubleBuffer'
 import { BoardVisibilityContext, boardHiddenNow } from '../../../components/chart/boardVisibility'
@@ -53,6 +55,8 @@ const TERMINAL_LAYER_GROUP = 'terminal'
 const SLOTS = [0, 1]
 // the settings both layers' charts read (StockChart's own keyed reader): the flip proof compares the ones a layer drew under
 const SETTINGS_KEYS = ['chart_settings']
+// what the hidden layer's chart is first BUILT on (below): a ticker every browser's own copy holds, and never the one shown
+const builtOn = (sym) => (sym === 'SPY' ? 'QQQ' : 'SPY')
 // a list's row under the mouse: its bars. (A coin's are asked for by `primeSym`: every hour of them, which no list's warm asks for.)
 const askRow = (sym, tf, o) => { if (!isPairShaped(sym)) prefetchBarOnIntent(sym, tf, o) }
 
@@ -155,6 +159,18 @@ const ChartBody = memo(function ChartBody({ sym, tf: askedTf, liveUpdates }) {
   const rows = useRowPress({ center: () => nowRef.current.sym, tfs: () => soloRowTfs(askedRef.current), shown: shown || null, ask: askRow })
   useEffect(() => (db.on && listPressOn('terminal')
     ? registerSoloRows({ asked: () => askedRef.current, tf: () => fetchTf(nowRef.current.tf), path: rows }) : undefined), [db.on, rows])
+  // ⭐ (review of #6682, finding A3) THE HIDDEN LAYER'S CHART IS BUILT BEFORE ANYBODY NAMES ONE. Built at the first name, it was built under the mouse that
+  // rested on a row or pressed it: about 64 ms on a normal PC and 429 on a slow one, in front of the member's first click. So once the panel is up and
+  // the browser idle it is given a ticker of its own, as a list gives a /charts chart its next row: the double buffer waits for this chart's own first
+  // pass, a painted frame and quiet input before it builds. The first name then only redraws it. The given ticker goes as soon as the layer is there.
+  const built = db.on && SLOTS.some((i) => i !== db.front && db.syms[i])
+  const [mayBuild, setMayBuild] = useState(false)
+  useIdleWhen(db.on && !!shown && listPressOn('terminal'), () => setMayBuild(true))
+  useEffect(() => {
+    if (!mayBuild || built || !shown) return undefined
+    publishScanNeighbors(shown, [builtOn(shown)])
+    return () => publishScanNeighbors(shown, [])
+  }, [mayBuild, built, shown])
 
   return (
     <div className={styles.chartPanel} data-testid="terminal-chart-panel" data-tf={tf}>

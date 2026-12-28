@@ -3,7 +3,8 @@
  * bar store. The list beside it is three of the kit's ticker cells (PanelSymbol), as most Terminal lists draw them; the drawing library is a
  * stand-in that keeps each chart's candles. A "frame" is where the browser would paint: after the click's own task.
  *   V1 a click on a ticker the mouse rested on shows the chart that was drawn ahead of it: a flip, in the click's own task, whole (its candles
- *      and no other ticker's), and nothing about the candles changes afterwards: one paint. And again from there.
+ *      and no other ticker's), and nothing about the candles changes afterwards: one paint. And again from there. The chart ahead was built before
+ *      any ticker was named, and no other is ever built
  *   V2 a click that comes before its press's drawing has begun ends that drawing: the click's own work goes first
  *   CONTROL with its switch off the same click is no flip
  * Mutation proof: the panel's body without the list's handlers -> V1 red; the chart's lane not registered -> V1 red; soloRowClicked() out of the
@@ -41,7 +42,7 @@ vi.mock('../../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFr
 const clock = pinWallClock('2026-11-10T16:00:00Z') // a Tuesday, 11:00 in New York
 afterAll(() => clock.restore())
 const wait = ms => act(() => new Promise(r => setTimeout(r, ms)))
-const PRICE = { NVDA: 100, AMD: 90, ARM: 85 }
+const PRICE = { NVDA: 100, AMD: 90, ARM: 85, SPY: 500 }
 const days = (price, out = []) => {
   for (const d = new Date(Date.UTC(2026, 10, 9)); out.length < 1000; d.setUTCDate(d.getUTCDate() - 1)) {
     if (d.getUTCDay() % 6) out.unshift({ t: d.toISOString().slice(0, 10), o: price, h: price + 2, l: price - 2, c: price, v: 1e6 })
@@ -117,9 +118,11 @@ const pick = async t => {
 describe('the Terminal with its real chart', () => {
   test('V1 a ticker the mouse rested on is on screen in the click', async () => {
     await open()
-    expect(layer('shadow'), 'nothing named: no chart ahead').toBeNull()
+    await waitFor(() => expect(pricesOf(layer('shadow')), 'built ahead, on a ticker nobody named').toEqual([PRICE.SPY]), { timeout: 15000 })
+    const charts = lib.charts.length
     await pick('AMD')
     await pick('ARM')
+    expect(lib.charts.length, 'built for a pick').toBe(charts)
   }, 90000)
 
   test('V2 a click before the drawing its press asked for ends that drawing', async () => {
