@@ -12,7 +12,7 @@ import useCatalystsHubSection from '../../hub/sections/catalystsSection'
 import { createNoteViaApi } from '../../pages/journal-2-0/lib/noteCreation'
 import useMarketOpen from '../../hooks/useMarketOpen'
 import styles from './CatalystTable.module.css'
-import { prefetchBarOnIntent } from '../../utils/prefetchBars'
+import { hoverRow, leaveTicker } from '../popupAhead'
 import ReadAloudButton from '../voice/ReadAloudButton'
 import UIcon from '../ui/UIcon'
 import AbsenceReceipt from '../provenance/AbsenceReceipt'
@@ -829,8 +829,9 @@ export default function CatalystTable({
                        document, so without it there is nothing in the DOM to address. */
                     data-catalyst-row-id={r.ticker}
                     className={onMyList ? styles.rowMine : ''}
-                    onPointerEnter={() => prefetchBarOnIntent(r.ticker, 'D')}
-                    onFocus={() => prefetchBarOnIntent(r.ticker, 'D')}
+                    onPointerEnter={() => hoverRow(r.ticker)}
+                    onPointerLeave={leaveTicker}
+                    onFocus={() => hoverRow(r.ticker)}
                   >
                     <td className={styles.colSym}>
                       <span className={styles.symCell}>

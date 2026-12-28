@@ -8,6 +8,10 @@
 //                 `_warmRaw`). One server read for every ticker the pointer crossed, and the popup's chart waited for its rows as if
 //                 nobody had pointed at it: the dark pool's chart, built at the click as this one is, shows ~155 ms after its click's
 //                 own work on a slow PC, where a popup whose list had warmed the store shows after ~48 (SCREENS1228, SCREENS1228B).
+//   hoverRow      the pointer came onto a ROW that shows a ticker (a mover, a catalyst), not yet onto the ticker: its days after the same wait, and never
+//                 the chart's code. From the store once a chart has loaded it, until then from the older module, as before (utils/barsWarm.js).
+//                 ⚰️ They always went through the older module: saved in this browser, but not in the store, so the click sent the same read again.
+//                 leaveTicker ends either wait.
 //   popupOpened   its popup opened: the other timeframes, the same way.
 //
 //   askPopupChartAhead   a ticker is on screen: the chart's code, once a page load, when the browser is idle; its files first, and run in a later
@@ -68,6 +72,12 @@ export function hoverTicker(sym) {
   clearTimeout(resting)
   wanted = sym
   resting = setTimeout(() => { code.then(() => { if (wanted === sym) prefetchBarOnIntent(sym, 'D', { delay: 0 }) }).catch(quiet) }, POPUP_REST_MS)
+}
+export function hoverRow(sym) {
+  if (!warmOn()) { direct.prefetchBarOnIntent(sym, 'D'); return }
+  clearTimeout(resting)
+  wanted = sym
+  resting = setTimeout(() => prefetchBarOnIntent(sym, 'D', { delay: 0 }), POPUP_REST_MS)
 }
 export function leaveTicker() { clearTimeout(resting); wanted = null }
 

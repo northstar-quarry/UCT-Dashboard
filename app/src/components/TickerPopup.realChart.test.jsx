@@ -5,8 +5,10 @@
  *   D1 a ticker the mouse rested on, held by the device: the click draws the chart whole, from the device's copy, in its own work (the first popup
  *      of the page load); nothing about its candles changes afterwards. The hover asked the server for the two reads that
  *      chart makes, and the click sends neither again
+ *   D2 the same for a mover whose ROW the mouse rested on, the pointer never having been on the ticker
+ *   D2 CONTROL its switch off: the row's read is answered and saved in this browser, and the click sends it again all the same
  *   CONTROL its switch off: the same click has no candle to draw, and the hover's read went out for nothing
- * Mutation proof: the hover's days not asked for -> D1 red; asked of the older module -> D1 red.
+ * Mutation proof: the row's handler off, or its switch ignored -> D2, D2 CONTROL red; the hover's days not asked for -> D1 red; asked of the older module -> D1 red.
  */
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -25,13 +27,18 @@ vi.mock('../data/deviceStore/source', async orig => ({ ...(await orig()), device
     read: (s, tf) => new Promise(r => setTimeout(() => { dev.read.add(`${s} ${tf}`); r(copy(s, tf)) }, dev.LAG)),
   }
 } }))
+vi.mock('../hooks/useTweetFeed', () => ({ default: () => ({ data: [] }) }))
 vi.mock('../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
 const NO_PRICES = vi.hoisted(() => ({ prices: {}, staleSymbols: new Set(), connected: false }))
 vi.mock('../lib/priceStreamManager', () => ({
   subscribe: () => () => {}, getSnapshot: () => NO_PRICES, getLastResume: () => 0, reconnectNow: () => {}, isConnected: () => false, _resetForTests: () => {},
   MAX_SSE_TICKERS: 50, REBUILD_DEBOUNCE_MS: 400, openQuotesEventSource: () => null,
 }))
-vi.mock('../utils/barsIDB', async orig => ({ ...(await orig()), idbGet: async () => null, idbPut: async () => {}, idbPutMonotonic: async () => {} }))
+// (the copies saved in this browser: a box both modules write and read)
+const saved = vi.hoisted(() => new Map())
+vi.mock('../utils/barsIDB', async orig => ({ ...(await orig()), idbPut: async () => {},
+  idbGet: async (s, tf) => saved.get(`${s} ${tf}`) || null,
+  idbPutMonotonic: async (s, tf, bars, o) => { if (!o?.segment) saved.set(`${s} ${tf}`, { bars, lastT: bars.at(-1).t, savedAt: Date.now() }); return bars } }))
 vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
 vi.mock('../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false, watchState: () => 'NOT_WATCHING', getWatch: () => null, createOrReactivate: () => {}, suspend: () => {} }) }))
@@ -47,24 +54,24 @@ const days = (price, out = []) => {
 const box = { clientWidth: 1200, clientHeight: 800, offsetWidth: 600, offsetHeight: 400 }
 const at = k => (k.startsWith('offset') ? HTMLElement : Element).prototype
 const own = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(at(k), k)]))
-let M, asked
+let M, asked, answers
 const load = async off => {
   localStorage.clear()
   localStorage.setItem('barspack.version', 'x') // (a browser that has its packs: utils/prefetchBars.js holds the older reads until then)
   if (off) localStorage.setItem('uct.tickerPopup.warm', '0')
   M = await loadWithBarStore(true, async () => {
-    const [popup, utils, ahead] = await Promise.all([import('./TickerPopup'), import('../test-utils'), import('./popupAhead'), import('./chart/pane/ChartPane')])
-    return { TickerPopup: popup.default, renderWithProviders: utils.renderWithProviders, REST: ahead.POPUP_REST_MS }
+    const [popup, utils, ahead, movers] = await Promise.all([import('./TickerPopup'), import('../test-utils'), import('./popupAhead'), import('./MoversSidebar'), import('./chart/pane/ReadyChartPane').then(m => m.loadChartPane())])
+    return { TickerPopup: popup.default, MoversSidebar: movers.default, renderWithProviders: utils.renderWithProviders, REST: ahead.POPUP_REST_MS }
   })
   expect(M.__barStore, 'the chart reads the bar store').toBe(true)
 }
 beforeEach(() => {
-  asked = []; lib.charts.length = 0; dev.read.clear(); dev.rows = { AMD: days(PRICE.AMD) }
+  asked = []; answers = false; saved.clear(); lib.charts.length = 0; dev.read.clear(); dev.rows = { AMD: days(PRICE.AMD) }
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
   globalThis.fetch = vi.fn(async u => {
     const url = String(u)
-    if (/\/api\/bars/.test(url)) { asked.push(url); return new Promise(() => {}) }
-    return { ok: true, status: 200, headers: { get: () => null }, clone() { return this }, json: async () => ({}), text: async () => '{}' }
+    if (/\/api\/bars/.test(url)) { asked.push(url); if (!answers || !/\/bars\/AMD/.test(url)) return new Promise(() => {}) }
+    return { ok: true, status: 200, headers: { get: () => null }, clone() { return this }, json: async () => (/\/api\/bars/.test(url) ? { symbol: 'AMD', tf: 'D', bars: days(PRICE.AMD).slice(-600) } : {}), text: async () => '{}' }
   })
 })
 afterEach(async () => { cleanup(); await wait(100); for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k] })
@@ -94,6 +101,23 @@ describe("a ticker's popup with its real chart, on a page that warms no list", (
     expect(asked.map(path).filter(p => /AMD\?tf=D/.test(p)).sort(), 'the click sends neither again').toEqual(OWN_TWO)
   }, 300_000)
 
+  const rail = async () => {
+    M.renderWithProviders(<M.MoversSidebar data={{ ripping: [{ sym: 'AMD', pct: '+1.00%' }], drilling: [] }} />)
+    fireEvent.pointerEnter(screen.getByTestId('ticker-AMD')) // (the row hears the pointer, the ticker the mouse)
+    await wait(M.REST + dev.LAG + 400)
+  }
+  const DAYS = '/bars/AMD?tf=D&bars=600'
+
+  test("D2 a mover's row, rested on: its popup is drawn by the click", async () => {
+    await load()
+    await rail()
+    expect(asked.map(path).sort()).toEqual(OWN_TWO)
+    fireEvent.click(screen.getByTestId('ticker-AMD'))
+    expect(pricesIn(lib, document.body)).toEqual([PRICE.AMD])
+    await wait(1200)
+    expect(asked.map(path).filter(p => p === DAYS).length, 'its days, once').toBeLessThanOrEqual(1)
+  }, 300_000)
+
   test('CONTROL with its switch off the click has nothing to draw', async () => {
     await load(true)
     open()
@@ -104,5 +128,18 @@ describe("a ticker's popup with its real chart, on a page that warms no list", (
     fireEvent.click(screen.getByTestId('ticker-AMD'))
     expect(pricesIn(lib, document.body)).toEqual([])
     await waitFor(() => expect(pricesIn(lib, document.body)).toEqual([PRICE.AMD]), { timeout: 5000 })
+  }, 300_000)
+
+  // (last: its answered warms go on in the background, into whatever test came next)
+  test("D2 CONTROL with the switch off the row's read is sent again by the click", async () => {
+    answers = true
+    await load(true)
+    await rail()
+    const sent = () => asked.map(path).filter(p => p === DAYS) // (this address alone: an earlier case's background warms go on into this one)
+    expect(sent()).toEqual([DAYS])
+    expect([...saved.keys()], 'NON-VACUITY: answered and saved').toContain('AMD D')
+    fireEvent.click(screen.getByTestId('ticker-AMD'))
+    expect(pricesIn(lib, document.body)).toEqual([])
+    await waitFor(() => expect(sent()).toEqual([DAYS, DAYS]), { timeout: 5000 })
   }, 300_000)
 })
