@@ -152,7 +152,7 @@ describe('who writes a group symbol', () => {
     }
     // the two effect writes, as written
     expect(read('pages/charts/ChartsWorkspace.jsx').includes("if (link.symbol) setGroupSym('A', link.symbol, { fromEffect: true })")).toBe(true)
-    expect(read('pages/charts/AlertSpotlightCard.jsx').includes("setGroupSym('A', info.sym, { fromEffect: true })")).toBe(true)
+    expect(read('pages/charts/AlertSpotlightCard.jsx').includes("setGroupSym('A', sym, { fromEffect: true })")).toBe(true)
   })
 
   it('C4 the classifier: an effect body, a callback inside an effect, a one-line effect, a JSX handler, a plain callback', () => {

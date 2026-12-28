@@ -125,6 +125,7 @@
 /* ONE line at every width: what does not fit is counted into the "+N more" cue (WhyStrip). */
 .whyList { display: flex; gap: 14px; flex-wrap: nowrap; flex: 1 1 auto; min-width: 0; overflow: hidden; list-style: none; margin: 0; padding: 0; }
 .whyItem { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; flex-shrink: 0; }
+.whyWait { display: flex; gap: 14px; align-items: center; min-width: 0; overflow: hidden; }
 .whyMore { flex: none; white-space: nowrap; }
 .whyCheck { color: var(--success-ink); }
 .whyPool { color: var(--scr-faint); }

@@ -16,11 +16,7 @@ import useSWR from 'swr'
 import { safeInternalPath } from '../utils/safeInternalPath'
 import { hubLinkHere } from '../lib/hubLink'
 import { ALERTS_PATH } from '../pages/alertsCenterPath'
-import { playAlertSound, showBrowserNotification, requestNotificationPermission } from '../utils/alertSound'
-import usePreferences from '../hooks/usePreferences'
-// (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
-// every save of any preference (the board saves its layout and linked tickers while the member works)
-const PREF_KEYS = ['alert_sound', 'alert_sound_type']
+import { showBrowserNotification, requestNotificationPermission } from '../utils/alertSound'
 // One age style everywhere, "5m ago" (lib/presentation/relativeTime; not utils/timeAgo, which brings marketTime
 // onto the first open with it).
 import { relativeTime as timeAgo } from '../lib/presentation/relativeTime'
@@ -136,7 +132,6 @@ export default function AlertBell() {
     { refreshInterval: 120000 },
   )
 
-  const { prefs } = usePreferences(true, { keys: PREF_KEYS })
   const [open, setOpen] = useState(false)
   // App defect D12 (2026-12-19): the empty panel said "No alerts yet" to a member watching three price alerts. The
   // panel lists what FIRED; while it is open it also reads how many are being watched (the chart menus' key, so one
@@ -147,8 +142,6 @@ export default function AlertBell() {
   const prevIdsRef = useRef(new Set())
   const initialLoadRef = useRef(true)
   const identityRef = useRef(userId)
-  const soundEnabled = prefs.alert_sound !== 'off'
-  const soundKey = prefs.alert_sound_type || 'chime'
 
   const items = userId && Array.isArray(alerts) ? alerts : []
   const unreadCount = items.filter(a => !a.read).length
@@ -216,12 +209,12 @@ export default function AlertBell() {
             if (shown === null) showBrowserNotification(n.title, n.body, undefined, { tag: n.tag, onClick: path ? () => navigate(hubLinkHere(path, hereRef.current)) : undefined })
             return shown
           })
-        })).then((shown) => { if (soundEnabled && shown.some((x) => x !== false)) playAlertSound(soundKey) })
+        }))
+        // (the sound is the center alert's: alerts2/AlertPopHost plays it by the member's templates and quiet hours)
         return
       }
 
-      // Play sound (if enabled)
-      if (soundEnabled) playAlertSound(soundKey)
+      // The sound: the center alert (alerts2/AlertPopHost) plays it, by the member's templates and quiet hours.
 
       // Show browser notification for each new alert (max 3)
       batch.forEach(a => {

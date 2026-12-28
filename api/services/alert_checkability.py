@@ -206,11 +206,21 @@ def _held_recently(sym: str, tf: str = "D") -> bool:
     return float(last) >= floor.timestamp()
 
 
+def _local_sample_alerts() -> bool:
+    """Localhost testing only: ALERTS_LOCAL_SAMPLE=1 lets any symbol take an alert without a live price (a local server
+    has no feed). Never on Railway, whatever the variable says."""
+    import os
+    return os.environ.get("ALERTS_LOCAL_SAMPLE") == "1" and not any(
+        os.environ.get(k) for k in ("RAILWAY_ENVIRONMENT", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_PROJECT_ID"))
+
+
 def check(sym, lane: str, tf: Optional[str] = None) -> Verdict:
     """The answer for a door that is about to create an alert. May ask the price service once. Never raises."""
     s = _upper(sym)
     if not s:
         return Verdict(UNSUPPORTED, "This alert has no symbol.")
+    if _local_sample_alerts():
+        return Verdict(OK)
     ratio = _ratio(s)
     if ratio and lane == PRICE:
         from api.services import price_alert_evaluator

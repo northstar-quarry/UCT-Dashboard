@@ -33,6 +33,7 @@ const DEFAULTS_FOR = {
   volumescan: nhnlDefaultsForTheme,
   indexes: nhnlDefaultsForTheme,         // density/BasicLookSettings
   marketcontext: nhnlDefaultsForTheme,
+  indicators: nhnlDefaultsForTheme,
   screenResults: nhnlDefaultsForTheme,   // the Screener boards' own (screener/workspace/widgetLook.js)
   screenWhy: nhnlDefaultsForTheme,
   screenList: nhnlDefaultsForTheme,

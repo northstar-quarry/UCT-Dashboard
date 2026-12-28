@@ -117,7 +117,9 @@ describe('AlertBell identity scoping', () => {
     await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
   })
 
-  it('stays silent on the first poll, then chimes for a genuinely new alert', async () => {
+  // Alerts v2 (2026-12-28): the bell shows the notification; the RING is the center alert's (alerts2/AlertPopHost,
+  // one tab per alert: alerts2/ringClaim.js), so this bell never plays a sound itself.
+  it('stays silent on the first poll, then notifies for a genuinely new alert (and never rings itself)', async () => {
     feed = [alert('a_1', 'Alert: ONE')]
     renderAs('u_a')
     await waitFor(() => expect(screen.getByText('1')).toBeInTheDocument())
@@ -131,8 +133,8 @@ describe('AlertBell identity scoping', () => {
     })
 
     // The mechanism works — this is what the identity test below refuses.
-    await waitFor(() => expect(playAlertSound).toHaveBeenCalled())
-    expect(showBrowserNotification).toHaveBeenCalled()
+    await waitFor(() => expect(showBrowserNotification).toHaveBeenCalled())
+    expect(playAlertSound).not.toHaveBeenCalled()
   })
 
   it('does not chime when a DIFFERENT member signs in on the same tab', async () => {

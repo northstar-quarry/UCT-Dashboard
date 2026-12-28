@@ -31,6 +31,18 @@
       ]
     },
     {
+      "key": "alert_center_settings",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Alert settings: templates, sounds, center alert and quiet hours",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/alerts2/alertSettings.js"
+      ]
+    },
+    {
       "key": "alert_sound",
       "store": "server-preference",
       "scope": "cross-device",

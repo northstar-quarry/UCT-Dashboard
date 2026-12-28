@@ -263,10 +263,6 @@
       "count": 8,
       "why": "/charts and its widgets' settings panels and menus in the UCT Signature palette. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then."
     },
-    "pages/charts/widgets/AlertsWidget.module.css": {
-      "count": 2,
-      "why": "/charts and its widgets' settings panels and menus in the UCT Signature palette. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then."
-    },
     "pages/charts/widgets/AsOfPicker.module.css": {
       "count": 7,
       "why": "/charts and its widgets' settings panels and menus in the UCT Signature palette. Recorded 2026-12-05: these literals shipped with the UCT Signature restyle (docs/uct-signature-style.md, graphite panels #111214/#1a1b1f, #ededed/#a9a59b text; /charts Releases 1-2, 2026-11-15/16, and the screener and breadth Signature passes after it) and reach the Terminal through the Breadth page panel (surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets) and the charts widgets. The rail had been red on them since then. They should follow the theme once Signature has theme tokens; shrink-only until then."

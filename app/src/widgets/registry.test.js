@@ -51,7 +51,10 @@ const IDS = [
   'chart', 'watchlist', 'themes', 'scanner', 'fundamentals', 'breadth',
   'indexes', 'marketcontext',
   'aisearch', 'news', 'notebook', 'profile', 'alerts', 'calendar', 'optionsflow',
-  'periodsort', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'tradeExchangeNews', 'researchLibrary',
+  'periodsort', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter',
+  // (2026-12-28) My Indicators: the member's saved indicators as a board panel (picker-only, no capture).
+  'indicators',
+  'tradeExchangeNews', 'researchLibrary',
   // G-040 (wave 10, lane CX): the three CAPTURE-ONLY Notebook kinds. Registered so
   // a capture can store `widgetId` + `params`; bound by the journal host alone.
   'screener', 'visual', 'cot', 'modelbook',
@@ -99,7 +102,7 @@ const CAPTURE_ONLY = [...G040_KINDS, ...NOTEBOOK_WIDGET_KINDS, ...BLOCK_IDS, ...
 const BOARD_IDS = IDS.filter(id => !CAPTURE_ONLY.includes(id))
 
 describe('widget registry — metadata pins', () => {
-  it('registers exactly the 20 workspace widget types, the G-040 capture-only kinds and the P2a blocks, in menu order', () => {
+  it('registers exactly the 21 workspace widget types, the G-040 capture-only kinds and the P2a blocks, in menu order', () => {
     expect(WIDGET_IDS).toEqual(IDS)
   })
 
@@ -111,7 +114,7 @@ describe('widget registry — metadata pins', () => {
       aisearch: 'AI Search', news: 'News', notebook: 'Notebook', profile: 'Profile',
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Options Flow',
       periodsort: 'Period Sort', nhnl: 'New Highs / Lows', nhnlPulse: 'H/L Pulse',
-      volumescan: 'Volume Surge', scatter: 'Market Map', tradeExchangeNews: 'News', researchLibrary: 'UCT News',
+      volumescan: 'Volume Surge', scatter: 'Market Map', indicators: 'My Indicators', tradeExchangeNews: 'News', researchLibrary: 'UCT News',
       screener: 'Screener', visual: 'Picture', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
@@ -145,7 +148,7 @@ describe('widget registry — metadata pins', () => {
       aisearch: 'AI Search', news: 'News & Catalysts', notebook: 'Notebook', profile: 'Stock Profile',
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Options Flow',
       periodsort: 'Period Sort', nhnl: 'New Highs / Lows', nhnlPulse: 'H/L Pulse',
-      volumescan: 'Volume Surge', scatter: 'Market Map', tradeExchangeNews: 'News', researchLibrary: 'Research Library',
+      volumescan: 'Volume Surge', scatter: 'Market Map', indicators: 'My Indicators', tradeExchangeNews: 'News', researchLibrary: 'Research Library',
       screener: 'Screener', visual: 'Picture', cot: 'COT Positioning', modelbook: 'Model Book', tradeExchangeHeadline: 'UCT News headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
@@ -179,7 +182,7 @@ describe('widget registry — metadata pins', () => {
       aisearch: 'AI Search', news: 'News', notebook: 'Notebook', profile: 'Profile',
       alerts: 'Alerts', calendar: 'Calendar', optionsflow: 'Flow',
       periodsort: 'Period Sort', nhnl: 'NH / NL', nhnlPulse: 'H/L Pulse',
-      volumescan: 'Volume', scatter: 'Map', tradeExchangeNews: 'News', researchLibrary: 'News',
+      volumescan: 'Volume', scatter: 'Map', indicators: 'Indicators', tradeExchangeNews: 'News', researchLibrary: 'News',
       screener: 'Screener', visual: 'Picture', cot: 'COT', modelbook: 'Model Book', tradeExchangeHeadline: 'Headline',
       myWatchlistToday: 'My watchlist today', myNamesReporting: 'My names reporting',
       tickerCard: 'Ticker card', myPnlStats: 'My P&L and stats', myPositionsRisk: 'My open positions and risk',
@@ -228,6 +231,7 @@ describe('widget registry — metadata pins', () => {
       nhnlPulse:    { w: 6,  h: 8,  minW: 3, minH: 4 },
       volumescan:   { w: 6,  h: 12, minW: 2, minH: 5 },
       scatter:      { w: 10, h: 12, minW: 5, minH: 6 },
+      indicators:   { w: 5,  h: 9,  minW: 3, minH: 4 },
       tradeExchangeNews: { w: 4, h: 10, minW: 2, minH: 4 },
       researchLibrary: { w: 4, h: 10, minW: 2, minH: 4 },
       screener:     { w: 6,  h: 10, minW: 3, minH: 4 },
@@ -292,7 +296,7 @@ describe('widget registry — metadata pins', () => {
     expect(WORKSPACE_MENU_TYPES_ALL).toEqual([
       'chart', 'watchlist', 'themes', 'scanner', 'fundamentals', 'breadth',
       'indexes', 'marketcontext',
-      'aisearch', 'news', 'notebook', 'profile', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'tradeExchangeNews',
+      'aisearch', 'news', 'notebook', 'profile', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'nhnlPulse', 'volumescan', 'scatter', 'indicators', 'tradeExchangeNews',
     ])
     expect(TAB_MENU_TYPES_ALL).toEqual(WORKSPACE_MENU_TYPES_ALL)
   })
@@ -305,10 +309,12 @@ describe('widget registry — metadata pins', () => {
     expect(WORKSPACE_PICKER_TYPES).toEqual(
       WORKSPACE_MENU_TYPES_ALL.filter(id => !UNRELEASED_CAPTURE_WIDGETS.includes(id) && !HIDDEN_WIDGETS.includes(id)),
     )
-    // Owner 2026-11-13: exactly these eleven are offered on /charts.
+    // Owner 2026-11-13: exactly these eleven are offered on /charts. (2026-12-28) ...and My Indicators, the twelfth:
+    // the indicator ecosystem's board panel (the owner's ask of 12-27, "any sort of display"). Taking it back out of
+    // the menus is its id in HIDDEN_WIDGETS, like the seven hidden on 11-13.
     expect(WORKSPACE_PICKER_TYPES).toEqual([
       'chart', 'watchlist', 'themes', 'scanner', 'breadth',
-      'notebook', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'tradeExchangeNews',
+      'notebook', 'alerts', 'calendar', 'optionsflow', 'nhnl', 'indicators', 'tradeExchangeNews',
     ])
     expect(TAB_PICKER_TYPES).toEqual(WORKSPACE_PICKER_TYPES)
     expect(WORKSPACE_PICKER_TYPES.length).toBeLessThan(WORKSPACE_MENU_TYPES_ALL.length)

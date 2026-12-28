@@ -128,9 +128,10 @@ describe('every <Switch> in app/src is on the knob path the oracle covers, excep
   it('control: the walk finds a known caller (the Watchlist settings panel)', () => {
     expect(sites.some((s) => s.file === 'pages/watchlist/WatchlistSettingsPanel.jsx')).toBe(true)
   })
-  it('only Chart IQ\'s area rows and the settings panel\'s eye pass `knob` or children, and they pass knob={false} literally', () => {
+  // (2026-12-28) + the alert settings window's check rows (alerts2/AlertSettingsHost.jsx Toggle), moved onto the primitive.
+  it('only Chart IQ\'s area rows, the settings panel\'s eye and the alert settings rows pass `knob` or children, and they pass knob={false} literally', () => {
     const rows = sites.filter((s) => s.knob !== undefined || s.children)
-    expect(rows.map((s) => [s.file, s.knob, s.children]).sort()).toEqual([['components/chart/DrawnThings.jsx', false, true], ['components/chart/chartIq/ChartIqPanel.jsx', false, true]])
+    expect(rows.map((s) => [s.file, s.knob, s.children]).sort()).toEqual([['alerts2/AlertSettingsHost.jsx', false, true], ['components/chart/DrawnThings.jsx', false, true], ['components/chart/chartIq/ChartIqPanel.jsx', false, true]])
   })
   it('every prop a knob-path site passes is in the oracle\'s every-prop case', () => {
     const covered = new Set([...Object.keys(EVERY), 'checked', 'key'])

@@ -128,6 +128,16 @@ def isolated_kinds() -> frozenset:
     return frozenset(p.strip() for p in raw.split(",") if p.strip())
 
 
+def served_kinds() -> frozenset:
+    """The activated kinds a read would not refuse for its own switch: what /api/agent/config tells the browser.
+
+    An isolated kind listed in UCT_AGENT_DATA_KINDS without its own UCT_AGENT_ISOLATED_KINDS entry is refused by every read.
+    Live 2026-12-28 twelve such kinds (off since the owner's temporary disable of 2026-11-28) were still advertised, so the
+    planner offered answers it could never give ("who are insiders buying": "not available to UCT Agent yet")."""
+    armed, reg = isolated_kinds(), registry()
+    return frozenset(n for n in enabled_kinds() if n in armed or not getattr(reg.get(n), "model_isolated", False))
+
+
 def isolated_enabled(name: str) -> bool:
     """True only when THIS isolated kind is armed: the master switch is on AND the kind has its own entry.
 

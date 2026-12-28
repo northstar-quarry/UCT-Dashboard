@@ -118,7 +118,6 @@ def seed(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "_store_override", s.store)
     svc._SCREEN_CACHE.clear()
     svc._RANK_CACHE.clear()
-    svc._FILE_CACHE.clear()
     return s
 
 

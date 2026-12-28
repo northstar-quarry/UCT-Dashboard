@@ -1,5 +1,6 @@
 // Plain data and rules for the Filters drawer and the empty state's "remove one" pills.
 import { compactDigits, focusChipLabel, logicWords } from './plainWords'
+import { bareDef } from './bareDef'
 import { piecesOf, savedOf } from './ownRules'
 
 // Owner decision 2 (2026-10-14): these come first, in this order. Keys are the screener
@@ -20,7 +21,8 @@ const POOL_KEYS = new Set(['universe', 'list'])
 // [{ id, key, label, left: what the filter is without it, or null }]
 export function filterPieces(key, v, def) {
   const pieces = key === 'scan' ? piecesOf(v) : []
-  if (!pieces.length) return [{ id: key, key, label: compactDigits(focusChipLabel(def || { key, label: key, presets: [] }, v) || key), left: null }]
+  const about = def || bareDef(key)
+  if (!pieces.length) return [{ id: key, key, label: compactDigits(focusChipLabel(about, v) || about.label), left: null }]
   const named = savedOf(v).map(h => def?.scans?.find(s => s.def_hash === h)?.name).filter(Boolean).join(' and ')
   return pieces.map(({ id, name, left }) => {
     const { key: _key, ...rest } = left || {}
