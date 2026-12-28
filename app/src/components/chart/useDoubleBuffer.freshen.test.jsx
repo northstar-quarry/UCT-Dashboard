@@ -30,6 +30,8 @@
 //       counted in `stalePending` beside `freshenLost`; one press per FRESHEN_REPROBE_MS freshens again
 //   F16 a page over budget on POINTER draws is held too, and is re-probed the same way (never off until reload)
 //   F17 the stop after a lost freshen is counted `freshenHeld.backoff`; a press with nothing waiting asks no decision
+//   F18 (the second review) a freshen is counted under the press KIND the host handed down (`freshenBy`); none: 'sym'
+//   F19 (E1) the cost door: the page's estimate of one freshen (the group adds its members' before it freshens many)
 //       (the budget's own arithmetic: doubleBuffer.freshenBudget.test.js)
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -62,7 +64,7 @@ vi.mock('./boardVisibility', async (orig) => {
 })
 
 const { useDoubleBuffer, __setDoubleBufferBarsSourceForTests, __setDoubleBufferRevForTests, __endProofTaskForTests, __resetFlipSwapStatsForTests, __resetFreshenForTests, FRESHEN_LOST_BACKOFF_MS, flipSwapStats } = await import('./useDoubleBuffer')
-const { flipFreshenWould, flipFreshen, flipSwapCan, flipSwapApply, flipReadyFor } = await import('./flipReady')
+const { flipFreshenWould, flipFreshen, flipFreshenCost, flipSwapCan, flipSwapApply, flipReadyFor } = await import('./flipReady')
 const { __setPressFreshenForTests } = await import('./pressSwitch')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
@@ -487,6 +489,32 @@ describe('useDoubleBuffer: freshen, then swap', () => {
     act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
     expect(stats().freshenHeld, 'a press with nothing to freshen was counted as held').toEqual(held)
   })
+
+  it('F18 a freshen is counted under the press kind the host handed down; none handed, or a nonsense: sym', () => {
+    start()
+    for (const [n, kind, want] of [[1, 'arrow', { arrow: 1 }], [2, 'click', { arrow: 1, click: 1 }], [3, undefined, { arrow: 1, click: 1, sym: 1 }], [4, 'Not A Kind!', { arrow: 1, click: 1, sym: 2 }]]) {
+      bars.BBB = Object.freeze([bar(1, 30 + n), bar(2, 3), bar(3, 4), bar(4, 5)])
+      rev += 1
+      FR.pending = true
+      FR.onFlush = () => reportNow(1, 'BBB')
+      __endProofTaskForTests()
+      act(() => {
+        expect(flipFreshenWould(MEMBER, 'BBB')).toBe('freshen')
+        expect(flipFreshen(MEMBER, 'BBB', kind)).toBe(true)
+      })
+      expect(stats().freshenBy, String(kind)).toEqual(want)
+    }
+  })
+
+  // ── E1 (the second review of #6671): the press pays the sum ──
+  it('F19 the cost door: no estimate before the page has freshened; then the median of its recent freshens', () => {
+    start()
+    expect(flipFreshenCost(MEMBER, 'BBB'), 'an estimate with no freshen yet on the page').toBe(null)
+    for (const ms of [9, 30, 12]) db.noteFreshen(true, true, 'sym', ms, performance.now())
+    expect(flipFreshenCost(MEMBER, 'BBB')).toBe(12)
+    expect(db.freshenEstimate()).toBe(12)
+  })
+  // ── (end of E1) ──
 
   for (const [name, set] of [['the device rule', () => { HOLD.device = 'stale' }], ['the saved-copy rule', () => { HOLD.saved = 'behind' }], ['the cover (rows short of the view)', () => { HOLD.rows = 1 }]]) {
     it(`F14 ${name} is asked AGAIN after the freshen: a refusal that appears in the pass stops the swap`, () => {

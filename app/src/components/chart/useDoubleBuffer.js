@@ -50,7 +50,7 @@ import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/bar
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, freshenEstimate } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
 import { isRatioSymbol } from '../../lib/ratioSymbol'
@@ -677,7 +677,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         wouldRef.current = t
         return t ? 'freshen' : false
       },
-      run: (s) => {
+      // (what one freshen costs on this page: the group adds its members' before it freshens more than one in a press)
+      cost: () => freshenEstimate(),
+      run: (s, kind = null) => {
         // (the answer `would` just gave, in this task, on these layers; anything else is asked again)
         const w = wouldRef.current
         wouldRef.current = null
@@ -701,7 +703,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const swaps = probe(s)
         freshRef.current = ran > 0 ? { tok: _taskNow(), sym: s } : null
         const t1 = _now()
-        noteFreshen(ran > 0, swaps, 'sym', t1 - t0, t1)
+        // (the press's kind, as the host handed it down: 'click', 'arrow', 'typed', 'button'; none said: 'sym')
+        noteFreshen(ran > 0, swaps, typeof kind === 'string' && /^[a-z]{1,12}$/.test(kind) ? kind : 'sym', t1 - t0, t1)
         if (ran > 0 && !swaps) _freshenLostUntil = _now() + FRESHEN_LOST_BACKOFF_MS
         return swaps
       },

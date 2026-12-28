@@ -2537,7 +2537,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // eight A/B runs took 223 ms in the keydown alone (run 46510973886).
         startTransition(() => {
           if (nextSym !== selectedSym) setSelectedSym(nextSym)
-          setHubSym(nextSym)   // always re-assert so this widget wins the color group
+          // (`byPress`: this write IS the arrow key's: pages/charts/freshenPress.js)
+          setHubSym(nextSym, { byPress: 'arrow' })   // always re-assert so this widget wins the color group
         })
       }
     }
@@ -3811,7 +3812,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clickSelectRef.current = sym
     clickNudgeRef.current = sym
     setSelectedSym(sym)
-    rowStateRef.current.setHubSym(sym)
+    rowStateRef.current.setHubSym(sym, { byPress: 'click' })   // (this write IS the row's click: pages/charts/freshenPress.js)
     try {
       const flat = rowStateRef.current.visibleSymsFlat || []
       publishReview(enterReview({

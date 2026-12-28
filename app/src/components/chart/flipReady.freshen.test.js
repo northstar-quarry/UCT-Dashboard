@@ -5,8 +5,10 @@
 //   R2 would passes 'swap' and 'freshen' through and nothing else; run answers true only for a strict true
 //   R3 a throw in either is a no
 //   R4 null takes it away; a half-made api is not registered; a member that is no object is ignored
+//   R5 (the second review of #6671) the press's KIND is handed to run as the host said it; none said: null
+//   R6 (E1) the cost door: a number of ms from `cost`, or null (no freshener, no `cost`, no sample yet, a throw, a nonsense)
 import { describe, it, expect } from 'vitest'
-import { setFlipFreshen, flipFreshenWould, flipFreshen } from './flipReady'
+import { setFlipFreshen, flipFreshenWould, flipFreshen, flipFreshenCost } from './flipReady'
 
 describe('flipReady: the freshener door', () => {
   it('R1 no freshener registered: no', () => {
@@ -53,4 +55,31 @@ describe('flipReady: the freshener door', () => {
     setFlipFreshen('x', { would: () => 'freshen', run: () => true })
     expect(flipFreshenWould('x', 'AAA')).toBe(false)
   })
+
+  it('R5 the press kind is handed to run', () => {
+    const m = {}
+    const got = []
+    setFlipFreshen(m, { would: () => 'freshen', run: (s, kind) => { got.push([s, kind]); return true } })
+    expect(flipFreshen(m, 'AAA', 'arrow')).toBe(true)
+    expect(flipFreshen(m, 'AAA')).toBe(true)
+    expect(got).toEqual([['AAA', 'arrow'], ['AAA', null]])
+  })
+
+  // ── E1 (the second review of #6671): the press pays the sum ──
+  it('R6 the cost door: a number of ms, or null', () => {
+    const m = {}
+    expect(flipFreshenCost(m, 'AAA'), 'no freshener').toBe(null)
+    setFlipFreshen(m, { would: () => 'freshen', run: () => true })
+    expect(flipFreshenCost(m, 'AAA'), 'a freshener that names no cost').toBe(null)
+    let c = 12.5
+    setFlipFreshen(m, { would: () => 'freshen', run: () => true, cost: () => c })
+    expect(flipFreshenCost(m, 'AAA')).toBe(12.5)
+    c = 0
+    expect(flipFreshenCost(m, 'AAA'), 'nothing is a cost too').toBe(0)
+    for (const other of [null, undefined, NaN, -1, Infinity, '12', true]) { c = other; expect(flipFreshenCost(m, 'AAA'), String(other)).toBe(null) }
+    setFlipFreshen(m, { would: () => 'freshen', run: () => true, cost: () => { throw new Error('x') } })
+    expect(flipFreshenCost(m, 'AAA'), 'a throw').toBe(null)
+    expect(flipFreshenCost(null, 'AAA')).toBe(null)
+  })
+  // ── (end of E1) ──
 })

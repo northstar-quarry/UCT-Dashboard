@@ -72,7 +72,9 @@ export function useListSymStore(ws, color, setGroupSym) {
     take()
     return tracker.subscribe(take)
   }, [tracker, symStore])
-  const setSym = useCallback((s) => { if (!color) return; if (tracker) tracker.own(s); setGroupSym?.(color, s) }, [color, tracker, setGroupSym])
+  // (`opts`: what the caller says of the write, handed on as it is: `{ byPress }` from the list's press handlers,
+  // pages/charts/freshenPress.js)
+  const setSym = useCallback((s, opts) => { if (!color) return; if (tracker) tracker.own(s); setGroupSym?.(color, s, opts) }, [color, tracker, setGroupSym])
   if (!store) return { symStore: null, sym: color ? (ws?.groupSyms?.[color] ?? null) : null, setSym }
   return { symStore, sym: null, setSym }
 }

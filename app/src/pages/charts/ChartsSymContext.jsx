@@ -24,7 +24,7 @@ export function useChartsSym() {
   if (explicit) return explicit
   return {
     sym: workspace.groupSyms.A,
-    setSym: (s) => workspace.setGroupSym('A', s),
+    setSym: (s, opts) => workspace.setGroupSym('A', s, opts),
     tf: workspace.groupTfs?.A,
   }
 }

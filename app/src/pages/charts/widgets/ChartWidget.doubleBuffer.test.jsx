@@ -219,7 +219,7 @@ vi.mock('./ViewHoldingsControl', async () => {
 import ChartWidget from './ChartWidget'
 import { BoardChartsContext } from '../boardCharts'
 import { WidgetChromeContext } from '../widgetChromeContext'
-import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
+import { beginGroupSwitch, chartGroupKey, groupFreshenStats } from '../../../hooks/handoffGroups'
 import { createAheadWrites, createGroupSymsStore } from '../groupSymsStore'
 import * as nf from '../../../components/chart/neighborFrames'
 import * as dbm from '../../../components/chart/doubleBuffer'
@@ -1377,6 +1377,9 @@ test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is r
   expect(layers('shadow').map(symIn), 'NON-VACUITY: both hidden layers took the next row').toEqual(['CCC', 'CCC'])
   // both charts' hidden layers behind, both re-renders waiting
   dbm.__resetDoubleBufferStatsForTests()
+  // (E1 of the second review: more than one chart is freshened only when the page's estimate of their total is within the
+  // press budget. This page's freshens have cost 3 ms: two of them fit.)
+  dbm.doubleBufferStats().freshenMs.push(3)
   storeMoves('CCC', 2)
   p = pressCounted('CCC')
   expect(p.decided, `the pair did not swap (freshened ${dbm.doubleBufferStats().freshened}, refused ${dbm.doubleBufferStats().freshenRefused})`).toBe('applied')
@@ -1386,4 +1389,27 @@ test('W24e ALL OR NOTHING on a linked pair: one waiting and one not, nobody is r
   const s = dbm.doubleBufferStats()
   expect([s.freshened, s.freshenSwapped, s.freshenLost]).toEqual([2, 2, 0])
   expect(s.flips).toBe(2)
+  expect(groupFreshenStats().many, 'the pair was not counted as one press of many').toBe(1)
 })
+
+// ── E1 (the second review of #6671): the press pays the sum ──
+for (const [name, seed] of [['no freshen yet on the page (no estimate)', []], ['freshens that cost 12 ms each (24 for the pair)', [12, 12, 12]]]) {
+  test(`W24g a linked pair, both waiting, ${name}: nobody is freshened, the press is the React switch`, async () => {
+    await w24({ second: true })
+    const layers = (role) => [...document.querySelectorAll(`[data-db-layer="${role}"]`)]
+    expect(layers('shadow').map(symIn), 'NON-VACUITY: two charts, each with the row ahead on its hidden layer').toEqual(['BBB', 'BBB'])
+    dbm.__resetDoubleBufferStatsForTests()
+    for (const ms of seed) dbm.doubleBufferStats().freshenMs.push(ms)
+    const was = groupFreshenStats()
+    storeMoves('BBB', 2)
+    const p = pressCounted('BBB')
+    expect(p.decided, 'a pair whose freshens would cost what its React switch costs was freshened').not.toBe('applied')
+    expect(dbm.doubleBufferStats().freshened, 'a chart was freshened for a press that took the React switch').toBe(0)
+    expect(groupFreshenStats().manyHeld - was.manyHeld, 'the held pair was not counted').toBe(1)
+    expect(groupFreshenStats().many - was.many).toBe(0)
+    await rest()
+    expect(layers('front').map(symIn)).toEqual(['BBB', 'BBB'])
+    expect(dbm.doubleBufferStats().stalePending.sym, 'the React-rendered charts are not in stalePending').toBe(2)
+  })
+}
+// ── (end of E1) ──

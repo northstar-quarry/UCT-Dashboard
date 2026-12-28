@@ -12,6 +12,7 @@
 //      after FRESHEN_BUDGET_MIN_SAMPLES of its own the freshen is judged on itself, whatever the pointer verdict still says
 //   B6 a verdict that clears starts the next over-budget wait afresh
 //   B7 the counts: freshenHeld by why, freshenThrew, freshenOver; reset with the stats
+//   B8 (the second review, E1) freshenEstimate: what ONE freshen costs on this page (one sample is enough; null with none)
 import { describe, it, expect, beforeEach } from 'vitest'
 import * as db from './doubleBuffer'
 
@@ -130,4 +131,21 @@ describe('the freshen budget', () => {
     expect(stats().freshenMs).toEqual([])
     expect(stats().freshenMissed).toBe(1)
   })
+
+  // ── E1 (the second review of #6671): the press pays the sum ──
+  it('B8 freshenEstimate: the median of the recent freshens, from the first one on; null with none', () => {
+    expect(db.freshenEstimate()).toBe(null)
+    ran(14, 1)
+    expect(db.freshenEstimate(), 'one sample is an estimate').toBe(14)
+    expect(db.freshenMedian(), 'CONTROL: the budget still waits for its minimum of samples').toBe(null)
+    ran(10, 2)
+    expect(db.freshenEstimate()).toBe(14)
+    ran(9, 3)
+    expect(db.freshenEstimate()).toBe(10)
+    for (let i = 0; i < SAMPLES; i++) ran(4, 10 + i)
+    expect(db.freshenEstimate(), 'old samples leave the window').toBe(4)
+    db.__resetDoubleBufferStatsForTests()
+    expect(db.freshenEstimate()).toBe(null)
+  })
+  // ── (end of E1) ──
 })

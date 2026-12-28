@@ -855,7 +855,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     if (chartCsRef.current?.compareHideBase) {
       persistActiveSettings({ ...chartCsRef.current, compareHideBase: false, comparisonSymbols: [], preset: 'custom' })
     }
-    setGroupSym(activeColor, s)
+    // (`byPress`: a ticker typed or picked on this chart, by the member: pages/charts/freshenPress.js)
+    setGroupSym(activeColor, s, { byPress: 'typed' })
   })
   // ⭐ (2026-11-23, the typed ticker) the settled typed text starts the linked group's device reads (the same ones the
   // Enter's setGroupSym starts: handoffGroups.primeGroup), so Enter can show it in its own task (typedIntentPrime.js)

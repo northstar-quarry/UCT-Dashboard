@@ -664,7 +664,8 @@ export function noteRetarget() { _stats.retargets += 1 }
 // re-render in its own task; `freshenMissed` it was asked and nothing was waiting any more; `freshenRefused` the layer was
 // freshened and its chart still did not swap (the freshens then stop for useDoubleBuffer FRESHEN_LOST_BACKOFF_MS);
 // `freshenSwapped` / `freshenLost` (noteDecision) the presses that swapped after a freshen / were React-rendered after one;
-// `freshenBy` per press kind; `freshenMs` the last freshens' own cost (the hidden render, its chart pass and the proof
+// `freshenBy` per press kind ('click', 'arrow', 'typed', 'button' as the host says: pages/charts/freshenPress.js; 'sym' when
+// it says none; a timeframe press is never freshened); `freshenMs` the last freshens' own cost (the hidden render, its chart pass and the proof
 // asked again), ms. Counts and clocks only.
 _stats.freshened = 0
 _stats.freshenMissed = 0
@@ -718,6 +719,14 @@ let _freshenOverSeen = null       // ...and when a press first found the page ov
 export function freshenMedian() {
   const s = _stats.freshenMs.slice(-FRESHEN_BUDGET_SAMPLES)
   if (s.length < FRESHEN_BUDGET_MIN_SAMPLES) return null
+  s.sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+/** What ONE freshen is estimated to cost on this page, ms: the median of its recent samples (one is enough); null with
+ *  none. The group adds its members' estimates before it freshens more than one chart in a press (handoffGroups). */
+export function freshenEstimate() {
+  const s = _stats.freshenMs.slice(-FRESHEN_BUDGET_SAMPLES)
+  if (!s.length) return null
   s.sort((a, b) => a - b)
   return s[Math.floor(s.length / 2)]
 }
