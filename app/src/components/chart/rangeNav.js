@@ -98,11 +98,31 @@ export const stallStillOurs = (pendingNow, nav) => !!nav && pendingNow === nav
  */
 export function rangeFrame({ lastIdx, windowBars, plotWidthPx, gapBars = null, unknownGapBars = 3 } = {}) {
   const pos = lastCandlePos(plotWidthPx)
-  const most = plotWidthPx > 0 ? plotWidthPx / MIN_BAR_SPACING - 1 : Infinity
-  const room = gapBars != null ? most - gapBars : most * pos
+  const room = axisRoom(plotWidthPx, gapBars)
   const hist = windowBars > room ? Math.max(1, Math.min(room, lastIdx)) : windowBars
   const to = gapBars != null ? lastIdx + gapBars : hist > 0 ? lastIdx - hist + hist / pos : lastIdx + unknownGapBars
   return { from: lastIdx - hist, to }
+}
+
+/** The bars left of the newest candle an axis `plotWidthPx` wide holds at the zoom floor, its right margin kept. */
+function axisRoom(plotWidthPx, gapBars) {
+  const most = plotWidthPx > 0 ? plotWidthPx / MIN_BAR_SPACING - 1 : Infinity
+  return gapBars != null ? most - gapBars : most * lastCandlePos(plotWidthPx)
+}
+
+/**
+ * ⭐ (2026-12-28, the speed rig: 1Y then 5Y on a 5-minute chart, 5Y on a 60-minute one, "never shown") DOES A RANGE PRESS
+ * ASK FOR THE VERY VIEW ON SCREEN BECAUSE THE CHART CAN SHOW NO MORE? rangeFrame cuts a span the axis cannot hold to the
+ * most it can (the axis full, or every bar held), so two such presses ask one frame and the second moves nothing: the
+ * chart then says so (chart/RangeHint). `frame`: the frame asked; `view`: the visible range before it. Under one pixel is
+ * no move. A span the axis holds is never this: its button shows its own range (a young listing's blank left included).
+ */
+export function rangeAlreadyWidest({ frame, view, lastIdx, plotWidthPx, gapBars = null } = {}) {
+  if (!frame || !view || !(plotWidthPx > 0) || !(frame.to > frame.from)) return false
+  const most = Math.min(axisRoom(plotWidthPx, gapBars), lastIdx)
+  if (frame.from < -0.5 || lastIdx - frame.from < most - 0.5) return false
+  const px = plotWidthPx / (frame.to - frame.from)
+  return Math.abs(view.from - frame.from) * px < 1 && Math.abs(view.to - frame.to) * px < 1
 }
 
 /** The widest saved view a real axis can have held (6,000 px at the zoom floor). A wider one was saved by a range press

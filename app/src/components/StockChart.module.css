@@ -328,6 +328,24 @@
   color: var(--chart-panel-ink-hover-low, #f8f7f3);
   background: var(--chart-panel-hover-low, rgba(255, 255, 255, 0.07));
 }
+/* (2026-12-28) chart/RangeHint: a range press that cannot widen the view says so, on a line above the bar. Out of the bar's
+   flow (its size and place never change) and never in a pointer's way. Empty: nothing is drawn. */
+.rangeHint {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--chart-panel-bg-low, rgba(14, 15, 13, 0.72));
+  border: 1px solid var(--chart-panel-border-low, rgba(255, 255, 255, 0.06));
+  color: var(--chart-panel-ink-low, #c9c6be);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rangeHint:empty { padding: 0; border: 0; background: none; }
 
 /* ── UCT brand mark — replaces the built-in TradingView attribution logo ── */
 .brandLogo {
@@ -598,6 +616,7 @@
   border-color: rgba(20, 45, 75, 0.16);
 }
 :global([data-charts-theme='sunrise']) .rangeBtn { color: #47525f; }
+:global([data-charts-theme='sunrise']) .rangeHint { background: rgba(255, 255, 255, 0.9); border-color: rgba(20, 45, 75, 0.16); color: #47525f; }
 :global([data-charts-theme='sunrise']) .rangeBtn:hover { color: #1c2836; background: rgba(20, 45, 75, 0.08); }
 /* ⚰ THE SUNRISE OVERRIDES FOR THE STACKED LAYOUT WENT WITH IT. Legend V2 inks
    its two areas beside their own rules further down, so a light-canvas fix and

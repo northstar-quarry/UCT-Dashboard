@@ -1,0 +1,33 @@
+// app/src/components/chart/RangeHint.jsx
+//
+// ⭐ (2026-12-28, the speed rig: 334 of 3,743 range presses "never shown", most of them 1Y -> 5Y on 5m or 5Y on 60m) A RANGE
+// BUTTON THAT CANNOT WIDEN THE VIEW SAYS SO. An axis holds about ten candles a pixel (zoomOutLimit MIN_BAR_SPACING), so on an
+// intraday chart 6M, 1Y and 5Y are all framed as the most it can hold (rangeNav.rangeFrame): after one of them the next
+// asks for the very frame on screen, and the press did nothing a member could see. This line above the range bar answers
+// it in the press's own frame. The view is not touched.
+//
+// Its text lives HERE, not in StockChart: a press renders this one line and never the chart. `api.current.show({ range,
+// tf })` says it, `show(null)` takes it away (the next press that moves the view), and it goes by itself after
+// RANGE_HINT_MS or when the chart's timeframe is no longer the one it speaks of.
+// Switch: localStorage `uct.chart.rangeHint` = '0' says nothing (read per press).
+import { useEffect, useImperativeHandle, useState } from 'react'
+import { tfLabel } from './timeframes'
+import { RANGE_HINT_MS, rangeHintOn } from './rangeOptions'
+import styles from '../StockChart.module.css'
+
+export default function RangeHint({ api, tf }) {
+  const [said, setSaid] = useState(null)   // { range, tf } | null
+  useImperativeHandle(api, () => ({ show: (s) => setSaid(s && rangeHintOn() ? { ...s } : null) }), [])
+  useEffect(() => {
+    if (!said) return undefined
+    const t = setTimeout(() => setSaid(null), RANGE_HINT_MS)
+    return () => clearTimeout(t)
+  }, [said])
+  const on = said && said.tf === tf
+  // (mounted always, empty when silent: a live region a screen reader already knows of announces its new text)
+  return (
+    <span role="status" data-range-hint={on ? said.range : undefined} className={styles.rangeHint}>
+      {on ? `Widest view on ${tfLabel(tf)}. For ${said.range}, use a longer timeframe.` : null}
+    </span>
+  )
+}

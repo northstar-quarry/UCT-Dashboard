@@ -2149,6 +2149,9 @@ import { sessionBarsOf, viewRowsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDat
 import { closeDataWanted } from './chart/closeDataGate'
 // (a line of its own: #6607 adds to the rangeNav import above, and one shared line would conflict)
 import { originDrawn } from './chart/rangeNav'
+// (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
+import { rangeAlreadyWidest } from './chart/rangeNav'
+import RangeHint from './chart/RangeHint'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
@@ -22279,6 +22282,7 @@ function StockChartBody({
 
   // The window the last range button framed: getDateMeta reports that range only while the chart still shows it.
   const appliedRangeRef = useRef(null)
+  const rangeHintRef = useRef(null)   // (chart/RangeHint: { show })
   /**
    * The frame a range press of `val` (a month count or 'ytd') sets on the rows drawn: `{ from, to }` in full-history
    * indices, or null when they cannot be measured. ONE routine for the press (applyRange) and its preparation
@@ -22413,6 +22417,7 @@ function StockChartBody({
   }
   // `fromPending`: the pending press itself, applied by applyPendingNav once its history landed (or its stall timer)
   const applyRange = (val, fromPending = false) => {
+    rangeHintRef.current?.show(null)   // (what the last press said is over: silent unless this one cannot widen either)
     // (owner, 2026-11-27) a range button frames from the present: the date box's anchor is handed back
     const _released = anchorCfgRef.current?.anchorWidth > 0
     if (_released) { try { onAnchorRelease?.() } catch { /* the host's */ } }
@@ -22539,7 +22544,11 @@ function StockChartBody({
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true
+      // (2026-12-28) the chart already shows the most it can: the press moves nothing, and says so (rangeNav.rangeAlreadyWidest)
+      const _widest = rangeAlreadyWidest({ frame: _f, view: ts.getVisibleLogicalRange(), lastIdx,
+        plotWidthPx: plotWidthOf(chartRef.current, containerRef.current), gapBars: memberGapBars })
       setRangeNow(ts, { from, to })
+      if (_widest) rangeHintRef.current?.show({ range: RANGE_OPTS.find(([, v]) => v === val)?.[0] ?? String(val), tf: resolvedTf })
       appliedRangeRef.current = { val, from, to }
       // PERSIST the chosen range as the active view-lock so EVERY next ticker
       // (searched or scanned) opens on this same window — until the user pans/zooms
@@ -25089,6 +25098,7 @@ function StockChartBody({
               onClick={() => { cancelRangeRest(); cancelRangePress(); applyRange(val) }}
             >{label}</button>
           ))}
+          <RangeHint api={rangeHintRef} tf={resolvedTf} />
         </div>
       )}
       {/* "Scroll to present" — appears at the right edge only when today's / the most
