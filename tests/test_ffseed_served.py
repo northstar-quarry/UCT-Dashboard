@@ -134,13 +134,19 @@ def _rth(rows, n=DEPTH):
     return ffseed.select_window(rows, "5", n, int(ASOF.strftime("%Y%m%d")))
 
 
-def _world(names=("AAA", "BBB", "CCC")):
+def _world(names=("AAA", "BBB", "CCC"), shared=False):
     """The worker's 5m rows of `names`, and a door that answers the same rows with another volume (so every record
-    differs from the worker's and is taken unless a test says otherwise)."""
-    table = {(s, "5"): _five() for s in names}
+    differs from the worker's and is taken unless a test says otherwise).
+    `shared` (a many-symbol test): every symbol's series is ONE list of rows, the worker's and the door's. 60 symbols
+    of their own rows are 150 MB of dicts a world, and the pytest process's high-water mark is what the pack children
+    of tests/test_ffseed_parallel.py report as their own (ru_maxrss is carried across fork / exec): run after these
+    tests in one process, that file's 512 MB bound read 775 MB (2026-12-28). A test that shares must not change a row
+    in place; replacing a symbol's whole series is fine."""
+    mine, theirs = _five(), _five(vol=4321)
+    table = {(s, "5"): mine if shared else _five() for s in names}
     door = Door()
     for s in names:
-        door.rows[(s, "5")] = _five(vol=4321)
+        door.rows[(s, "5")] = theirs if shared else _five(vol=4321)
     return table, door
 
 
@@ -957,7 +963,7 @@ def test_C3_every_replaced_record_is_decoded_from_the_final_bytes(monkeypatch):
     """A pack that is not what was judged (a fault between the judge and the bytes) is caught for EVERY replaced record,
     with no read: here 1 of 60, which a sample of 40 would have missed one time in three."""
     names = [f"S{i:02d}" for i in range(60)]
-    table, door = _world(names)
+    table, door = _world(names, shared=True)
     plain = _build(table)
     real = fmt.splice
 
@@ -984,7 +990,7 @@ def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(
     assert sv.CHECK_SAMPLE == 299 and 0.99 ** 299 <= 0.05 < 0.99 ** 298
     monkeypatch.setattr(sv, "CHECK_SAMPLE", 40)
     names = [f"S{i:02d}" for i in range(60)]
-    table, door = _world(names)
+    table, door = _world(names, shared=True)
     f = _factory(door, "dry")
     _build(table, served=f)
 
@@ -999,7 +1005,7 @@ def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(
     sample = again(door)
     assert len(sample) == len(set(sample)) == 40 and f.runs[0].report["5"]["check"]["same"] == 40
     assert f.runs[0].report["5"]["check"]["of"] == 60
-    table2, door2 = _world(names)
+    table2, door2 = _world(names, shared=True)
     _build(table2, served=_factory(door2, "dry"))
     assert again(door2) == sample                                                # the same build: the same symbols
     run = sv.Run(ASOF, "ANOTHER", {"5": names}, how="dry", fetch=door.fetch, now=door.now, mono=door.mono,
@@ -1011,7 +1017,7 @@ def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(
     assert len(door.calls) - n0 == 100 and set(other[-40:]) != set(sample)       # another build: another sample
     # every replaced record when there are fewer than the sample
     monkeypatch.setattr(sv, "CHECK_SAMPLE", 299)
-    table3, door3 = _world(names)
+    table3, door3 = _world(names, shared=True)
     f = _factory(door3, "dry")
     _build(table3, served=f)
     assert f.runs[0].report["5"]["check"]["sample"] == 60 and sorted(again(door3)) == names
@@ -1698,7 +1704,7 @@ def test_H9_a_deadline_passed_in_the_step_spends_no_more_than_its_room(cache, mo
 
 def test_H9b_a_step_that_runs_past_its_room_mid_pack_leaves_the_pack_the_workers(cache, monkeypatch):
     names = [f"S{i:03d}" for i in range(130)]
-    table, door = _world(names)
+    table, door = _world(names, shared=True)
     door.latency = 0.0
     plain = _build(table)["packs"]["5"]
     real = sv._record_rows
