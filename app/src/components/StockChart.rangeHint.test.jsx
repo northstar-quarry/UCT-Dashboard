@@ -192,6 +192,7 @@ describe('a chart whose older rows may still come (real bar store)', () => {
   const wide = () => R.view.to - R.view.from
 
   it('S1 1Y then 5Y a moment after a ticker click: silent, and the window that lands does widen it', async () => {
+    localStorage.setItem('uct.chart.rangeAsked', '0')   // (build 2 waits for the rows instead of drawing short: the rule is this line's all the same)
     await mountStore()
     press('1Y')
     const short = wide()

@@ -111,6 +111,18 @@ function axisRoom(plotWidthPx, gapBars) {
 }
 
 /**
+ * ⛔ (2026-12-28, review of #6660: MOS 15m 5Y, SNOW 5m 5Y, MDB and NVDA 5m 3M in the stored runs) THE BARS A RANGE PRESS ASKS TO
+ * SHOW, back from the newest: the span's own, up to what the axis holds, BEFORE rangeFrame cuts it to the rows held. The wait
+ * for older rows (rangeWindowHold) was decided on the frame after that cut, which never reaches past the first row: a
+ * 5-minute chart holding 1,050 rows drew them across the plot under "1Y" and kept that view when 6,000 more were drawn.
+ * NaN when the plot cannot be measured.
+ */
+export function rangeAsked({ windowBars, plotWidthPx, gapBars = null } = {}) {
+  if (!(plotWidthPx > 0) || !(windowBars > 0)) return NaN
+  return Math.min(windowBars, Math.max(1, axisRoom(plotWidthPx, gapBars)))
+}
+
+/**
  * ⭐ (2026-12-28, the speed rig: 1Y then 5Y on a 5-minute chart, 5Y on a 60-minute one, "never shown") DOES A RANGE PRESS
  * ASK FOR THE VERY VIEW ON SCREEN BECAUSE THE CHART CAN SHOW NO MORE? rangeFrame cuts a span the axis cannot hold to the
  * most it can (the axis full, or every bar held), so two such presses ask one frame and the second moves nothing: the
@@ -151,7 +163,15 @@ export const lockWidthOk = (width) => typeof width === 'number' && width > 0 && 
  * `canAsk`: an older window can be asked. Returns null (frame now) or { ask } (hold; `ask`: ask the next window too).
  */
 export const RANGE_WINDOW_HOLD_MS = 1200
-const covers = (rows, need) => rows > 0 && rows - 1 >= need - 0.5
+/** (2026-12-28) ...and while the older read it waits for RUNS, for at most this long; RANGE_WINDOW_HOLD_MS then bounds the drawing. */
+export const RANGE_READ_WAIT_MS = 3000
+/** The older windows one range press asks for at most (a lake window is 6,000 rows, the widest axis ~20,000 bars). */
+export const RANGE_OLDER_READS = 3
+/** The stall timer of an intraday Origin press whose reads have ended, and how long it waits while they run. */
+export const ORIGIN_STALL_MS = 6000
+export const ORIGIN_READ_WAIT_MS = 15000
+/** Do `rows` bars reach `need` bars back from the newest? */
+export const covers = (rows, need) => rows > 0 && rows - 1 >= need - 0.5
 export function rangeWindowHold({ from, need, drawnRows = 0, drawnFirstMs = NaN, storeRows = 0, storeFirstMs = NaN,
   whole = false, canAsk = false } = {}) {
   if (!(from < -0.5) || covers(drawnRows, need)) return null   // nothing blank to fill

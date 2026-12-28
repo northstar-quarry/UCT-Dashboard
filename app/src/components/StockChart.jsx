@@ -2053,7 +2053,8 @@ import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
 import { prepareFrameConflation } from './chart/prepareFrame'
 import { afterPaint } from '../utils/afterPaint'
 // (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
-import { rangeAlreadyWidest } from './chart/rangeNav'
+import { rangeAlreadyWidest, rangeAsked } from './chart/rangeNav'
+import { rangeOn } from './chart/rangeSwitches'
 import RangeHint from './chart/RangeHint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
@@ -22296,20 +22297,33 @@ function StockChartBody({
    * ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
    */
   const rangeFrameFor = (val, _bars = __heavy.committed.filteredBars) => {
+    const span = rangeSpanOf(val, _bars)
+    if (!span) return null
+    const { lastIdx, windowBars } = span
+    return rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
+      gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
+  }
+  /** The bars a press of `val` asks to show (rangeNav.rangeAsked), whatever the chart holds; NaN when it cannot be measured. */
+  const rangeAskedFor = (val, _bars = __heavy.committed.filteredBars) => _askedOf(rangeSpanOf(val, _bars))
+  const _askedOf = (span) => (span ? rangeAsked({ windowBars: span.windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current), gapBars: memberGapBars }) : NaN)
+  // ⛔ (2026-12-28) COUNTED AGAIN AS ROWS LAND. A span is turned into bars at the density of the rows at hand, and a few sessions
+  // misjudge it (14 sessions with two weekends in them read 3M as 5,812 bars, it is ~5,000): kept from the press, a window
+  // that did cover the range read short, and the press waited for one more it did not need.
+  /** The lookback span of `val` in bars, at the rows' own density, and the newest row's index: { lastIdx, windowBars }, or null. */
+  const rangeSpanOf = (val, _bars) => {
     if (!chartRef.current || !_bars || _bars.length < 2 || val === 'origin') return null
-    const lastIdx = _bars.length - 1
-    const lastMs = _dateToMs(_bars[lastIdx].t)
-    const firstMs = _dateToMs(_bars[0].t)
-    if (!Number.isFinite(lastMs) || !Number.isFinite(firstMs) || lastMs <= firstMs) return null
+    return _spanOf(val, _dateToMs(_bars[0].t), _dateToMs(_bars[_bars.length - 1].t), _bars.length)
+  }
+  const _spanOf = (val, firstMs, lastMs, n) => {
+    const lastIdx = n - 1
+    if (!(n > 1) || !Number.isFinite(lastMs) || !Number.isFinite(firstMs) || lastMs <= firstMs) return null
     const d = new Date(lastMs)
     const cutoffMs = val === 'ytd'
       ? Date.UTC(d.getUTCFullYear(), 0, 1)
       : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
     const msPerBar = (lastMs - firstMs) / lastIdx
     const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
-    if (!(windowBars >= 1)) return null
-    return rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
-      gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
+    return windowBars >= 1 ? { lastIdx, windowBars } : null
   }
   // ⚡ (2026-12-04, production, the test account's board: a 1Y / 5Y press on a 5m or 60m chart spent 33-160 ms of its click
   // handing the library the 9,000-20,000 older candles of the wider view, every series re-set, 64-96 ms press to pixels)
@@ -22371,7 +22385,8 @@ function StockChartBody({
   // view of a key holding pre- and post-market rows (~41% drawn) read "rows not drawn yet" forever and held every press 1.2 s
   const _rangeWindowRows = (nav, rows) => {
     const held = _originRowsAsDrawn()
-    return { need: nav.need, settled: nav.settled,
+    const asked = nav.asked ? rangeAskedFor(nav.target, rows) : NaN   // (at the density of the rows drawn NOW)
+    return { need: Number.isFinite(asked) ? asked : nav.need, settled: nav.settled,
       drawnRows: rows?.length || 0, drawnFirstMs: rows?.length ? _dateToMs(rows[0].t) : NaN,
       storeRows: held.n, storeFirstMs: held.first ? _dateToMs(held.first.t ?? held.first.time) : NaN }
   }
@@ -22399,13 +22414,20 @@ function StockChartBody({
   const holdRangeForWindow = (val, { from, lastIdx }) => {
     if (!BARSTORE || !isIntraday || replayCutoffRef.current || anchorCfgRef.current?.anchorWidth > 0) return false
     const rows = __heavy.committed.filteredBars
-    const nav = { kind: 'range', target: val, window: true, need: lastIdx - from, settled: true }
+    // ⛔ (2026-12-28) DECIDED ON THE RANGE ASKED (rangeNav.rangeAsked), not on the frame already cut to the rows held
+    const asked = rangeOn('asked') ? rangeAskedFor(val, rows) : NaN
+    const nav = { kind: 'range', target: val, window: true, asked: Number.isFinite(asked), need: Number.isFinite(asked) ? asked : lastIdx - from, settled: true }
     let plan = null
     try {
-      plan = rangeWindowHold({ ..._rangeWindowRows(nav, rows), from, whole: _storeWholeNow(), canAsk: !!_histPrependOn && !!_olderNow })
+      plan = rangeWindowHold({ ..._rangeWindowRows(nav, rows), from: lastIdx - nav.need, whole: _storeWholeNow(), canAsk: !!_histPrependOn && !!_olderNow })
     } catch { plan = null }
     if (!plan) return false
     pendingNavRef.current = nav
+    // ⚡ (2026-12-28, the stored runs: 5 of the 7 short presses had their rows in the store already, drawn 118-471 ms later)
+    // ROWS THE STORE HOLDS ARE DRAWN IN THE PRESS. A change that only adds older rows renders as a
+    // transition (useBarSnapshot), behind everything else; this plain update, in the press, renders the chart on the store's
+    // newest rows, and the effect above frames them in the same task.
+    if (!plan.ask && rangeOn('asked')) setOriginReady((n) => n + 1)
     if (plan.ask) {
       nav.settled = false
       const settle = () => { if (!stallStillOurs(pendingNavRef.current, nav)) return; nav.settled = true; setOriginReady((n) => n + 1) }
