@@ -490,6 +490,7 @@ def test_only_the_pair_module_and_the_adapter_import_the_live_feed():
     # crypto_markets (2026-12-05) borrows the live feed's name rule and its coin names list
     # crypto_days (2026-12-25) reads the recorded prices of the UTC day under way
     # crypto_gecko (2026-12-27) borrows the name rule for the coins FMP does not carry
+    # crypto_push (2026-12-28) asks only how often live answers are asked for (`busy`)
     assert sorted(set(importers)) == ["api/crypto_bars.py", "api/services/coingecko.py",
                                       "api/services/crypto_days.py", "api/services/crypto_gecko.py",
-                                      "api/services/crypto_markets.py"]
+                                      "api/services/crypto_markets.py", "api/services/crypto_push.py"]

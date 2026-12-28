@@ -1,5 +1,7 @@
 /* The Admin Support inbox (2026-12-10), UCT Signature: graphite cards, hairline rows, gold only on what is chosen. */
-.inbox { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* The room at the bottom: the assistant's floating buttons sit over the page's bottom right corner, so the last
+   card scrolls clear of them (the final walk 2026-12-28: they covered the last row's waiting time). */
+.inbox { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding-bottom: 96px; }
 .card { background: var(--set-card); border: 1px solid var(--set-edge); border-radius: 11px; padding: 14px 16px; min-width: 0; }
 .cardHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .cardTitle { margin: 0; font: 600 14px var(--font-sans); color: var(--set-bright); cursor: default; }

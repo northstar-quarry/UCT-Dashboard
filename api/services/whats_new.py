@@ -60,6 +60,11 @@ POSITION_MAX = 9999
 # already exists is always his to edit). A session: four weeks back, one ahead, and nowhere else.
 OWNER_REACH = (52, 8)
 DOOR_REACH = (4, 1)
+# A line a session drafts with NO week named goes to this week, or past the published weeks to the first one that
+# is not: at most this many weeks ahead. It was one, and then a week published early left the door with nowhere to
+# put a line until Monday ("That week is published", the final walk 2026-12-28). A week a session NAMES is still
+# held to DOOR_REACH.
+DOOR_MOVE_WEEKS = 4
 
 # The Discord post (spec B9, ruling R6-1).
 WEBHOOK_PURPOSE = "desk"     # alert_taxonomy.channels: the room the app already announces in
@@ -641,8 +646,9 @@ def drafts(now: Optional[datetime] = None) -> dict:
 def draft(grp, line, credit=None, ref=None, week=None, now: Optional[datetime] = None) -> dict:
     """A session drafts one line. {"entry", "week", "created", "moved"}.
 
-    No week given: this week, or the next one when this week is already published ("moved" True). A week that is
-    given must be near this one (DOOR_REACH) and not published (409). The same group and line already in that
+    No week given: this week, or the first week after it that is not published, at most DOOR_MOVE_WEEKS ahead
+    ("moved" True; 409 only when every one of them is published). A week that is given must be near this one
+    (DOOR_REACH) and not published (409). The same group and line already in that
     week, compared without case: the line that is there comes back with "created" False and nothing is stored."""
     grp, line, credit, ref, now = clean_group(grp), clean_line(line, door=True), clean_credit(credit), clean_ref(ref), _utc(now)
     moved = False
@@ -656,8 +662,10 @@ def draft(grp, line, credit=None, ref=None, week=None, now: Optional[datetime] =
         try:
             if week is None:
                 week = week_of(now)
-                row = _week_row(conn, week)
-                if row is not None and row["status"] == PUBLISHED:
+                for _ in range(DOOR_MOVE_WEEKS):
+                    row = _week_row(conn, week)
+                    if row is None or row["status"] != PUBLISHED:
+                        break
                     week, moved = _next(week), True
             row = _week_row(conn, week)
             if row is not None and row["status"] == PUBLISHED:

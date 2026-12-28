@@ -118,9 +118,10 @@ def test_the_fixture_covers_every_family_the_server_reads_and_is_not_vacuous():
             f = fds.financial_read_of(t)
             if f:
                 stores.add(f["store"])
-    # company filings are held by their own generated fixture (tests/test_ast_data_supply_filings.py)
-    assert stores == set(fds.SERVER_FINANCIAL_STORES) - {fds.FILINGS_STORE}
-    assert {f for f, s in fds.server_financial_fields().items() if s != fds.FILINGS_STORE} == {
+    # company filings are held by their own generated fixture (tests/test_ast_data_supply_filings.py); every other store
+    # of the financial door by the one beside this (tests/test_ast_data_supply_document_reads.py, 2026-12-27)
+    assert stores == set(fds.DOOR_CHECK_LANE_STORES) - {fds.FILINGS_STORE}
+    assert {f for f, s in fds.server_financial_fields().items() if s in stores} == {
         "UCT_ATM_IV", "UCT_ATM_STRADDLE_PCT", "UCT_MARKET_TIDE_NET", "UCT_MARKET_TIDE_CALLS", "UCT_MARKET_TIDE_PUTS",
         "UCT_SHORT_INTEREST", "UCT_DAYS_TO_COVER", "UCT_SHORT_VOLUME_RATIO"}
     for c in FIX["cases"]:
@@ -237,7 +238,7 @@ def test_every_market_wide_family_is_read_by_the_server_or_named_as_not_yet():
     assert fams - served == set(NOT_YET), "a `bars` family nobody decided about: serve it, or name it in NOT_YET"
     assert set(fds.ROUTE_SERIES_FAMILIES) <= fams                      # (non-vacuity: the names are the vocabulary's)
     # the count a member is told: the reads an alert on a daily chart can make
-    assert sum(1 for t in reads if fds.is_server_read(t)) == 777
+    assert sum(1 for t in reads if fds.is_server_read(t)) == 855
     assert len(reads) == 871
 
 

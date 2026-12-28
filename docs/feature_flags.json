@@ -4550,6 +4550,21 @@
       "status": "dark",
       "note": "TERM-085: one sentence under the wire's regime banner naming the surface it came from; this repo carries only the styling (app/src/pages/MorningWire.module.css .rd-surface). Default OFF in the engine. Ledgered HERE because morning-wire has no flag ledger and the dashboard renders its output; arming is a morning-wire config change on the local engine box (CONFIG or env), the owner's call. Reversal: unset it; the dashboard renders nothing when the engine emits no line."
     },
+    "UCT_AGENT_GROUP_PICK": {
+      "repo": "uct-dashboard",
+      "kind": "config",
+      "status": "armed",
+      "since": "2026-12-28",
+      "where": [
+        "web"
+      ],
+      "default": "unset (off)",
+      "values": [
+        "1"
+      ],
+      "read_at": "api/services/uct_agent/group_pick.py::enabled",
+      "note": "Planner v1. When `1`, one small call beside the planner's first call chooses which CLOSED action groups the request needs, and a group it names goes back to the browser as `need_groups` (the one existing reroute). Reads the member's words, their previous question and the group titles, nothing else. Off the request's two-call ceiling, inside every dollar cap. Fails open: late, refused or unreadable means the planner's own answer stands. SET: railway variables --service web --set UCT_AGENT_GROUP_PICK=1"
+    },
     "UCT_AGENT_MEMBER_GROUPS": {
       "repo": "uct-dashboard",
       "kind": "config",

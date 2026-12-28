@@ -461,10 +461,11 @@ def _report(env, n=0, message="The chart froze at the open"):
     return r.json()
 
 
-def test_the_180_day_sweep_keeps_the_teams_picture_as_it_keeps_a_members_own(env):
-    # The 03:00 job deletes ONE thing: the picture a report's context points at (ruling R3-1, Privacy: "Report
-    # pictures and recordings"). Every other picture of a conversation is kept until the conversation goes with
-    # its member's account. The team's picture under a reply is on that same footing, no better and no worse.
+def test_the_180_day_sweep_deletes_the_teams_picture_and_keeps_a_members_own(env):
+    # The 03:00 job deletes TWO things (Privacy: "Report pictures, recordings and pictures in our replies"): the
+    # picture a report's context points at (ruling R3-1) and, since 2026-12-28 on the owner's go-ahead, a picture
+    # the team attached under a reply. The member's OWN screenshot beside them is kept until the conversation
+    # goes with their account. (Until that day the team's picture was kept on the member's footing.)
     report = _report(env)
     its = _upload(env, report["id"], report["message_id"], report=1)
     assert its.status_code == 200, its.text
@@ -474,13 +475,26 @@ def test_the_180_day_sweep_keeps_the_teams_picture_as_it_keeps_a_members_own(env
     _sql("UPDATE support_tickets SET status = 'resolved', updated_at = ? WHERE id = ?",
          (_stamp(NOW - timedelta(days=180, seconds=1)), report["id"]))
 
-    assert att.sweep_expired(NOW) == {"ok": True, "deleted": 1, "failed": 0}
+    # a second conversation, closed for 179 days: nothing of it is due, the team's picture included
+    young = _report(env, n=1, message="The alert came a minute late")
+    assert young["id"] != report["id"]
+    young_reply = _reply(env, young["id"], message="Press this one")
+    young_ours = _upload(env, young["id"], young_reply["id"], as_="admin").json()
+    _sql("UPDATE support_tickets SET status = 'resolved', updated_at = ? WHERE id = ?",
+         (_stamp(NOW - timedelta(days=179)), young["id"]))
+
+    assert att.sweep_expired(NOW) == {"ok": True, "deleted": 2, "failed": 0}
 
     assert _count("ticket_attachments", "id = ?", (its.json()["id"],)) == 0
-    assert _files(env.folder) == sorted([mine["filename"], ours["filename"]])
+    assert _count("ticket_attachments", "id = ?", (ours["id"],)) == 0
+    assert _files(env.folder) == sorted([mine["filename"], young_ours["filename"]])
     kept = {a["id"] for a in _listed(env, report["id"], "member")["attachments"]}
-    assert kept == {mine["id"], ours["id"]}
-    assert env.client.get(ours["url"]).status_code == 200 and env.client.get(its.json()["url"]).status_code == 404
+    assert kept == {mine["id"]}
+    assert env.client.get(mine["url"]).status_code == 200
+    assert env.client.get(ours["url"]).status_code == 404 and env.client.get(its.json()["url"]).status_code == 404
+    # the report's pointer reads "expired"; the reply the picture hung under is still there, without it
+    assert _count("ticket_messages", "id = ?", (reply["id"],)) == 1
+    assert env.client.get(young_ours["url"]).status_code == 200
     assert att.sweep_expired(NOW) == {"ok": True, "deleted": 0, "failed": 0}
 
 

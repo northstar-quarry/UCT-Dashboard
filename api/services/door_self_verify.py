@@ -3487,6 +3487,12 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     if any((ads.read_of(d) or {}).get("family") in ads.ROUTE_SERIES_FAMILIES for d in data_ids):
         logger.info("[self-verify] a market-wide series is not read off the chart-reads route here: not run")
         return None
+    # ⭐⭐ (2026-12-27) and so for a symbol's own figure the alert lane reads since that day (a report back, RS Rating on
+    # a weekly chart ...): one this check does not answer itself (`door_chart_reads.read_of`) is not run, as before
+    if any((ads.read_of(d) or {}).get("family") == "financial" and ads.financial_read_of(d) is not None
+           and not ads.door_check_reads_through_lane(d) for d in data_ids):
+        logger.info("[self-verify] a document figure this check does not answer itself: not run")
+        return None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}

@@ -124,6 +124,19 @@ export function editorWeeks(answer) {
   return out
 }
 
+/**
+ * The week the editor opens on: this week, unless this week is already published and a draft week holds lines that
+ * wait. A line drafted for a published week goes to the next one (tools/fix_desk "news add" says so), and until
+ * 2026-12-27 the editor still opened on the published week: the waiting line was one list away, with nothing on
+ * screen saying it was there. The first such draft week in the list is the one opened.
+ */
+export function openingWeek(weeks) {
+  const list = Array.isArray(weeks) ? weeks : []
+  const first = list[0] || null
+  if (!first || first.status !== 'published') return first
+  return list.find((w) => w.status !== 'published' && lineCount(w) > 0) || first
+}
+
 /** One group's lines in the order they are shown: by position, and where two share one, as the server sent them. */
 export function linesOf(week, key) {
   return (week?.entries || []).map((e, i) => ({ e, i })).filter(({ e }) => e.grp === key)
