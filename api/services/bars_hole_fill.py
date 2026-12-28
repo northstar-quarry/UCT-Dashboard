@@ -1,4 +1,5 @@
-"""Filling (or proving) the gap a newest-N chart read is cut at (2026-12-19). Kill switch: BARS_HOLE_FILL (0 / dry / 1).
+"""Filling (or proving) the gap a newest-N chart read is cut at (2026-12-19; rebuilt on master 2026-12-28).
+Switch: BARS_HOLE_FILL = 0 (the default: nothing runs) | dry | 1.
 
 WHY. An intraday newest-N read is cut at the newest gap of over 7 days that nothing proves (`bars_fetch.read_newest` ->
 `_contiguous_tail`, NO SPLICE ACROSS AN UNPROVEN GAP), so a member sees only the rows after it: a SHORT chart. The cut
@@ -10,51 +11,115 @@ REST answer's first row): 59 of the 69 were short on at least one session. Of th
 (14 series) stopped where the vendor HAS a bar within 7 days before (bars-api's store lacks it: a fill makes them whole).
 OTGAW 60m went 7 -> 349 rows after one `to=` read. ⛔ The worker's pack may hold MORE rows than the vendor of record
 (LLDR 60m: rows on every October session, Massive bars on 7 of them): a fill never brings those; it brings Massive's.
+Measured again 2026-12-28 (130 symbols of the ext list, the chart's own first read): 41 answered cut at 1m, 23 at 15m,
+21 at 60m.
 
-WHAT. When `read_newest` cuts, it calls `note_cut` (cheap, never raises, never waits). On bars-api only (BARS_API_ENABLED=1,
-never in a seed build, the worker or the web pod):
-  * a FOLLOWER hands the ask to the leader (`bars_api_roles.send_kick("holefill", ...)`), deduped per process;
-  * the LEADER queues ONE job per (ticker, tf): deduped while queued, then a per-series COOLDOWN, a bounded queue, and a
-    GLOBAL budget of provider reads per minute. One daemon thread runs the jobs, never a request thread: the member's
-    answer is the cut one now and the whole one on a later ask.
-A job reads Massive for the ET days that span the gap (`bars_fetch._fetch_intraday_range`, the vendor of record only;
-never a fallback vendor's rows), writes what it answered through the store's normal path (`_put_bars_bounded`), then
-PROVES the days it asked (`note_provider_span`, persisted by `proven_span_store`), so the read is no longer cut there
-whether the vendor had bars (now stored) or not (proven empty). The proof needs a COMPLETE answer: rows, or an
-affirmatively clean empty one (`facts["clean_empty"]`); a fault or an unclear empty proves nothing. Then the next older
-cut of the same read, up to MAX_ROUNDS gaps a job. A gap wider than MAX_WINDOW_DAYS is read for its newest
-MAX_WINDOW_DAYS only (its proof cannot reach the older row, so the read stays cut there; never spliced).
+WHO ASKS. (1) A READ: when `read_newest` cuts, it calls `note_cut` (cheap, never raises, never waits; off with
+BARS_HOLE_FILL_ON_READ=0). On bars-api only (BARS_API_ENABLED=1, never in a seed build, the worker or the web pod): a
+FOLLOWER hands the ask to the leader (`bars_api_roles.send_kick("holefill", ...)`, deduped per process); the LEADER
+queues ONE job per (ticker, tf): deduped while queued, then a per-series COOLDOWN, a bounded queue. One daemon thread
+runs the jobs, never a request thread: the member's answer is the cut one now and the whole one on a later ask.
+(2) THE GAP SWEEP (`bars_gap_sweep`, its own switch): ahead of any read, one series at a time on its own thread, through
+`run_job` itself (`claim` / `release` keep the two from working one series at once).
+Both spend ONE budget of vendor reads a minute (`_take_budget`, BARS_HOLE_FILL_PER_MIN).
 
-`dry` (the default): the job reads the vendor and LOGS what it would write and prove (`[hole-fill] dry ...`, with the
-vendor's rows and how many the store lacks), and writes NOTHING (no row, no proof, no cache bust).
+A JOB (`run_job`) works on a STRETCH (older, newer): two stored rows of the series with at least one unproven gap of
+over 7 days between them (a read's cut is the stretch of one gap). It asks nothing of the vendor (`refusal`) when:
+  * `wide`: the stretch is longer than MAX_WINDOW_DAYS (one read could not span it, and a gap that long between two
+    rows of one series is not presumed a quiet stretch); `dense`: shorter than that, but at the density the series
+    shows the vendor's answer could pass READ_ROWS rows (`reach_days`: a read is bounded in what it can bring);
+  * `no_floor` / `before_floor`: the series' current company is not known to begin on or before `older`. The floor is
+    the worker's own rule (`ffseed_intraday.span_floor_ts`, review of #6116; `floor_ts`): the first day of the symbol's SERVED daily
+    (the daily serve path's listing cutoff), never before its current run (`bars_symbol_since`) or company
+    (`bars_series_start`). An earlier company's rows under a reused symbol stay behind the cut, as they are today;
+  * `stale_daily`: the store's daily does not reach the day of the stretch's newest row, so it cannot say which days
+    of the stretch traded (the hole rule below reads it);
+  * `known_hole`: this very stretch was read before and holds a hole (below); the vendor is not asked again for
+    REFUSED_TTL_S.
+Else ONE vendor read (`bars_fetch._fetch_intraday_range`, the vendor of record only; never a fallback vendor's rows) for
+the ET days the stretch spans, and in mode 1:
+  * ADD ONLY, INSIDE THE STRETCH. The vendor's bars strictly between `older` and `newer` that the store lacks are
+    written (`_put_bars_bounded`, on_conflict "ignore"). NO HELD ROW IS REWRITTEN OR REMOVED, whatever the vendor says
+    of it (owner ruling 2026-12-26: an odd-lot regular-hours bar is a real print and stays).
+  * THE PROOF (`bars_fetch.note_provider_span` of [`older`, `newer`], persisted by `proven_span_store`, so the read is
+    no longer cut there in any process) only when ALL hold:
+      - the answer was COMPLETE: rows and every page OK with no further page (`facts["complete"]`), or an
+        affirmatively clean empty answer (`facts["clean_empty"]`). A fault, a page cap or an unclear empty proves nothing;
+      - EVERY bar of the answer inside the stretch is READ BACK from the store (one the store did not take: no proof);
+      - NO HOLE (the worker's `ffseed_intraday.traded_gap_end`, review of #6116 R1; `hole_start`): no gap of over 7 days left inside the stretch
+        holds a whole day the store's DAILY shows traded at or over the thin-day limit (the vendor's intraday
+        aggregates sometimes miss days of a small name; BARS_HOLE_FILL_THIN_HOLES=0 counts every traded day). With a
+        hole the proof starts at the first stored row after the newest one, the read stays cut at the hole, and the
+        stretch is remembered (`known_hole`).
+Then the read's next older cut, up to MAX_ROUNDS reads a job.
+
+UNDO. Every row a job added and every span it noted is logged first, by RUN (`hole_fill_rows`, `hole_fill_spans` in
+bars.db; a read's jobs are run "read", the sweep's its BARS_GAP_SWEEP_RUN token). `undo(run)` takes the spans back out
+of the stored proofs (what stood before each is recorded again) and deletes each added row only while it is still
+exactly as written; the served caches of those series are dropped. `python -m api.services.bars_hole_fill undo <run |
+ALL> [TICKER ...]` on the leader, then restart bars-api (the leader keeps proofs in memory for up to 24 h), or set
+BARS_GAP_SWEEP=undo (the leader undoes BARS_GAP_SWEEP_RUN once, in process: `bars_gap_sweep`). `... runs` lists them.
+
+`dry`: the job READS THE VENDOR and LOGS what it would write and prove (`[hole-fill] dry ...`), and writes NOTHING (no
+row, no proof, no log row, no cache bust). (The sweep's own dry reads no vendor at all.)
 
 Rails: tests/test_bars_hole_fill.py.
 """
 from __future__ import annotations
 
 import collections
+import json
 import logging
 import os
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
+from typing import Optional, Sequence
 
 from api.services import bars_cpu_pin as _cpu_pin
 
 _log = logging.getLogger(__name__)
 
+ENV = "BARS_HOLE_FILL"
+#: the switch's default and vocabulary, as the flag ledger's index reads them (feature_flag_index.mode_flags)
+HOLE_FILL_MODE_FLAGS = {"BARS_HOLE_FILL": ("0", ("0", "dry", "1"))}
 #: Per (ticker, tf): no second job inside this many seconds after one was queued.
 COOLDOWN_S = float(os.environ.get("BARS_HOLE_FILL_COOLDOWN_S", str(6 * 3600)) or 6 * 3600)
-#: Vendor reads (one per gap) the leader may make in any 60 s.
+#: Vendor reads (one per stretch) the leader may make in any 60 s: the reads' jobs and the sweep's together.
 BUDGET_PER_MIN = max(1, int(os.environ.get("BARS_HOLE_FILL_PER_MIN", "20") or 20))
 #: Jobs waiting at most; a cut seen while the queue is full is dropped (asked again on a later read).
 MAX_QUEUE = max(1, int(os.environ.get("BARS_HOLE_FILL_MAX_QUEUE", "2000") or 2000))
-#: Gaps one job fills (each one vendor read, each under the budget).
+#: Stretches one job reads (each one vendor read, each under the budget).
 MAX_ROUNDS = max(1, int(os.environ.get("BARS_HOLE_FILL_MAX_ROUNDS", "4") or 4))
-#: The widest window one read asks for (as a `to=` fill round: `bars_fetch._TO_FILL_ROUND_MAX_DAYS`).
+#: The widest stretch one read asks for (as a `to=` fill round: `bars_fetch._TO_FILL_ROUND_MAX_DAYS`). A wider one is
+#: never read and never proved (`wide`).
 MAX_WINDOW_DAYS = 400
+#: The rows one read is sized to bring at most, at the density the stored series shows (`reach_days`).
+READ_ROWS = 60000
+#: The days of stored rows from a stretch's newest row on that its density is read from (the side the read kept: the
+#: days before it are the gap), and the margin the vendor is given over it (bars it holds that the store lacks).
+DENSITY_DAYS, DENSITY_MARGIN = 30, 2.0
 #: A follower asks the leader about one series at most once per this many seconds.
 FOLLOWER_DEDUP_S = 60.0
+#: A stretch found to hold a hole is not read again for this long (the vendor's aggregates of a past day do not change).
+REFUSED_TTL_S = 30 * 86400.0
+#: The run a read's jobs are logged under (the sweep's are its own token).
+READ_RUN = "read"
+#: The daily rows read for the served daily's first day (the worker's `ffseed_onemin_depth.DAILY_READ`).
+DAILY_READ = 320
+#: Why a stretch is never read (`refusal`), in the order they are judged.
+LOCAL_REFUSALS = ("wide", "dense", "no_floor", "before_floor", "stale_daily", "known_hole")
+
+_DDL = (
+    "CREATE TABLE IF NOT EXISTS hole_fill_rows (run TEXT NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
+    "ts INTEGER NOT NULL, o REAL, h REAL, l REAL, c REAL, v REAL, at REAL NOT NULL, undone REAL, "
+    "PRIMARY KEY (run, ticker, tf, ts)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS hole_fill_spans (run TEXT NOT NULL, ticker TEXT NOT NULL, tf TEXT NOT NULL, "
+    "lo INTEGER NOT NULL, hi INTEGER NOT NULL, before TEXT NOT NULL, at REAL NOT NULL, undone REAL, "
+    "PRIMARY KEY (run, ticker, tf, lo, hi)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS hole_fill_refused (ticker TEXT NOT NULL, tf TEXT NOT NULL, older INTEGER NOT NULL, "
+    "newer INTEGER NOT NULL, why TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (ticker, tf, older, newer)) WITHOUT ROWID",
+)
 
 _lock = threading.Lock()
 _queue: collections.deque = collections.deque()
@@ -68,13 +133,29 @@ STATS: collections.Counter = collections.Counter()
 
 
 def mode() -> str:
-    """'off' | 'dry' | 'on' (BARS_HOLE_FILL: 0 / dry / 1; default dry)."""
-    v = os.environ.get("BARS_HOLE_FILL", "dry").strip().lower()
-    if v in ("0", "off", "false", "no"):
-        return "off"
-    if v in ("1", "on", "true", "yes"):
-        return "on"
-    return "dry"
+    """'off' (the default) | 'dry' | 'on' (BARS_HOLE_FILL: 0 / dry / 1). Only the exact values arm it."""
+    v = os.environ.get(ENV, HOLE_FILL_MODE_FLAGS[ENV][0]).strip().lower()
+    return {"1": "on", "dry": "dry"}.get(v, "off")
+
+
+def on_read() -> bool:
+    """Does a cut READ queue a job (BARS_HOLE_FILL_ON_READ; default yes)? "0": only the sweep asks."""
+    return os.environ.get("BARS_HOLE_FILL_ON_READ", "1").strip() != "0"
+
+
+def thin_day_shares() -> int:
+    """The DAILY volume under which a day with no intraday bar is a thin day, not a hole (the worker's
+    `ffseed_intraday.thin_day_shares`: FFSEED_THIN_DAY_SHARES, 1000). 0: no day is thin."""
+    try:
+        return max(0, int(os.environ.get("FFSEED_THIN_DAY_SHARES", "") or 1000))
+    except (TypeError, ValueError):
+        return 1000
+
+
+def thin_holes() -> bool:
+    """Is a gap whose traded days are all under the thin-day limit no hole (BARS_HOLE_FILL_THIN_HOLES; default yes, as
+    the worker has FFSEED_SPAN_THIN_HOLES armed)? "0": every day the daily shows volume on is a traded day."""
+    return os.environ.get("BARS_HOLE_FILL_THIN_HOLES", "1").strip() != "0"
 
 
 def _on_bars_api() -> bool:
@@ -84,7 +165,7 @@ def _on_bars_api() -> bool:
 def note_cut(ticker: str, tf: str, older: int, newer: int, n: int = 0) -> None:
     """`read_newest` cut its read between stored rows `older` and `newer` (unix s). Queue the fill; never raises."""
     try:
-        if mode() == "off" or not _on_bars_api():
+        if mode() == "off" or not on_read() or not _on_bars_api():
             return
         from api.services import bars_api_roles as _roles
         t, tf, older, newer, n = str(ticker).upper(), str(tf), int(older), int(newer), int(n or 0)
@@ -130,6 +211,25 @@ def enqueue(ticker: str, tf: str, older: int, newer: int, n: int = 0) -> bool:
     return True
 
 
+def claim(ticker: str, tf: str) -> bool:
+    """THE SWEEP takes (ticker, tf) for a job of its own: False while a read's job of the series is queued or running
+    (that job does the work). A claimed series starts its cooldown, so a read cut meanwhile queues no second job."""
+    key = (str(ticker).upper(), str(tf))
+    with _lock:
+        if key in _pending:
+            return False
+        _pending.add(key)
+        _cooldown[key] = time.monotonic() + COOLDOWN_S
+        if len(_cooldown) > 200000:
+            _cooldown.clear()
+    return True
+
+
+def release(ticker: str, tf: str) -> None:
+    with _lock:
+        _pending.discard((str(ticker).upper(), str(tf)))
+
+
 def _take_budget(now: float | None = None) -> float:
     """0.0 when a vendor read may start now (and it is counted), else the seconds until one may."""
     now = time.monotonic() if now is None else now
@@ -154,6 +254,11 @@ def _start_worker() -> None:
 
 
 def _loop() -> None:
+    try:                                   # its writes give way to a live push (`_put_bars_bounded`, a background caller)
+        from api.services import bars_fetch as bf
+        bf.set_background_caller(True)
+    except Exception:                      # noqa: BLE001 - the jobs still run
+        pass
     while True:
         if not drain_once():
             _wake.wait(30.0)
@@ -177,9 +282,13 @@ def drain_once(sleep=time.sleep) -> bool:
     return True
 
 
-def _et_day(ts: int) -> str:
+def _et_date(ts: int):
     from zoneinfo import ZoneInfo
-    return datetime.fromtimestamp(int(ts), ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    return datetime.fromtimestamp(int(ts), ZoneInfo("America/New_York")).date()
+
+
+def _et_day(ts: int) -> str:
+    return _et_date(ts).strftime("%Y-%m-%d")
 
 
 def _proven(bf, ticker: str, tf: str, older: int, newer: int) -> bool:
@@ -197,68 +306,400 @@ def _next_cut(bf, ticker: str, tf: str, n: int):
     return int(rows[len(rows) - len(kept) - 1][0]), int(kept[0][0])
 
 
-def run_job(ticker: str, tf: str, older: int, newer: int, n: int = 0, sleep=time.sleep) -> dict:
-    """LEADER: fill (or prove) the gap (older, newer), then the read's next older cuts, up to MAX_ROUNDS gaps."""
+# ---- what the store says of a stretch, before any vendor read -----------------------------------------------------
+
+# ⛔ THE WORKER'S RULES, COMPUTED HERE (2026-12-28). The floor and the hole rule below are `ffseed_intraday`'s own
+# (`span_floor_ts`, `traded_gap_end`, `_daily_traded`; review of #6116). bars-api does not import the worker's builder
+# modules (`ffseed`, `ffseed_intraday`: their threads are the worker's, tools/bars_spawn_census.py), so the three small
+# functions are written out here from the same reads, and tests/test_bars_hole_fill.py pins each equal to the worker's
+# (test_W*): change one and the rail names the other.
+
+def floor_ts(ticker: str) -> Optional[int]:
+    """00:00 ET of the first day a proof of `ticker` may begin (the worker's own rule, `ffseed_intraday.span_floor_ts`):
+    the first day of its SERVED daily (the daily serve path's read of the newest DAILY_READ rows: its listing cutoff
+    drops an earlier company's days), never before its current run (`bars_symbol_since`) or company
+    (`bars_series_start`). None: no served daily, or anything unreadable (a proof that cannot be bounded is not made)."""
+    try:
+        from zoneinfo import ZoneInfo
+        from api.services import bars_fetch as bf, bars_sanitize, bars_series_start, bars_symbol_since
+        t = str(ticker).upper()
+        rows, _stored = bf.read_newest(t, "D", DAILY_READ, with_raw=True)
+        if not rows:
+            return None
+        with bars_sanitize.suppress_meta_warm():
+            bars = bf._fmt_sqlite_bars(rows, "D", t)
+        if not bars:
+            return None
+        lo = date.fromisoformat(str(bars[0]["t"])[:10])
+        d = bars_symbol_since.since_of(t)
+        if d:
+            lo = max(lo, date.fromisoformat(str(d)[:10]))
+        hit = bars_series_start.start_of(t)
+        if hit:
+            lo = max(lo, date.fromisoformat(str(hit[0])[:10]))
+        return int(datetime(lo.year, lo.month, lo.day, tzinfo=ZoneInfo("America/New_York")).timestamp())
+    except Exception:                      # noqa: BLE001 - no bound, no proof
+        return None
+
+
+def daily_traded(bf, ticker: str, a: date, b: date, min_shares: int = 0) -> list:
+    """The ET days in [a, b] on which the store's DAILY of `ticker` has a bar with volume; with `min_shares`, only the
+    days of at least that many shares (the worker's `ffseed_intraday._daily_traded`)."""
+    lo, hi = int(a.strftime("%Y%m%d")), int(b.strftime("%Y%m%d"))
+    return [date(int(t) // 10000, int(t) // 100 % 100, int(t) % 100) for (t,) in bf._sqlite._conn().execute(
+        "SELECT ts FROM ohlcv WHERE ticker=? AND tf='D' AND ts>=? AND ts<=? AND v>0 AND v>=?",
+        (str(ticker).upper(), lo, hi, max(0, int(min_shares))))]
+
+
+def _day_bounds(d: date) -> tuple:
+    """[start, end) of the ET calendar day `d`, unix seconds."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    tz, n = ZoneInfo("America/New_York"), d + timedelta(days=1)
+    return (int(datetime(d.year, d.month, d.day, tzinfo=tz).timestamp()),
+            int(datetime(n.year, n.month, n.day, tzinfo=tz).timestamp()))
+
+
+def traded_gap_end(bf, lo: int, hi: int, held, traded) -> Optional[int]:
+    """(the worker's `ffseed_intraday.traded_gap_end`, R1 of the #6116 review) Of the gaps longer than the splice gap
+    between `lo`, the stored rows `held` and `hi`, the newest one holding a whole ET day of `traded`: the start of the
+    first stored row after it, `hi + 1` when that gap runs to `hi`, or None (no such gap)."""
+    days = sorted(set(traded or ()))
+    if not days:
+        return None
+    pts = [int(lo) - 1] + sorted(int(t) for t in held if lo <= int(t) <= hi) + [int(hi) + 1]
+    out = None
+    for a, b in zip(pts, pts[1:]):
+        if b - a <= bf._SPLICE_GAP_S:
+            continue
+        if any(_day_bounds(d)[0] > a and _day_bounds(d)[1] <= b for d in days):
+            out = b
+    return out
+
+
+def reach_days(bf, ticker: str, tf: str, newer: int) -> int:
+    """The longest stretch (days) ending at `newer` one read may span: MAX_WINDOW_DAYS for a thin series, fewer for one
+    whose stored rows of the DENSITY_DAYS from `newer` on show a density at which that many days could answer more than
+    READ_ROWS rows (DENSITY_MARGIN times the density seen, the vendor holding bars the store lacks). At least 8."""
+    hi = int(newer) + DENSITY_DAYS * 86400
+    row = bf._sqlite._conn().execute("SELECT COUNT(*) FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
+                                     (str(ticker).upper(), str(tf), int(newer), hi)).fetchone()
+    per_day = (int(row[0]) if row and row[0] is not None else 0) / float(DENSITY_DAYS)
+    if per_day * DENSITY_MARGIN * MAX_WINDOW_DAYS <= READ_ROWS:
+        return MAX_WINDOW_DAYS
+    return max(8, min(MAX_WINDOW_DAYS, int(READ_ROWS / (per_day * DENSITY_MARGIN))))
+
+
+def _daily_last_ymd(bf, ticker: str) -> Optional[int]:
+    t = bf._sqlite.get_last_ts(str(ticker).upper(), "D")
+    return int(t) if t is not None else None
+
+
+def _held_keys(bf, ticker: str, tf: str, lo: int, hi: int) -> set:
+    """The keys the store holds of (ticker, tf) in [lo, hi], AS STORED."""
+    return {int(r[0]) for r in bf._sqlite._conn().execute(
+        "SELECT ts FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?", (str(ticker).upper(), str(tf), int(lo), int(hi)))}
+
+
+def _write(bf, fn) -> None:
+    """`fn(c)` in one transaction of the store's own connection, under its write lock (the log's tables made first)."""
+    bs = bf._sqlite
+    with bs._WRITE_LOCK:
+        c = bs._conn()
+        if c.in_transaction:
+            c.commit()
+            bs._committed(c)
+        try:
+            for ddl in _DDL:
+                c.execute(ddl)
+            fn(c)
+            c.commit()
+            bs._committed(c)
+        except BaseException:
+            c.rollback()
+            bs._rolled_back(c)
+            raise
+
+
+def _known_hole(bf, ticker: str, tf: str, older: int, newer: int) -> bool:
+    import sqlite3
+    try:
+        row = bf._sqlite._conn().execute(
+            "SELECT at FROM hole_fill_refused WHERE ticker=? AND tf=? AND older=? AND newer=?",
+            (str(ticker).upper(), str(tf), int(older), int(newer))).fetchone()
+    except sqlite3.OperationalError:       # no table yet: nothing was refused
+        return False
+    return bool(row) and float(row[0]) > time.time() - REFUSED_TTL_S
+
+
+def refusal(bf, ticker: str, tf: str, older: int, newer: int, floor=False) -> Optional[str]:
+    """Why the stretch (older, newer) is never read (LOCAL_REFUSALS, module doc), or None: one vendor read may fill and
+    prove it. Local reads only: no vendor call, no write. The sweep's dry count asks exactly this. `floor`: the
+    series' floor when the caller has read it (`floor_ts`; None: it has none)."""
+    older, newer = int(older), int(newer)
+    if newer - older > MAX_WINDOW_DAYS * 86400:
+        return "wide"
+    if newer - older > reach_days(bf, ticker, tf, newer) * 86400:
+        return "dense"
+    floor = floor_ts(ticker) if floor is False else floor
+    if floor is None:
+        return "no_floor"
+    if int(floor) > older:
+        return "before_floor"
+    last = _daily_last_ymd(bf, ticker)
+    if last is None or last < int(_et_date(newer).strftime("%Y%m%d")):
+        return "stale_daily"
+    if _known_hole(bf, ticker, tf, older, newer):
+        return "known_hole"
+    return None
+
+
+def hole_start(ticker: str, older: int, newer: int, held) -> Optional[int]:
+    """The key the proof of [older, newer] must start at because of a HOLE (module doc), given the keys the store holds
+    there: None (no hole: the proof stands as asked), else the first stored row after the newest hole."""
+    from api.services import bars_fetch as bf
+    a, b = _et_date(older), _et_date(newer)
+    cut = traded_gap_end(bf, int(older), int(newer), held, daily_traded(bf, ticker, a, b))
+    thin = thin_day_shares()
+    if cut is not None and thin > 0 and thin_holes():
+        cut = traded_gap_end(bf, int(older), int(newer), held, daily_traded(bf, ticker, a, b, min_shares=thin))
+    return None if cut is None else int(cut)
+
+
+# ---- the job ------------------------------------------------------------------------------------------------------
+
+def run_job(ticker: str, tf: str, older: int, newer: int, n: int = 0, sleep=time.sleep, run: str = READ_RUN) -> dict:
+    """LEADER: fill (or prove) the stretch (older, newer), then the read's next older cuts, up to MAX_ROUNDS vendor
+    reads. {"rounds": vendor reads, "vendor_rows", "new_rows", "proved": stretches proved, "why": how the last stretch
+    ended ("" proved; a LOCAL_REFUSALS word: never read; "dry", "incomplete", "unheld", "hole", "off"), "mode"}."""
     from api.services import bars_api_roles as _roles
     _roles.leader_only("hole fill")       # a follower never reads the vendor nor writes the store
     from api.services import bars_fetch as bf
-    out = {"rounds": 0, "vendor_rows": 0, "new_rows": 0, "proved": 0, "mode": mode()}
+    ticker, tf = str(ticker).upper(), str(tf)
+    out = {"rounds": 0, "vendor_rows": 0, "new_rows": 0, "proved": 0, "why": "", "mode": mode()}
     seen = set()
     gap = (int(older), int(newer))
     while gap is not None and out["rounds"] < MAX_ROUNDS and gap not in seen:
         seen.add(gap)
         if mode() == "off":
+            out["why"] = "off"
             break
-        if _proven(bf, ticker, tf, *gap):          # never re-read a gap proven since the cut was seen
+        if _proven(bf, ticker, tf, *gap):          # never re-read a stretch proven since the cut was seen
             STATS["already_proven"] += 1
+            break
+        why = refusal(bf, ticker, tf, *gap)
+        if why:
+            STATS[why] += 1
+            out["why"] = why
             break
         wait = _take_budget()
         while wait > 0:
             sleep(min(wait, 5.0))
             wait = _take_budget()
         out["rounds"] += 1
-        got, new, proved = _fill_gap(bf, ticker, tf, *gap)
-        out["vendor_rows"] += got
-        out["new_rows"] += new
-        out["proved"] += int(proved)
-        if out["mode"] != "on" or not proved:
+        got = _fill(bf, ticker, tf, gap[0], gap[1], run)
+        out["vendor_rows"] += got["vendor"]
+        out["new_rows"] += got["new"]
+        out["proved"] += int(got["proved"])
+        out["why"] = got["why"]
+        if out["mode"] != "on" or not got["proved"]:
             break
         gap = _next_cut(bf, ticker, tf, n) if n else None
     return out
 
 
-def _fill_gap(bf, ticker: str, tf: str, older: int, newer: int) -> tuple:
-    """One vendor read for the ET days spanning (older, newer); write + prove when on. (vendor rows, new rows, proved)."""
-    frm_ts = max(int(older), int(newer) - MAX_WINDOW_DAYS * 86400)
-    frm, to = _et_day(frm_ts), _et_day(newer)
-    lo, hi = bf._et_day_bounds(frm)[0], bf._et_day_bounds(to)[1]
+def _fill(bf, ticker: str, tf: str, older: int, newer: int, run: str) -> dict:
+    """One vendor read for the ET days the stretch (older, newer) spans; in mode 1 the add-only write and the proof
+    (module doc). {"vendor": the answer's rows inside the stretch, "new": rows added (dry: it would add), "proved",
+    "why"}. Raises when the read or a write fails (nothing is proved; the job is counted failed)."""
+    older, newer = int(older), int(newer)
+    frm, to = _et_day(older), _et_day(newer)
     facts: dict = {}
     t0 = time.time()
-    rows = [b for b in bf._fetch_intraday_range(ticker, tf, frm, to, raise_errors=True, facts=facts)
-            if isinstance(b.get("t"), (int, float)) and lo <= int(b["t"]) <= hi]
-    complete = bool(rows) or bool(facts.get("clean_empty"))
-    try:
-        held = {int(r[0]) for r in bf._sqlite.get_bars_since(ticker, tf, lo - 1) if int(r[0]) <= hi}
-    except Exception:                      # noqa: BLE001 - a count only
-        held = set()
-    new = sum(1 for b in rows if int(b["t"]) not in held)
-    reach = "whole gap" if frm_ts <= int(older) else f"newest {MAX_WINDOW_DAYS} d of it"
+    answer = bf._fetch_intraday_range(ticker, tf, frm, to, raise_errors=True, facts=facts)
+    complete = (bool(answer) and facts.get("complete") is True) or facts.get("clean_empty") is True
+    inside = {int(b["t"]): b for b in answer if isinstance(b.get("t"), (int, float)) and older < int(b["t"]) < newer}
+    held = _held_keys(bf, ticker, tf, older, newer)
+    fresh = [inside[k] for k in sorted(inside) if k not in held]
+    out = {"vendor": len(inside), "new": len(fresh), "proved": False, "why": ""}
+    days = (newer - older) / 86400
     if mode() != "on":
         STATS["dry"] += 1
-        _log.warning("[hole-fill] dry %s tf=%s gap %s..%s (%.1f d, %s): vendor rows=%d new=%d would_prove=%s",
-                     ticker, tf, frm, to, (newer - older) / 86400, reach, len(rows), new, complete)
-        return len(rows), new, False
-    if rows:
+        would = complete and hole_start(ticker, older, newer, held | set(inside)) is None
+        out["why"] = "dry"
+        _log.warning("[hole-fill] dry %s tf=%s stretch %s..%s (%.1f d): vendor rows=%d new=%d would_prove=%s",
+                     ticker, tf, frm, to, days, len(inside), len(fresh), would)
+        return out
+    if fresh:
         with bf._provider_write(t0):
-            bf._put_bars_bounded(ticker, tf, rows, date_tf=False)
-    if complete:
-        bf.note_provider_span(ticker, tf, lo, min(hi, int(t0)))
-        STATS["proved"] += 1
-    bf.cache.delete_prefix(f"bars_{ticker}_{tf}_")      # a payload cached while it was cut
-    STATS["filled_rows"] += new
-    _log.warning("[hole-fill] %s tf=%s gap %s..%s (%.1f d, %s): vendor rows=%d new=%d proved=%s",
-                 ticker, tf, frm, to, (newer - older) / 86400, reach, len(rows), new, complete)
-    return len(rows), new, complete
+            bf._put_bars_bounded(ticker, tf, fresh, date_tf=False, on_conflict="ignore")
+        out["new"] = _log_rows(bf, run, ticker, tf, [int(b["t"]) for b in fresh])
+        STATS["filled_rows"] += out["new"]
+        bf.cache.delete_prefix(f"bars_{ticker}_{tf}_")      # a payload cached while it was cut
+    held = _held_keys(bf, ticker, tf, older, newer)
+    if not complete:
+        out["why"] = "incomplete"
+    elif not set(inside) <= held:
+        out["why"] = "unheld"              # a bar of the answer the store did not take: it does not hold all there is
+    else:
+        lo = hole_start(ticker, older, newer, held)
+        if lo is not None:
+            out["why"] = "hole"
+            _note_refused(bf, ticker, tf, older, newer, "hole")
+        lo = older if lo is None else lo
+        if lo < newer:
+            _log_span(bf, run, ticker, tf, lo, newer)       # logged BEFORE it is noted: an undo never misses one
+            bf.note_provider_span(ticker, tf, lo, newer)
+            bf.cache.delete_prefix(f"bars_{ticker}_{tf}_")
+            out["proved"] = out["why"] == ""
+    STATS["proved" if out["proved"] else "unproved"] += 1
+    _log.warning("[hole-fill] %s tf=%s stretch %s..%s (%.1f d) run=%s: vendor rows=%d new=%d proved=%s%s",
+                 ticker, tf, frm, to, days, run, len(inside), out["new"], out["proved"],
+                 f" ({out['why']})" if out["why"] else "")
+    return out
+
+
+# ---- the log every write goes into, and taking a run back -----------------------------------------------------------
+
+def _log_rows(bf, run: str, ticker: str, tf: str, keys: Sequence[int]) -> int:
+    """Log the rows now stored at `keys` (the ones this job added) under `run`; how many."""
+    if not keys:
+        return 0
+    now, got = time.time(), []
+    c = bf._sqlite._conn()
+    for i in range(0, len(keys), 500):
+        part = [int(k) for k in keys[i:i + 500]]
+        got += c.execute(f"SELECT ts, o, h, l, c, v FROM ohlcv WHERE ticker=? AND tf=? AND ts IN "
+                         f"({','.join('?' * len(part))})", [ticker, tf, *part]).fetchall()
+    _write(bf, lambda cx: cx.executemany(
+        "INSERT OR REPLACE INTO hole_fill_rows VALUES (?,?,?,?,?,?,?,?,?,?,NULL)",
+        [(str(run), ticker, tf, int(r[0]), *r[1:6], now) for r in got]))
+    return len(got)
+
+
+def _log_span(bf, run: str, ticker: str, tf: str, lo: int, hi: int) -> None:
+    """Log the span about to be noted, with the stored spans of the series as they stand before it."""
+    from api.services import proven_span_store as pss
+    before = [[int(a), int(b)] for a, b in pss.spans(ticker, tf)]
+    _write(bf, lambda cx: cx.execute(
+        "INSERT OR REPLACE INTO hole_fill_spans VALUES (?,?,?,?,?,?,?,NULL)",
+        (str(run), ticker, tf, int(lo), int(hi), json.dumps(before, separators=(",", ":")), time.time())))
+
+
+def _note_refused(bf, ticker: str, tf: str, older: int, newer: int, why: str) -> None:
+    try:
+        _write(bf, lambda cx: cx.execute("INSERT OR REPLACE INTO hole_fill_refused VALUES (?,?,?,?,?,?)",
+                                         (ticker, tf, int(older), int(newer), str(why), time.time())))
+    except Exception:                      # noqa: BLE001 - a hole not remembered is read once more, never proved
+        pass
+
+
+def runs() -> list:
+    """[{run, rows, rows_undone, spans, spans_undone, tickers, first, last}] of every run logged, oldest first."""
+    import sqlite3
+    from api.services import bars_fetch as bf
+    c, out = bf._sqlite._conn(), {}
+    try:
+        for run, n, un, a, b in c.execute(
+                "SELECT run, COUNT(*), COUNT(undone), MIN(at), MAX(at) FROM hole_fill_rows GROUP BY run").fetchall():
+            out[run] = {"run": run, "rows": n, "rows_undone": un, "spans": 0, "spans_undone": 0, "first": a, "last": b}
+        for run, n, un, a, b in c.execute(
+                "SELECT run, COUNT(*), COUNT(undone), MIN(at), MAX(at) FROM hole_fill_spans GROUP BY run").fetchall():
+            e = out.setdefault(run, {"run": run, "rows": 0, "rows_undone": 0, "first": a, "last": b})
+            e.update(spans=n, spans_undone=un, first=min(e["first"], a), last=max(e["last"], b))
+        for run, n in c.execute("SELECT run, COUNT(*) FROM (SELECT run, ticker FROM hole_fill_rows UNION "
+                                "SELECT run, ticker FROM hole_fill_spans) GROUP BY run").fetchall():
+            out[run]["tickers"] = n
+    except sqlite3.OperationalError:       # no table yet: nothing was ever written
+        return []
+    return sorted(out.values(), key=lambda e: e["first"])
+
+
+def undo(run: Optional[str], syms: Sequence[str] = ()) -> dict:
+    """Take back what `run` (None: every run) wrote for `syms` (none: every ticker), a series at a time. Its SPANS first,
+    the newest first (each taken out of the stored proofs: `proven_span_store.forget`; this process's memory copy
+    dropped), then each added ROW, only while it is still exactly as written (`bars_sqlite.delete_rows_if_unchanged`),
+    then the spans that stood before ours and still stand are recorded again (their row count the store's without our
+    rows); the series' served caches are dropped. {spans, rows, kept (rows written since: left), not_forgotten (spans
+    the store would not rewrite: still standing), tickers}. LEADER only."""
+    import sqlite3
+    from api.services import bars_api_roles as _roles
+    _roles.leader_only("hole fill undo")
+    from api.services import bars_fetch as bf, proven_span_store as pss
+    bs = bf._sqlite
+    want = {s.upper() for s in syms}
+    out = {"spans": 0, "rows": 0, "kept": 0, "not_forgotten": 0, "tickers": []}
+    where = " AND run=?" if run is not None else ""
+    args = (str(run),) if run is not None else ()
+    c = bs._conn()
+    try:
+        spans = c.execute("SELECT run, ticker, tf, lo, hi, before FROM hole_fill_spans WHERE undone IS NULL" + where
+                          + " ORDER BY at DESC", args).fetchall()
+        rows = c.execute("SELECT run, ticker, tf, ts, o, h, l, c, v FROM hole_fill_rows WHERE undone IS NULL" + where
+                         + " ORDER BY ticker, tf, ts", args).fetchall()
+    except sqlite3.OperationalError:       # no table: nothing to take back
+        return out
+    by: dict = {}
+    for r, sym, tf, lo, hi, before in spans:       # (newest first: each `before` is the state it was laid over)
+        if not want or sym in want:
+            by.setdefault((sym, tf), {"spans": [], "rows": {}})["spans"].append((r, int(lo), int(hi), before))
+    for r, sym, tf, ts, *px in rows:
+        if not want or sym in want:
+            by.setdefault((sym, tf), {"spans": [], "rows": {}})["rows"].setdefault(r, {})[int(ts)] = (int(ts), *px)
+    for (sym, tf), work in sorted(by.items()):
+        back = set()
+        for r, lo, hi, before in work["spans"]:
+            try:
+                keep = [(int(a), int(b)) for a, b in json.loads(before or "[]")]
+            except (TypeError, ValueError):
+                keep = []
+            got = pss.forget(sym, tf, lo, hi, keep)
+            bf._proven_cache.invalidate(bf._proven_key(sym, tf))
+            if got is None and pss.enabled():
+                out["not_forgotten"] += 1          # the store would not rewrite: the span stands, its log row stays
+                continue
+            back.update(got or ())
+            _write(bf, lambda cx, k=(r, sym, tf, lo, hi): cx.execute(
+                "UPDATE hole_fill_spans SET undone=? WHERE run=? AND ticker=? AND tf=? AND lo=? AND hi=?",
+                (time.time(), *k)))
+            out["spans"] += 1
+        for r, snap in sorted(work["rows"].items()):
+            def log(cx, gone, key=(r, sym, tf)):
+                now = time.time()
+                cx.executemany("UPDATE hole_fill_rows SET undone=? WHERE run=? AND ticker=? AND tf=? AND ts=?",
+                               [(now, *key, int(k)) for k in gone])
+                bs._stamp_txn(cx, [(key[1], key[2])])
+            gone = bs.delete_rows_if_unchanged(sym, tf, snap, before_commit=log)
+            if gone:
+                bs._track(((sym, tf),))
+            out["rows"] += len(gone)
+            out["kept"] += len(snap) - len(gone)
+        for a, b in sorted(back):                  # what stood before, counted again now that our rows are gone
+            pss.record(sym, tf, a, b)
+        bf._proven_cache.invalidate(bf._proven_key(sym, tf))
+        bf.cache.delete_prefix(f"bars_{sym}_{tf}_")
+        try:
+            from api.services import intraday_split_heal as ish
+            ish._invalidate_served_caches(sym, [tf])
+        except Exception:                  # noqa: BLE001 - other processes' copies live seconds
+            pass
+    out["tickers"] = sorted({s for s, _tf in by})
+    _log.warning("[hole-fill] undo %s %s: %d spans taken back (%d not), %d rows removed, %d kept (written since), "
+                 "%d tickers", "ALL" if run is None else run, sorted(want) or "every ticker", out["spans"],
+                 out["not_forgotten"], out["rows"], out["kept"], len(out["tickers"]))
+    return out
+
+
+def _cli(argv: Sequence[str]) -> int:
+    cmd, rest = (argv[0], list(argv[1:])) if argv else ("", [])
+    if cmd == "runs":
+        print(json.dumps(runs(), indent=1))
+    elif cmd == "undo" and rest:
+        print(json.dumps(undo(None if rest[0] == "ALL" else rest[0], rest[1:]), indent=1))
+    else:
+        print("runs | undo <run | ALL> [TICKER ...]")
+        return 2
+    return 0
 
 
 def _reset_for_tests() -> None:
@@ -269,3 +710,8 @@ def _reset_for_tests() -> None:
         _spent.clear()
         _asked.clear()
     STATS.clear()
+
+
+if __name__ == "__main__":
+    import sys
+    raise SystemExit(_cli(sys.argv[1:]))
