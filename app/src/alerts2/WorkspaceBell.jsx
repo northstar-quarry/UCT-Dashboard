@@ -153,7 +153,7 @@ export default function WorkspaceBell({ className = '' }) {
           </div>
           <div className={styles.list} role="tabpanel">
             {tab === 'inbox' && (inbox.length === 0
-              ? <div className={styles.empty}>Nothing has gone off yet. Press Test alert below to see what one looks like.</div>
+              ? <div className={styles.empty}>Nothing has triggered yet. Press Test alert below to see what one looks like.</div>
               : inbox.map((a) => (
                 <button key={a.id} type="button" className={styles.row} onClick={() => openRow(a)}>
                   <span className={styles.rowIcon}><BellIcon size={13} /></span>

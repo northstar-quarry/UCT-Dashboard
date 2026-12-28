@@ -327,14 +327,14 @@ export default function AlertsWidget({
       : `Crosses ${side} ${alertPriceText(a.sym, a.target_price, { dollar: false })}`
     const dist = armed ? distanceOf(a) : null
     const tags = optionTags(a).replace(/^ · /, '')
-    const when = state === 'fired' ? (fmtDate(a.triggered_at) ? `Went off ${fmtDate(a.triggered_at)}` : 'Went off')
+    const when = state === 'fired' ? (fmtDate(a.triggered_at) ? `Triggered ${fmtDate(a.triggered_at)}` : 'Triggered')
       : state === 'expired' ? `Expired${expiredOn(a) ? ` ${expiredOn(a)}` : ''}` : tags
     const sym = String(a.sym || '').toUpperCase()
     const live = isMove ? null : liveFor(a.sym)
-    // The status light (owner 12-28): green = waiting, white = went off, red = expired, grey = can't be checked.
+    // The status light (owner 12-28): green = waiting, white = triggered, red = expired, grey = can't be checked.
     const light = state === 'fired' ? styles.v2DotFired : state === 'expired' ? styles.v2DotExpired : a.check_note ? styles.v2DotIdle : styles.v2DotOn
-    const lightLabel = state === 'fired' ? 'Went off' : state === 'expired' ? 'Expired' : a.check_note ? 'Can’t be checked' : 'Waiting'
-    const away = !armed ? (state === 'fired' ? 'Went off' : 'Expired')
+    const lightLabel = state === 'fired' ? 'Triggered' : state === 'expired' ? 'Expired' : a.check_note ? 'Can’t be checked' : 'Waiting'
+    const away = !armed ? (state === 'fired' ? 'Triggered' : 'Expired')
       : dist == null ? '—' : `${dist < 10 ? dist.toFixed(1) : Math.round(dist)}%`
     // Localhost / testing: make THIS alert go off as a sample (center card + its template's sound; nothing is saved).
     const testFire = (e) => {
@@ -531,7 +531,7 @@ export default function AlertsWidget({
         <>
           <div className={styles.v2Bar}>
             <span className={styles.v2Tabs} role="tablist" aria-label="Alerts">
-              {[['active', 'Active', active.length], ['fired', 'Went off', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
+              {[['active', 'Active', active.length], ['fired', 'Triggered', triggered.length], ['expired', 'Expired', expired.length]].map(([id, label, n]) => (
                 <button key={id} type="button" role="tab" aria-selected={v2Tab === id}
                   className={v2Tab === id ? styles.v2TabOn : styles.v2Tab} onClick={() => setV2Tab(id)}>
                   {label}{n > 0 && <span className={styles.v2TabN}>{n}</span>}
@@ -559,7 +559,7 @@ export default function AlertsWidget({
             {v2Rows.length === 0 && (
               <div className={styles.v2Empty}>
                 {v2Tab === 'active' ? <>No alerts waiting.<br />Click Create alert, or right-click a chart and pick Add alert.</>
-                  : v2Tab === 'fired' ? 'Nothing has gone off yet.' : 'No expired alerts.'}
+                  : v2Tab === 'fired' ? 'Nothing has triggered yet.' : 'No expired alerts.'}
               </div>
             )}
             {v2Rows.map(renderRowV2)}
