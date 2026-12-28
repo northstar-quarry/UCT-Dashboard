@@ -544,3 +544,10 @@
 }
 /* Owner 12-28: compacted, "+ New". */
 @container (max-width: 480px) { .v2CreatePlus { display: inline-block; } }
+/* Owner 12-28: rows as compact as the default Watchlist's (~33px): one line per alert, its options beside it, dimmer. */
+.v2Row { padding: 0 8px; min-height: 33px; }
+.v2Main { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 7px; row-gap: 0; padding-block: 4px; }
+.v2What { flex: 0 1 auto; }
+.v2Sub { flex: 0 1 auto; opacity: 0.85; }
+.v2Note { flex: 1 0 100%; }
+.v2Logo :is(img, span) { width: 18px; height: 18px; }
