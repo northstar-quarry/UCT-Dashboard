@@ -317,14 +317,24 @@ def load_day(ymd: int, *, get: Optional[Callable[[str], Optional[bytes]]] = None
     return None
 
 
-def last_read(sym: str, tf: str, ymd: int) -> Optional[float]:
-    """The check instant of THIS store's own newest read of `sym`'s `tf` that covered session `ymd`, as the night's
-    intraday pass recorded it (`ffseed_intraday`'s ledger: [revision, first day asked, check instant], for its as-of
-    session), or None when unknown (the 1m, or a session that pass's read did not cover). READ ONLY."""
+def read_ledger() -> dict:
+    """The night's intraday pass's ledger as written (`last_read`), {} when it cannot be read. READ ONLY."""
     try:
         from api.services import ffseed_intraday
         with open(ffseed_intraday._ledger_path(), encoding="ascii") as f:
-            led = json.load(f)
+            got = json.load(f)
+        return got if isinstance(got, dict) else {}
+    except Exception:  # noqa: BLE001 - unknown
+        return {}
+
+
+def last_read(sym: str, tf: str, ymd: int, led: Optional[dict] = None) -> Optional[float]:
+    """The check instant of THIS store's own newest read of `sym`'s `tf` that covered session `ymd`, as the night's
+    intraday pass recorded it (`ffseed_intraday`'s ledger: [revision, first day asked, check instant], for its as-of
+    session), or None when unknown (the 1m, or a session that pass's read did not cover). `led`: `read_ledger()`'s
+    answer, for a caller asking of many series (the file names every symbol). READ ONLY."""
+    try:
+        led = read_ledger() if led is None else led
         e = ((led.get("tfs") or {}).get(str(tf)) or {}).get(sym.upper())
         asof = int(str(led.get("asof") or "").replace("-", "") or 0)
         if isinstance(e, list) and len(e) > 2 and int(str(e[1]).replace("-", "")) <= int(ymd) <= asof:

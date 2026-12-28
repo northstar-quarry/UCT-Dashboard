@@ -179,7 +179,15 @@ export const NOT_A_GRID = new Map([
     text: '-lo.t.dir',
     why: 'the Pine strategy broker\'s TRADE direction (+1 long / -1 short; profit is (exit - entry) * dir * qty), '
       + 'negated for a stop-loss exit: the fill slips against the position the exit closes (3a3bd91eeb). Nothing is sorted and there is no grid.',
-  }]],
+  },
+  // The same direction, in the broker's other orders (this list was behind on them, and the rail was red on master for it).
+  { signal: 'NEGATE', text: '-open[0].dir', why: 'the open position\'s TRADE direction, negated for a margin call: its fill slips against the position it closes. Nothing is sorted.' },
+  { signal: 'NEGATE', text: '-t.dir', why: 'a trade\'s own direction, negated for the opposite trade that a reversing exit opens and for the slip of its fill. Nothing is sorted.' },
+  { signal: 'NEGATE', text: '-o.dir', why: 'an order\'s TRADE direction, negated to count the units of the open position that stand against it. Nothing is sorted.' },
+  { signal: 'NEGATE', text: '-w.t.dir', why: 'the TRADE direction of the position a waiting close reduces, negated for the slip of its fill. Nothing is sorted.' },
+  { signal: 'NEGATE', text: '-cl.dir', why: 'the TRADE direction of the position strategy.close names, negated because the order that closes it is on the opposite side. Nothing is sorted.' },
+  { signal: 'NEGATE', text: '-dir', why: 'a TRADE direction: an order\'s, negated to count the units ahead of it that stand against it, and a position\'s, negated for the order a risk rule closes it with. Nothing is sorted.' },
+  ]],
   ['app/src/components/chart/engine/runtime/brokerExtremes.js', [{
     signal: 'NEGATE',
     text: '-t.dir',
@@ -264,6 +272,9 @@ export const MIGRATED = [
   'app/src/pages/terminal/panels/fundNportModel.js',
   'app/src/pages/research/tabs/FundHoldersBlock.jsx',
   'app/src/pages/research/tabs/FundsNportBlock.jsx',
+  // 2026-12-28, the Screener's options widgets: a header press asks nextSort, comparator kept (a contract without the number
+  // goes last either way); every press is in pages/screener/workspace/__tests__/optionRules.test.js.
+  'app/src/pages/screener/workspace/options/asks.js',
 ]
 
 const fmt = (sigs) => sigs.map((s) => `${s.signal}@${s.line}`).join(', ')

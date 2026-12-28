@@ -19,6 +19,7 @@ import { lazy, Suspense, useState } from 'react'
 import Sheet from '../mobile/Sheet'
 import { scanLink } from '../../pages/screener/scanLink'
 import { editDoorOf } from './builder/definitionActions'
+import { editDoorWords } from './builder/editDoorWords'
 
 const SharePanel = lazy(() => import('./builder/SharePanel'))
 
@@ -48,8 +49,8 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
   const runLink = scanLink(def.id)
   const stored = !!runLink
   const name = nameOfDefinition(def)
-  // ⭐⭐ (2026-12-21) the hand editor of this kind: the formula builder, a Pine script's script tab, or none (a JavaScript
-  // build is changed by asking: Modify). A definition with no maths on it (a bare row) is the formula's, as before.
+  // ⭐⭐ (2026-12-21) the hand editor of this kind: the formula builder, a Pine script's script tab, a JavaScript
+  // indicator's Code tab ((2026-12-28) it had none). A definition with no maths on it (a bare row) is the formula's.
   const editor = def.compute ? editDoorOf(def) : 'formula'
   return (
     <span className={className} data-testid="your-indicator-actions" data-guide="indicators.yours">
@@ -59,7 +60,7 @@ export default function YourIndicatorActions({ def, doors, className, actionClas
       )}
       {editor && (
         <button type="button" className={actionClassName} data-testid="your-indicator-edit"
-          onClick={stop(() => doors.editFormula(def.id))}>{editor === 'script' ? 'Edit script' : 'Edit formula'}</button>
+          onClick={stop(() => doors.editFormula(def.id))}>{editDoorWords(editor).menu}</button>
       )}
       <button type="button" className={actionClassName} data-testid="your-indicator-copy"
         title="A new, independent indicator of your own — this one stays as it is"

@@ -211,10 +211,10 @@
   },
   {
    "id": "ACK-24",
-   "mutant": "the Alerts widget drops the reason",
-   "file": "app/src/pages/charts/widgets/AlertsWidget.jsx",
-   "from": "    setAddRefused(refused)\n",
-   "to": "",
+   "mutant": "the Create alert window (the Alerts widget's Create alert, Alerts v2) drops the reason",
+   "file": "app/src/alerts2/CreateAlertHost.jsx",
+   "from": "    if (refused) { setMsg({ ok: false, text: refused }); return }\n",
+   "to": "    if (refused) return\n",
    "rail": "cd app && npx vitest run src/lib/priceAlert.test.jsx",
    "expectRed": "shows the reason and keeps what was typed"
   },

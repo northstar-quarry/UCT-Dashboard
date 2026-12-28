@@ -9,6 +9,7 @@ import frame from './Window.module.css'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
 import { REPORT_REASONS, adminAct, countUse, listCommunity, publishLayout, reportLayout, unpublishLayout } from '../focus/board/communityApi'
+import Facts from '../focus/Facts'
 import BoardPicture from './BoardPicture'
 import css from './Community.module.css'
 import { COLS, MAX_BOARDS, MAX_NAME, ROWS } from './boardModel'
@@ -34,7 +35,7 @@ function Card({ item, line, here, phone, children }) {
     <li className={css.card}>
       <Picture layout={item.layout} />
       <h4>{item.name}</h4>
-      <p>{line}</p>
+      <p><Facts text={line} /></p>
       <p className={css.names}>{here ? `${phone && made !== 'phone' ? 'On a phone: ' : ''}${said(here)}` : made === 'phone' ? 'Made on a phone, for phones.' : phone ? 'Made for a wider screen.' : 'This board cannot be opened here.'}</p>
       <div className={css.acts}>{children}</div>
     </li>

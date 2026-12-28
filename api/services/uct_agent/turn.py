@@ -1517,6 +1517,10 @@ DATA_READ_ACTIONS = frozenset({
     # AFTER the plan; any value the model's reply wrote first would be invented
     "definition.valueOn",
 })
+#: Every action that only READS: the member's card is the answer and nothing is written. The local-only ones (the FINRA, ratings,
+#: ownership and market-regime cards) were missing from the talk rule below: live 2026-12-28 "how shorted is GME" planned
+#: stock.shortInterest under `answer`, the op was dropped, and the member got an unreadable reply or a title with no figures.
+READ_ACTIONS = DATA_READ_ACTIONS | LOCAL_ONLY_ACTIONS
 #: Brain response handling (owner, 2026-11-03, before activation). Planner v1 writes `reply` BEFORE any knowledge is
 #: read, so a plan holding ANY knowledge read (playbook.*, decided by action name: knowledge.frame) never serves it,
 #: not even beside a write: free text cannot be checked for a definition UCT's knowledge base never gave. The member
@@ -2031,10 +2035,23 @@ def recent_turns(turns: list[dict]) -> list[dict]:
         age = len(exchanges) - 1 - i
         said = [r for r in rows if r.get("role") != "member"]
         did = any(r.get("role") == "outcome" and _row_actions(r.get("data")) and not is_local_row(r) for r in said)
-        dead = any(_SAYS_CANNOT.search(str(r.get("text") or "")) for r in said)
+        dead = any(_dead_end(str(r.get("text") or "")) for r in said)
         if any(_keeps_knowledge(r) for r in said) or age == 0 or (not dead and (age < RECENT_EXCHANGES or did)):
             out.extend(rows)
     return out
+
+
+def without_set_aside(turns: list[dict]) -> list[dict]:
+    """The history of a message that does NOT answer the Agent's last question (the browser's `question_set_aside`): that
+    question goes. Live 2026-12-28, "what is moving gold miners today" was answered with the Congress question before it."""
+    last = next((i for i in range(len(turns) - 1, -1, -1) if turns[i].get("role") == "member"), None)
+    if last is None:
+        return turns
+    for r in turns[last + 1:]:
+        env = r["data"].get("envelope") if isinstance(r.get("data"), dict) else None
+        if isinstance(env, dict) and env.get("disposition") == "clarify" and not _keeps_knowledge(r):
+            return turns[:last]
+    return turns
 
 
 def history_messages(turns: list[dict]) -> list[dict]:
@@ -2063,8 +2080,8 @@ def history_messages(turns: list[dict]) -> list[dict]:
             text = t["text"]
         if not text:
             continue
-        if role == "assistant" and _SAYS_CANNOT.search(str(text)):
-            text = f"{text} {NOT_LOOKED_UP}"
+        if role == "assistant" and _dead_end(str(text)):
+            text = NOT_LOOKED_UP                  # its words are no fact, and the next message is not a retry of it
         if msgs and msgs[-1]["role"] == role:
             msgs[-1]["content"] += "\n" + text
         else:
@@ -2566,13 +2583,50 @@ def says_shown(env: Any) -> bool:
 #: (tests/test_uct_agent_w11_repair_b.py): only one said of the moment ("yet", "right now") goes back.
 _SAYS_CANNOT = re.compile(r"(?=[^.!?]*\b(?:yet|right now|at the moment|currently|for now)\b)[^.!?]*?"
                           r"(?:\b(?:can(?:'|\u2019)?t|cannot|could ?n(?:'|\u2019)t|unable to)\b[^.!?]{0,40}\b(?:pull|read|reach|access|"
-                          r"fetch|retrieve|get|look up|show|find|provide|see)\b"
+                          r"fetch|retrieve|get|look up|show|find|provide|see|answer|check)\b"
                           r"|\bunavailable\b|(?:\bnot|n't|n\u2019t) (?:yet |currently )?available\b)", re.I)
 SAID_CANNOT = ("Your reply says something cannot be read or is not available, but nothing was looked up for this request, and an "
                "earlier turn does not say what UCT holds now. If a listed action reads it, plan that action, even if it failed "
                "before. Only if none does, answer as you did.")
-#: beside an earlier reply of that kind in the history, so a later turn does not take it for a fact
-NOT_LOOKED_UP = "[That was how it stood then. If it is asked again, look it up again.]"
+#: stands for an earlier reply of that kind in the history: a later turn took its words for a fact, or answered IT instead of the
+#: new message (live 2026-12-28: "find stocks with growing sales" ran the table asked for one message earlier)
+NOT_LOOKED_UP = "[UCT did not answer that one. It is closed: do only what the new message asks. If it is asked again, look it up.]"
+
+
+def _dead_end(text: str) -> bool:
+    return text.startswith((NOTHING_DONE, NOTHING_LOOKED_UP)) or bool(_SAYS_CANNOT.search(text))
+
+
+#: the group picker named a group this request already has, and the plan read nothing from it
+UNUSED_GROUP = ("Nothing was looked up, and UCT's own data answers this message, in: {titles}. Plan the listed action that reads it. "
+                "Ask back only when a value it needs is missing from the member's words. Only if no listed action fits, answer as you did.")
+MAX_OPENED = 24
+
+
+def opened_block(opened: Any, cap_names: set[str]) -> str | None:
+    """What the reroute was for: the actions of the groups just opened (names from the browser, kept only when this request
+    offers them). Live 2026-12-28 the right group was open and the model still asked back which kind of buying was meant."""
+    names = opened.get("actions") if isinstance(opened, dict) else None
+    names = [n for n in dict.fromkeys(x for x in (names if isinstance(names, list) else []) if isinstance(x, str)) if n in cap_names]
+    if not names:
+        return None
+    return _block("opened", f"UCT just opened these actions because one of them answers this message: {', '.join(names[:MAX_OPENED])}. "
+                            "Read their descriptions and plan the one that does; its card is the answer. Do not answer in words and do not "
+                            "search the web. Ask back only when a value it needs is missing from the member's words.")
+
+
+#: what a reroute for UCT's own data may come back as. It is this request's last call, so words or a web look-up are a dead end:
+#: live 2026-12-28 "is the market healthy right now" had the regime read open, asked for the web instead, and was told
+#: "this request has used its AI steps". A thing no action does is still said (`unsupported`).
+READ_DISPOSITIONS = ("apply", "clarify", "unsupported")
+
+
+def opened_to_read(opened: Any, cap_names: set[str]) -> bool:
+    """The reroute opened only groups of data to read, and offers at least one of their actions."""
+    from api.services.uct_agent import group_pick
+    groups = opened.get("groups") if isinstance(opened, dict) else None
+    return (isinstance(groups, list) and bool(groups) and all(isinstance(g, str) and g in group_pick.HOLDS for g in groups)
+            and opened_block(opened, cap_names) is not None)
 
 
 SAID_NOTHING = "Your reply is empty and nothing is planned. Plan the action that does what the member asked, or answer in words."
@@ -2585,6 +2639,27 @@ def says_nothing(env: Any) -> bool:
         return False
     req = env.get("research")
     return env.get("disposition") in ("answer", *MUTATING) and not (isinstance(req, dict) and str(req.get("query") or "").strip())
+
+
+def only_closed_groups(env: Any, unselected_ids: set[str] | None) -> tuple[Any, list[str]]:
+    """`need_groups` holding only groups this request was NOT given, and the ones it already has. The constant schema lets the
+    model name any group, and an open one counted as a request for more: nothing was retried and the member was told the Agent
+    "returned something unreadable" (live 2026-12-28, "how shorted is GME", twice, with short interest open)."""
+    named = env.get("need_groups") if isinstance(env, dict) else None
+    if not isinstance(named, list) or not named:
+        return env, []
+    named = [g for g in dict.fromkeys(named) if isinstance(g, str)]
+    closed = [g for g in named if g in (unselected_ids or ())]
+    return {**env, "need_groups": closed or None}, [g for g in named if g not in closed]
+
+
+def read_nothing(env: Any) -> bool:
+    """Words or a question back, with nothing planned, asked for or researched, and no settled refusal."""
+    if not isinstance(env, dict) or env.get("disposition") not in ("answer", "unsupported", "clarify") or env.get("ops") \
+            or env.get("need_groups") or env.get("unsupported_category") not in (None, "", "other"):
+        return False
+    req = env.get("research")
+    return not (isinstance(req, dict) and str(req.get("query") or "").strip())
 
 
 def says_cannot(env: Any) -> bool:
@@ -2666,7 +2741,7 @@ def promote_talk_reads(env: Any, msg: str | None = None, cap_names: set[str] | N
     """⛔ LT-15 (live 2026-11-03): "describe the setup on nvda" — the planner returned the right READ op
     (chart.describeSetup) under disposition `answer`, with the reply "Checking NVDA's daily setup now.". TALK never
     carries ops, so the op was dropped and the member saw the announcement and then nothing. An `answer` whose ops
-    are ALL data reads (DATA_READ_ACTIONS, decided by name: read-only, nothing written) is served as the `apply`
+    are ALL data reads (READ_ACTIONS, decided by name: read-only, nothing written) is served as the `apply`
     it plainly is: the read runs, its card leads, and the pre-read reply is dropped by the data-read rule in
     sanitize_envelope. Anything else in the ops (a write, an unknown action) leaves TALK exactly as it was."""
     if not isinstance(env, dict) or env.get("disposition") != "answer":
@@ -2680,7 +2755,7 @@ def promote_talk_reads(env: Any, msg: str | None = None, cap_names: set[str] | N
         # still refuses it when agent.undo is not in this request's manifest. Never any other write.
         log.info("uct_agent talk with agent.undo: served as apply, dropped a %d-char reply", len(str(env.get("reply") or "")))
         return {**env, "disposition": "apply", "question": None, "reply": ""}
-    if not ops or not all(isinstance(o, dict) and o.get("action") in DATA_READ_ACTIONS for o in ops):
+    if not ops or not all(isinstance(o, dict) and o.get("action") in READ_ACTIONS for o in ops):
         return env
     log.info("uct_agent talk with data-read ops: served as apply (%s)",
              ",".join(sorted({str(o.get("action")) for o in ops})))
@@ -2756,7 +2831,8 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
         disp = "answer"               # a plan with nothing in it is just a reply
     if disp == "answer" and not bad_targets and not str(env.get("reply") or "").strip():
         # An answer with nothing in it would show the member a blank reply.
-        _unreadable("empty_answer", ops=len(ops))
+        _unreadable("empty_answer", ops=len(ops), said=str(env.get("disposition"))[:12], planned=len(env.get("ops") or []),
+                    research=isinstance(env.get("research"), dict), groups=len(env.get("need_groups") or []))
     if bad_targets:
         # A target the browser never offered: ask, don't guess.
         return {"disposition": "clarify", "reply": "",
@@ -2939,7 +3015,7 @@ def bounded_ref_targets(raw: Any, valid_refs: set[str]) -> dict | None:
 def _writes_in_talk(ops: list, cap_names: set[str]) -> list[str]:
     """The actions of a TALK reply's ops that WRITE (not a data read, not a knowledge read, offered to this request)."""
     return [str(o.get("action")) for o in ops if isinstance(o, dict) and o.get("action") in cap_names
-            and o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
+            and o.get("action") not in READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
 
 
 def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str], ref_targets: dict | None = None) -> tuple[list[str], list[str]]:
@@ -3224,7 +3300,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
              repair_admin: bool = False, layout_admin: bool = False,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
-             v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
+             v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None,
+             opened: dict | None = None) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
     `v2` (Wave 1 A-04; the router passes it ONLY when UCT_AGENT_PLANNER=v2 and the turn streams): the planner v2
     arguments {wait_step, turn_token[, resume, resume_result]} — the turn is served by turn_v2.run_turn_v2, the
@@ -3362,6 +3439,19 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         blocks.append(_block("conversation_title", conversation_title))
     from api.services.uct_agent import clock
     blocks.append(_block("clock", clock.line()))
+    opened_words = opened_block(opened, {c["name"] for c in caps}) if reroute and not repair_in else None
+    must_read = bool(opened_words) and not (nl1 or answer_only or coach_turn) and opened_to_read(opened, {c["name"] for c in caps})
+    if opened_words:
+        blocks.append(opened_words)
+    if must_read:
+        schema["properties"]["disposition"]["enum"] = list(READ_DISPOSITIONS)
+    if not (nl1 or answer_only or coach_turn or repair_in):
+        from api.services.uct_agent import group_pick
+        pages = group_pick.on_a_page()
+        if pages:
+            blocks.append(_block("on_a_page", pages))
+    if ((context or {}).get("conversation_memory") or {}).get("question_set_aside") is True:
+        history = without_set_aside(history or [])
     blocks.append(_block("member_request", msg))
     messages = history_messages(history) + [{"role": "user", "content": "\n".join(blocks)}]
 
@@ -3400,6 +3490,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     from api.services.uct_agent import group_pick
     pick = (group_pick.start(msg, history, routing, unselected, meter)
             if not (nl1 or reroute or repair_in or answer_only or coach_turn) else None)
+    open_picks: list[str] = []
     for round_ in range(MAX_RESEARCH_CALLS + 1):
         t_call = time.perf_counter()
         # This call's reply may stream only if it can be the final answer: the post-research call
@@ -3422,6 +3513,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             usage["schema_fallback"] = True
             compact = True
             schema = envelope_schema(caps, unselected, compact)
+            if must_read:
+                schema["properties"]["disposition"]["enum"] = list(READ_DISPOSITIONS)
             sysprompt = system_prompt(caps, unselected, compact)
             system_blocks = [{"type": "text", "text": sysprompt, "cache_control": {"type": "ephemeral"}}]
             call_kw = dict(model=model(), max_tokens=output_ceiling(model()), system=system_blocks,
@@ -3446,6 +3539,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                         output_tokens=int(getattr(u, "output_tokens", 0) or 0))
         if nl1:
             env = nl1_coerce_ops(env, caps)
+        env, had_groups = only_closed_groups(env, unselected_ids)
         # a request for more action groups plans nothing (sanitize_envelope drops its ops): the browser's reroute
         # takes this request's second call, so it is never repaired first
         asks_groups = bool(unselected_ids and isinstance(env, dict) and isinstance(env.get("need_groups"), list)
@@ -3456,11 +3550,15 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             usage["cost_usd"] += pick.cost_usd
             usage["stages"]["pick"] = pick.ms
             log.info("[uct-agent] group pick: %s (%d ms)", usage["group_pick"], pick.ms)
-            if named:
-                env = {**env, "need_groups": named}
+            closed_picks = [g for g in named or [] if g in unselected_ids]
+            open_picks = [] if closed_picks else named or []
+            if closed_picks:
+                env = {**env, "need_groups": closed_picks}
                 asks_groups = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
+            elif not open_picks and had_groups:       # it asked for a group it has: that is where the answer is
+                open_picks = [g["id"] for g in group_pick.data_groups(routing) if g["id"] in had_groups]
         # ⛔ W1.1 R-05 (live LT-8): the member's own words name a HIDDEN screener field ("rs rank", "uct composite",
         # "dark pool"…) and the model planned a screen anyway (re-mapped to a public look-alike), or the request is
         # screen-shaped: the F-16 sentence + the public alternative is the whole answer. No research, no repair, no
@@ -3498,18 +3596,28 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         cannot = round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn and says_cannot(env)
         if cannot and forced_research and env.get("disposition") == "unsupported":
             env = {**env, "disposition": "answer"}     # "what is moving gold miners today": the forced look-up below answers it
+        unused = bool(open_picks) and read_nothing(env)
         if (round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn
-                and (says_shown(env) or (says_nothing(env) or cannot) and not forced_research)
+                and (says_shown(env) or (says_nothing(env) or cannot or unused) and not forced_research)
                 and (meter is None or meter.calls_left() >= 1)):
-            why = SAID_CANNOT if cannot else SAID_SHOWN if says_shown(env) else SAID_NOTHING
+            why = SAID_CANNOT if cannot else SAID_SHOWN if says_shown(env) else SAID_NOTHING if says_nothing(env) else None
+            if unused:
+                titles = "; ".join(f"{g['id']} ({g['title']})" for g in group_pick.data_groups(routing) if g["id"] in open_picks)
+                why = " ".join(x for x in (why, UNUSED_GROUP.format(titles=titles)) if x)
             extra = [{"role": "assistant", "content": text},
                      {"role": "user", "content": _block("validation_error", {"errors": [why]})}]
             if _affords_next(meter, call_kw, extra):
                 repaired = True
                 usage["repaired"] = "server"
-                usage["said_cannot" if cannot else "said_shown" if says_shown(env) else "said_nothing"] = True
+                usage["said_cannot" if cannot else "said_shown" if says_shown(env) else "said_nothing" if says_nothing(env)
+                      else "unused_group"] = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
+                if unused and says_nothing(env):
+                    # it said nothing at all with the right group open: the last call reads, asks back or says why not
+                    schema["properties"]["disposition"]["enum"] = list(READ_DISPOSITIONS)
+                    if "need_groups" in schema["properties"]:
+                        schema["properties"]["need_groups"] = {"type": "null"}
                 messages = messages + extra
                 continue
         # ⛔ 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the member's words name a time bound and
@@ -3571,6 +3679,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 log.info("uct_agent knowledge first: %s", kn_why)
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
+        if must_read and isinstance(env, dict) and env.get("ops"):
+            env = {**env, "research": None}      # the read is the answer, and no call is left to read a look-up with
         req = env.get("research") if isinstance(env, dict) else None
         if unselected_ids and isinstance(env, dict) and isinstance(env.get("need_groups"), list) and env["need_groups"]:
             req = None                # it asked for more actions: no research on this call

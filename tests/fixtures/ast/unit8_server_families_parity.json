@@ -4498,6 +4498,572 @@
    ]
   },
   {
+   "id": "index: the chart's close over INDEX:SPX, a hole and a copy that ends two sessions early",
+   "family": "index",
+   "tree": {
+    "type": "op",
+    "name": "/",
+    "args": [
+     {
+      "type": "series",
+      "name": "close"
+     },
+     {
+      "type": "call",
+      "name": "sma",
+      "args": [
+       {
+        "type": "sym",
+        "value": "INDEX:SPX",
+        "args": [
+         {
+          "type": "series",
+          "name": "close"
+         }
+        ]
+       },
+       {
+        "type": "num",
+        "value": 2
+       }
+      ]
+     }
+    ]
+   },
+   "bars": {
+    "INDEX:SPX": {
+     "bars": [
+      {
+       "t": "2026-11-02",
+       "o": 6800,
+       "h": 6800,
+       "l": 6800,
+       "c": 6800,
+       "v": 0
+      },
+      {
+       "t": "2026-11-03",
+       "o": 6813,
+       "h": 6813,
+       "l": 6813,
+       "c": 6813,
+       "v": 0
+      },
+      {
+       "t": "2026-11-04",
+       "o": 6826,
+       "h": 6826,
+       "l": 6826,
+       "c": 6826,
+       "v": 0
+      },
+      {
+       "t": "2026-11-05",
+       "o": 6839,
+       "h": 6839,
+       "l": 6839,
+       "c": 6839,
+       "v": 0
+      },
+      {
+       "t": "2026-11-06",
+       "o": 6852,
+       "h": 6852,
+       "l": 6852,
+       "c": 6852,
+       "v": 0
+      },
+      {
+       "t": "2026-11-09",
+       "o": 6865,
+       "h": 6865,
+       "l": 6865,
+       "c": 6865,
+       "v": 0
+      },
+      {
+       "t": "2026-11-10",
+       "o": 6878,
+       "h": 6878,
+       "l": 6878,
+       "c": 6878,
+       "v": 0
+      },
+      {
+       "t": "2026-11-11",
+       "o": 6801,
+       "h": 6801,
+       "l": 6801,
+       "c": 6801,
+       "v": 0
+      },
+      {
+       "t": "2026-11-13",
+       "o": 6827,
+       "h": 6827,
+       "l": 6827,
+       "c": 6827,
+       "v": 0
+      },
+      {
+       "t": "2026-11-16",
+       "o": 6840,
+       "h": 6840,
+       "l": 6840,
+       "c": 6840,
+       "v": 0
+      },
+      {
+       "t": "2026-11-17",
+       "o": 6853,
+       "h": 6853,
+       "l": 6853,
+       "c": 6853,
+       "v": 0
+      },
+      {
+       "t": "2026-11-18",
+       "o": 6866,
+       "h": 6866,
+       "l": 6866,
+       "c": 6866,
+       "v": 0
+      },
+      {
+       "t": "2026-11-19",
+       "o": 6879,
+       "h": 6879,
+       "l": 6879,
+       "c": 6879,
+       "v": 0
+      },
+      {
+       "t": "2026-11-20",
+       "o": 6802,
+       "h": 6802,
+       "l": 6802,
+       "c": 6802,
+       "v": 0
+      },
+      {
+       "t": "2026-11-23",
+       "o": 6815,
+       "h": 6815,
+       "l": 6815,
+       "c": 6815,
+       "v": 0
+      },
+      {
+       "t": "2026-11-24",
+       "o": 6828,
+       "h": 6828,
+       "l": 6828,
+       "c": 6828,
+       "v": 0
+      },
+      {
+       "t": "2026-11-25",
+       "o": 6841,
+       "h": 6841,
+       "l": 6841,
+       "c": 6841,
+       "v": 0
+      },
+      {
+       "t": "2026-11-27",
+       "o": 6854,
+       "h": 6854,
+       "l": 6854,
+       "c": 6854,
+       "v": 0
+      },
+      {
+       "t": "2026-11-30",
+       "o": 6867,
+       "h": 6867,
+       "l": 6867,
+       "c": 6867,
+       "v": 0
+      },
+      {
+       "t": "2026-12-01",
+       "o": 6880,
+       "h": 6880,
+       "l": 6880,
+       "c": 6880,
+       "v": 0
+      },
+      {
+       "t": "2026-12-02",
+       "o": 6803,
+       "h": 6803,
+       "l": 6803,
+       "c": 6803,
+       "v": 0
+      }
+     ]
+    }
+   },
+   "financial": null,
+   "expect": [
+    null,
+    0.014838757070447366,
+    0.014957108292396803,
+    0.015075009147457007,
+    0.015192462201446206,
+    0.015309470000729023,
+    0.015426035072400495,
+    0.0156444184516412,
+    null,
+    null,
+    null,
+    0.016212663404659315,
+    0.016327720679349806,
+    0.01644234267006184,
+    0.016665448432132152,
+    0.0168906513916428,
+    0.017005057538664516,
+    0.017119028458555858,
+    0.01723256663015699,
+    0.017345674513519423,
+    0.017458354550083655,
+    0.017686179931301615,
+    null,
+    null
+   ]
+  },
+  {
+   "id": "earnings: EV-EA-00 less EV-EE-00 (the surprise), two reports inside the chart",
+   "family": "earnings",
+   "tree": {
+    "type": "op",
+    "name": "-",
+    "args": [
+     {
+      "type": "sym",
+      "value": "EV-EA-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     },
+     {
+      "type": "sym",
+      "value": "EV-EE-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "ok",
+      "rows": [
+       {
+        "date": "2026-11-05",
+        "actual": 1.64,
+        "estimate": 1.5
+       },
+       {
+        "date": "2026-11-18",
+        "actual": 1.71,
+        "estimate": 1.8
+       }
+      ],
+      "knownFrom": "2026-11-05"
+     },
+     "dividends": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "splits": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008
+   ]
+  },
+  {
+   "id": "earnings: a record that begins before its first report (a coverage start: known, no value yet)",
+   "family": "earnings",
+   "tree": {
+    "type": "sym",
+    "value": "EV-EA-00",
+    "args": [
+     {
+      "type": "series",
+      "name": "close"
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "ok",
+      "rows": [
+       {
+        "date": "2026-11-17",
+        "actual": 2.25,
+        "estimate": 2.1
+       }
+      ],
+      "knownFrom": "2026-11-03"
+     },
+     "dividends": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "splits": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25
+   ]
+  },
+  {
+   "id": "dividends: EV-DG-00, single precision, an ex-date on a session",
+   "family": "dividends",
+   "tree": {
+    "type": "sym",
+    "value": "EV-DG-00",
+    "args": [
+     {
+      "type": "series",
+      "name": "close"
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "dividends": {
+      "state": "ok",
+      "rows": [
+       {
+        "exDate": "2026-11-09",
+        "gross": 0.26,
+        "currency": "USD"
+       },
+       {
+        "exDate": "2026-11-27",
+        "gross": 0.27,
+        "currency": "USD"
+       }
+      ],
+      "knownFrom": "2026-11-09"
+     },
+     "splits": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.27000001072883606,
+    0.27000001072883606,
+    0.27000001072883606,
+    0.27000001072883606,
+    0.27000001072883606
+   ]
+  },
+  {
+   "id": "splits: EV-SN-00 over EV-SD-00, one dated on a day that is no session (11-26)",
+   "family": "splits",
+   "tree": {
+    "type": "op",
+    "name": "/",
+    "args": [
+     {
+      "type": "sym",
+      "value": "EV-SN-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     },
+     {
+      "type": "sym",
+      "value": "EV-SD-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "dividends": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "splits": {
+      "state": "ok",
+      "rows": [
+       {
+        "date": "2026-11-10",
+        "numerator": 3,
+        "denominator": 2
+       },
+       {
+        "date": "2026-11-26",
+        "numerator": 4,
+        "denominator": 1
+       }
+      ],
+      "knownFrom": "2026-11-10"
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  {
    "id": "two families in one tree: UCT breadth less Cboe VVIX, one of them late",
    "family": "mixed",
    "tree": {

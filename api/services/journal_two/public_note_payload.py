@@ -285,6 +285,7 @@ MARKET_DATA_VENDORS: dict[tuple[str, str | None], str] = {
     ("widgetEmbed", "nhnlPulse"): "massive",
     ("widgetEmbed", "volumescan"): "massive",
     ("widgetEmbed", "scatter"): "massive",
+    ("widgetEmbed", "indicators"): "private",     # the member's own indicators' values (never captured into a note today)
     # G-040 capture-only kinds (wave 10 L16): frozen snapshots saved into a note from
     # the Screener, COT and Model Book. Each mixes sources -- screen results over
     # Massive prices; CFTC positioning beside an ETF price proxy; the firm's curated

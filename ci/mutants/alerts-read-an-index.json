@@ -1,0 +1,60 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "2026-12-28: alerts, scans and backtests read a cash index (INDEX:SPX ...) from the bars this server holds for the index's own chart, dated as a daily feed. Each mutant breaks one promise of that read. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "IX-1",
+   "mutant": "the index family leaves the server's families: the read is refused again",
+   "file": "api/services/ast_data_supply.py",
+   "from": "\"mi_mcclellan\", INDEX_FAMILY)) | ROUTE_SERIES_FAMILIES",
+   "to": "\"mi_mcclellan\")) | ROUTE_SERIES_FAMILIES",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py tests/test_scan_script_data.py",
+   "expectRed": "test_an_index_read_is_the_held_bars_of_its_own_chart_each_close_on_its_session"
+  },
+  {
+   "id": "IX-2",
+   "mutant": "a bare index symbol (no vocabulary read) is answered from the index store",
+   "file": "api/services/ast_data_supply.py",
+   "from": "if fam == INDEX_FAMILY and (read_of(t) or {}).get(\"family\") == INDEX_FAMILY:",
+   "to": "if fam == INDEX_FAMILY:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_an_index_is_read_on_a_daily_chart_only_and_a_stock_named_like_one_is_not_this_read"
+  },
+  {
+   "id": "IX-3",
+   "mutant": "the index payload carries no freshness block: a stopped feed is never named",
+   "file": "api/services/ast_data_supply.py",
+   "from": "    if fresh:\n        out[\"freshness\"] = fresh\n    return out",
+   "to": "    return out",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_an_index_read_is_the_held_bars_of_its_own_chart_each_close_on_its_session"
+  },
+  {
+   "id": "IX-4",
+   "mutant": "the feed is dated from its oldest session, so every bar is late",
+   "file": "api/services/ast_data_supply.py",
+   "from": "data_freshness.block(data_freshness.RULE_DAILY, max(days), min(days))",
+   "to": "data_freshness.block(data_freshness.RULE_DAILY, min(days), min(days))",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_an_alert_on_an_index_fires_on_its_newest_held_session_and_is_silent_when_the_copy_ends_early"
+  },
+  {
+   "id": "IX-5",
+   "mutant": "the lane asks for the read's own spelling, which the index store does not hold",
+   "file": "api/services/ast_data_supply.py",
+   "from": "            return index_payload(name)",
+   "to": "            return index_payload(t)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_an_index_read_is_the_held_bars_of_its_own_chart_each_close_on_its_session"
+  },
+  {
+   "id": "IX-6",
+   "mutant": "the door's own check of a build stops reading an index through the chart's engine",
+   "file": "api/services/door_self_verify.py",
+   "from": "in (*ads.ROUTE_SERIES_FAMILIES, ads.INDEX_FAMILY)",
+   "to": "in ads.ROUTE_SERIES_FAMILIES",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_ast_data_supply.py",
+   "expectRed": "test_the_doors_own_check_of_a_build_still_reads_an_index_its_own_way"
+  }
+ ]
+}

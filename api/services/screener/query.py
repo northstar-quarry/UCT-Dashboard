@@ -844,10 +844,14 @@ DEAL_GATE_ASK = "deal_gate"
 
 
 def refresh_what_was_asked_for() -> None:
-    """The leader's tick (beside the live sweep's): a follower served a scan from an old buyout set, so start the
-    build a scan here would have started. Never waits on it."""
+    """The leader's tick (beside the live sweep's): a follower served a scan from an old buyout set, or the filter
+    list from ranges the rows have moved on from, so start what the same request here would have started. Never waits
+    on either."""
     if shared_state.asked(DEAL_GATE_ASK):
         warm_deal_gate()
+    from api.services.screener import distribution
+    if shared_state.asked(distribution.ASK):
+        distribution.refresh_behind()
 
 
 def another_process_must_answer() -> bool:

@@ -80,7 +80,10 @@ describe('every Charts widget can live in a note', () => {
   const types = [...file.slice(at, file.indexOf('\n}\n', at)).matchAll(/^ {2}(\w+): \{/gm)].map((m) => m[1])
   const view = src('pages/journal-2-0/components/notebook/WidgetEmbedView.jsx')
   // Not a capture: the Notebook itself, and Trade Exchange's licensed feed, which goes in one headline at a time.
-  const NOT = { notebook: 'the notebook inside a note', tradeExchangeNews: 'tradeExchangeHeadline', researchLibrary: 'tradeExchangeHeadline' }
+  // (2026-12-28) My Indicators is not one YET: its rows are the member's own indicators on the newest close, and a
+  // frozen copy needs a server builder for those cells that does not exist (registry: `reconstructable: false`).
+  const NOT = { notebook: 'the notebook inside a note', tradeExchangeNews: 'tradeExchangeHeadline', researchLibrary: 'tradeExchangeHeadline',
+    indicators: 'no frozen copy of the member’s indicator cells yet' }
   it('CONTROL: the board was read', () => { expect(types).toEqual(expect.arrayContaining(['chart', 'nhnl', 'periodsort'])) })
   it.each(types.filter((t) => !NOT[t]))('%s', (t) => {
     expect(new RegExp(`\\n {2}${t}: lazyLeaf|'${t}'[,\\]]`).test(view), `${t} has no renderer in WidgetEmbedView`).toBe(true)

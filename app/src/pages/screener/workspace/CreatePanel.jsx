@@ -6,12 +6,11 @@ import Checkbox from '../../../components/ui/Checkbox'
 import Input from '../../../components/ui/Input'
 import Textarea from '../../../components/ui/Textarea'
 import UIcon from '../../../components/ui/UIcon'
-import { COLUMN_DEFS } from '../columnDefs'
 import { fmtDay } from '../../charts/widgets/scanLibrary'
 import { capToTopN } from '../focus/counts'
 import DataReceipt from '../focus/DataReceipt'
 import { emptyReason, presenceKeys, reasonBody, usePresence } from '../focus/emptyReason'
-import { plainColumnLabel } from '../focus/plainWords'
+import { bareName } from '../focus/bareDef'
 import { fmtChg } from '../focus/rowNumbers'
 import { DESCRIBE_BUSY, DESCRIBE_DOWN } from '../focus/useDescribe'
 import useScreenerMeta from '../hooks/useScreenerMeta'
@@ -24,6 +23,7 @@ import OwnProgress from './OwnProgress'
 import { cleanOptions, sayOptions } from './options/asks'
 import { rulesIn } from '../focus/ownRules'
 import { useOwnRules } from './useOwnRules'
+import Facts from '../focus/Facts'
 import BoardPicture from './BoardPicture'
 import { boardFrom, boardSaid, listsOf, ontoBoard, setTo, wholeBoard, widgetsLeft } from './boardPlan'
 import { aboutPlan, afterCut, isItself, leftOf, listOptions, onList, onNamed, onlyOf, openScreen, partOf, planParts, planSpec, shownSo } from './createPlan'
@@ -68,7 +68,7 @@ const ROWS_SAID = { charts: 'As charts, a small one for each stock', list: 'As a
 const LATER = { charts: ' The charts are there when you go back to today.', table: ' The table is there when you go back to today.' }
 /** A past day has a list of its own (PastDay.jsx): said when the plan asks for something that list does not do. */
 const ofPast = (rows, only) => (LATER[rows] || only.length ? `A past day is the whole screen, in a list of its own.${LATER[rows] || ''}` : '')
-const named = (columns, fields) => columns.map(c => (fields.of(c) ? labelOf(fields.of(c)) : plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c)).join(', ')
+const named = (columns, fields) => columns.map(c => (fields.of(c) ? labelOf(fields.of(c)) : bareName(c))).join(', ')
 
 /** What it may change is the list in use, as the bus has it. `place`: { fits(type), newList(options), add(type, options), formula(words),
  *  newBoard(board) and roomForBoard, say?(note), done?() }. `tier`: whose boards this page has.
@@ -187,9 +187,9 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
             {plan.kind === 'formula' && <><p className={css.words}>This needs a formula of its own: {plan.formula}</p><p className={css.note}>A formula is checked on every stock after the close, so its list fills after the next nightly run.</p></>}
             {ofOptions && <><p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{sayOptions(plan.widget, options, plan.stock, list?.screenName)}</span></p><p className={css.note}>From the options log of the last close, not live.</p></>}
             {plan.kind === 'widget' && !ofOptions && (options
-              ? <p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{sayWidget(plan.widget, options, fields)}{` · ${options.of?.name || list?.screenName || 'The list in use'}`}</span></p>
+              ? <p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}><Facts text={`${sayWidget(plan.widget, options, fields)} · ${options.of?.name || list?.screenName || 'The list in use'}`} /></span></p>
               : <p className={css.words}><b>{typeName(plan.widget)}</b> <span className={css.sub}>{typeMeta(plan.widget).blurb}</span></p>)}
-            {plan.kind === 'columns' && <p className={css.words}><b>{columns.length ? `Column${columns.length === 1 ? '' : 's'} to show` : 'How the list is shown'}</b> <span className={css.sub}>{[named(columns, fields), ROWS_SAID[rows], day && `As it was on ${fmtDay(day)}`].filter(Boolean).join(' · ')}</span></p>}
+            {plan.kind === 'columns' && <p className={css.words}><b>{columns.length ? `Column${columns.length === 1 ? '' : 's'} to show` : 'How the list is shown'}</b> <span className={css.sub}><Facts text={[named(columns, fields), ROWS_SAID[rows], day && `As it was on ${fmtDay(day)}`].filter(Boolean).join(' · ')} /></span></p>}
             {plan.kind === 'columns' && day && ofPast(rows, only) && <p className={css.note}>{ofPast(rows, only)}</p>}
             {plan.kind === 'board' && (
               <>
@@ -197,7 +197,7 @@ export default function CreatePanel({ open, onClose, bus, door, place, types = M
                 <div className={css.board}>
                   {board && <div className={css.small}><BoardPicture widgets={board.widgets} phone={tier === 'phone'} /></div>}
                   <ul className={css.parts} aria-label="On the board">
-                    {onBoard.map(w => <Part key={w.id} on={!out.has(w.id)} onFlip={() => flip(w.id)} text={<><b>{typeName(w.widget)}</b> <span className={css.about}>{saysOn(w, plan, theirs, { fields, meta, out })}</span></>} />)}
+                    {onBoard.map(w => <Part key={w.id} on={!out.has(w.id)} onFlip={() => flip(w.id)} text={<><b>{typeName(w.widget)}</b> <span className={css.about}><Facts text={saysOn(w, plan, theirs, { fields, meta, out })} /></span></>} />)}
                   </ul>
                 </div>
                 {!board && <p className={css.note}>{onBoard.some(w => !out.has(w.id)) ? 'These do not fit on one board together. Take one out.' : 'Keep at least one widget.'}</p>}

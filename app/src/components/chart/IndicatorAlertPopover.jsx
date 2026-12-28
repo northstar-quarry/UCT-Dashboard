@@ -47,6 +47,7 @@ import UIcon from '../ui/UIcon'
 import { menusOfPage } from './menusOf'
 import { tabStays, focusBack } from './dialogKeys'
 import { stillWatchingWords } from './alertStillWatching'
+import { plotsOf } from '../../lib/indicatorAlertLabels'
 
 // Timeframes are NOT an indicator list — they are the bar sizes the evaluator
 // reads from `bars_sqlite`. But they are not a list to write down HERE either.
@@ -81,17 +82,7 @@ const TFS = NATIVE_TFS.map((value) => ({ value, label: tfLabel(value) }))
 // Normalising here (rather than branching at four call sites) also keeps the
 // component working against an entry that carries no `plots` at all: the served
 // shape is backward-compatible on purpose, and so is this.
-const plotsOf = (entry) =>
-  entry?.plots?.length
-    ? entry.plots
-    : entry
-      ? [{
-          value: entry.indicator,
-          label: entry.label,
-          conditions: entry.conditions,
-          default_threshold: entry.default_threshold,
-        }]
-      : []
+// (`plotsOf` lives in lib/indicatorAlertLabels.js since Alerts v2: the Alerts widget names these alerts too.)
 
 /** A level in plain digits: four decimals, more on a coin worth less than a cent (0.000003612, never 0 and never 3.6e-6).
  *  `digits`: how many digits such a small number keeps. */
@@ -136,6 +127,8 @@ function fmtTriggeredAt(epochSec) {
  */
 export default function IndicatorAlertPopover({
   sym, onClose, chartInstances = [], initial = null, chartId = null, chartTf = null,
+  // Alerts v2 (owner 12-28): set inside the Create alert window, in its look; the window has its own title and close.
+  embedded = false,
 }) {
   const ownSym = sym ? String(sym).toUpperCase() : ''
   // ⭐ THE CHART ID REACHES THE REQUEST. `useIndicatorAlerts` turns it into
@@ -480,14 +473,14 @@ export default function IndicatorAlertPopover({
   }
 
   return (
-    <div ref={rootRef} className={styles.popover} data-menus={menusOfPage()} role="dialog" aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
+    <div ref={rootRef} className={embedded ? `${styles.popover} ${styles.embedded}` : styles.popover} data-menus={embedded ? undefined : menusOfPage()} role={embedded ? 'group' : 'dialog'} aria-label={ownSym ? `Indicator alerts for ${ownSym}` : 'Indicator alerts'}
       data-guide="chart.alertsPopover" data-testid="indicator-alert-dialog"
       onKeyDown={(e) => {
         // Escape is this form's, not the chart's behind it (an open pick list takes its own Escape before the page sees it)
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose?.(); return }
         tabStays(e, rootRef.current)
       }}>
-      <div className={styles.header}>
+      {!embedded && <div className={styles.header}>
         <span className={styles.title}>
           Indicator alerts
           {ownSym && <span className={styles.sym}>{ownSym}</span>}
@@ -495,7 +488,7 @@ export default function IndicatorAlertPopover({
         <button type="button" className={styles.close} onClick={onClose} aria-label="Close">
           <UIcon name="x" size={12} strokeWidth={2} gold={false} />
         </button>
-      </div>
+      </div>}
 
       <form className={styles.form} onSubmit={handleAdd}>
         {catalogError && (

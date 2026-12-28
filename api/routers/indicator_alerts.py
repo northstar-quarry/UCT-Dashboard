@@ -471,13 +471,17 @@ def get_current_value(sym: str, tf: str, indicator: str,
                 {"indicator": address, "params_json": parsed,
                  "user_id": user["id"]}))
         # ⭐ W5-T13 -- a runtime plot runs on this symbol and timeframe.
-        if user_fn is not None and getattr(user_fn, "runtime_plot", None) is not None:
+        # ⭐ (2026-12-28) EVERY member plot goes through `call_series`, "the one call shape": it alone knows which
+        # arguments a value function takes. Called with the bars alone, a plot that reads UCT data, another symbol, a
+        # daily / weekly / monthly read or the symbol's own name got none of them and answered no value, so the
+        # threshold box of an alert on such an indicator opened empty. A plot that reads none is called exactly as
+        # before (`call_series` falls through to the bars and the settings).
+        if user_fn is not None:
             value = alert_user_series.call_series(user_fn, bars, parsed, tf=tf, sym=sym.upper())
-        elif user_fn is None and _reads_benchmark(address):
+        elif _reads_benchmark(address):
             value = _rs_prefill_value(address, bars, parsed, tf, sym.upper())
         else:
-            value = (user_fn(bars, parsed) if user_fn is not None
-                     else indicator_alert_evaluator.address_value(address, bars, parsed, sym=sym))
+            value = indicator_alert_evaluator.address_value(address, bars, parsed, sym=sym)
     except Exception as exc:  # noqa: BLE001 - a prefill is never worth a 500
         return {"value": None, "detail": f"{type(exc).__name__}: {exc}"}
     label = (alert_user_series.instance_label_for(user["id"], address, parsed)

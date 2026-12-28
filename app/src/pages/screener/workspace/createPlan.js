@@ -3,6 +3,7 @@
 import { cleanColumns } from '../focus/tableColumns'
 import { compactDigits } from '../focus/whyItsHere'
 import { focusChipLabel } from '../focus/plainWords'
+import { bareDef, bareName } from '../focus/bareDef'
 import { handlesOf, joinScans, ownOf, savedOf, scanOf, withoutScan } from '../focus/ownRules'
 import { bothEnds, endsOf, ruleOf } from './ranges'
 
@@ -91,7 +92,7 @@ export const aboutPlan = (plan, spec, name, out = new Set()) => (!spec ? null : 
  *  follows it ("compare this with", "my list by sector"). */
 export const onList = (plan, open) => (plan.kind !== 'widget' || !open || plan.named?.[0]?.name !== open ? plan : plan.item ? { ...plan, item: null, spec: null } : plan.named.length > 1 ? { ...plan, named: plan.named.slice(1), item: plan.named[1], spec: plan.named[1].spec } : plan)
 
-const nameOf = (key, meta) => focusChipLabel((meta?.filters || []).find(f => f.key === key) || { key, label: key, presets: [] }, {}).replace(/[:\s]+$/, '') || key
+const nameOf = (key, meta) => focusChipLabel((meta?.filters || []).find(f => f.key === key) || bareDef(key), {}).replace(/[:\s]+$/, '') || bareName(key)
 
 // A saved scan by its name now, or by the one it had when the list was made.
 function scanWords(f, meta) {
@@ -111,8 +112,7 @@ function filterWords(f, plan, meta) {
   if (key === 'tickers') { const all = v.values || []; return `Only ${some(all.length > 8 ? [...all.slice(0, 7), `${all.length - 7} more`] : all, 'and')}` }
   if (key === 'list') return plan.lists?.length ? `On your list ${some(plan.lists, 'or')}` : 'On the list it searched before'
   if (key === 'scan') return ownOf(f).length ? some(ownOf(f).map(r => r.name), 'and') : scanWords(f, meta)
-  const def = (meta?.filters || []).find(d => d.key === key)
-  return compactDigits(focusChipLabel(def || { key, label: key, presets: [] }, v) || key)
+  return compactDigits(focusChipLabel((meta?.filters || []).find(d => d.key === key) || bareDef(key), v) || bareName(key))
 }
 
 const OF_THOSE = /^(only |on your list|on the list|passes your|liquid stocks|the whole)/i // sentences of their own

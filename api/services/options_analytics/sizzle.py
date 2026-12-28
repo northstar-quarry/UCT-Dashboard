@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+NAME = "sizzle_5d"                       # what the ranking is kept under (options_screener.cached, options_log_kept)
 WINDOW = 5
 MIN_SESSIONS = 5
 METHOD = ("Sizzle = the underlying's total option volume this session divided by the mean of its "
@@ -27,4 +28,4 @@ def compute(*, store=None, now=None, limit=None) -> dict:
 
 def get() -> dict:
     from api.services.research import options_screener as svc
-    return svc.cached("sizzle_5d", lambda store=None: compute(store=store))
+    return svc.cached(NAME, lambda store=None: compute(store=store))

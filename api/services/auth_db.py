@@ -998,6 +998,11 @@ def init_db():
             ("expires_at", "ALTER TABLE watchlist_alerts ADD COLUMN expires_at TEXT"),
             ("repeat", "ALTER TABLE watchlist_alerts ADD COLUMN repeat INTEGER DEFAULT 0"),
             ("wait_reset", "ALTER TABLE watchlist_alerts ADD COLUMN wait_reset INTEGER DEFAULT 0"),
+            # Alerts v2 (2026-12-28): the member's note ("breakout level from the base"), the alert template it was set
+            # with (so its sound and center-alert look follow the member to every device), and pause (kept, not checked).
+            ("note", "ALTER TABLE watchlist_alerts ADD COLUMN note TEXT"),
+            ("template_id", "ALTER TABLE watchlist_alerts ADD COLUMN template_id TEXT"),
+            ("paused", "ALTER TABLE watchlist_alerts ADD COLUMN paused INTEGER DEFAULT 0"),
         ]
         _wa_added = False
         for _col, _ddl in _wa_new:

@@ -218,7 +218,7 @@ test('a list filter over stored codes is said in words', () => {
   const candle = { key: 'candle_type', label: 'Candle Type', type: 'enum', presets: [
     { label: 'Hammer', op: 'contains', value: ',hammer,' }, { label: 'Morning Star', op: 'contains', value: ',morning-star,' }] }
   const [item] = whyItsHere({ filters: { candle_type: { op: 'in', values: [',hammer,', ',morning-star,'] } }, metaFilters: [candle], row: { candle_type: ',hammer,new-one,' } }).items
-  expect([item.label, item.value]).toEqual(['Candle type Hammer, Morning Star', 'Hammer, new-one'])
+  expect([item.label, item.value]).toEqual(['Candle type Hammer, Morning Star', 'Hammer, New one'])
 })
 
 // ── a rule that compares two columns is said whole (2026-12-27; it read "Matches Change today") ──

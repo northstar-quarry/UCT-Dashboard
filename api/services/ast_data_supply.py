@@ -11,7 +11,7 @@ THE TWO SUPPLIES, EACH A PORT OF THE CHART'S
     exchange breadth, McClellan; and since 2026-12-27 the Breadth Library, UCT's economic series and FRED). The chart
     reads ``/api/bars/<ticker>`` (``secondaryBars.js::_read``); this module asks that route which family it serves the
     ticker from (``bars.serve_family``) and reads that family's ONE producer (``bars.formula_read_payload``), so the
-    rows are the rows. ⛔ ONE EXCEPTION, named and measured (``UCT_BREADTH_AS_PUBLISHED``): a UCT breadth series is
+    rows are the rows. (Until 2026-12-28 one exception, behind ``UCT_BREADTH_AS_PUBLISHED``, now on:) a UCT breadth series was
     still read as reconstructed, which is not the published series the chart draws. Each answer's ``freshness`` block (``data_freshness.block``) rides the
     series (``otherSymbols.js::dataFreshnessRecordOf`` / ``markDataFreshness``): a bar dated on or after ``lateFrom``
     is WITHHELD (``ast_interpret.sym_alignment_mask``, the port of ``interpret.js::symAlignmentMasks``' late arm), so a
@@ -49,8 +49,8 @@ back by ``tests/test_ast_data_supply.py``: one case per family, the chart's colu
     fixture on the #3491 filings by ``tests/test_sweep_reads_everything.py``.
 
 WHAT STAYS REFUSED, BY NAME (``lane_refusal`` / ``sweep_refusal``): every vocabulary read outside the families above and
-``server_financial_fields()`` (the event spellings of earnings, dividends and splits, the USI breadth spellings, an
-index, a crypto pair); any read on a timeframe other than the daily one (the chart serves weekly for some, a later
+``server_financial_fields()`` and the five event reads (the USI breadth spellings, whose door is staged by role; a
+crypto pair, served only to a caller its switch admits); any read on a timeframe other than the daily one (the chart serves weekly for some, a later
 unit); and in a universe sweep a symbol's daily document fields (a held copy proves nothing about the sessions after
 it was gathered) and a member's private series (``PRIVATE``). A UCT series and a financial document in
 one formula are read, each placed on its own (⚰️ refused as ``data-read:mixed-venues`` until the chart drew them, 2026-12-12).
@@ -70,20 +70,29 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 #: identities (``FRED:*``). ⚰️ Until now a formula reading one drew on the chart and was refused in alerts, scans and
 #: backtests (``data-read:not-on-server``): 258 of the vocabulary's reads.
 ROUTE_SERIES_FAMILIES = frozenset(("breadth_library", "econ", "econ_fred", "fred"))
+#: ⭐⭐ (2026-12-28) A CASH INDEX (``INDEX:SPX``, ``INDEX:NDX``, ``INDEX:RUT``, ``INDEX:DJX``): the daily bars this server
+#: already HOLDS for the index's own chart (``index_bars.held_index_bars``: memory, then disk, its unsettled newest bar
+#: withheld as the chart's is, never a vendor call from an alert), each session's close on that session's bar.
+#: ⚰️ Refused until now because the index door answers with no freshness block, so an alert could not tell a stopped
+#: feed from a quiet day. ``index_payload`` dates it (a daily feed: ``data_freshness.RULE_DAILY``), and a session the
+#: held copy does not reach is UNKNOWN on its bar, never the session before carried forward (``sym_alignment_mask``).
+INDEX_FAMILY = "index"
 SERVER_BARS_FAMILIES = frozenset(("uct_breadth", "mi_positioning", "mi_volatility", "mi_sentiment", "mi_breadth",
-                                  "mi_mcclellan")) | ROUTE_SERIES_FAMILIES
+                                  "mi_mcclellan", INDEX_FAMILY)) | ROUTE_SERIES_FAMILIES
 #: The route families (``api.routers.bars.serve_family``) whose answer is such a series, each from ONE producer
 #: (``bars.formula_read_payload``).
 ROUTE_PRODUCED = ("breadth_published", "breadth", "market_indicator", "econ", "fred")
-#: ⛔⛔ (2026-12-27) THE ONE SERIES THIS LANE STILL READS DIFFERENTLY FROM THE CHART, ON PURPOSE AND BY NAME. A UCT breadth
-#: series (``uct_breadth``: UCTA50, UCTHS, ...) is drawn on the chart AS UCT PUBLISHED IT (``secondaryBars.js`` asks
-#: ``pit=1``), and read here as RECONSTRUCTED (``breadth_symbols.build_breadth_bars``). MEASURED on production that day:
-#: UCTA50 published 193 sessions (from 2026-03-20), reconstructed 4,776 (from 2008-01-02), and 139 of the 193 shared
-#: sessions differ (2026-12-23: 40.0 published, 40.9 reconstructed); UCTHS 174 of 193 differ. True reads the published
-#: series here too (the chart's number, and nine months of history, so a screen backtest over earlier years loses it);
-#: False keeps years of history on values the chart does not draw. An owner's call: one line, both ways tested
-#: (``tests/test_ast_data_supply.py``).
-UCT_BREADTH_AS_PUBLISHED = False
+#: ⭐⭐ (2026-12-28, the owner delegated the call) A UCT BREADTH SERIES IS READ HERE AS THE CHART READS IT: AS UCT
+#: PUBLISHED IT (``uct_breadth``: UCTA50, UCTHS, ...; ``secondaryBars.js`` asks ``pit=1``, this lane asks the same
+#: producer, ``breadth_published``). ⚰️ Until that day this lane read the RECONSTRUCTED series
+#: (``breadth_symbols.build_breadth_bars``). MEASURED on production 2026-12-27: UCTA50 published 193 sessions (from
+#: 2026-03-20), reconstructed 4,776 (from 2008-01-02), and 139 of the 193 shared sessions differ (2026-12-23: 40.0
+#: published, 40.9 reconstructed); UCTHS 174 of 193 differ. So an alert could fire on a number its own chart did not
+#: draw, and a screen backtest ran years on values the chart says are never read (rebuilt after the fact, not what
+#: anyone could have known that day). WHY PUBLISHED: one number per product, and point in time. WHAT IT COSTS, said
+#: plainly: a backtest reading UCT breadth has it from the first published session only; earlier bars answer nothing.
+#: False is the rollback (one line, both ways tested, ``tests/test_ast_data_supply.py``).
+UCT_BREADTH_AS_PUBLISHED = True
 #: ⭐⭐ (2026-11-30) UCT's evening record (``universe_pit.READS``): its volume breadth (``VOL:*``, one series for the
 #: whole market) and its sector / industry / theme reads (``SECTOR:ETF`` ..., read on the chart's OWN symbol, which the
 #: chart asks as ``SECTOR:ETF@<symbol>``). The route's own builder (``universe_pit.build_bars``) answers both lanes.
@@ -232,7 +241,7 @@ def is_server_read(ticker: Any) -> bool:
         return False
     if r.get("venue") == "bars":
         return r.get("family") in SERVER_BARS_FAMILIES or r.get("family") in SERVER_UNIVERSE_FAMILIES
-    return financial_read_of(ticker) is not None
+    return financial_read_of(ticker) is not None or event_read_of(ticker) is not None
 
 
 def is_market_series(ticker: Any) -> bool:
@@ -396,10 +405,31 @@ def bars_payload(ticker: str, symbol: Optional[str] = None) -> dict:
             return breadth_symbols.build_breadth_bars(t, "D", BARS_WANT) or {}
         from api.routers import bars as bars_route
         fam, name = bars_route.serve_family(t)
+        if fam == INDEX_FAMILY and (read_of(t) or {}).get("family") == INDEX_FAMILY:
+            return index_payload(name)
         if fam not in ROUTE_PRODUCED:
             return {}
         return bars_route.formula_read_payload(fam, name, "D", BARS_WANT) or {}
     return _cached(("bars", t), build)
+
+
+def index_payload(name: str) -> dict:
+    """⭐⭐ (2026-12-28) A cash index's daily bars as this server HOLDS them, with the freshness block the index door does
+    not carry: its newest held session, and the day a chart bar is late for want of the next one (a daily feed, one
+    session of slack, as every daily series here). ``{}`` when none are held: the read says so by name
+    (``bars_series``), and nothing is fetched for an alert."""
+    from api import index_bars
+    from api.services import data_freshness
+    from api.services.ast_interpret import _iso_day
+    rows = [r for r in (index_bars.held_index_bars(name, "D", BARS_WANT) or []) if isinstance(r, Mapping)]
+    days = [d for d in (_iso_day(r.get("t")) for r in rows) if d]
+    if not days:
+        return {}
+    out = {"ticker": name, "tf": "D", "bars": rows}
+    fresh = data_freshness.block(data_freshness.RULE_DAILY, max(days), min(days))
+    if fresh:
+        out["freshness"] = fresh
+    return out
 
 
 def freshness_record_of(ticker: str, payload: Mapping[str, Any]) -> Optional[dict]:
@@ -738,6 +768,151 @@ def financial_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Opt
     return series
 
 
+# ─── the events door (2026-12-28) ───────────────────────────────────────────────────────────────────
+
+#: ⭐⭐ THE CHART SYMBOL'S OWN EARNINGS, DIVIDENDS AND SPLITS (``EV-EA-00``, ``EV-EE-00``, ``EV-DG-00``, ``EV-SN-00``,
+#: ``EV-SD-00``: the vocabulary's five event reads, each the newest event carried forward), read by an alert as the
+#: chart reads them: the document of ``GET /api/pine/events/<symbol>`` (``pine_events.read``: a held copy, never a
+#: vendor call on this thread), placed by the port of ``pineEvents.js::placeEvents``. ``<field code>: (family, the
+#: row's value key, stored as single precision)``.
+EVENT_READS = {"EA": ("earnings", "actual", False), "EE": ("earnings", "estimate", False),
+               "DG": ("dividends", "gross", True), "SN": ("splits", "numerator", False),
+               "SD": ("splits", "denominator", False)}
+#: Only the pairing the vocabulary holds: no gaps (the newest event is carried), read on the session AFTER its date.
+_EVENT_TICKER = re.compile(r"^EV-(EA|EE|DG|SN|SD)-00$")
+EVENT_VENUE = "@event"
+EVENT_DATE_KEY = {"earnings": "date", "dividends": "exDate", "splits": "date"}
+#: ``pineEvents.js::EARNINGS_WINDOW_FROM``: earnings are drawn from this day on, whatever UCT holds before it.
+EARNINGS_WINDOW_FROM = "2003-01-01"
+
+
+def event_read_of(ticker: Any) -> Optional[dict]:
+    """``{family, value, float32}`` for a vocabulary event read this lane supplies, else None."""
+    t = str(ticker or "").strip().upper()
+    m = _EVENT_TICKER.match(t)
+    if not m or (read_of(t) or {}).get("venue") != EVENT_VENUE:
+        return None
+    family, value, f32 = EVENT_READS[m.group(1)]
+    return {"family": family, "value": value, "float32": f32}
+
+
+def _fround(v: float) -> float:
+    """JavaScript's ``Math.fround``: the nearest single-precision number, as a double."""
+    import struct
+    return struct.unpack("f", struct.pack("f", v))[0]
+
+
+def place_events(read: Mapping[str, Any], rows: Sequence[Any], known_from: Any, bars: Sequence[Mapping[str, Any]],
+                 coverage_start: bool = False, days: Optional[List[str]] = None) -> dict:
+    """⭐⭐ THE PORT OF ``pineEvents.js::placeEvents`` for the one pairing this lane reads (no gaps, no lookahead) on a
+    DAILY chart: ``{series, from}``, or ``{why}``. An event lands on the first bar whose session opens AFTER its date
+    (the next session), is carried from there, and the series begins at our first landed event (or, where our record
+    begins before our first event, at the record's first day). An event dated before ``known_from`` is not ours."""
+    days = bar_days(bars) if days is None else days
+    if days is None or len(days) != len(bars):
+        return {"why": "a chart bar's date cannot be read"}
+    n = len(days)
+    key, value = EVENT_DATE_KEY[read["family"]], read["value"]
+    known = isinstance(known_from, str) and bool(_ISO.match(known_from))
+    held = []
+    for r in rows if isinstance(rows, (list, tuple)) else []:
+        day = r.get(key) if isinstance(r, Mapping) else None
+        if not isinstance(day, str) or not _ISO.match(day[:10]):
+            continue
+        if isinstance(known_from, str) and day[:10] < known_from:
+            continue
+        held.append((day[:10], r.get(value)))
+    held.sort(key=lambda e: e[0])
+    unset = object()
+    landed: List[Any] = [unset] * n
+    for day, v in held:
+        i = _first_where(n, lambda j, d=day: days[j] > d)
+        if i >= n:
+            continue
+        landed[i] = (_fround(v) if read.get("float32") else v) if _finite(v) else float("nan")
+    first_land = next((i for i in range(n) if landed[i] is not unset), n)
+    start = n
+    if known and coverage_start:
+        start = _first_where(n, lambda j: days[j] >= known_from)
+    elif known:
+        start = first_land
+    series = DataSeries()
+    carried: Any = float("nan")
+    for i in range(n):
+        if landed[i] is not unset:
+            carried = landed[i]
+        if i < start:
+            continue
+        series.append({"t": bars[i]["t"], "o": carried, "h": carried, "l": carried, "c": carried, "v": 0})
+    return {"series": series, "from": start}
+
+
+def events_document(symbol: str) -> Optional[dict]:
+    """The events document the chart reads for ``symbol`` (``pine_events.read``: a held copy; a miss queues ONE refresh
+    and answers ``pending``). None while the door is off."""
+    from api.services import pine_events
+    if pine_events.stage() == "off":
+        return None
+    return pine_events.read(str(symbol).strip().upper())
+
+
+def event_series(ticker: str, bars: Sequence[Mapping[str, Any]], symbol: Optional[str],
+                 doc: Optional[Mapping[str, Any]] = None):
+    """The port of ``otherSymbols.js::eventDecision`` for a server event read on a daily chart: the placed, marked
+    series, or ``(code, sentence)``. ⛔ Every state the chart refuses is refused here by name: a document not in
+    hand, a family UCT could not refresh (its kept copy is NOT read), a symbol with no such event, a dividend
+    declared in another currency."""
+    t = str(ticker).strip().upper()
+    read = event_read_of(t)
+    if read is None:
+        return lane_refusal(t) or (NOT_ON_SERVER, "`sym('%s', close)` is not a read the server supplies" % t)
+    family = read["family"]
+    if doc is None:
+        if not symbol:
+            return (UNAVAILABLE, "`sym('%s', close)` reads %s for the chart's own symbol, and this run names no "
+                                 "symbol, so it answers nothing" % (t, (read_of(t) or {}).get("words")))
+        doc = _cached(("events", str(symbol).strip().upper()), lambda: events_document(symbol))
+    who = symbol or "this symbol"
+    if not isinstance(doc, Mapping) or doc.get("state") != "ready":
+        return (UNAVAILABLE, "UCT is gathering %s's %s for `sym('%s', close)`; until it lands this answers nothing "
+                             "rather than a value nobody measured" % (who, family, t))
+    if symbol and isinstance(doc.get("symbol"), str) and doc["symbol"].strip().upper() != str(symbol).strip().upper():
+        return (UNAVAILABLE, "the %s in hand is another symbol's, so `sym('%s', close)` answers nothing" % (family, t))
+    fams = doc.get("families") if isinstance(doc.get("families"), Mapping) else {}
+    fam = fams.get(family) if isinstance(fams.get(family), Mapping) else None
+    state = fam.get("state") if fam and isinstance(fam.get("state"), str) else "missing"
+    if state == "refused":
+        return (UNAVAILABLE, "%s data is not available on this server, so `sym('%s', close)` answers nothing" % (family, t))
+    if state in ("empty", "missing"):
+        one = {"earnings": "earnings report", "dividends": "dividend", "splits": "split"}[family]
+        return (UNAVAILABLE, "UCT holds no %s for %s, so `sym('%s', close)` answers nothing" % (one, who, t))
+    rows = fam.get("rows")
+    if state != "ok" or not isinstance(rows, list) or not isinstance(fam.get("knownFrom"), str):
+        return (UNAVAILABLE, "UCT could not refresh %s's %s just now, so `sym('%s', close)` answers nothing rather than "
+                             "a value from a copy it could not confirm" % (who, family, t))
+    if family == "dividends":
+        foreign = next((r["currency"].strip().upper() for r in rows
+                        if isinstance(r, Mapping) and isinstance(r.get("currency"), str) and r["currency"].strip()
+                        and r["currency"].strip().upper() != "USD"), None)
+        if foreign:
+            return (UNAVAILABLE, "%s declares dividends in %s, and UCT reads dividends in US dollars only, so "
+                                 "`sym('%s', close)` answers nothing" % (who, foreign, t))
+    # (the chart's own order) earnings are drawn from the window's cut on; a record that begins before its first held
+    # event is a coverage start (nothing happened before it), the cut and a first held event are not
+    cut = EARNINGS_WINDOW_FROM if family == "earnings" and fam["knownFrom"] < EARNINGS_WINDOW_FROM else None
+    known_from = cut or fam["knownFrom"]
+    key = EVENT_DATE_KEY[family]
+    dated = sorted(r[key] for r in rows if isinstance(r, Mapping) and isinstance(r.get(key), str))
+    coverage_start = not cut and bool(dated) and fam["knownFrom"] < dated[0][:10]
+    placed = place_events(read, rows, known_from, bars, coverage_start)
+    if "why" in placed:
+        return (UNAVAILABLE, "`sym('%s', close)` cannot be placed: %s" % (t, placed["why"]))
+    series = placed["series"]
+    series.unknown_before_first = True
+    series.record = {"ticker": t, "family": family, "symbol": who, "knownFrom": known_from}
+    return series
+
+
 # ─── the one entry point ─────────────────────────────────────────────────────────────────────────────────────────────
 
 def supply(tickers: Sequence[str], bars: Sequence[Mapping[str, Any]], *, tf: Any, symbol: Optional[str] = None,
@@ -754,6 +929,7 @@ def supply(tickers: Sequence[str], bars: Sequence[Mapping[str, Any]], *, tf: Any
             continue
         r = read_of(t) or {}
         got = (bars_series(t, bars, symbol=symbol) if r.get("venue") == "bars"
+               else event_series(t, bars, symbol) if event_read_of(t) is not None
                else financial_series(t, bars, symbol))
         if isinstance(got, tuple):
             refused[t] = got

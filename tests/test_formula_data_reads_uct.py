@@ -29,7 +29,7 @@ def test_the_committed_file_is_the_registry():
                        | set(mi.EXCHANGE_SERIES_IDS | mi.HOUSE_SERIES_IDS)
                        # (lane D1 part 2) the cash indexes and the crypto pairs, each its chart's own bars
                        | {u.CASH_INDEX_PREFIX + s for s in u.CASH_INDEX_READS} | {"CRYPTO:BTCUSD"}
-                       | {screener_series.ticker_of(c) for c in screener_series.READS})   # + D3-A screener columns
+                       | {screener_series.ticker_of(c) for c in screener_series.ALL_READS})   # + D3-A screener columns (12-27: and the shared ones)
     assert {r["ticker"] for r in reads if r["family"] == "fred"} == fred_ids
     assert all(r["venue"] == "bars" for r in reads)
     by = {r["ticker"]: r for r in reads}

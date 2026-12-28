@@ -86,7 +86,7 @@ import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import { studyArmed } from './capabilities/study'   // Research S4-3 option B: the armed-admin gate for v1's outside-budget study.*
 // the Terminal data waves, in their own chunk, after the config (builtins.js no longer imports them: the Notebook byte budget)
 import { loadTerminalWaves } from './terminalWavesLoader'
-import { routingEnabled, routingNames, GROUPS as ROUTE_GROUPS, wordsSelect } from './routing'
+import { routingEnabled, routingNames, groupOfAction, GROUPS as ROUTE_GROUPS, wordsSelect } from './routing'
 import { pickRouter, routingV2Active } from './nlm1/flag'   // NLM-1 D1 (dark, two keys): routing v2, else v1's routeManifest
 import { nlm1Rewrite, createReferents } from './nlm1/followups'   // NLM-1 D2/D3 (same two keys)
 import { planCreatedReference } from './nlm1/plans'                 // NLM-1 D2 (same two keys), on Track A's bindCreated
@@ -3970,7 +3970,9 @@ export default function useAgent({ host: workspaceHost, gridMode = false, surfac
         await refreshContext(1500, { groups: need, host });
         ({ context, refMap } = buildContext(host, { ...capCtx, message: text }))
         rerouteSpent = true
-        res = await ask(routed, { conversationId: res.data.conversationId, reroute: true })
+        // the reroute says what it opened, so the model uses it (turn.opened_block)
+        const opened = { groups: need, actions: routed.manifest.map(c => c.name).filter(n => need.includes(groupOfAction(n))) }
+        res = await ask(routed, { conversationId: res.data.conversationId, reroute: true, opened })
         mark('reroute:received', res.ok ? stagesOf(res.data) : res.status || 'error')
         if (res.ok && (res.data.envelope?.need_groups || []).length) {
           live.settle(null)
