@@ -14,7 +14,8 @@
 //                 leaveTicker ends either wait.
 //   popupOpened   its popup opened: the other timeframes, the same way.
 //
-//   askPopupChartAhead   a ticker is on screen: the chart's code, once a page load, when the browser is idle; its files first, and run in a later
+//   askPopupChartAhead   a ticker is on screen: the chart's code, once a page load, POPUP_AHEAD_AFTER_MS after the page has loaded and then when the
+//                 browser is idle (a page still waiting for its own content is idle too, hooks/useIdleWhen.js); its files first, and run in a later
 //                 idle moment (chart/pane/ReadyChartPane.jsx prepareChartPane). A mouse only, and never on a metered or slow line. So the first
 //                 popup of a page load draws its chart in the click: it took 300 ms more than the next one (that file says why).
 //
@@ -55,12 +56,17 @@ function mayAskAhead() {
     return window.matchMedia('(hover: hover) and (pointer: fine)').matches === true
   } catch { return false }
 }
-let askedAhead = false
+/** How long after the page has loaded, or after its first ticker where that is later: its own reads come first. */
+export const POPUP_AHEAD_AFTER_MS = 3000
+let askedAhead = false   // (asked, or found that this page may not: every ticker on it calls this)
 export function askPopupChartAhead() {
-  if (askedAhead || !popupChartReady() || !mayAskAhead()) return
+  if (askedAhead) return
   askedAhead = true
+  if (!popupChartReady() || !mayAskAhead()) return
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 2500))
-  idle(() => { prepareChartPane().catch(quiet) })
+  const loaded = () => setTimeout(() => idle(() => { prepareChartPane().catch(quiet) }), POPUP_AHEAD_AFTER_MS)
+  if (document.readyState === 'complete') loaded()
+  else window.addEventListener('load', loaded, { once: true })
 }
 
 let resting = 0

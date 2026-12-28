@@ -2,14 +2,15 @@
  * The FIRST popup of a page load (components/popupAhead.js askPopupChartAhead, chart/pane/ReadyChartPane.jsx; 2026-12-28). On the live site it took
  * 300 ms more than the next one with the chart's code already here: React holds what replaces a lazy part's stand-in for that long. The chart is a
  * stand-in here (TickerPopup.realChart.test.jsx has the real one).
- *   F1 with a ticker on screen the chart's code is asked for once the browser is idle, before any mouse comes near
+ *   F1 with a ticker on screen the chart's code is asked for before any mouse comes near: once the page has loaded, its own reads have had
+ *      POPUP_AHEAD_AFTER_MS, and the browser is idle; not in the idle moments before that
  *   F2 the first popup after that has its chart in the click's own task, and "Loading chart…" is never in the page
  *   F3 a click before the code is here shows the stand-in, and the chart takes its place when the code lands: not 300 ms after the stand-in
  *   F3 CONTROL its switch off: React's own way, still the stand-in when the code has long landed
  *   F4 without a mouse, on a metered line or with its switch off nothing is asked for ahead; the mouse coming onto a ticker still asks
  *   F5 a popup opened from a menu, with no ticker of its own on screen, takes the chart the same way
  *   F6 code that cannot be fetched is said in the popup, offline or not; the page stays, nothing reloads, and the button asks again
- * Mutation proof: askPopupChartAhead() out of the popup -> F1, F2 red; `plain` always -> F2, F3, F5, F6 red; `plain` never -> F3 CONTROL red; the mouse's
+ * Mutation proof: the page's load not waited for, or the wait after it dropped -> F1 red; askPopupChartAhead() out of the popup -> F1, F2 red; `plain` always -> F2, F3, F5, F6 red; `plain` never -> F3 CONTROL red; the mouse's
  * rule, the line's rule, the switch dropped -> F4 red; `failed` not handed on -> F6 red; one sentence for both -> F6 red.
  */
 import { createRoot } from 'react-dom/client'
@@ -46,6 +47,7 @@ afterEach(() => {
 const load = async () => { ({ default: TickerPopup } = await import('./TickerPopup')); U = { ...(await import('../test-utils')), ...(await import('../context/AuthContext')), ...(await import('../context/VoiceContext')) } }
 const on = async () => { await load(); U.renderWithProviders(<TickerPopup sym="AMD" />) }
 const ticker = () => screen.getByTestId('ticker-AMD')
+const ahead = async () => { await waitFor(() => expect(st.asked).toBe(1), { timeout: 6000 }); await wait(50) }
 /** Everything `f` puts in the page, or takes out of it again. */
 const drawnBy = async f => {
   const all = [], seen = new MutationObserver(rs => { for (const r of rs) for (const n of [...r.addedNodes, ...r.removedNodes]) all.push(n.textContent) })
@@ -55,16 +57,25 @@ const drawnBy = async f => {
 }
 
 describe('the first popup of a page load', () => {
-  test('F1 its code is asked for while a ticker is on screen and the browser is idle', async () => {
-    await on()
-    expect(st.asked).toBe(0)
-    await waitFor(() => expect(st.asked).toBe(1))
-  })
+  test('F1 its code is asked for once the page has loaded, its reads have had their time and the browser is idle', async () => {
+    let state = 'interactive'
+    Object.defineProperty(document, 'readyState', { configurable: true, get: () => state })
+    try {
+      await on()
+      const { POPUP_AHEAD_AFTER_MS: AFTER } = await import('./popupAhead')
+      expect(AFTER).toBeGreaterThanOrEqual(2000)
+      await wait(AFTER + 400) // (idle all this time: requestIdleCallback answers in 30 ms here)
+      expect(st.asked, 'the page is still loading').toBe(0)
+      state = 'complete'; window.dispatchEvent(new Event('load'))
+      await wait(AFTER - 400)
+      expect(st.asked, 'its own reads first').toBe(0)
+      await wait(800)
+      expect(st.asked).toBe(1)
+    } finally { delete document.readyState }
+  }, 30_000)
 
   test('F2 then its chart is in the click, with no stand-in', async () => {
-    await on()
-    await waitFor(() => expect(st.asked).toBe(1))
-    await wait(50)
+    await on(); await ahead()
     const drawn = await drawnBy(async () => {
       fireEvent.click(ticker())
       expect(screen.getByTestId('chart-pane').dataset.sym, 'in the click itself').toBe('AMD')
@@ -105,17 +116,16 @@ describe('the first popup of a page load', () => {
       cleanup(); localStorage.clear(); mouse(true); delete navigator.connection; page()
       set()
       await on()
-      await wait(120)
+      await wait((await import('./popupAhead')).POPUP_AHEAD_AFTER_MS + 300)
       expect(st.asked, `case ${i}`).toBe(0)
       fireEvent.mouseEnter(ticker())
       await waitFor(() => expect(st.asked).toBe(1))
     }
-  })
+  }, 30_000)
+
 
   test('F5 the same for one opened from a menu', async () => {
-    await on()
-    await waitFor(() => expect(st.asked).toBe(1))
-    await wait(50)
+    await on(); await ahead()
     cleanup()
     U.renderWithProviders(<TickerPopup sym="NVDA" open onClose={() => {}} />)
     expect(screen.getByTestId('chart-pane').dataset.sym).toBe('NVDA')
