@@ -84,7 +84,8 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane from './ChartPane'
 import { act } from '@testing-library/react'
 import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
-import { owedFitsPending, __notePressForTests } from './useRowLadder'
+import { owedFitsPending, __notePressForTests, owedFitStats, __resetOwedFitsForTests } from './useRowLadder'
+import { __setPressEarlyFitForTests } from '../pressSwitch'
 
 // count layout reads of the two properties the fit checks use
 const READS = { n: 0, on: false }
@@ -209,3 +210,59 @@ test('(red first) the show of a typed-aimed layer pane reads no layout in its ow
     expect(READS.n, 'the typed show was not fitted in its frame').toBeGreaterThan(0)
   } finally { raf.mockRestore(); window.requestIdleCallback = savedIdle }
 })
+
+// ⚡⚡ (2026-12-28, the press profile, design A, part 3: the show's owed fit was a forced layout of the whole board inside the
+// click, in 9 of 9 click swaps at 3x CPU) ...and a pane on the layer a list ROW aimed (a resting mouse or a press on the row:
+// useDoubleBuffer `rowAimUntil` on the layer's handle, read by ChartPane's ladder as `earlyNow`, pane/earlyFit) is fitted in
+// the task of the switch that owed the fit, even right after a press; the click that shows it then reads no layout at all
+for (const on of [true, false]) {
+  test(`(red first) a row-aimed hidden layer pane ${on ? 'is fitted in the task of its switch; the show reads no layout' : 'with the switch off waits, and the show fits it, as before'}`, async () => {
+    __setPressEarlyFitForTests(on)
+    __resetOwedFitsForTests()
+    const slots = { identityDragClass: 'drag' }
+    const vis = createBoardVisibility({ layer: true })
+    vis.set('hidden')
+    const frames = []
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length })
+    try {
+      const tree = (sym) => (
+        <BoardVisibilityContext.Provider value={vis}>
+          <ChartPane sym={sym} tf="D" onSymbolChange={noop} onTfChange={noop} slots={slots} />
+        </BoardVisibilityContext.Provider>
+      )
+      let view
+      readsOn(() => { view = render(tree('NVDA')) })
+      vis.rowAimUntil = performance.now() + 60_000   // the resting mouse named the row this layer now takes
+      __notePressForTests(Date.now())                // ...and the press on it: the quiet batch waits OWED_FIT_QUIET_MS from here
+      READS.n = 0; READS.on = true
+      view.rerender(tree('AMD'))
+      const inCommit = READS.n
+      await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve() })
+      const inTask = READS.n
+      READS.on = false
+      expect(inCommit, 'a hidden pane read layout in its commit').toBe(0)
+      if (on) {
+        expect(inTask, 'the row-aimed pane was not fitted in the task of its switch').toBeGreaterThan(0)
+        expect(owedFitsPending(), 'the fit is still owed').toBe(0)
+        expect(owedFitStats().early).toBe(1)
+      } else {
+        expect(inTask, 'the fit ran in the task of the switch with the switch off').toBe(0)
+        expect(owedFitsPending(), 'NON-VACUITY: the fit is owed').toBeGreaterThan(0)
+      }
+      // the click: the show
+      frames.length = 0
+      READS.n = 0; READS.on = true
+      await act(async () => { vis.set('visible'); for (let i = 0; i < 5; i++) await Promise.resolve() })
+      const inShow = READS.n
+      READS.on = false
+      if (on) {
+        expect(inShow, 'the click read layout for a pane fitted before it').toBe(0)
+        expect(owedFitStats().onShow).toBe(0)
+      } else {
+        expect(inShow, 'CONTROL: the show fits the pane it showed').toBeGreaterThan(0)
+        expect(owedFitStats().onShow).toBe(1)
+        expect(owedFitStats().early).toBe(0)
+      }
+    } finally { raf.mockRestore(); __setPressEarlyFitForTests(null) }
+  })
+}

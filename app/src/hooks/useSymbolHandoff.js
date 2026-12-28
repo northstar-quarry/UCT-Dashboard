@@ -48,7 +48,7 @@ import { serverNow } from '../lib/serverClock'
 import { onChartPaint, viewNeed, VIEW_LOOKBACK_ROWS } from '../components/chart/paintLog'
 import { memberViewDate } from '../components/chart/viewDate'
 import { viewWindowOfMemberDate } from '../components/chart/viewWindow'
-import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS, flipSwapCan, flipSwapApply } from '../components/chart/flipReady'
+import { flipReadyFor, flipSoonFor, whenFlipReport, FLIP_WAIT_MS, flipSwapCan, flipSwapApply, flipFreshenWould, flipFreshen } from '../components/chart/flipReady'
 import { switchObserver, chartPainted, noteSwitchRoute, setSwitchEnv, ROUTE_NOW, ROUTE_DEFERRED, ROUTE_DAILY_HOLD, ROUTE_PREPARE, SWITCH_HOLD_WHY } from '../lib/switchSpeed'
 import { HANDOFF_HANG_MS, CHAIN_MIN_OWN_MS, RECHECK_MAX, REPORTED_HOLD_MAX_MS, HOLD_LOOK_MS } from './handoffBudget'
 import { noteForcedCommit, clearForcedCommit } from './forcedCommit'
@@ -653,6 +653,10 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       // ⚡⚡ (2026-12-19) the imperative swap (chart/flipReady setFlipSwap: this chart's double buffer, by its paint identity)
       canSwap: (sym) => flipSwapCan(member, sym),
       swap: (sym) => flipSwapApply(member, sym),
+      // ⚡⚡ (2026-12-28, design A) freshen, then swap (chart/flipReady setFlipFreshen): what stands between this chart and a
+      // swap ('swap' nothing, 'freshen' a drawn hidden layer that is only behind the store), and bring that layer current
+      freshenWould: (sym) => flipFreshenWould(member, sym),
+      freshenForSwap: (sym) => flipFreshen(member, sym),
       showDecided: (sym) => {
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
         const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)

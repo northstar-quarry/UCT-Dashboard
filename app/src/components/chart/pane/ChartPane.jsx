@@ -14,6 +14,7 @@ import { sendSeedFrom, agentOpenOpts } from '../builder/agentSeams'
 import isModalOpen from '../../../utils/modalOpen'
 import ChartMetaRow from './ChartMetaRow'
 import useRowLadder from './useRowLadder'
+import { earlyFitNow } from './earlyFit'
 import { rowFitSig } from './rowFitSig'
 import ChartIdentityRow from './ChartIdentityRow'
 // ⛔ (#2641, first-open bytes) The switch-speed instrument (lib/switchSpeed.js) is told a picked search result is TYPED
@@ -976,12 +977,16 @@ function ChartPane({
     const until = ladderBoard ? ladderBoard.typedAimUntil : null
     return Number.isFinite(until) && (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) < until
   })
+  // ⚡⚡ (2026-12-28, the press profile, design A, part 3) ...and a layer a list ROW aimed (a resting mouse, a press): its owed
+  // fit is read in the task its chart drew the row in, so the click that shows it pays for no layout read (./earlyFit)
+  const [ladderEarly] = useState(() => () => earlyFitNow(ladderBoard))
   // (review of #3350, A1) the EXACT width: a fit cached at 466 px must never answer for 465 (a 1 px clip); only the
   // start-level memory is bucketed
   const ladderSigNow = () => ladderClipSig(fitWidth, rowLevel, sym, effHeaderLabel, rowFitSig(identityRef.current), rowFitSig(tfBarRef.current))
   useRowLadder({
     hiddenNow: ladderHidden,
     aimedNow: ladderAimed,
+    earlyNow: ladderEarly,
     subscribeVisibility: ladderBoard ? ladderBoard.subscribe : null,
     // (2026-11-29) not before the pane's width is read (the mount's own layout effect, below): a fit at an unknown width was
     // a whole climb of forced layouts thrown away by the measured one

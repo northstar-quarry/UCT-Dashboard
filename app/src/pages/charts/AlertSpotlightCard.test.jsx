@@ -95,7 +95,9 @@ test('an alert that no longer exists says so; a link with no symbol puts the cha
   await screen.findByText('This alert was deleted, or it is on another account.')
   act(() => setAlertSpotlight({ id: 'a1' }))
   await screen.findByText('Armed')
-  expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA')
+  // (2026-12-28, the review of #6671, finding 6) written from the card's effect, and said so: the Charts page freshens no
+  // hidden layer for a write made from an effect (pages/charts/freshenPress.js)
+  expect(setGroupSym).toHaveBeenCalledWith('A', 'NVDA', { fromEffect: true })
 })
 
 test('describeAlert: a sloped line never hands a flat level to the chart', () => {

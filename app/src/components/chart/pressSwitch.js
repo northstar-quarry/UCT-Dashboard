@@ -1,7 +1,20 @@
 // app/src/components/chart/pressSwitch.js
 //
-// ⚡⚡ (2026-12-28, the chart-speed sprint, lane 2 "Press: one frame") THE PRESS'S SWITCHES. One module and one rule for every
-// change the sprint makes to a press, so each can be measured, and taken away, without the others.
+// ⚡⚡ (2026-12-28, the chart-speed sprint, lane 2 "Press: one frame": DESIGN A of the press profile) THE PRESS'S SWITCHES.
+// A press on a row takes one of two paths: every chart of the group SWAPS to a hidden layer that already drew the row
+// (handler 4 ms typical), or the board writes the symbol and React renders the widgets (25 ms, three commits). Design A
+// moves presses from the second path to the first. Each of its changes has its own switch here, so one can be measured,
+// and taken away, without the others.
+//
+//   FRESHEN, THEN SWAP   localStorage 'uct.press.freshen'   build VITE_PRESS_FRESHEN
+//     A press to a row whose hidden layer DREW the row and is only behind the store (refused 'stale', its re-render
+//     waiting) runs that re-render in the press and swaps (hooks/handoffGroups decideGroupShow, chart/useDoubleBuffer).
+//   THE SWAP'S CATCH-UP AFTER THE PAINT   localStorage 'uct.press.lateCatchUp'   build VITE_PRESS_LATE_CATCHUP
+//     A swap whose shown layer drew the store's bars, and whose snapshot moved since only in the stamps a server answer
+//     leaves on a key (data/barStore/useBarSnapshot ANSWER_STAMP_FIELDS), catches that layer up after the paint.
+//   THE HEADER'S FIT WHEN THE HIDDEN LAYER DRAWS   localStorage 'uct.press.earlyFit'   build VITE_PRESS_EARLY_FIT
+//     A hidden pane on a layer a list row aimed reads its header's fit in the task its chart drew the row in, so the
+//     click that shows it reads no layout (chart/pane/earlyFit, chart/pane/useRowLadder `earlyNow`).
 //
 // DESIGN B: WHAT A PRESS RENDERS. When a press cannot swap to a prepared hidden layer, React renders the charts inside the
 // click's own handler: three commits (the first lands 12.8 ms after the handler starts, the third at 26.8 ms), and passive effects
@@ -30,6 +43,8 @@
 // (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
 // names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
 
+export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
+
 /** Pure: a press switch from the browser's stored value and the build's constant. */
 export function resolvePressSwitch({ stored = null, buildConst } = {}) {
   if (stored === '1') return true
@@ -37,6 +52,60 @@ export function resolvePressSwitch({ stored = null, buildConst } = {}) {
   return buildConst === '1' || buildConst === 1 || buildConst === true
 }
 
+let _buildFreshen
+try { _buildFreshen = import.meta.env.VITE_PRESS_FRESHEN } catch { _buildFreshen = undefined }
+
+function _storedFreshen() {
+  try { return globalThis.localStorage?.getItem(PRESS_FRESHEN_KEY) ?? null } catch { return null }
+}
+
+let _freshen = null
+/** Does a press bring a drawn, stale hidden layer current and swap to it (design A, part 1)? */
+export function pressFreshenOn() {
+  if (_freshen === null) _freshen = resolvePressSwitch({ stored: _storedFreshen(), buildConst: _buildFreshen })
+  return _freshen
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressFreshenForTests(v) { _freshen = v === null || v === undefined ? null : !!v }
+
+export const PRESS_LATE_CATCHUP_KEY = 'uct.press.lateCatchUp'
+
+let _buildLateCatchUp
+try { _buildLateCatchUp = import.meta.env.VITE_PRESS_LATE_CATCHUP } catch { _buildLateCatchUp = undefined }
+
+function _storedLateCatchUp() {
+  try { return globalThis.localStorage?.getItem(PRESS_LATE_CATCHUP_KEY) ?? null } catch { return null }
+}
+
+let _lateCatchUp = null
+/** Does a swap whose shown layer is behind the store only in the answer stamps catch it up after the paint (design A,
+ *  part 2)? */
+export function pressLateCatchUpOn() {
+  if (_lateCatchUp === null) _lateCatchUp = resolvePressSwitch({ stored: _storedLateCatchUp(), buildConst: _buildLateCatchUp })
+  return _lateCatchUp
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressLateCatchUpForTests(v) { _lateCatchUp = v === null || v === undefined ? null : !!v }
+
+export const PRESS_EARLY_FIT_KEY = 'uct.press.earlyFit'
+
+let _buildEarlyFit
+try { _buildEarlyFit = import.meta.env.VITE_PRESS_EARLY_FIT } catch { _buildEarlyFit = undefined }
+
+function _storedEarlyFit() {
+  try { return globalThis.localStorage?.getItem(PRESS_EARLY_FIT_KEY) ?? null } catch { return null }
+}
+
+let _earlyFit = null
+/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? */
+export function pressEarlyFitOn() {
+  if (_earlyFit === null) _earlyFit = resolvePressSwitch({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
+  return _earlyFit
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressEarlyFitForTests(v) { _earlyFit = v === null || v === undefined ? null : !!v }
+
+// ── DESIGN B's five (the table above) ──
 export const PRESS_AFTER_PAINT_KEY = 'uct.press.afterPaint'
 export const PRESS_TF_ONE_PASS_KEY = 'uct.press.tfOnePass'
 export const PRESS_HELD_SPAN_KEY = 'uct.press.heldSpan'
