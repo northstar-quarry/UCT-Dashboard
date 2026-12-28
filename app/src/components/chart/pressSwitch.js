@@ -1,0 +1,42 @@
+// app/src/components/chart/pressSwitch.js
+//
+// ⚡⚡ (2026-12-28, the chart-speed sprint, lane 2 "Press: one frame": DESIGN A of the press profile) THE PRESS'S SWITCHES.
+// A press on a row takes one of two paths: every chart of the group SWAPS to a hidden layer that already drew the row
+// (handler 4 ms typical), or the board writes the symbol and React renders the widgets (25 ms, three commits). Design A
+// moves presses from the second path to the first. Each of its changes has its own switch here, so one can be measured,
+// and taken away, without the others.
+//
+//   FRESHEN, THEN SWAP   localStorage 'uct.press.freshen'   build VITE_PRESS_FRESHEN
+//     A press to a row whose hidden layer DREW the row and is only behind the store (refused 'stale', its re-render
+//     waiting) runs that re-render in the press and swaps (hooks/handoffGroups decideGroupShow, chart/useDoubleBuffer).
+//
+// ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
+// localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
+// turns it on for every browser that has not set the key. Anything else: off. Read once a page.
+// (Each key is read by NAME, never through a parameter: the settings census resolves a storage key from the call that
+// names it. lib/persistence/persistenceManifest.test.js; the same shape as conflationSwitch.js.)
+
+export const PRESS_FRESHEN_KEY = 'uct.press.freshen'
+
+/** Pure: a press switch from the browser's stored value and the build's constant. */
+export function resolvePressSwitch({ stored = null, buildConst } = {}) {
+  if (stored === '1') return true
+  if (stored === '0') return false
+  return buildConst === '1' || buildConst === 1 || buildConst === true
+}
+
+let _buildFreshen
+try { _buildFreshen = import.meta.env.VITE_PRESS_FRESHEN } catch { _buildFreshen = undefined }
+
+function _storedFreshen() {
+  try { return globalThis.localStorage?.getItem(PRESS_FRESHEN_KEY) ?? null } catch { return null }
+}
+
+let _freshen = null
+/** Does a press bring a drawn, stale hidden layer current and swap to it (design A, part 1)? */
+export function pressFreshenOn() {
+  if (_freshen === null) _freshen = resolvePressSwitch({ stored: _storedFreshen(), buildConst: _buildFreshen })
+  return _freshen
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressFreshenForTests(v) { _freshen = v === null || v === undefined ? null : !!v }

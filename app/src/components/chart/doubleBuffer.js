@@ -632,14 +632,17 @@ export function noteDecision(d, sym, extra = {}) {
   // rows, a live frame that is not developing-only: registry `isDevOnlyChange`), and while the bars the layer drew are
   // still the store's (the same array, or the same bars: flipDecision) the flip is proved, 'flip', or the press is
   // refused for another reason ('shadow-other-row': `pend` is read on the layer decide picked). `stalePending`: refused
-  // 'stale' WITH a re-render waiting (nothing runs it in the press: the normal switch draws the bars of now). `pend` is
-  // on every log entry.
+  // 'stale' WITH a re-render waiting (the normal switch draws the bars of now; with chart/pressSwitch `pressFreshenOn` a
+  // board press that can swap runs it first and never gets here: `freshened`, below). `pend` is on every log entry.
   if (extra.pend && !d.flip && d.why === 'stale') _stats.stalePending[kind] = (_stats.stalePending[kind] || 0) + 1
   _stats.last.push(`${sym}:${d.why}`)
   if (_stats.last.length > 32) _stats.last.splice(0, _stats.last.length - 32)
+  // ⚡ (2026-12-28, design A) a press whose hidden layer was FRESHENED in the press (`extra.fresh`): it swapped (`swap`), or
+  // it was React-rendered after all (`freshenLost`: the count the two-phase ask keeps at 0). `fresh` / `swap` on its log entry.
+  if (extra.fresh) { if (extra.swap) _stats.freshenSwapped += 1; else _stats.freshenLost += 1 }
   // (2026-12-02) the stage clocks: `sinceSched` the widget's re-target scheduled, `sinceAsk` issued for that layer, `sinceSet`
   // committed, `sinceReport` its chart reported, `sincePress` the press before; `view`: what a refusal compared
-  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}) })
+  _stats.log.push({ sym, why: d.why, sinceSet: extra.sinceSet ?? null, sinceReport: extra.sinceReport ?? null, sinceAsk: extra.sinceAsk ?? null, sinceSched: extra.sinceSched ?? null, sincePress: extra.sincePress ?? null, press: extra.press ?? 'sym', pend: !!extra.pend, ...(extra.view ? { view: extra.view } : {}), ...(extra.fresh ? { fresh: true, swap: !!extra.swap } : {}) })
   if (_stats.log.length > 64) _stats.log.splice(0, _stats.log.length - 64)
   try { if (typeof window !== 'undefined') window.__uctDoubleBuffer = _stats } catch { /* no window */ }
   // (2026-12-02) ...and counted for every member (lib/interactionSpeed.js `buf`: flip or the refusal's reason, per press
@@ -647,6 +650,28 @@ export function noteDecision(d, sym, extra = {}) {
   try { if (typeof window !== 'undefined') window[INTERACTION_GLOBAL]?.buffer?.(extra.press ?? 'sym', d.why) } catch { /* a measurement only */ }
 }
 export function noteRetarget() { _stats.retargets += 1 }
+// ⚡⚡ (2026-12-28, the press profile, design A: freshen, then swap; useDoubleBuffer's freshener) WHAT THE FRESHENS DID, for the
+// count test and the rig (`window.__uctDoubleBuffer`): `freshened` a press ran a drawn, stale hidden layer's waiting
+// re-render in its own task; `freshenMissed` it was asked and nothing was waiting any more; `freshenRefused` the layer was
+// freshened and its chart still did not swap (the freshens then stop for useDoubleBuffer FRESHEN_LOST_BACKOFF_MS);
+// `freshenSwapped` / `freshenLost` (noteDecision) the presses that swapped after a freshen / were React-rendered after one;
+// `freshenBy` per press kind; `freshenMs` the last freshens' own cost (the hidden render, its chart pass and the proof
+// asked again), ms. Counts and clocks only.
+_stats.freshened = 0
+_stats.freshenMissed = 0
+_stats.freshenRefused = 0
+_stats.freshenSwapped = 0
+_stats.freshenLost = 0
+_stats.freshenBy = {}
+_stats.freshenMs = []
+/** A press freshened a hidden layer (`ran` false: nothing was waiting). `swaps`: its chart swaps now; `ms`: what it cost. */
+export function noteFreshen(ran, swaps = true, kind = 'sym', ms = null) {
+  if (!ran) { _stats.freshenMissed += 1; return }
+  _stats.freshened += 1
+  _stats.freshenBy[kind] = (_stats.freshenBy[kind] || 0) + 1
+  if (!swaps) _stats.freshenRefused += 1
+  if (Number.isFinite(ms)) { _stats.freshenMs.push(Math.round(ms * 10) / 10); if (_stats.freshenMs.length > 64) _stats.freshenMs.splice(0, _stats.freshenMs.length - 64) }
+}
 // ⭐ (2026-12-13, the low-end rig) EACH RE-TARGET'S OWN STAGE CLOCKS, readable from the page before any press (the object is
 // on `window.__uctDoubleBuffer` from this module's load, not from the first decision): `retargetLog[]` = { sym, tf, mode
 // ('transition' | 'plain' | 'urgent'), sinceSched (scheduled -> issued), toSet (issued -> committed), toReport (issued -> its
@@ -706,6 +731,7 @@ export function __resetDoubleBufferStatsForTests() {
   _stats.presses = {}; _stats.pendingAtPress = {}; _stats.stalePending = {}
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
   _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
+  _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.freshenSwapped = 0; _stats.freshenLost = 0; _stats.freshenBy = {}; _stats.freshenMs.length = 0
   __resetTransitionStarveForTests()
 }
 

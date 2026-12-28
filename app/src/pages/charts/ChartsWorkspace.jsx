@@ -1573,7 +1573,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const groupsLastSetRef = useRef({})         // color -> the symbol last announced for it
   // ⚡⚡ (2026-12-19) the groups SWAPPED in a press, their writes waiting for the frame (groupSymsStore createAheadWrites)
   const [groupsAhead] = useState(() => createAheadWrites(groupSymsStore))
-  const setGroupSym = useCallback((color, sym) => {
+  // `fromEffect` (review of #3082; back 2026-12-28 with the freshener): a write made from an effect (a deep link), not a
+  // press: no stale hidden layer is brought current for it (handoffGroups decideGroupShow `freshen`: React refuses a
+  // synchronous render inside an effect, so the freshen would cost and prove nothing)
+  const setGroupSym = useCallback((color, sym, { fromEffect = false } = {}) => {
     const repeat = groupsLastSetRef.current[color] === sym
     groupsLastSetRef.current[color] = sym
     // (a press repeating the symbol a swap already shows: its write is on its way)
@@ -1591,7 +1594,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     // until after that frame (a frame, then a task). ⛔ The symbol the group SHOWS is what a press is compared with (a
     // swap's write may still be waiting): a press back to the symbol React still holds is a switch too.
     const showing = groupsAhead.showing(color)
-    const decided = !repeat && showing !== sym ? beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { swap: true }) : false
+    const decided = !repeat && showing !== sym ? beginGroupSwitch(groupSymsStore, chartGroupKey(color), sym, { swap: true, freshen: !fromEffect }) : false
     if (!repeat) {
       groupsScanningRef.current = groupsScanTimerRef.current != null
       if (groupsScanTimerRef.current) clearTimeout(groupsScanTimerRef.current)
@@ -2561,7 +2564,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     const link = readChartsLink(typeof window !== 'undefined' ? window.location.search : '')
     deepLinkAppliedRef.current = true
     if (!link) return
-    if (link.symbol) setGroupSym('A', link.symbol)
+    if (link.symbol) setGroupSym('A', link.symbol, { fromEffect: true })
     if (link.tf) applyTfToCharts(link.tf)
     // ⭐ X1 / D3 (owner, 2026-12-20): a price-alert notification — highlight that alert's line and open its card.
     if (link.alert) setAlertSpotlight({ id: link.alert, sym: link.symbol })

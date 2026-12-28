@@ -28,7 +28,7 @@
 
 import { flushSync } from 'react-dom'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender } from './boardVisibility'
+import { createBoardVisibility, hasPendingCurrent, whenInputQuiet, pressPreRenderAllowed, timePressRender, flushCurrentNow, runSyncPass, pressRenderOverBudget } from './boardVisibility'
 import { registerPressChart, pressPreRenderFits, enqueueRowPrep, dropRowPrep, stagedRowFor } from './pressBoard'
 import { getBarStore } from '../../data/barStore/index'
 import { legacyBars } from '../../data/barStore/adapter'
@@ -43,13 +43,14 @@ import { shadowWhole, reportWindow } from './shadowWhole'
 export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed } from './paintLog'
-import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap } from './flipReady'
+import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
+import { pressFreshenOn } from './pressSwitch'
 import { swapLayerDom } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
 import { isRatioSymbol } from '../../lib/ratioSymbol'
@@ -184,6 +185,13 @@ const _swapStats = { applied: 0 }
 /** (diagnostics, rails, the rig) imperative swaps made on this page (useDoubleBuffer `applySwap`). */
 export function flipSwapStats() { return _swapStats }
 export function __resetFlipSwapStatsForTests() { _swapStats.applied = 0 }
+/** (2026-12-28, the freshener: see `freshenTarget`) How long no press on this page freshens a hidden layer after a freshen
+ *  that did not end in a proved flip: that press paid for a hidden render AND a React switch. One press in this long may
+ *  try again (a page that was only unlucky comes back; a board whose reports wait for the host worker stops paying). */
+export const FRESHEN_LOST_BACKOFF_MS = 20000
+let _freshenLostUntil = -Infinity
+/** Tests: forget the page's last lost freshen. */
+export function __resetFreshenForTests() { _freshenLostUntil = -Infinity }
 
 // ⚡⚡ (2026-12-18, the slow-PC rig's production flips: the flip's proof was asked THREE times in a press's task, ~11 ms of a
 // 62 ms flip: the key handler's question (handoffGroups decideGroupShow -> flipReady probe -> `decide`, 6.1 ms for two charts),
@@ -413,7 +421,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // (lane C, PR 2.1) `wantTf`: a TIMEFRAME press (the same symbol at the code pressed); null: a symbol press, asked at the
   // front chart's resolved timeframe. Both carry the date the member went to (#2947's anchor).
   // `why` (review of #3702, F3): the PRESS asks what a refusal compared (the log's detail); the probe does not pay for it
-  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { why = false } = {}) => {
+  // `asIfCurrent` (2026-11-28, review of #3082; restored 2026-12-28 with the freshener below): decide as if the hidden
+  // layer's last pass held the store's CURRENT bars (the freshener's question, "would it flip once current?"); every other
+  // check (the row, the session, the settings, the view, the cover, the device and saved-copy rules) runs as it would
+  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { why = false, asIfCurrent = false } = {}) => {
     const f = b.front
     const tfPress = wantTf != null
     // (a symbol press while the front still draws its own switch: the timeframe and session it last reported, frontWasRef)
@@ -446,8 +457,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       return v
     }
     let nowSeen = null   // the bars the decision read as current (byContent on the view-short path below)
-    let d = flipDecision(want, report, (r) => (nowSeen = barsNowFor(r)), view)
-    if (why && !d.flip && d.why === 'stale') detail = { stale: refusedBarsDetail(report, hasPendingCurrent(handles[s])) }
+    let d = flipDecision(want, report, asIfCurrent ? (r) => r?.bars ?? null : (r) => (nowSeen = barsNowFor(r)), view)
+    if (why && !d.flip && d.why === 'stale' && !asIfCurrent) detail = { stale: refusedBarsDetail(report, hasPendingCurrent(handles[s])) }
     // ⭐ (2026-11-28, zoomed-out boards: 52 of 330 arrow presses refused 'view-short', p50 ~110 ms vs a flip's ~50) A
     // SHADOW SHORT OF ITS FRAME BECAUSE ITS SYMBOL HAS NO MORE HISTORY FLIPS. FVAV holds 828 1m rows under a 4,019-bar
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
@@ -541,6 +552,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   decideRef.current = decide   // the probe asks THIS render's decision (its `member` and refs; never a stale closure)
   // (2026-12-18, ONE PROOF A PRESS: see `_storeRev`) the probe's last FLIP and everything it was decided on
   const probedRef = useRef(null)
+  // (2026-12-28, the freshener below) what `would` last answered 'freshen' on ({ tok, sym, b, h }), and the freshen that RAN
+  // in this task ({ tok, sym }): the press it belongs to says so in its log entry (`fresh`: swapped, or React-rendered after all)
+  const wouldRef = useRef(null)
+  const freshRef = useRef(null)
+  const freshNow = (s) => { const fr = freshRef.current; return !!(fr && fr.tok === _task && fr.sym === s) }
   const carriedFor = (want_sym, b, okSlot, set, cut, anch) => {
     const m = probedRef.current
     if (!m || m.tok !== _task || m.sym !== want_sym || m.b !== b || m.ok !== okSlot || m.set !== set || m.cut !== cut || m.anch !== anch) return null
@@ -600,6 +616,74 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (!els || !els[f] || !els[h] || !els[f].isConnected || !els[h].isConnected) return null
       return { m, b, f, h, els }
     }
+    // ⚡⚡ (2026-12-28, the press profile, design A: at normal speed 22 of the 33 charts that refused a swap were refused 'stale',
+    // a re-render of the layer waiting in 22 of 22: the layer had DRAWN the row, the store took the server's first answer
+    // between the hover and the click, and the press threw the layer away and rendered both widgets through React, three
+    // commits, handler p50 25 ms against a swap's 4) FRESHEN, THEN SWAP (chart/flipReady setFlipFreshen; hooks/handoffGroups
+    // decideGroupShow). The two-phase freshener of #3082, which 8b8813ddd3 deleted on 12-02 because it was followed by a
+    // React-rendered flip; the swap that needs no render came on 12-19.
+    //   `would(s)`, rendering nothing: 'swap' when the layers swap as they are; 'freshen' when the press is refused 'stale'
+    //     NOW, a re-render of that layer is WAITING (boardVisibility hasPendingCurrent), and the very same decision with the
+    //     layer's own bars taken as current would flip (`asIfCurrent`): so the row, the session, the settings, the view
+    //     parity, the cover ('shadow-short') and the device and saved-copy rules have all said yes BEFORE anything is
+    //     rendered, and so has everything the swap itself asks (`swapTarget`: no cutoff, no anchor, `swapOk`, a store that
+    //     names a revision, both layers in the document). Anything else (a 'view-*' refusal, 'shadow-other-row',
+    //     'shadow-unreported', 'device-hold', 'saved-hold', 'shadow-short', nothing waiting): false, and the press is today's.
+    //   `run(s)`: that waiting re-render, now, as a SYNCHRONOUS pass (runSyncPass: the hidden chart applies every series
+    //     and reports inside it, never split; flushSync: committed before it returns), then the UNCHANGED probe: the flip is
+    //     proved again on the layer's new report by the same `decide` (flipDecision, the view, the cover, the device rules),
+    //     and the swap carries that proof. Nothing here decides a flip.
+    // ⛔ Not on a page whose press draws are over budget (boardVisibility pressRenderOverBudget, the existing rule: a hidden
+    // draw that slow does not belong in a press), and not for FRESHEN_LOST_BACKOFF_MS after a freshen that did not end in a
+    // proved flip (a layer whose report waits for the host worker, a view the new rows moved): the press it cost was a
+    // freshen AND a React switch, and one of those is enough to stop asking on this page for a while.
+    // ⛔ What draws a hidden layer, and when, is untouched: this runs only on the branch "a member cannot swap", in the
+    // press, for a re-render that was already waiting.
+    const freshenTarget = (s) => {
+      if (!pressFreshenOn() || !eligibleRef.current || cutoffRef.current || anchorRef.current || !s) return null
+      if (pressRenderOverBudget() || _now() < _freshenLostUntil) return null
+      try { if (typeof swapOkRef.current === 'function' && swapOkRef.current() !== true) return null } catch { return null }
+      const b = bufRef.current
+      const f = b.front
+      const h = IDX.find((i) => i !== f)
+      if (h == null || b.syms[h] !== s || s === b.syms[f] || _storeRev() == null) return null
+      let els = null
+      try { els = layerElsRef.current ? layerElsRef.current() : null } catch { els = null }
+      if (!els || !els[f] || !els[h] || !els[f].isConnected || !els[h].isConnected) return null
+      try {
+        const ok = slotOkRef.current, set = settingsRef.current, cut = cutoffRef.current, anch = anchorRef.current
+        const now = decideRef.current(s, b, ok, set, cut, anch)
+        if (now.d.flip || now.d.why !== 'stale' || now.s !== h || !hasPendingCurrent(handles[h])) return null
+        if (decideRef.current(s, b, ok, set, cut, anch, null, { asIfCurrent: true }).d.flip !== true) return null
+        return { tok: _taskNow(), sym: s, b, h }
+      } catch { return null }
+    }
+    setFlipFreshen(member, {
+      would: (s) => {
+        wouldRef.current = null
+        if (!pressFreshenOn()) return false
+        if (swapTarget(s)) return 'swap'
+        const t = freshenTarget(s)
+        wouldRef.current = t
+        return t ? 'freshen' : false
+      },
+      run: (s) => {
+        // (the answer `would` just gave, in this task, on these layers; anything else is asked again)
+        const w = wouldRef.current
+        wouldRef.current = null
+        const t = w && w.tok === _task && w.sym === s && w.b === bufRef.current && hasPendingCurrent(handles[w.h]) ? w : freshenTarget(s)
+        // (nothing to freshen any more: a sibling's synchronous render already ran this layer's; the swap's own answer stands)
+        if (!t) return !!swapTarget(s)
+        const t0 = _now()
+        let ran = 0
+        try { runSyncPass(() => flushSync(() => { ran = flushCurrentNow(handles[t.h]) })) } catch { ran = 0 }
+        const swaps = probe(s)
+        freshRef.current = ran > 0 ? { tok: _taskNow(), sym: s } : null
+        noteFreshen(ran > 0, swaps, 'sym', _now() - t0)
+        if (ran > 0 && !swaps) _freshenLostUntil = _now() + FRESHEN_LOST_BACKOFF_MS
+        return swaps
+      },
+    })
     setFlipSwap(member, {
       can: (s) => !!swapTarget(s),
       apply: (s) => {
@@ -626,7 +710,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         frontWasRef.current = null
         const now = _now()
         const tm = timesRef.current
-        noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true })
+        noteDecision(m.out.d, s, { ...clocks(tm, h, now), press: 'sym', view: null, pend: hasPendingCurrent(handles[h]), swap: true, fresh: freshNow(s) })
         tm.press = now
         recordPaint(s, report?.tf, report?.bars?.length || 1, 'flip', member)
         _swapStats.applied += 1
@@ -653,7 +737,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (setAt == null || _now() - setAt > PRESS_TARGET_MS) return false
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.why === 'shadow-unreported' } catch { return false }
     })
-    return () => { setFlipProbe(member, null); setFlipSwap(member, null) }
+    return () => { setFlipProbe(member, null); setFlipSwap(member, null); setFlipFreshen(member, null) }
   }, [member])   // eslint-disable-line react-hooks/exhaustive-deps -- decide reads refs only
   // ⚡⚡ (2026-12-19) THE IMPERATIVE SWAP BECOMES REACT'S STATE in the first render after it (any render: the board's deferred
   // write of the symbol, a live frame): the layers as shown, under a new `gen` (an overlay planned before it is the old front's
@@ -683,6 +767,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     pendingRef.current = {
       d, sym: pressSym, from: f, tf: report?.tf ?? (tfPress ? String(tf) : undefined), bars: report?.bars?.length || 1, press: tfPress ? 'tf' : 'sym',
       pend: s != null && hasPendingCurrent(handles[s]),
+      // (2026-12-28) this press freshened the layer in its own task and is React-rendered all the same (`freshenLost`)
+      fresh: symPress && freshNow(pressSym),
       view: d.flip ? null : viewSeen, ...clocks(t, s, now),
       // the bars proof the commit may take as it is (see the commit): a flip of the bars proof alone (not the history-whole
       // exemption of a short layer, `short`), the report it read, the store's revision and the task
@@ -752,7 +838,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (!p) return
     pendingRef.current = null
     noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
-      { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend })
+      { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
     if (!p.d.flip) return
     recordPaint(p.sym, p.tf, p.bars, 'flip', member)
     // ⚡ (2026-12-01, the 9-chart board's arrow press: `focus()` was 17 ms of every flip's key task, native, FORCED style and
