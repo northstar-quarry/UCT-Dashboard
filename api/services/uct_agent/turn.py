@@ -2005,13 +2005,45 @@ def outcome_for_model(t: dict) -> str:
     return f"{label} {t['text']}"
 
 
+#: Exchanges the model reads whole. Before them it reads only what UCT DID.
+RECENT_EXCHANGES = 2
+
+
+def _keeps_knowledge(t: dict) -> bool:
+    """A row whose replay stub keeps web research off (KN-1): never dropped from the history."""
+    data = t.get("data")
+    return ((isinstance(data, dict) and data.get("knowledge") is True) or KNOWLEDGE_REF in str(t.get("text") or "")
+            or _kn_frame().used_knowledge(data) or any(_kn_frame().is_knowledge_action(a) for a in (_row_actions(data) or [])))
+
+
+def recent_turns(turns: list[dict]) -> list[dict]:
+    """The rows worth replaying. The model repeats its own old words as facts (live 2026-12-28: "theme returns are
+    unavailable", twenty minutes after they were back; TSLA's report day given for NVDA), and copies the note a member-only
+    result leaves. So an older exchange stays only for what UCT did in it (a change, a screen, a researched answer), and a
+    dead end only while it is the newest. A knowledge row always stays: it keeps the web off."""
+    exchanges: list[list[dict]] = []
+    for t in turns:
+        if t.get("role") == "member" or not exchanges:
+            exchanges.append([])
+        exchanges[-1].append(t)
+    out: list[dict] = []
+    for i, rows in enumerate(exchanges):
+        age = len(exchanges) - 1 - i
+        said = [r for r in rows if r.get("role") != "member"]
+        did = any(r.get("role") == "outcome" and _row_actions(r.get("data")) and not is_local_row(r) for r in said)
+        dead = any(_SAYS_CANNOT.search(str(r.get("text") or "")) for r in said)
+        if any(_keeps_knowledge(r) for r in said) or age == 0 or (not dead and (age < RECENT_EXCHANGES or did)):
+            out.extend(rows)
+    return out
+
+
 def history_messages(turns: list[dict]) -> list[dict]:
     """Rebuild alternating user/assistant messages from stored rows. An
     `outcome` row (what UCT actually did) is appended to the agent side, so
     the model's memory of a turn is the receipt, not its own request.
     ⛔ Local-only results never pass (outcome_for_model / is_local_row)."""
     msgs: list[dict] = []
-    for t in turns[-HISTORY_TURNS * 3:]:
+    for t in recent_turns(turns[-HISTORY_TURNS * 3:]):
         role = "user" if t["role"] == "member" else "assistant"
         if t["role"] == "outcome":
             text = outcome_for_model(t)
@@ -2517,7 +2549,7 @@ _CLAIM_QUALIFIER = re.compile(r"\b(?:by|via|over|through) (?:sms|text|e-?mail|ph
 _SAYS_SHOWN = re.compile(r"\b(?:data|figures?|results?|readings?|numbers?|interest|ratings?|answer|list|table|card|read|levels?|report)\b"
                          r"[^.!?]{0,40}\b(?:shown|displayed|showing|up|open|visible)\b[^.!?]{0,20}\bon (?:your|the) screen(?: now)?\s*[.!]?\s*$", re.I)
 SAID_SHOWN = ("Your reply says something is on the member's screen, but an answer with no ops shows nothing and nothing was "
-              "looked up. Plan the action that looks it up (or ask for its group with need_groups); if no action can, say so.")
+              "looked up. Plan the action that looks it up; if no listed action can, say so.")
 
 
 def says_shown(env: Any) -> bool:
@@ -2538,7 +2570,7 @@ _SAYS_CANNOT = re.compile(r"(?=[^.!?]*\b(?:yet|right now|at the moment|currently
                           r"|\bunavailable\b|(?:\bnot|n't|n\u2019t) (?:yet |currently )?available\b)", re.I)
 SAID_CANNOT = ("Your reply says something cannot be read or is not available, but nothing was looked up for this request, and an "
                "earlier turn does not say what UCT holds now. If a listed action reads it, plan that action, even if it failed "
-               "before; if a group above names it, set need_groups. Only if neither can, answer as you did.")
+               "before. Only if none does, answer as you did.")
 #: beside an earlier reply of that kind in the history, so a later turn does not take it for a fact
 NOT_LOOKED_UP = "[That was how it stood then. If it is asked again, look it up again.]"
 
@@ -3363,6 +3395,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     repair_from: set[str] = set()            # plan repair: the faulted first plan's op targets (clamp_repair)
     if repair_in:
         usage["repaired"] = "browser"
+    from api.services.uct_agent import group_pick
+    pick = (group_pick.start(msg, history, routing, unselected, meter)
+            if not (nl1 or reroute or repair_in or answer_only or coach_turn) else None)
     for round_ in range(MAX_RESEARCH_CALLS + 1):
         t_call = time.perf_counter()
         # This call's reply may stream only if it can be the final answer: the post-research call
@@ -3413,6 +3448,17 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         # takes this request's second call, so it is never repaired first
         asks_groups = bool(unselected_ids and isinstance(env, dict) and isinstance(env.get("need_groups"), list)
                            and any(g in unselected_ids for g in env["need_groups"]))
+        if pick is not None and round_ == 0 and isinstance(env, dict) and not group_pick.is_command(env):
+            named = pick.take()
+            usage["group_pick"] = "late" if named is None else ",".join(named) or "none"
+            usage["cost_usd"] += pick.cost_usd
+            usage["stages"]["pick"] = pick.ms
+            log.info("[uct-agent] group pick: %s (%d ms)", usage["group_pick"], pick.ms)
+            if named:
+                env = {**env, "need_groups": named}
+                asks_groups = True
+                if streaming and rs is not None and rs.streamed:
+                    on_event({"t": "retract"})
         # ⛔ W1.1 R-05 (live LT-8): the member's own words name a HIDDEN screener field ("rs rank", "uct composite",
         # "dark pool"…) and the model planned a screen anyway (re-mapped to a public look-alike), or the request is
         # screen-shaped: the F-16 sentence + the public alternative is the whole answer. No research, no repair, no
@@ -3692,6 +3738,9 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             if not coach_turn:                    # the coach's replies pass their own figures guard (coach.guard)
                 from api.services.uct_agent import unread_figures
                 given = "\n".join(str(m.get("content") or "") for m in messages if isinstance(m, dict))
+                for t in history or []:       # what the model itself said before is no source for a figure
+                    if isinstance(t, dict) and t.get("role") == "agent" and str(t.get("text") or "").strip():
+                        given = given.replace(str(t["text"]), "")
                 data_ref = next((str(r.get("ref")) for r in ((context or {}).get("stockData") or [])
                                  if isinstance(r, dict) and str(r.get("ref") or "") in valid_refs), None)
                 env, unread = unread_figures.read_instead(env, msg, given, cap_names, data_ref, compact)

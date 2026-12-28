@@ -97,11 +97,13 @@ def test_a_question_about_today_goes_to_the_news_instead(searched):  # noqa: F81
     assert searched == ["what is moving gold miners today"] and out["envelope"]["reply"].startswith("Gold rose.")
 
 
-def test_an_old_dead_end_is_marked_in_the_history_and_nothing_else_is():
+def test_the_newest_dead_end_is_marked_in_the_history_and_an_older_one_is_gone():
     rows = [{"role": "member", "text": "which groups are strongest"}, {"role": "agent", "text": DEAD[0], "data": None},
             {"role": "member", "text": "what is a stop"}, {"role": "agent", "text": "A stop is an exit order.", "data": None}]
     said = [m["content"] for m in turn.history_messages(rows) if m["role"] == "assistant"]
-    assert said == [f"{DEAD[0]} {turn.NOT_LOOKED_UP}", "A stop is an exit order."]
+    assert said == ["A stop is an exit order."]
+    said = [m["content"] for m in turn.history_messages(rows[2:] + rows[:2]) if m["role"] == "assistant"]
+    assert said == ["A stop is an exit order.", f"{DEAD[0]} {turn.NOT_LOOKED_UP}"]
 
 
 def test_an_empty_reply_gets_one_more_try_and_a_second_is_still_refused():
