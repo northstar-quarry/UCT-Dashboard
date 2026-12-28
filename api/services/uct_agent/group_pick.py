@@ -47,16 +47,29 @@ HOLDS = {
     "catalysts": "UCT's own board of what moved the market",
     "shortInterest": "how shorted a stock is, days to cover, the most shorted stocks",
     "stockStudies": "who owns, holds or is buying a stock (funds); how volatile it is; how it trades on volume",
-    "stockResearch": "what Congress is buying or selling; analyst targets; a stock's SEC filings; revenue by segment",
+    "stockResearch": "analyst targets; a stock's SEC filings; revenue by segment",
     "marketReads": "is the market healthy, risk on or off; confirmed setups; the UCT 20; dilution",
-    "marketBoards": "gamma walls, max pain, options flow picks and how they did",
-    "marketViews": "what an earnings season looks like; the stocks inside one sector or theme; top movers between two dates; deals",
+    "marketBoards": "gamma walls, options flow picks and how they did",
+    "marketViews": "what an earnings season looks like; the stocks inside one sector or theme",
     "marketTables": "industry ranks week by week; estimate revisions by sector; lockups; IV rank leaders",
     "marketRecords": "seasonality; the market tide; open interest change; Treasury yields",
     "marketCalendars": "splits, dividends, IPO dates",
-    "marketRates": "Treasury auctions, real yields, the Fed",
-    "marketMacro": "the economy and the indexes: inflation, jobs, valuation",
-    "marketAnswers": "stocks making new highs or lows; dark pools; expected move; what companies said on calls; insiders buying",
+    "marketRates": "Treasury auctions, real yields",
+    "marketMacro": "the market as a whole",
+    "marketAnswers": "stocks making new highs or lows; dark pools; expected move",
+}
+#: what a group holds only while that kind is served (a kind that is off is never promised: live 2026-12-28 "what did congress
+#: buy lately" was sent to a section whose Congress answer is switched off)
+WHILE_SERVED = {
+    "stockResearch": (("congress.trades", "what Congress is buying or selling"),),
+    "marketBoards": (("options.positioning", "max pain"),),
+    "marketViews": (("market.periodChange", "top movers between two dates"), ("market.deals", "deals and index changes"),
+                    ("market.setupStudy", "how chart setups did across the market")),
+    "marketRates": (("fed.watch", "the Fed"),),
+    "marketMacro": (("insider.market", "insiders buying or selling"), ("econ.latest", "the economy: inflation, jobs"),
+                    ("market.history", "corrections and bear markets"), ("market.liquidity", "liquidity"),
+                    ("market.oil", "the weekly oil report"), ("market.analogs", "past days like today")),
+    "marketAnswers": (("earnings.callSearch", "what companies said on calls"),),
 }
 
 SYSTEM = (
@@ -91,6 +104,13 @@ def schema(ids: list[str]) -> dict:
             "properties": {"asks": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string", "enum": ids}}}}
 
 
+def holds(group: str) -> str:
+    """What a trader asks for when `group` is the one, as this server serves it now."""
+    from api.services.uct_agent.marketdata import gateway
+    served = gateway.served_kinds() if group in WHILE_SERVED else ()
+    return "; ".join([HOLDS[group], *(words for kind, words in WHILE_SERVED.get(group, ()) if kind in served)])
+
+
 def data_groups(routing: Any) -> list[dict]:
     """The data groups this request's browser listed, open and closed alike: [{id, title}]."""
     from api.services.uct_agent import turn as t1
@@ -103,7 +123,7 @@ def data_groups(routing: Any) -> list[dict]:
 def request(message: str, earlier: str, groups: list[dict]) -> dict:
     """The call's own arguments: the data groups and the member's words."""
     from api.services.uct_agent import turn as t1
-    listing = "SECTIONS:\n" + "\n".join(f"- {g['id']}: {HOLDS[g['id']]}. ({g['title']})" for g in groups)
+    listing = "SECTIONS:\n" + "\n".join(f"- {g['id']}: {holds(g['id'])}. ({g['title']})" for g in groups)
     words = json.dumps({"earlier": earlier[:200], "message": message}, ensure_ascii=False)
     return dict(model=t1.model(), max_tokens=MAX_TOKENS,
                 system=[{"type": "text", "text": SYSTEM}],

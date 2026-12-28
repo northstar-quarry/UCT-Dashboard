@@ -2607,8 +2607,22 @@ def opened_block(opened: Any, cap_names: set[str]) -> str | None:
     if not names:
         return None
     return _block("opened", f"UCT just opened these actions because one of them answers this message: {', '.join(names[:MAX_OPENED])}. "
-                            "Read their descriptions and plan the one that does. Ask back only when a value it needs is missing from the "
-                            "member's words.")
+                            "Read their descriptions and plan the one that does; its card is the answer. Do not answer in words and do not "
+                            "search the web. Ask back only when a value it needs is missing from the member's words.")
+
+
+#: what a reroute for UCT's own data may come back as. It is this request's last call, so words or a web look-up are a dead end:
+#: live 2026-12-28 "is the market healthy right now" had the regime read open, asked for the web instead, and was told
+#: "this request has used its AI steps". A thing no action does is still said (`unsupported`).
+READ_DISPOSITIONS = ("apply", "clarify", "unsupported")
+
+
+def opened_to_read(opened: Any, cap_names: set[str]) -> bool:
+    """The reroute opened only groups of data to read, and offers at least one of their actions."""
+    from api.services.uct_agent import group_pick
+    groups = opened.get("groups") if isinstance(opened, dict) else None
+    return (isinstance(groups, list) and bool(groups) and all(isinstance(g, str) and g in group_pick.HOLDS for g in groups)
+            and opened_block(opened, cap_names) is not None)
 
 
 SAID_NOTHING = "Your reply is empty and nothing is planned. Plan the action that does what the member asked, or answer in words."
@@ -3409,8 +3423,11 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     from api.services.uct_agent import clock
     blocks.append(_block("clock", clock.line()))
     opened_words = opened_block(opened, {c["name"] for c in caps}) if reroute and not repair_in else None
+    must_read = bool(opened_words) and not (nl1 or answer_only or coach_turn) and opened_to_read(opened, {c["name"] for c in caps})
     if opened_words:
         blocks.append(opened_words)
+    if must_read:
+        schema["properties"]["disposition"]["enum"] = list(READ_DISPOSITIONS)
     if ((context or {}).get("conversation_memory") or {}).get("question_set_aside") is True:
         history = without_set_aside(history or [])
     blocks.append(_block("member_request", msg))
@@ -3474,6 +3491,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             usage["schema_fallback"] = True
             compact = True
             schema = envelope_schema(caps, unselected, compact)
+            if must_read:
+                schema["properties"]["disposition"]["enum"] = list(READ_DISPOSITIONS)
             sysprompt = system_prompt(caps, unselected, compact)
             system_blocks = [{"type": "text", "text": sysprompt, "cache_control": {"type": "ephemeral"}}]
             call_kw = dict(model=model(), max_tokens=output_ceiling(model()), system=system_blocks,
@@ -3630,6 +3649,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 log.info("uct_agent knowledge first: %s", kn_why)
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
+        if must_read and isinstance(env, dict) and env.get("ops"):
+            env = {**env, "research": None}      # the read is the answer, and no call is left to read a look-up with
         req = env.get("research") if isinstance(env, dict) else None
         if unselected_ids and isinstance(env, dict) and isinstance(env.get("need_groups"), list) and env["need_groups"]:
             req = None                # it asked for more actions: no research on this call

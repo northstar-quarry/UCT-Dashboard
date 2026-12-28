@@ -297,7 +297,7 @@ def agent_config(user: dict = Depends(require_admin_dark)):
     from api.services.uct_agent import coach
     return {"stream": streaming_enabled(), "nl1": turn.nl1_enabled(), "news": news.enabled(),
             "data": gateway.data_enabled(), "scan": gateway.scan_enabled(),
-            "data_kinds": sorted(gateway.enabled_kinds()), "planner": turn_v2.planner(),
+            "data_kinds": sorted(gateway.served_kinds()), "planner": turn_v2.planner(),
             # Wave 3 (W3-1): the coach, UCT_AGENT_COACH (default off) -- the browser registers coach.* only on true
             "coach": coach.enabled(),
             # NLM-1 D1: registry-derived routing v2, UCT_AGENT_ROUTING_V2 (default ON; 0 = kill switch) -- the browser has its own kill switch
