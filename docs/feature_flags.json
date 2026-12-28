@@ -4277,6 +4277,16 @@
       "last_changed": "never set",
       "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.lateCatchUp`, which wins ('1' on, '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressLateCatchUpOn. ON: a chart swap (or flip) that proved the layer it shows drew the store's bars of now, and finds the snapshot that layer drew different from the store's ONLY in the two stamps a restated server answer moves (verifiedThrough, completeThrough: app/src/data/barStore/useBarSnapshot.js ANSWER_STAMP_FIELDS), re-renders that layer after the paint instead of inside the press (press profile 2026-12-28: 19 of 52 click swaps re-rendered the shown layer in the press, handler p50 11.4 ms against 3.8). Every field a chart draws from (the status, the tail status, the error, the forming flag, the developing bar, whether the server has answered at all, the device rows mark) is still compared, and a change in any of them is caught up in the press as before. OFF: exactly as before. Undo: unset the variable (a rebuild), or '0' in the browser's key at once. Counts for the rig: window.__uctHiddenFeed.late (deferred on the stamps alone), showSync (still in the press) and showSyncWhy (the field that kept each one there). Rail: app/src/data/barStore/useBarSnapshot.answerStamps.test.js lists every reader of the two stamps. Not to be set before the sprint's count test and the owner's own account have run it."
     },
+    "VITE_PRESS_WHOLE_COPY": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-28 with the read, the chart-speed sprint's dates lane)",
+      "last_changed": "never set",
+      "note": "OFF BY DEFAULT IN CODE: unset means off; '1' turns it on for every browser that has not set localStorage `uct.press.wholeCopy`, which wins ('1' on, '0' off). Read once a page in app/src/components/chart/pressSwitch.js::pressWholeCopyOn. ON: a symbol switch on a D / W / M chart that is held for its bars (route `daily-hold`) is shown when a device copy lands that its pack names the ticker's WHOLE series, however few bars it holds, instead of at the hold's 400 ms timer (app/src/hooks/useSymbolHandoff.js `ready`, prefetch.deviceWhole; the mark is written before the landing's own wake in data/barStore/persist.js `_deviceHit`). It is the copy that timer shows today; the paint and freshness rules are unchanged. Stored PC rows of 12-23 to 12-28: 34 of 61 held switches on the slow device, 8 of 653 on the normal one. OFF: every switch is exactly as before. Undo: unset the variable (a build constant, so a rebuild), or set the browser's key to '0'."
+    },
     "VITE_VOLUME_NUMERIC_PANE_ENABLED": {
       "status": "dark",
       "where": [
