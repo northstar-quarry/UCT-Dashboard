@@ -185,7 +185,7 @@ const paneMemo = vi.hoisted(() => ({ on: false, calls: [] }))
 vi.mock('../../../components/chart/pane/samePaneProps', async (orig) => {
   const m = await orig()
   const changed = (a, b) => Object.keys(b).filter((k) => !Object.is(a[k], b[k]) && !((k === 'stockChartProps' || k === 'slots') && m.sameStructure(a[k], b[k], 1)))
-  return { ...m, samePaneProps: (a, b) => { const r = m.samePaneProps(a, b); if (paneMemo.on) paneMemo.calls.push({ r, sym: b.sym, tf: b.tf, changed: r ? [] : changed(a, b), nav: b.slots?.tfBarAfterTf?.props?.nav }); return r } }
+  return { ...m, samePaneProps: (a, b) => { const r = m.samePaneProps(a, b); if (paneMemo.on) paneMemo.calls.push({ r, sym: b.sym, tf: b.tf, changed: r ? [] : changed(a, b), navs: [a.slots?.tfBarAfterTf?.props?.nav, b.slots?.tfBarAfterTf?.props?.nav] }); return r } }
 })
 const acts = vi.hoisted(() => ({ funds: new Set(), lev: new Set(), mounts: 0, unmounts: 0, doors: {} }))
 vi.mock('../../../hooks/useEtfSymbols', async (orig) => ({ ...(await orig()), default: () => ({ isEtf: (s) => acts.funds.has(String(s)) }) }))
@@ -1226,7 +1226,7 @@ test("W26 the date box's handle is one object for the widget's life, and its yea
   const b = await tfPressBoard()
   paneMemo.calls.length = 0
   paneMemo.on = true
-  const navs = () => new Set(paneMemo.calls.map((c) => c.nav).filter(Boolean))
+  const navs = () => new Set(paneMemo.calls.flatMap((c) => c.navs).filter(Boolean))   // (before the press and in it)
   const p = b.press('W')
   expect(p.commits).toBe(1)
   expect(navs().size, 'the timeframe press made the handle again').toBe(1)
