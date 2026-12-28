@@ -76,6 +76,15 @@ describe('pure envelope → answer (freshness from the envelope, never its notes
     expect(behind.text).toMatch(/Next report date: not available in UCT's earnings data\./)
     expect(behind.text).toMatch(/Note: these results are 2 quarters behind what a typical filer has reported by now\./)
   })
+  it('earnings: the figures are on the card itself, and an unconfirmed day is called an estimate', () => {
+    const a = answerFromEarnings(EARN, 'NVDA')
+    expect(a.present).toMatchObject({ kind: 'metrics', title: a.text.split('\n')[0] })
+    expect(a.present.items.map(i => [i.label, i.value])).toEqual([['Next report', 'Nov 19, 2026'], ['Revenue, 2026 Q2', '$46.74B'], ['EPS, 2026 Q2', '$1.08']])
+    const guess = answerFromEarnings({ ...EARN, data: { ...EARN.data, next_report: { report_date: '2027-02-24', quarter: null, eps_estimate: null, rev_estimate: null, kind: 'estimated' } } }, 'NVDA')
+    expect(guess.text).toMatch(/^NVDA earnings — next report: Feb 24, 2027 \(estimated\)/)
+    expect(guess.text).toMatch(/expected around Feb 24, 2027 — an estimate, the company has not confirmed it\./)
+    expect(guess.present.items[0].note).toBe('estimated, not confirmed by the company')
+  })
   it('news: newest first with ET times, the ingest-health note only when stale, zero items said as not-stale', () => {
     const a = answerFromNews(NEWS, 'NVDA')
     expect(a.text).toMatch(/^Latest 2 headlines UCT has stored for NVDA \(newest published 8:05 AM ET\)\./)

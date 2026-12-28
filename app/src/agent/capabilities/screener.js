@@ -768,6 +768,9 @@ const fieldsIn = (spec) => [...new Set([...(spec.filters || []).flatMap(f => [f.
 // ⛔ A ranked screen drops a row missing a ranked value (ranking.py): the count is said, never a quieter market.
 const rankNotes = (receipt) => (receipt?.excluded_incomplete ? [`${Number(receipt.excluded_incomplete).toLocaleString()} more matched but ${receipt.excluded_incomplete === 1 ? 'is' : 'are'} missing a ranked value, so ${receipt.excluded_incomplete === 1 ? 'it was' : 'they were'} left out of the rank`] : [])
 
+/** The columns an answer adds for its conditions. A yes / no condition is in the sentence and the same on every row ("ETF 0.00"): no column. */
+const columnsAsked = (keys) => keys.filter(k => !['price', 'chg_pct_1d'].includes(k) && fieldOf(k)?.type !== 'bool').slice(0, 3)
+
 /** Run a wire spec through the engine: the real count + the first `show` rows. */
 async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null, notes: extra = [] } = {}) {
   const hidden = hiddenRefusal(spec)                      // SC-1 §2d: refused, never stripped
@@ -779,7 +782,7 @@ async function runSpec(spec, { show = SHOW_DEFAULT, name = null, savedId = null,
   const ms = Date.now() - t0
   const rows = r.rows.slice(0, shown)
   const mkeys = [...new Set((spec.post || []).map(f => f.key))]
-  const extra3 = keys.filter(k => !['price', 'chg_pct_1d'].includes(k)).slice(0, 3)
+  const extra3 = columnsAsked(keys)
   const priceCol = mkeys.some(k => fieldOf(k)?.supersedes === 'price') ? [] : [{ key: 'price', label: 'Price' }]
   const columns = [
     { key: 'ticker', label: 'Symbol' }, ...priceCol,
@@ -854,7 +857,7 @@ async function runViaGateway(spec, { show = SHOW_DEFAULT, name = null, savedId =
   const d = env.data || {}
   const rows = (d.rows || []).slice(0, shown).map(r => ({ ...r, ticker: r.symbol }))
   const total = Number(d.total_matches) || 0
-  const extra3 = keys.filter(k => !['price', 'chg_pct_1d'].includes(k)).slice(0, 3)
+  const extra3 = columnsAsked(keys)
   const columns = [{ key: 'ticker', label: 'Symbol' }, { key: 'price', label: 'Price' }, ...extra3.map(k => ({ key: k, label: fieldOf(k)?.label || k })), { key: 'chg_pct_1d', label: 'Chg 1D' }]
   const fmt = (k, v) => {
     if (v == null || v === '') return '—'
