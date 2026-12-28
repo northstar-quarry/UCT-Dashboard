@@ -5,6 +5,7 @@
 // Dark: while the server does not serve the gateway (GET /api/agent/config → data: false, the default), this
 // answers `refused` locally and makes NO request.
 import { agentDataRead, serverServesData } from '../agentClient'
+import { BUILD_WAIT_MS, openFirst, opensFor } from './openFirst'
 
 export const CONTRACT = 'MD-1.0'
 export const FRESHNESS = ['live', 'delayed', 'periodic', 'historical', 'unavailable']
@@ -45,8 +46,22 @@ export function takeProxyNotes(turnId) {
 export async function readData(kind, params = {}, { purpose = 'answer', turnId } = {}) {
   if (!serverServesData()) return refusedLocally(kind, params, 'the Agent data gateway is off')
   if (!turnId) return refusedLocally(kind, params, 'a turn id is required')
-  const r = await agentDataRead({ kind, params, purpose, turn_id: turnId })
+  const read = () => agentDataRead({ kind, params, purpose, turn_id: turnId })
+  const r = await read()
   if (!r.ok || !r.data || typeof r.data !== 'object') return refusedLocally(kind, params, r.error || 'the data gateway did not answer')
-  noteProxy(turnId, r.data)
-  return r.data
+  let envl = r.data
+  // Not held on the server yet: the panel's own request fills it, then the same read is asked again (openFirst.js). At
+  // most twice: the second time is for a panel that answers "being worked out" and builds in the background. A second
+  // read that is refused (the turn's read budget) or fails keeps the first, honest answer.
+  for (let i = 0; i < 2; i += 1) {
+    const urls = opensFor(kind, params, envl)
+    if (!urls.length) break
+    if (i) await new Promise(res => setTimeout(res, BUILD_WAIT_MS))
+    if (!(await openFirst(urls, i ? 8000 : undefined))) break
+    const again = await read()
+    if (!again.ok || !again.data || typeof again.data !== 'object' || again.data.status === 'refused') break
+    envl = again.data
+  }
+  noteProxy(turnId, envl)
+  return envl
 }
