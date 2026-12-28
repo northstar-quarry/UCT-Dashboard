@@ -2031,10 +2031,23 @@ def recent_turns(turns: list[dict]) -> list[dict]:
         age = len(exchanges) - 1 - i
         said = [r for r in rows if r.get("role") != "member"]
         did = any(r.get("role") == "outcome" and _row_actions(r.get("data")) and not is_local_row(r) for r in said)
-        dead = any(_SAYS_CANNOT.search(str(r.get("text") or "")) for r in said)
+        dead = any(_dead_end(str(r.get("text") or "")) for r in said)
         if any(_keeps_knowledge(r) for r in said) or age == 0 or (not dead and (age < RECENT_EXCHANGES or did)):
             out.extend(rows)
     return out
+
+
+def without_set_aside(turns: list[dict]) -> list[dict]:
+    """The history of a message that does NOT answer the Agent's last question (the browser's `question_set_aside`): that
+    question goes. Live 2026-12-28, "what is moving gold miners today" was answered with the Congress question before it."""
+    last = next((i for i in range(len(turns) - 1, -1, -1) if turns[i].get("role") == "member"), None)
+    if last is None:
+        return turns
+    for r in turns[last + 1:]:
+        env = r["data"].get("envelope") if isinstance(r.get("data"), dict) else None
+        if isinstance(env, dict) and env.get("disposition") == "clarify" and not _keeps_knowledge(r):
+            return turns[:last]
+    return turns
 
 
 def history_messages(turns: list[dict]) -> list[dict]:
@@ -2063,8 +2076,8 @@ def history_messages(turns: list[dict]) -> list[dict]:
             text = t["text"]
         if not text:
             continue
-        if role == "assistant" and _SAYS_CANNOT.search(str(text)):
-            text = f"{text} {NOT_LOOKED_UP}"
+        if role == "assistant" and _dead_end(str(text)):
+            text = NOT_LOOKED_UP                  # its words are no fact, and the next message is not a retry of it
         if msgs and msgs[-1]["role"] == role:
             msgs[-1]["content"] += "\n" + text
         else:
@@ -2566,13 +2579,36 @@ def says_shown(env: Any) -> bool:
 #: (tests/test_uct_agent_w11_repair_b.py): only one said of the moment ("yet", "right now") goes back.
 _SAYS_CANNOT = re.compile(r"(?=[^.!?]*\b(?:yet|right now|at the moment|currently|for now)\b)[^.!?]*?"
                           r"(?:\b(?:can(?:'|\u2019)?t|cannot|could ?n(?:'|\u2019)t|unable to)\b[^.!?]{0,40}\b(?:pull|read|reach|access|"
-                          r"fetch|retrieve|get|look up|show|find|provide|see)\b"
+                          r"fetch|retrieve|get|look up|show|find|provide|see|answer|check)\b"
                           r"|\bunavailable\b|(?:\bnot|n't|n\u2019t) (?:yet |currently )?available\b)", re.I)
 SAID_CANNOT = ("Your reply says something cannot be read or is not available, but nothing was looked up for this request, and an "
                "earlier turn does not say what UCT holds now. If a listed action reads it, plan that action, even if it failed "
                "before. Only if none does, answer as you did.")
-#: beside an earlier reply of that kind in the history, so a later turn does not take it for a fact
-NOT_LOOKED_UP = "[That was how it stood then. If it is asked again, look it up again.]"
+#: stands for an earlier reply of that kind in the history: a later turn took its words for a fact, or answered IT instead of the
+#: new message (live 2026-12-28: "find stocks with growing sales" ran the table asked for one message earlier)
+NOT_LOOKED_UP = "[UCT did not answer that one. It is closed: do only what the new message asks. If it is asked again, look it up.]"
+
+
+def _dead_end(text: str) -> bool:
+    return text.startswith((NOTHING_DONE, NOTHING_LOOKED_UP)) or bool(_SAYS_CANNOT.search(text))
+
+
+#: the group picker named a group this request already has, and the plan read nothing from it
+UNUSED_GROUP = ("Nothing was looked up, and UCT's own data answers this message, in: {titles}. Plan the listed action that reads it. "
+                "Ask back only when a value it needs is missing from the member's words. Only if no listed action fits, answer as you did.")
+MAX_OPENED = 24
+
+
+def opened_block(opened: Any, cap_names: set[str]) -> str | None:
+    """What the reroute was for: the actions of the groups just opened (names from the browser, kept only when this request
+    offers them). Live 2026-12-28 the right group was open and the model still asked back which kind of buying was meant."""
+    names = opened.get("actions") if isinstance(opened, dict) else None
+    names = [n for n in dict.fromkeys(x for x in (names if isinstance(names, list) else []) if isinstance(x, str)) if n in cap_names]
+    if not names:
+        return None
+    return _block("opened", f"UCT just opened these actions because one of them answers this message: {', '.join(names[:MAX_OPENED])}. "
+                            "Read their descriptions and plan the one that does. Ask back only when a value it needs is missing from the "
+                            "member's words.")
 
 
 SAID_NOTHING = "Your reply is empty and nothing is planned. Plan the action that does what the member asked, or answer in words."
@@ -2585,6 +2621,15 @@ def says_nothing(env: Any) -> bool:
         return False
     req = env.get("research")
     return env.get("disposition") in ("answer", *MUTATING) and not (isinstance(req, dict) and str(req.get("query") or "").strip())
+
+
+def read_nothing(env: Any) -> bool:
+    """Words or a question back, with nothing planned, asked for or researched, and no settled refusal."""
+    if not isinstance(env, dict) or env.get("disposition") not in ("answer", "unsupported", "clarify") or env.get("ops") \
+            or env.get("need_groups") or env.get("unsupported_category") not in (None, "", "other"):
+        return False
+    req = env.get("research")
+    return not (isinstance(req, dict) and str(req.get("query") or "").strip())
 
 
 def says_cannot(env: Any) -> bool:
@@ -3224,7 +3269,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
              meter=None, reroute: bool = False, interpreter: str | None = None, repair: dict | None = None,
              repair_admin: bool = False, layout_admin: bool = False,
              reference: dict | None = None, headline: dict | None = None, answer_only: bool = False,
-             v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None) -> dict:
+             v2: dict | None = None, _e1: bool | str = False, items: bool = False, ref_targets: dict | None = None,
+             opened: dict | None = None) -> dict:
     """Returns {envelope, usage, title}. Raises TurnError with a member sentence.
     `v2` (Wave 1 A-04; the router passes it ONLY when UCT_AGENT_PLANNER=v2 and the turn streams): the planner v2
     arguments {wait_step, turn_token[, resume, resume_result]} — the turn is served by turn_v2.run_turn_v2, the
@@ -3362,6 +3408,11 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         blocks.append(_block("conversation_title", conversation_title))
     from api.services.uct_agent import clock
     blocks.append(_block("clock", clock.line()))
+    opened_words = opened_block(opened, {c["name"] for c in caps}) if reroute and not repair_in else None
+    if opened_words:
+        blocks.append(opened_words)
+    if ((context or {}).get("conversation_memory") or {}).get("question_set_aside") is True:
+        history = without_set_aside(history or [])
     blocks.append(_block("member_request", msg))
     messages = history_messages(history) + [{"role": "user", "content": "\n".join(blocks)}]
 
@@ -3400,6 +3451,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
     from api.services.uct_agent import group_pick
     pick = (group_pick.start(msg, history, routing, unselected, meter)
             if not (nl1 or reroute or repair_in or answer_only or coach_turn) else None)
+    open_picks: list[str] = []
     for round_ in range(MAX_RESEARCH_CALLS + 1):
         t_call = time.perf_counter()
         # This call's reply may stream only if it can be the final answer: the post-research call
@@ -3456,8 +3508,10 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
             usage["cost_usd"] += pick.cost_usd
             usage["stages"]["pick"] = pick.ms
             log.info("[uct-agent] group pick: %s (%d ms)", usage["group_pick"], pick.ms)
-            if named:
-                env = {**env, "need_groups": named}
+            closed_picks = [g for g in named or [] if g in unselected_ids]
+            open_picks = [] if closed_picks else named or []
+            if closed_picks:
+                env = {**env, "need_groups": closed_picks}
                 asks_groups = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
@@ -3498,16 +3552,21 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         cannot = round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn and says_cannot(env)
         if cannot and forced_research and env.get("disposition") == "unsupported":
             env = {**env, "disposition": "answer"}     # "what is moving gold miners today": the forced look-up below answers it
+        unused = bool(open_picks) and read_nothing(env)
         if (round_ == 0 and not repaired and not asks_groups and not answer_only and not coach_turn
-                and (says_shown(env) or (says_nothing(env) or cannot) and not forced_research)
+                and (says_shown(env) or (says_nothing(env) or cannot or unused) and not forced_research)
                 and (meter is None or meter.calls_left() >= 1)):
-            why = SAID_CANNOT if cannot else SAID_SHOWN if says_shown(env) else SAID_NOTHING
+            why = SAID_CANNOT if cannot else SAID_SHOWN if says_shown(env) else SAID_NOTHING if says_nothing(env) else None
+            if unused:
+                titles = "; ".join(f"{g['id']} ({g['title']})" for g in group_pick.data_groups(routing) if g["id"] in open_picks)
+                why = " ".join(x for x in (why, UNUSED_GROUP.format(titles=titles)) if x)
             extra = [{"role": "assistant", "content": text},
                      {"role": "user", "content": _block("validation_error", {"errors": [why]})}]
             if _affords_next(meter, call_kw, extra):
                 repaired = True
                 usage["repaired"] = "server"
-                usage["said_cannot" if cannot else "said_shown" if says_shown(env) else "said_nothing"] = True
+                usage["said_cannot" if cannot else "said_shown" if says_shown(env) else "said_nothing" if says_nothing(env)
+                      else "unused_group"] = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
                 messages = messages + extra
