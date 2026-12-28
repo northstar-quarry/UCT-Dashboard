@@ -130,10 +130,11 @@ describe('🔴 a share link opens the screen it points at', () => {
   }, 40000)
 
   it('without those words the page still says no column key, and custom criteria are not "no filters"', async () => {
-    H.screen = { ...SCREEN, words: undefined }
+    H.screen = { ...SCREEN, spec: { ...SCREEN.spec, view: 'uct_ratings' }, words: undefined }
     const { unmount } = open(sharedScreenPath(TOKEN))
     const card = await screen.findByTestId('shared-screen', {}, { timeout: 15000 })
     for (const f of SCREEN.spec.filters) expect(card.textContent).not.toContain(f.key)
+    expect(card).toHaveTextContent('UCT ratings') // the set of columns it was saved with
     unmount()
     H.screen = { ...SCREEN, spec: { filters: [], logic: { any: [{ key: 'price', op: 'gte', min: 5 }] } } }
     open(sharedScreenPath(TOKEN))

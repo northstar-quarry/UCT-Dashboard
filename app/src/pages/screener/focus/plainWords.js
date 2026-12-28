@@ -185,7 +185,11 @@ export const PLAIN_COLUMN_LABELS = {
 
 export const plainColumnLabel = key => PLAIN_COLUMN_LABELS[key] || null
 
-const keyWords = key => { const said = String(key || '').replace(/_+/g, ' ').trim(); return said.charAt(0).toUpperCase() + said.slice(1) }
+/** A stored name nobody has words for, as words: "uct_ratings" → "UCT ratings". */
+export const keyWords = key => {
+  const said = String(key || '').replace(/_+/g, ' ').trim().replace(/\b(uct|rs|eps|ema|sma|atr|adr)\b/g, w => w.toUpperCase())
+  return said.charAt(0).toUpperCase() + said.slice(1)
+}
 /** A column's name with no help from the registry: the plain one, else its own header. ⛔ Never the key. */
 export const bareName = key => plainColumnLabel(key) || COLUMN_DEFS[key]?.label || keyWords(key)
 

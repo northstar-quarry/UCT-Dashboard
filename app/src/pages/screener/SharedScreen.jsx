@@ -36,7 +36,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import UIcon from '../../components/ui/UIcon'
 import { bareDef, bareName } from './focus/bareDef'
-import { compactDigits, focusChipLabel, logicWords, plainColumnLabel } from './focus/plainWords'
+import { compactDigits, focusChipLabel, keyWords, logicWords, plainColumnLabel } from './focus/plainWords'
 import { scannerPathForSharedScreen, sharedScreenReadUrl } from './screenShareLink'
 import styles from './SharedScreen.module.css'
 
@@ -141,7 +141,7 @@ export default function SharedScreen() {
         )}
 
         <dl className={styles.meta}>
-          {spec.view && (<><dt>View</dt><dd>{spec.view}</dd></>)}
+          {spec.view && (<><dt>View</dt><dd>{keyWords(spec.view)}</dd></>)}
           {sort && (<><dt>Sorted by</dt><dd>{sort}</dd></>)}
         </dl>
 
