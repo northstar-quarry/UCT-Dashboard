@@ -198,7 +198,8 @@ export async function startApp(target, port, extraArgs = [], options = {}) {
       if (typeof login === 'number' && login !== 200) page = null   // an answered refusal made no session
       if (login !== 200) throw new Error(`sign-in refused (${login})`)
     }
-    return { c, run, waitFor, charts }
+    // (2026-11-29) the page's debugger URL: rig.mjs opens a SECOND session on it for the --isolate=browser API interception
+    return { c, run, waitFor, charts, wsUrl: pageTarget.webSocketDebuggerUrl }
   }
 
   let ready = false
