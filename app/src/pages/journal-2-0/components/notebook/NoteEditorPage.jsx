@@ -923,7 +923,7 @@ export function useAutoGrow(ref, value) {
 }
 
 /** Marks the title, the subtitle or the body while the Tab key brought the caret there. The browser calls every focus
- *  of an editable text "focus-visible", a click too, and the gold ring is for whoever moves by keyboard. */
+ *  of an editable text "focus-visible", a click too, and the ring is for whoever moves by keyboard. */
 const TAB_FOCUS = (() => {
   let fresh = false
   return {

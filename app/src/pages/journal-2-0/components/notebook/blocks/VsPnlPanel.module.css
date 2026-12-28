@@ -3,7 +3,7 @@
    hidden, after its first flip: `display: grid` would beat the user agent's [hidden] rule, so the panel says it itself. */
 .panel { display: grid; gap: 8px; min-width: 0; font-variant-numeric: lining-nums tabular-nums; }
 .panel[hidden] { display: none; }
-.panel:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 4px; border-radius: var(--radius-sm); }
+.panel:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 4px; border-radius: var(--radius-sm); }
 .line { margin: 0; font-size: var(--text-md); color: var(--set-text); overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .groups { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }

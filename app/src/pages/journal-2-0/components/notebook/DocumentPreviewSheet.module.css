@@ -19,7 +19,7 @@
   background: none; color: var(--set-dim); font: 500 var(--text-base) var(--font-sans, inherit); text-decoration: none; cursor: pointer;
 }
 .actionLink:hover { background: var(--set-soft); color: var(--set-bright); }
-.actionLink:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.actionLink:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 
 /* Touch: a finger's size. On a phone the two buttons are their pictures; the words stay their names. */
 @media (max-width: 1024px) {

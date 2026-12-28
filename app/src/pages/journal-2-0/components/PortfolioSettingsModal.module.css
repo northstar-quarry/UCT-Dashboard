@@ -9,7 +9,7 @@
 }
 .groups > button:hover { background: var(--set-soft); color: var(--set-bright); }
 .groups > button[aria-selected='true'] { background: var(--set-selected); box-shadow: inset 2px 0 0 var(--ut-gold); color: var(--set-bright); font-weight: 600; }
-.groups > button:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.groups > button:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .pane { min-width: 0; padding: 2px 20px 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 
 /* A part of a group: its name, one line about it, its fields. */

@@ -36,7 +36,7 @@
   transform: none;
   opacity: 1;
   pointer-events: auto;
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
 }
 @media (max-width: 1024px) {
@@ -143,7 +143,7 @@
   font: inherit;
   font-size: var(--text-md);
 }
-.searchInput:focus { outline: none; border-color: var(--ut-gold); }
+.searchInput:focus { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .searchClear {
   position: absolute;
   right: 34px;
@@ -226,7 +226,7 @@
   font: inherit;
   font-size: var(--text-base);
 }
-.searchFilterField input:focus { outline: none; border-color: var(--ut-gold); }
+.searchFilterField input:focus { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .searchFilterField .searchFilterChoice { width: 100%; justify-content: space-between; }
 .searchFilterClear {
   justify-self: start;
@@ -467,7 +467,7 @@
 .tagFilterInput { margin: 0 0 4px; }
 .editInput:focus,
 .tagFilterInput:focus,
-.tagRenameInput:focus { outline: 2px solid var(--ut-gold); outline-offset: -1px; }
+.tagRenameInput:focus { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .folderItem { display: flex; flex-direction: column; }
 /* The gutter: 20 px for the arrow, a row's picture, or nothing, with 4 px on each side. The arrow's own box takes 2 px
    of that air on each side, so its target is 24 x 24 (WCAG 2.5.8) while the names stay on one edge. */
@@ -626,11 +626,11 @@
 
 /* Lane KEYS round 4: a tree is ONE Tab stop and the focused thing is the ROW (role="treeitem"), not a button inside
    it. A folder's treeitem holds its children too, so a ring round it would wrap the whole open folder: its mark is a
-   gold bar down its left edge, and the ring itself is drawn on the folder's own line. */
-.folderItem[role='treeitem']:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--ut-gold); }
+   bar down its left edge, and the ring itself is drawn on the folder's own line. */
+.folderItem[role='treeitem']:focus-visible { outline: none; box-shadow: inset 2px 0 0 var(--set-ring); }
 .rowWrap[role='treeitem']:focus-visible,
 .folderItem[role='treeitem']:focus-visible > .folderRow {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
   border-radius: 6px;
 }

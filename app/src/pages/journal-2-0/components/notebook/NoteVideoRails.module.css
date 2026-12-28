@@ -70,7 +70,7 @@
 .tickersToggle:focus-visible,
 .tickerSym:focus-visible,
 .tickerTime:focus-visible,
-.posterLink:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; border-radius: var(--radius-md); }
+.posterLink:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; border-radius: var(--radius-md); }
 
 @media (max-width: 1024px) {
   .chapterRow,

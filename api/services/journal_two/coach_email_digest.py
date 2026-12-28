@@ -239,7 +239,7 @@ def _stat_strip_html(stats: dict[str, Any]) -> str:
     cells = [
         _stat_cell("Trades", str(stats.get("trade_count") or 0), "#e8e0d0"),
         _stat_cell("Win Rate", win_str, win_color),
-        _stat_cell("Avg R", avg_r_str, avg_r_color),
+        _stat_cell("Average R", avg_r_str, avg_r_color),
         _stat_cell("Post-Mortems", str(stats.get("post_mortems") or 0), "#c9a84c"),
         _stat_cell("Interventions", str(stats.get("interventions") or 0), "#c9a84c"),
     ]

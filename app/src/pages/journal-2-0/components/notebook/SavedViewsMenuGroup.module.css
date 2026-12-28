@@ -71,7 +71,7 @@
 }
 .iconBtn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
+  box-shadow: 0 0 0 2px var(--set-ring);
 }
 .renameInput {
   flex: 1;
@@ -86,7 +86,7 @@
 }
 .renameInput:focus {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
+  box-shadow: 0 0 0 2px var(--set-ring);
 }
 
 @media (max-width: 1024px) {

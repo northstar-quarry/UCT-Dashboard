@@ -7,7 +7,7 @@
 }
 .btn > svg { color: var(--set-dim); }
 .btn:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
-.btn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.btn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .btn:disabled { color: var(--set-faint); cursor: default; }
 @media (max-width: 1024px) {
   .btn { flex: 1; justify-content: center; height: var(--tap-min); font-size: var(--text-lg); }

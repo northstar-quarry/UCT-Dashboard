@@ -17,7 +17,7 @@
 .setup { padding: 11px 0; border-top: 1px solid var(--set-line); }
 .setupHead { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .setupHead h3 { margin: 0; color: var(--set-bright); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.setupHead h3:focus-visible, .drillHead h4:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 3px; border-radius: 4px; }
+.setupHead h3:focus-visible, .drillHead h4:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 3px; border-radius: 4px; }
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 20px; min-width: 0; }
 .stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -25,7 +25,7 @@
 .none { color: var(--set-faint); }
 .value { position: relative; margin: 0 -5px; padding: 0 5px; border: 0; border-radius: 5px; background: none; color: var(--set-bright); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
 .value:hover, .value[aria-expanded='true'] { background: var(--set-soft-hi); }
-.value:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.value:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .value[data-tone='up'] { color: var(--set-up); }
 .value[data-tone='down'] { color: var(--set-down); }
 
@@ -35,7 +35,7 @@
 :is(.few, .reveal) > summary svg { flex: none; margin-top: 3px; }
 :is(.few, .reveal)[open] > summary svg { transform: rotate(90deg); }
 .few > summary:hover, .reveal > summary:hover { color: var(--set-bright); }
-.few > summary:focus-visible, .reveal > summary:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; border-radius: 4px; }
+.few > summary:focus-visible, .reveal > summary:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; border-radius: 4px; }
 .few > .stats { margin-top: 8px; }
 .reveal { max-width: 100%; margin: 3px 0 2px; line-height: 1.35; }   /* its words, and the note under them, stand on the lines of the numbers beside them */
 .few .value, .reveal .value { color: var(--set-dim); }
@@ -43,7 +43,7 @@
 /* Links sit inside quiet sentences: colour alone does not tell them apart, so they are underlined at rest (review R4, M-10). */
 .link { color: var(--set-text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--set-outline); }
 .link:hover { color: var(--set-bright); text-decoration-color: currentColor; }
-.link:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; border-radius: 3px; }
+.link:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; border-radius: 3px; }
 .notes { grid-column: 1 / -1; margin: 8px 0 0; color: var(--set-faint); font-size: 12px; line-height: 1.5; }
 .setup + .notes { margin: 0; padding-top: 10px; border-top: 1px solid var(--set-line); }
 

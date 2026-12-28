@@ -14,13 +14,13 @@
 .reveal > summary { position: relative; border-radius: 4px; list-style: none; cursor: pointer; }
 .reveal > summary::-webkit-details-marker { display: none; }
 .reveal > summary:hover { color: var(--set-bright); text-decoration: underline; }
-.reveal > summary:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.reveal > summary:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .reveal > span { color: var(--set-text); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .chips a { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 11px; border-radius: 7px; background: var(--set-soft); color: var(--set-bright); font-weight: 600; text-decoration: none; }
 .chips a:hover { background: var(--set-soft-hi); }
-.chips a:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.chips a:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .chips span { color: var(--set-dim); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
 
 .months { margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }

@@ -112,7 +112,7 @@
   color: var(--set-bright);
 }
 .fold:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -151,7 +151,7 @@
   color: var(--set-bright);
 }
 .row:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .rowTitle {
@@ -197,7 +197,7 @@
   text-underline-offset: 3px;
 }
 .symbol:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -231,7 +231,7 @@
   color: var(--set-bright);
 }
 .go:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }

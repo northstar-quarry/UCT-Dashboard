@@ -43,7 +43,7 @@
   cursor: pointer;
 }
 .swatch:hover { background: var(--set-soft); }
-.swatch:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.swatch:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 /* The one in use: a filled square with a gold dot under its letter. */
 .swatch[aria-pressed="true"] {
   position: relative;

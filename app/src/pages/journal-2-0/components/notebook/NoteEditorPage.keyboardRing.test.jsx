@@ -1,4 +1,4 @@
-// The gold ring round the title, the subtitle and the body is for whoever moves by keyboard. A browser calls every focus of an
+// The ring round the title, the subtitle and the body is for whoever moves by keyboard. A browser calls every focus of an
 // editable text "focus-visible", a click too, so the page marks the one the Tab key brought (`data-tabbed`) and the stylesheet
 // draws the ring only there.
 import { readFileSync } from 'node:fs'

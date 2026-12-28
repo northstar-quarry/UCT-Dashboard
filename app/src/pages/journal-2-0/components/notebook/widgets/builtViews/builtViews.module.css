@@ -96,7 +96,7 @@
 .drillable:focus-visible,
 .drillRow:focus-visible,
 .listRow:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 .chartWrap {
@@ -170,7 +170,7 @@
 }
 .mark[data-built-cell]:focus-visible .band {
   fill: var(--bg-hover);
-  stroke: var(--ut-gold);
+  stroke: var(--set-ring);
   stroke-width: 2;
 }
 .legend {
@@ -204,7 +204,7 @@
   cursor: pointer;
 }
 .mark[data-built-cell]:focus-visible .hit {
-  stroke: var(--ut-gold);
+  stroke: var(--set-ring);
   stroke-width: 2;
 }
 .hit {
@@ -342,7 +342,7 @@
   stroke: var(--text-dim);
 }
 .mark[data-built-cell]:focus-visible .heatRing {
-  stroke: var(--ut-gold);
+  stroke: var(--set-ring);
 }
 .list {
   list-style: none;

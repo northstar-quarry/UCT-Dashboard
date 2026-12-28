@@ -24,7 +24,7 @@
 .more summary::-webkit-details-marker { display: none; }
 .more[open] summary svg { transform: rotate(90deg); }
 .more summary:hover { color: var(--set-bright); }
-.more summary:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.more summary:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .more ul { margin: 4px 0 0; padding-left: 16px; }
 .small { margin: 8px 0 0; color: var(--set-dim); font-size: 12px; }
 

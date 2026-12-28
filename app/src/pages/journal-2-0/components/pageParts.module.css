@@ -63,7 +63,9 @@
   .lead > :first-child { grid-column: 1 / -1; }
   .lead > :not(:first-child) > :last-child::before { font-size: inherit; }
 }
-.big { margin-right: 10px; font-size: 22px; font-weight: 700; }
+.big { margin-right: 6px; font-size: 22px; font-weight: 700; }
+/* A result never breaks after its minus sign. */
+.pos, .neg { white-space: nowrap; }
 .pos { color: var(--set-up); }
 .neg { color: var(--set-down); }
 

@@ -22,7 +22,7 @@
 .chipOpen:focus-visible,
 .chipRemove:focus-visible,
 .add:focus-visible,
-.result:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.result:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 /* The search hangs over what is below it: nothing moves while a note is looked for. */
 .picker { position: relative; display: inline-flex; flex-direction: column; width: min(280px, 100%); }

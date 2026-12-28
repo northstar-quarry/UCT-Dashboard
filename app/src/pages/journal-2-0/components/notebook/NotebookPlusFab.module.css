@@ -60,7 +60,7 @@
   color: var(--set-bright);
 }
 .row:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .row:is(:disabled, [data-disabled]) {

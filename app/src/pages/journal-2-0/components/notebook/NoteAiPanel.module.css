@@ -5,15 +5,14 @@
   align-items: center;
   gap: 8px;
 }
+/* the first name stands over the line below it */
 .head .tabs {
   flex: 1;
   min-width: 0;
-  margin: 0;
+  margin: 0 0 0 -8px;
+  padding: 0;
 }
-.head .tab {
-  flex: 1 1 auto;
-  white-space: nowrap;
-}
+.head .tab { white-space: nowrap; }
 .title {
   flex: 1;
   min-width: 0;

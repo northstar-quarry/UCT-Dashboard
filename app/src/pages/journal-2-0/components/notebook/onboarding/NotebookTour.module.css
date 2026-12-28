@@ -41,7 +41,7 @@
    solid gold one (the translucent --focus-ring is 1.72:1 on the light theme). */
 .title:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
+  box-shadow: 0 0 0 2px var(--set-ring);
   border-radius: var(--radius-sm);
 }
 .body {
@@ -115,7 +115,7 @@
 }
 .skip:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
+  box-shadow: 0 0 0 2px var(--set-ring);
 }
 
 /* The step's anchor: outlined where it stands, never moved or measured. */

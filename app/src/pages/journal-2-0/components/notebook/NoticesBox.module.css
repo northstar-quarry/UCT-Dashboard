@@ -27,7 +27,7 @@
   background: var(--set-soft);
 }
 .summary:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .chevron {
@@ -103,7 +103,7 @@ a.title:hover {
 }
 a.title:focus-visible,
 .dismiss:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
   border-radius: var(--radius-sm);
 }

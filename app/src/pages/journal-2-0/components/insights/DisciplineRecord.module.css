@@ -7,6 +7,6 @@
 .reveal summary { display: inline-block; padding: 4px 6px; margin-right: -6px; border-radius: 6px; list-style: none; cursor: pointer; }
 .reveal summary::-webkit-details-marker { display: none; }
 .reveal summary:hover { background: var(--set-soft-hi); color: var(--set-bright); }
-.reveal summary:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.reveal summary:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .reveal[open] { padding-bottom: 6px; }
 .reveal > span { display: block; color: var(--set-text); }

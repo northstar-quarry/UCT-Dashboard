@@ -22,7 +22,7 @@
   cursor: pointer;
 }
 .toggle:hover { background: var(--set-soft); color: var(--set-bright); }
-.toggle:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.toggle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .pageTag { margin-left: auto; color: var(--set-dim); font-weight: 400; font-size: var(--text-base); }
 .panel {
   max-height: 40vh;
@@ -47,7 +47,7 @@
   user-select: text;
   cursor: text;
 }
-.body:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 4px; }
+.body:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 4px; }
 
 @media (max-width: 1024px) {
   .toggle { min-height: var(--tap-min, 44px); }

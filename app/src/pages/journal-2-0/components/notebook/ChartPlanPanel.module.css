@@ -12,7 +12,7 @@
 }
 .panel:focus:not(:focus-visible) { outline: none; }
 .panel:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .head {
@@ -95,7 +95,7 @@ button.role {
   opacity: 1;
 }
 .btn:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 .priceInput:focus-visible {

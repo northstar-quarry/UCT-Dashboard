@@ -28,7 +28,7 @@
 .icon { width: 28px; padding: 0; color: var(--set-dim); }
 .icon:hover { background: var(--set-soft); color: var(--set-bright); }
 .btn:focus-visible,
-.icon:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.icon:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 
 /* Touch tier: every control is a finger target (phone AND tablet). */
 @media (max-width: 1024px) {

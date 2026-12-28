@@ -4,6 +4,7 @@
  * Returns: { generate, regenerate, feedback, forget, review, isLoading, error, reset }
  */
 import { useState, useCallback } from 'react'
+import { sendJson } from '../lib/sendJson'
 
 export default function useTradeReview(accountId) {
   const [review, setReview] = useState(null)
@@ -12,17 +13,7 @@ export default function useTradeReview(accountId) {
 
   const callJson = useCallback(async (url, body) => {
     setError(null)
-    const r = await fetch(url, {
-      method: 'POST', credentials: 'include',
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    })
-    if (!r.ok) {
-      let msg = `${r.status}`
-      try { const j = await r.json(); if (j?.detail) msg = j.detail } catch {}
-      throw new Error(msg)
-    }
-    const data = await r.json()
+    const data = await sendJson(url, 'POST', body)
     if (data?.error) throw new Error(data.error)       // answered, and it says why there is none
     return data
   }, [])

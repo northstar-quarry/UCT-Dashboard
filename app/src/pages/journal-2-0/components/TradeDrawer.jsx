@@ -83,9 +83,9 @@ function OptionTrade({ trade, accountId, onClose }) {
         )}
       >
         <div className={s.trade}>
-          <div className={p.figures}>
+          <div className={`${p.figures} ${p.lead} ${s.lead}`} data-more={own ? '' : undefined}>
             <Figure name="Net P&L">
-              <Signed n={out.netPnl} big data-private>{moneySigned(out.netPnl)}</Signed>
+              <Signed n={out.netPnl} big data-private>{moneySigned(out.netPnl)}</Signed>{' '}
               <Signed n={out.pnlPct}>{percent(out.pnlPct, { dp: 2, signed: true })}</Signed>
             </Figure>
             <Figure name="R-multiple">

@@ -12,7 +12,7 @@
 }
 .empty:hover:not(:disabled),
 .empty.dragOver { background: var(--set-soft); color: var(--set-bright); }
-.empty:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.empty:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .filled {
   position: relative;
   width: 100%;
@@ -20,7 +20,7 @@
   overflow: hidden;
 }
 .filled:focus-visible,
-.filled.dragOver { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.filled.dragOver { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .filled img {
   width: 100%;
   display: block;
@@ -49,7 +49,7 @@
 }
 .menuBtn:hover,
 .menuBtn[data-open] { background: linear-gradient(var(--set-soft-hi), var(--set-soft-hi)) var(--set-raised); color: var(--set-bright); }
-.menuBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.menuBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 @media (hover: none), (max-width: 1024px) {
   .overlay { opacity: 1; }
   .menuBtn { width: var(--tap-min); height: var(--tap-min); }

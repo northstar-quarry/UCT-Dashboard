@@ -107,7 +107,7 @@
   list-style: none;
 }
 .built:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 4px;
   border-radius: var(--radius-sm);
 }

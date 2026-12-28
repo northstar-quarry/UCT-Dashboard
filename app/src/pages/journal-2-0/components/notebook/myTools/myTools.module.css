@@ -73,7 +73,7 @@
   color: var(--set-bright);
 }
 .noteLink:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .noteTitle {
@@ -107,7 +107,7 @@
   background: var(--set-soft);
 }
 .option:has(:focus-visible) {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .radio {

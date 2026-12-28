@@ -11,7 +11,7 @@
 .list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list button { position: relative; flex: none; padding: 0; border: 0; border-radius: 3px; background: none; color: var(--set-dim); font: inherit; font-size: 12px; line-height: 20px; cursor: pointer; }
 .list button:hover { color: var(--set-bright); text-decoration: underline; }
-.list button:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.list button:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 @media (max-width: 1024px) {
   .list button::after { content: ''; position: absolute; inset: -12px -10px; }
 }

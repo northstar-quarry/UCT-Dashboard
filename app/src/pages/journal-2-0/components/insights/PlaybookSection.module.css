@@ -4,7 +4,7 @@
 .trades:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 .details { padding: 4px 6px; margin: 0 -6px 0 0; border-radius: 6px; color: var(--set-rest); font-size: 12px; font-weight: 500; text-decoration: none; }
 .details:hover { background: var(--set-soft-hi); color: var(--set-bright); }
-.trades:focus-visible, .details:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.trades:focus-visible, .details:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 .last { display: inline-flex; gap: 5px; }
 .last [data-result] { color: var(--set-faint); font-weight: 500; }

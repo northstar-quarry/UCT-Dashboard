@@ -73,7 +73,7 @@ button.month {
 button.square:hover { box-shadow: 0 0 0 1px var(--set-ring); }
 .square:focus-visible,
 .monthHead:focus-visible,
-button.month:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+button.month:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 /* Today, the calendar's "you are here": the only square with its number, and the short gold line under it. */
 .num {

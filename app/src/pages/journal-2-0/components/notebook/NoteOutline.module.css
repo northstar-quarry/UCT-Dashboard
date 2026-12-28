@@ -33,7 +33,7 @@
 .item:hover { background: var(--set-soft); color: var(--set-bright); }
 .item[aria-current] { background-color: var(--set-soft); background-image: linear-gradient(var(--ut-gold), var(--ut-gold)); background-position: 0 50%; background-size: 2px calc(100% - 12px); background-repeat: no-repeat; color: var(--set-bright); font-weight: 500; } /* gold: the part the caret is in */
 .item:focus-visible,
-.closeBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.closeBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .itemEmpty { color: var(--set-faint); font-style: italic; }
 .empty { margin: 0; padding: 4px 8px 8px; color: var(--set-dim); font-size: var(--text-base); line-height: 1.5; }
 

@@ -22,7 +22,7 @@
 .table [data-number] + :not([data-number]) { padding-left: 20px; }
 .table tbody tr { cursor: pointer; }
 .table tbody tr:hover { background: var(--set-soft); }
-.table tbody tr:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.table tbody tr:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .symbol { color: var(--set-bright); font-weight: 600; }
 .long { min-width: 108px; max-width: 190px; }
 .table .long { white-space: normal; }

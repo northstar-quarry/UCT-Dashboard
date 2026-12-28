@@ -308,7 +308,7 @@ function YourPosition({ model, named, defaultSize }) {
         <Figure name="Unrealized P&L">
           {totalReturnDollar == null ? noPrice : (
             <>
-              <Signed n={totalReturnDollar} big data-private>{moneySigned(totalReturnDollar)}</Signed>
+              <Signed n={totalReturnDollar} big data-private>{moneySigned(totalReturnDollar)}</Signed>{' '}
               {totalReturnPct != null && <Signed n={totalReturnPct}>{percent(totalReturnPct, { dp: 2, signed: true })}</Signed>}
             </>
           )}

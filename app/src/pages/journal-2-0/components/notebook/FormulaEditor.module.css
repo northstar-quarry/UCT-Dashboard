@@ -12,6 +12,7 @@
 .starter[aria-pressed='true'] { background: var(--set-soft-hi); }
 .starterName { font-size: var(--text-md); font-weight: 500; }
 .starter[aria-pressed='true'] .starterName { color: var(--set-bright); font-weight: 600; }
+.starter[aria-pressed='true'] .starterHint { color: var(--set-dim); }
 .starterHint { color: var(--set-faint); font-size: var(--text-base); line-height: 1.4; }
 .starterOn { align-self: center; color: var(--ut-gold); line-height: 0; } /* gold: the chosen one's tick */
 .starter[aria-pressed='false'] .starterOn { visibility: hidden; }
@@ -41,7 +42,7 @@
 .starter:focus-visible,
 .ownToggle:focus-visible,
 .createMissing:focus-visible,
-.insertBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.insertBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 .status { min-height: 18px; color: var(--set-dim); font-size: var(--text-base); }
 .error { color: var(--set-bad); }

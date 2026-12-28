@@ -8,7 +8,7 @@ import f from './formParts.module.css'
 export default function ThesisNoteField({ value, onChange }) {
   const id = useId()
   const [query, setQuery] = useState('')
-  const [found, setFound] = useState(null)   // null: not asked yet, or still asking
+  const [found, setFound] = useState(null)   // null: not asked yet, or still asking; 'failed': no answer came
   const words = query.trim()
 
   useEffect(() => {
@@ -16,9 +16,9 @@ export default function ThesisNoteField({ value, onChange }) {
     let alive = true
     const t = setTimeout(() => {
       fetch(`/api/j2/notes?q=${encodeURIComponent(words)}&limit=8&sort=updated`, { credentials: 'include' })
-        .then((r) => (r.ok ? r.json() : { notes: [] }))
+        .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.json() })
         .then((body) => { if (alive) setFound(body?.notes || []) })
-        .catch(() => { if (alive) setFound([]) })
+        .catch(() => { if (alive) setFound('failed') })
     }, 300)
     return () => { alive = false; clearTimeout(t) }
   }, [words, value])
@@ -27,11 +27,11 @@ export default function ThesisNoteField({ value, onChange }) {
   return (
     <div className={f.field}>
       <div className={f.label}>
-        <label className={f.name} htmlFor={id}>Thesis note</label>
+        {value ? <span className={f.name}>Thesis note</span> : <label className={f.name} htmlFor={id}>Thesis note</label>}
         {value ? (
           <div className={f.picked}>
             <span><UIcon name="document" size={14} gold={false} />{value.title || 'Untitled note'}{value.type === 'new' && <small>new note</small>}</span>
-            <PlainButton id={id} onClick={() => onChange(null)}>Change</PlainButton>
+            <PlainButton aria-label="Change the thesis note" onClick={() => onChange(null)}>Change</PlainButton>
           </div>
         ) : (
           <input id={id} type="text" className={f.input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your notes, or type a new title" autoComplete="off" />
@@ -40,7 +40,8 @@ export default function ThesisNoteField({ value, onChange }) {
       {!value && words && (
         <ul className={f.finds}>
           {found === null && <li className={f.findsWait}>Searching…</li>}
-          {found?.map((n) => (
+          {found === 'failed' && <li className={f.findsWait} role="status">Couldn’t search your notes.</li>}
+          {Array.isArray(found) && found.map((n) => (
             <li key={n.id}><button type="button" onClick={() => pick({ type: 'existing', id: n.id, title: n.title })}><UIcon name="document" size={14} gold={false} />{n.title || 'Untitled note'}</button></li>
           ))}
           <li><button type="button" onClick={() => pick({ type: 'new', title: words })}><UIcon name="plus" size={14} gold={false} />Create “{words}”</button></li>

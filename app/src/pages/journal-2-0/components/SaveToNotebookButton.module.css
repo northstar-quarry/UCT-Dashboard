@@ -6,7 +6,7 @@
 .btn:hover:not(:disabled):not([aria-disabled='true']) { background: var(--set-soft-hi); color: var(--set-bright); }
 /* Busy (a save in flight) is aria-disabled, so the button keeps keyboard focus; it looks the same as the native disabled state. */
 .btn:disabled, .btn[aria-disabled='true'] { color: var(--set-faint); cursor: default; }
-.btn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.btn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .btnLabel { line-height: 1; }
 .box { display: flex; flex-direction: column; gap: 8px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }

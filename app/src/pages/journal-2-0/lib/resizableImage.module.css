@@ -43,7 +43,7 @@
 }
 .menuBtn:hover,
 .menuBtn[data-open] { background: linear-gradient(var(--set-soft-hi), var(--set-soft-hi)) var(--set-raised); color: var(--set-bright); }
-.menuBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.menuBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 @media (hover: none), (max-width: 1024px) {
   .menu { opacity: 1; }
   .menuBtn { width: var(--tap-min); height: var(--tap-min); }

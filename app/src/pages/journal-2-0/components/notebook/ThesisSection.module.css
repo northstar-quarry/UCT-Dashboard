@@ -10,7 +10,7 @@
 .fact { min-width: 0; padding: 4px 0; overflow: hidden; border: 0; background: none; font: 400 var(--text-md)/1.45 var(--font-sans, inherit); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .link { color: var(--set-blue); cursor: pointer; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.link:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; border-radius: var(--radius-sm); }
+.link:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; border-radius: var(--radius-sm); }
 .fact { color: var(--set-text); }
 /* A source that is gone: a record of a judgement, not a door. It says so in words. */
 .gone { color: var(--set-faint); }
@@ -30,7 +30,7 @@
   font: 500 var(--text-md) var(--font-sans, inherit); text-align: left; cursor: pointer;
 }
 .result:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
-.result:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.result:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .result:disabled { color: var(--set-faint); cursor: default; }
 /* What it is, what the source said, and what the member wrote about it: three things, told apart. */
 .candidate { display: block; }

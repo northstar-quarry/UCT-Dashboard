@@ -167,7 +167,7 @@
   cursor: pointer;
 }
 .cardTitle:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
   border-radius: var(--radius-sm);
 }

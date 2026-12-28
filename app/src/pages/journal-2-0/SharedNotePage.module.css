@@ -21,7 +21,7 @@
 .column :global(.ProseMirror:focus-visible),
 .column :global(.ProseMirror a:focus-visible),
 .column :global(.ProseMirror button:focus-visible) {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 3px;
 }
 .column :global(.ProseMirror img) { height: auto; }
@@ -81,7 +81,7 @@
 .indexLink:hover { text-decoration: underline; text-underline-offset: 3px; }
 .crumbLink:focus-visible,
 .indexLink:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 3px;
 }
 .index {

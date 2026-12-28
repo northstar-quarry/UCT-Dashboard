@@ -2,7 +2,6 @@
  "pages/journal-2-0/JournalLayout.module.css": {
   "border-radius 10px": 1,
   "border-radius 7px": 1,
-  "font-size 16px": 1,
   "spacing 10px": 3,
   "spacing 14px": 3,
   "spacing 20px": 2,
@@ -82,18 +81,10 @@
   "font-size 1em": 1
  },
  "pages/journal-2-0/surfaces/TodaySurface.module.css": {
-  "border-radius 10px": 5,
-  "font-size 30px": 1,
-  "spacing 10px": 5,
-  "spacing 11px": 1,
-  "spacing 14px": 8,
-  "spacing 18px": 2,
-  "spacing 1px": 1,
+  "spacing 18px": 1,
   "spacing 20px": 1,
-  "spacing 3px": 2,
-  "spacing 6px": 5,
-  "spacing 7px": 2,
-  "spacing 9px": 1
+  "spacing 6px": 1,
+  "spacing 7px": 1
  },
  "pages/journal-2-0/surfaces/today/panels/panels.module.css": {
   "spacing 6px": 1

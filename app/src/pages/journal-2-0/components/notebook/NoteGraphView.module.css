@@ -33,7 +33,7 @@
    :focus-visible outline -- drawn 2px OUTSIDE the element -- would be cut off.
    Draw it inside instead. */
 .canvas:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -3px;
 }
 
@@ -93,7 +93,7 @@
 }
 .noteBtn:focus-visible,
 .linkBtn:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }

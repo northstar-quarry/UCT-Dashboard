@@ -92,7 +92,7 @@
 }
 /* The ring lies on the field's own edge: one line, never two. */
 .input:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -1px;
 }
 textarea.input {
@@ -182,7 +182,7 @@ a.btn {
 }
 .btn:focus-visible,
 .link:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 /* A word in a line that goes somewhere. */
@@ -268,7 +268,7 @@ a.rowMain {
   cursor: default;
 }
 .rowMain:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .rowIcon {
@@ -362,7 +362,7 @@ button.itemMain:hover:not([aria-disabled='true']) {
   cursor: default;
 }
 .itemMain:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .itemText {
@@ -424,10 +424,9 @@ button.itemMain:hover:not([aria-disabled='true']) {
 .tab[aria-selected='true'] {
   color: var(--set-bright);
   font-weight: 600;
-  box-shadow: 0 1px 0 var(--set-bright);
 }
 .tab:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
 }
 /* What was just done, or what is asked: a soft line with its buttons. */
@@ -465,7 +464,7 @@ button.itemMain:hover:not([aria-disabled='true']) {
 }
 .label:focus-visible,
 .pageTitle:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -520,7 +519,7 @@ button.itemMain:hover:not([aria-disabled='true']) {
   cursor: pointer;
 }
 .tick input:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
 }
 

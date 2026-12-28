@@ -20,7 +20,7 @@
 }
 
 .input:focus {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 

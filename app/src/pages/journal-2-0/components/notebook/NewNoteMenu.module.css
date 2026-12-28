@@ -46,7 +46,7 @@
 .item:disabled { color: var(--set-faint); cursor: default; }
 .item:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--ut-gold);
+  box-shadow: 0 0 0 2px var(--set-ring);
 }
 
 @media (max-width: 1024px) {

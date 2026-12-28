@@ -70,7 +70,7 @@ ul.list { list-style-type: disc; }
 .ask { max-width: 72ch; margin: 14px 0; padding: 12px 14px; border-radius: 9px; background: var(--set-soft); }
 .what { margin-bottom: 10px; color: var(--set-bright); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 
-.act:focus-visible, .look:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.act:focus-visible, .look:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 @media (max-width: 1024px) {
   .act, .look { min-height: var(--tap-min, 44px); }

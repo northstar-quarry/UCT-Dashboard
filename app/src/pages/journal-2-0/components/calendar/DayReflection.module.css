@@ -20,7 +20,7 @@
 
 /* The words and their tools share one field. The tools' line is always there, so the page does not move when they show. */
 .field { border: 1px solid var(--field-edge); border-radius: 7px; background: var(--set-well); }
-.field:has(.words:focus-visible) { border-color: var(--ut-gold); }
+.field:has(.words:focus-visible) { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .words {
   display: block; box-sizing: border-box; width: 100%; min-height: 74px; padding: 10px 12px 4px; border: 0; background: none; color: var(--set-text);
   font: 400 13px/1.55 var(--font-sans, inherit); resize: none; field-sizing: content; outline: none;

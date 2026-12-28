@@ -11,7 +11,7 @@
   background: var(--account-color); box-shadow: none; cursor: pointer;
 }
 .colors input:checked { background: var(--account-color); box-shadow: 0 0 0 2px var(--set-panel), 0 0 0 4px var(--set-bright); }
-.colors input:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 5px; }
+.colors input:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 5px; }
 
 /* Two ways to go, and what the chosen one still asks for: the same room for both, so the window keeps its size. */
 .ways { display: flex; flex-direction: column; gap: 12px; }

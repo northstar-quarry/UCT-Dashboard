@@ -33,7 +33,7 @@
 .icon:focus-visible,
 .zoom:focus-visible,
 .step:focus-visible,
-.levelOpen:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -1px; }
+.levelOpen:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 
 /* ── the board ── */
 .viewport {
@@ -52,7 +52,7 @@
   user-select: none;
   cursor: grab;
 }
-.viewport:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.viewport:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 
 .layer {
   position: absolute;
@@ -84,9 +84,9 @@
   cursor: move;
   contain: layout paint;
 }
-/* Mouse focus only: keyboard focus keeps the gold ring below (focus-visible). */
+/* Mouse focus only: keyboard focus keeps the ring below (focus-visible). */
 .item:focus:not(:focus-visible) { outline: none; }
-.item:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.item:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 .itemSelected { border-color: var(--ut-gold); } /* gold: the card the bar above the board is about */
 .itemSelected:focus-visible { outline-offset: 0; }
 
@@ -109,7 +109,7 @@
 /* The editing box inside a card: a visible ring for keyboard focus (the card's own ring is
    outside it), never `outline: none` with nothing in its place. */
 .cardEditor:focus:not(:focus-visible) { outline: none; }
-.cardEditor:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 4px; border-radius: var(--radius-sm); }
+.cardEditor:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 4px; border-radius: var(--radius-sm); }
 
 .chartHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 12px; font-size: 13px; }
 .chartSym { color: var(--set-bright); font-weight: 600; }

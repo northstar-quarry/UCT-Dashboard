@@ -19,7 +19,7 @@
 .starter { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--set-text); font: inherit; font-weight: 500; line-height: 1.4; text-align: left; cursor: pointer; }
 .starter svg { flex: none; color: var(--set-faint); }
 .starter:hover { background: var(--set-soft); color: var(--set-bright); }
-.starter:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.starter:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 
 /* During a call: what is happening, and the way out of it. */
 .call { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex: none; margin-top: 8px; padding: 6px 6px 6px 12px; border-radius: 9px; background: var(--set-soft); color: var(--set-bright); font-size: 13px; }

@@ -14,7 +14,7 @@
 .quiet:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
 .soft:disabled { color: var(--set-faint); cursor: default; }
 .soft:focus-visible,
-.quiet:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.quiet:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .preview { max-height: 320px; padding: 12px; overflow: auto; border: 1px solid var(--set-line); border-radius: var(--radius-lg); }
 .folder { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; border-top: 1px solid var(--set-line); }
 .folderName { margin: 0; color: var(--set-bright); font: 600 var(--text-md)/1.4 var(--font-sans, inherit); overflow-wrap: anywhere; }

@@ -9,7 +9,7 @@
 }
 .item:hover { background: var(--set-soft); color: var(--set-bright); }
 .item[aria-current] { box-shadow: inset 2px 0 0 var(--ut-gold); background: var(--set-selected); color: var(--set-bright); font-weight: 600; }
-.item:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.item:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .pick { display: none; }
 
 .body { min-width: 0; min-height: 320px; padding: 16px 18px 20px; box-sizing: border-box; border: 1px solid var(--set-edge); border-radius: 10px; background: var(--set-card); color: var(--set-text); }

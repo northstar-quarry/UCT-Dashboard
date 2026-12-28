@@ -6,7 +6,7 @@
 /* The boards' page starts at the very top of the window. */
 :global([data-boards]) > .banner { margin-top: 8px; }
 .banner:hover { background: var(--set-soft); }
-.banner:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.banner:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .banner b { margin-left: auto; color: var(--set-bright); font-size: 12.5px; font-weight: 600; }
 
 @media (max-width: 1024px) {

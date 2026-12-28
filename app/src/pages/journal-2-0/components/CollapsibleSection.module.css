@@ -6,7 +6,7 @@
   color: var(--set-text); font-family: inherit; text-align: left; cursor: pointer;
 }
 .header:hover { background: var(--set-soft); }
-.header:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.header:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 
 .chevron { flex: none; color: var(--set-faint); transform: rotate(-90deg); transition: transform 0.15s ease; }
 .chevronOpen { transform: none; }

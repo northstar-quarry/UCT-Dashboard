@@ -18,7 +18,7 @@
 }
 .cell[data-quiet] { background: transparent; }
 .cell:hover { border-color: var(--set-outline); }
-.cell:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.cell:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 .blank { min-height: 96px; }
 

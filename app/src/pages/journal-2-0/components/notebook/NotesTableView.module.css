@@ -44,7 +44,7 @@
   color: var(--set-bright);
 }
 .sortBtn:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
   border-radius: var(--radius-sm);
 }
@@ -90,7 +90,7 @@
   color: var(--set-bright);
 }
 .value:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -2px;
 }
 .option {

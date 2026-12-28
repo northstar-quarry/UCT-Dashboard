@@ -171,7 +171,7 @@
 }
 .toolBtn:hover { background: var(--note-chart-hover, var(--set-soft-hi)); }
 .toolBtn:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: -1px;
 }
 .toolBtnActive {
@@ -328,7 +328,7 @@ button.tfPick:hover {
   color: var(--set-bright);
 }
 .placeholderReload:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 

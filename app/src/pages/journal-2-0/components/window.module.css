@@ -53,6 +53,10 @@
    were drawn white on the dark page. (styles/mobileTokens.css does this for the touch tier.) */
 :global(html[data-journal-page]:not([data-theme='light'])),
 :global(html:not([data-theme='light']) [data-journal-window]) { color-scheme: dark; }
+/* One ring round what has the focus, in the pages and their windows: the boards' quiet one. No weight (:where), so a control with
+   a ring of its own keeps it. */
+:global(:where(:is(html[data-journal-page], [data-journal-window])) :focus-visible) { outline-color: var(--set-ring); }
+:global(:is(html[data-journal-page], [data-journal-window]) .btn:focus-visible) { outline-color: var(--set-ring); }
 /* Radio circles are drawn, so the chosen one shows on every browser: a ring, and a light dot when chosen. */
 :global(:where(:is(html[data-journal-page], [data-journal-window]) input[type='radio'])) {
   -webkit-appearance: none;

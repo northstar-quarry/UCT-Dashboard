@@ -101,7 +101,7 @@
 .btn[data-main] { background: var(--set-soft-top); color: var(--set-bright); }
 .btn[data-main]:hover:not(:disabled) { background: var(--set-soft-top-hi); }
 .btn:disabled { color: var(--set-faint); cursor: default; }
-.quiet:focus-visible, .btn:focus-visible, .inline:focus-visible, .help:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.quiet:focus-visible, .btn:focus-visible, .inline:focus-visible, .help:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .help {
   position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
   background: var(--set-soft); color: var(--set-dim); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
@@ -121,7 +121,7 @@
   color: var(--set-rest); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
 }
 .icon:hover, .icon[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
-.icon:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.icon:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 /* ── A chart ── */
 .under { margin-top: 14px; }

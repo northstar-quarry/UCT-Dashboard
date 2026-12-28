@@ -49,6 +49,6 @@
   transform: none;
   opacity: 1;
   pointer-events: auto;
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
 }

@@ -97,7 +97,7 @@ function Block({ node, inline = false }) {
     case 'callout':
       return <div className={styles.callout}>{children()}</div>
     case 'table':
-      return <div className={styles.tableWrap}><table className={styles.table}><tbody>{children()}</tbody></table></div>
+      return <div className={styles.tableWrap}><table className={styles.table} aria-label="Table in the template"><tbody>{children()}</tbody></table></div>
     case 'tableRow':
       return <tr>{children()}</tr>
     case 'tableHeader':

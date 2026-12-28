@@ -81,7 +81,7 @@
 .textBtn:disabled { color: var(--set-faint); cursor: default; }
 .navBtn:focus-visible,
 .closeBtn:focus-visible,
-.textBtn:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.textBtn:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 /* What the last press did. Always there, so a reader of the screen is told of it; no room while it says nothing. */
 .said { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 8px; color: var(--set-dim); font-size: var(--text-base); line-height: 1.5; }
 .said:has(> span:not(:empty)) { margin-top: 4px; }

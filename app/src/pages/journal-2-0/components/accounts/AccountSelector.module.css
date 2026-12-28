@@ -120,20 +120,6 @@
   }
 }
 
-.newBtn {
-  width: 100%;
-  padding: 8px 12px;
-  background: var(--set-soft-hi);
-  border: none;
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  text-align: center;
-}
-
 /* Delete affordance now lives in the shared <ContextPopover> (bottom-sheet on
  * touch / anchored menu on desktop); the old absolutely-positioned context
  * menu styles were removed with it. */
@@ -145,10 +131,6 @@
     min-height: 44px;
     font-size: 14px;
     padding: 10px 12px;
-  }
-  .newBtn {
-    min-height: 44px;
-    font-size: 14px;
   }
 }
 

@@ -28,7 +28,7 @@
   color: var(--set-dim); font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
 }
 .quiet:hover, .quiet[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
-.menuBtn:focus-visible, .quiet:focus-visible, .input:focus-visible, .clearAll:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.menuBtn:focus-visible, .quiet:focus-visible, .input:focus-visible, .clearAll:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 /* A list to tick in, under its button. */
 .ticks {

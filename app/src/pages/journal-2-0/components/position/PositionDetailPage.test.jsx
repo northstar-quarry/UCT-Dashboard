@@ -265,7 +265,7 @@ describe('PositionDetailPage', () => {
     renderPage()
     const strip = within(screen.getByRole('region', { name: 'Your position' }))
     const at = (name) => strip.getByText(name).nextElementSibling.textContent
-    expect(at('Unrealized P&L')).toBe('+$100.00+10.00%')             // 10 × (110 − 100)
+    expect(at('Unrealized P&L')).toBe('+$100.00 +10.00%')             // 10 × (110 − 100)
     expect(at('Shares')).toBe('10')
     expect(at('Average cost')).toBe('$100.00')
     expect(at('Value')).toBe('$1,100.00')                            // 10 × 110

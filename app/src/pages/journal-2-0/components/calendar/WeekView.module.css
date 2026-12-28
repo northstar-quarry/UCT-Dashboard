@@ -52,7 +52,7 @@
 /* the whole day opens its page */
 .headBtn::after { content: ''; position: absolute; inset: 0 4px; border-radius: 8px; }
 .headBtn:focus-visible { outline: none; }
-.headBtn:focus-visible::after { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.headBtn:focus-visible::after { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .headBtn > :last-child:not(.num) { margin-left: auto; }
 
 .dow { font-size: 12px; line-height: 1; color: var(--set-dim); }

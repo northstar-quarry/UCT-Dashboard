@@ -106,7 +106,7 @@
 /* Final-review fix I-1: an existing note's open focuses the editor's visually
    hidden heading (`[data-note-landmark]`); the pane wears the ring for it. */
 .notePane:focus-visible,
-.notePane:has([data-note-landmark]:focus-visible) { box-shadow: inset 0 0 0 2px var(--ut-gold); border-radius: var(--radius-md); }
+.notePane:has([data-note-landmark]:focus-visible) { box-shadow: inset 0 0 0 2px var(--set-ring); border-radius: var(--radius-md); }
 .mainSplit { display: flex; align-items: stretch; overflow: hidden; padding-bottom: 0; }
 .mainSplit > .notePane { flex: 1 1 0; min-height: 0; overflow-y: auto; padding-bottom: 40px; }
 .sidePane { border-left: 1px solid var(--set-line); margin-left: 16px; padding-left: 16px; }
@@ -416,26 +416,11 @@
     font-weight: 500;
   }
   .sidebarToggleLabel { display: inline; }
-  /* Wave 10 lane FX (proof walk wk-7bd834b9f, clause 6c): at rest, once the
-     page scrolls as far as it goes, `.main`'s own 40px bottom padding left the
-     LAST row of content (the view-switcher's "Week"/"List view" tab, the find
-     bar's "Show replace"/"Find in note") sitting directly under the two fixed
-     bottom overlays every Notebook route shares with the rest of the app: the
-     Log-Trade FAB (`JournalLayout.module.css` `.logFab`, bottom:70px + 44px
-     tall) and the voice orb (`FloatingOrb.module.css` `.orbCluster`,
-     bottom:16px + 64px tall) — confirmed with `document.elementFromPoint` at
-     the reported centres returning the FAB's own button/span or the orb's own
-     glyph, never a Notebook control. `.main` carries every Notebook surface
-     (list views AND the open editor, via `.mainNote`), so reserving room here
-     once covers both classes of finding. 150px clears the taller of the two
-     (114px) with margin; it only pads how far the page CAN scroll, so a short
-     surface is unaffected. */
-  /* Finish pass (2026-10-10): no side padding here -- the Journal frame already gives a phone its
-     24 px side gutter, and the editor column adds its own for the block handles. This pane's 20 px
-     on top of both left the note body 270 px wide on a 390 px screen. ⛔ ONE `.main` rule in this
-     block: NotebookTab.fabOrbClearance.test.js reads the LAST one for the bottom clearance. */
-  /* S12 (V4, issue 14): 96 px clears the ONE floating "+" (56 px at bottom 16 px); the Log-Trade FAB never rendered
-     on the Notebook and the orb gives way to the "+" here, so the old 150 px only cost the list a screen's end. */
+  /* At the end of a scroll the last row must not lie under what floats at the bottom of a phone: the Notebook's one "+"
+     (56 px at bottom 16 px). `.main` carries every Notebook surface, the lists and the open note, so one pad here is enough;
+     it only adds how far the page can scroll. No side padding: the Journal's frame already gives a phone its gutter, and
+     the editor's column adds its own for the block handles.
+     ⛔ ONE `.main` rule in this block: NotebookTab.fabOrbClearance.test.js reads the LAST one for the bottom clearance. */
   .main { overflow: visible; padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); padding-left: 0; padding-right: 0; }
   /* Tier 2 (390 px production check): 8 px above a list's filter row, not 16 (an open note keeps its 0). */
   .main:not(.mainNote) { padding-top: 8px; }
@@ -579,7 +564,7 @@
   color: var(--set-bright);
 }
 :is(.bulkNoticeBtn, .bulkNoticeClose):focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 /* R23-N6: at the touch tier the buttons go UNDER the sentence. In one row, the
@@ -634,7 +619,7 @@
   transform: none;
   opacity: 1;
   pointer-events: auto;
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
 }
 .paneHeading {
@@ -671,7 +656,7 @@
   color: var(--text-bright);
   background: var(--bg-elevated);
   border-radius: 4px;
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 2px;
 }
 @media (max-width: 1024px) {

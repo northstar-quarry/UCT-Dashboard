@@ -16,7 +16,7 @@
   padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-dim); font: 500 var(--text-base) var(--font-sans, inherit); cursor: pointer;
 }
 .toggle:hover { background: var(--set-soft); color: var(--set-bright); }
-.toggle:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.toggle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .toggleQuiet { color: var(--set-faint); }
 .chevron { flex: none; transform: rotate(-90deg); transition: transform var(--duration-fast) var(--ease-out); }
 .chevronOpen { transform: rotate(0deg); }

@@ -325,7 +325,7 @@
 .ProseMirror .uctCodeLang:hover,
 .ProseMirror .uctCodeLang[aria-expanded="true"] { background: var(--set-soft); color: var(--set-bright); }
 .ProseMirror .uctCodeLang:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
   color: var(--set-bright);
 }
@@ -470,7 +470,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
   cursor: pointer;
 }
 .ProseMirror .uctCalloutPick:hover { background: var(--set-soft-hi); }
-.ProseMirror .uctCalloutPick:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.ProseMirror .uctCalloutPick:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 /* A read-only note (locked, a version preview) shows the icon, not a control. */
 .ProseMirror[contenteditable="false"] .uctCalloutPick { pointer-events: none; cursor: default; }
 .ProseMirror .uctCalloutMenu {
@@ -506,7 +506,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
 }
 .ProseMirror .uctCalloutOption:hover,
 .ProseMirror .uctCalloutOption:focus-visible { background: var(--set-selected); color: var(--set-bright); }
-.ProseMirror .uctCalloutOption:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.ProseMirror .uctCalloutOption:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -2px; }
 /* The one in use wears the menus' gold tick. */
 .ProseMirror .uctCalloutOption[aria-pressed="true"] { color: var(--set-bright); }
 .ProseMirror .uctCalloutTick { display: inline-flex; margin-left: auto; color: var(--ut-gold); }
@@ -592,7 +592,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
   cursor: pointer;
 }
 .ProseMirror .uctTocLink:hover { color: var(--set-bright); text-decoration: underline; text-underline-offset: 3px; }
-.ProseMirror .uctTocLink:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.ProseMirror .uctTocLink:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .ProseMirror .uctTocEmpty { margin: 0; color: var(--set-dim); font-size: 0.9em; }
 .ProseMirror .ProseMirror-selectednode.uctToc { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
 
@@ -752,7 +752,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
 }
 .uctBlockHandle[hidden] { display: none; }
 .uctBlockHandle:hover { color: var(--set-bright); background: var(--set-raised); }
-.uctBlockHandle:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 1px; }
+.uctBlockHandle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .uctBlockHandle:active { cursor: grabbing; }
 .uctBlockMoveMenu {
   position: fixed;
@@ -779,7 +779,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
   cursor: pointer;
 }
 .uctBlockMoveOption:hover:not(:disabled) { background: var(--set-selected); color: var(--set-bright); }
-.uctBlockMoveOption:focus-visible { background: var(--set-selected); outline: 2px solid var(--ut-gold); outline-offset: -2px; }
+.uctBlockMoveOption:focus-visible { background: var(--set-selected); outline: 2px solid var(--set-ring); outline-offset: -2px; }
 .uctBlockMoveOption:disabled { color: var(--set-faint); cursor: default; }
 
 /* ── Touch tier: the 44px floor, and 16px so iOS does not zoom on focus ───── */

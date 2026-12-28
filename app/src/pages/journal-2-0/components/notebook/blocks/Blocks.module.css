@@ -150,7 +150,7 @@
 .tick[aria-disabled='true'],
 .tick:disabled { cursor: default; }
 .tick:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 .words {
@@ -263,7 +263,7 @@ textarea.input {
 .btn:focus-visible,
 .main:focus-visible,
 .quiet:focus-visible {
-  outline: 2px solid var(--ut-gold);
+  outline: 2px solid var(--set-ring);
   outline-offset: 1px;
 }
 .input:focus-visible {

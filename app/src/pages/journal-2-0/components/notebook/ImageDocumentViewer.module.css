@@ -75,7 +75,7 @@
 }
 .retry:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 .text:focus-visible,
-.retry:focus-visible { outline: 2px solid var(--ut-gold); outline-offset: 2px; }
+.retry:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 2px; }
 
 @media (max-width: 1024px) {
   .wrap {
