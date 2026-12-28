@@ -11,9 +11,10 @@
 //                                         itself once its code is here (chart/pane/ReadyChartPane.jsx)
 //   'terminal'   uct.listPress.terminal   the Terminal's lists: the ticker a mouse rests on or presses, for the charts its click
 //                                         switches (components/terminal/useLoadingRows.js, pages/terminal/panels/ChartPanel.jsx)
+//   'review'     uct.listPress.review     the screener's Review charts: the next chart of its arrows (pages/screener/shell/ReviewChart.jsx)
 // ON by default. Per browser: localStorage key = '0' turns one off. The server's chart speed kill (lib/chartSpeed) turns all
 // of them off in every browser. Read once per page load. Off, that list names what it named before: the screener nothing, Themes the
-// rows ahead only, the dark pool and the Terminal's lists nothing.
+// rows ahead only, the others nothing.
 // (Each key is read by NAME: the settings census resolves a storage key from the call that names it.)
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 
@@ -21,12 +22,14 @@ export const LIST_PRESS_SCREENER_KEY = 'uct.listPress.screener'
 export const LIST_PRESS_THEMES_KEY = 'uct.listPress.themes'
 export const LIST_PRESS_DARKPOOL_KEY = 'uct.listPress.darkpool'
 export const LIST_PRESS_TERMINAL_KEY = 'uct.listPress.terminal'
+export const LIST_PRESS_REVIEW_KEY = 'uct.listPress.review'
 
 const READ = {
   screener: () => globalThis.localStorage?.getItem(LIST_PRESS_SCREENER_KEY),
   themes: () => globalThis.localStorage?.getItem(LIST_PRESS_THEMES_KEY),
   darkpool: () => globalThis.localStorage?.getItem(LIST_PRESS_DARKPOOL_KEY),
   terminal: () => globalThis.localStorage?.getItem(LIST_PRESS_TERMINAL_KEY),
+  review: () => globalThis.localStorage?.getItem(LIST_PRESS_REVIEW_KEY),
 }
 let _on = {}
 /** Does this list name its rows to the charts beside it? */

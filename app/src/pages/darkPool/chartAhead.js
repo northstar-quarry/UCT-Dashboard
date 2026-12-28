@@ -14,6 +14,7 @@
 import { chartPaneHere, loadChartPane, prepareChartPane } from '../../components/chart/pane/ReadyChartPane'
 import { prefetchBarOnIntent } from '../../utils/barsWarm'
 import { listPressOn } from '../../components/chart/listPressSwitch'
+import { lineToSpare } from '../../lib/spareLine'
 import { ROW_PRESS_INTENT } from '../../components/chart/useRowAsk'
 
 /** Is a row's chart drawn by the click itself once its code is here, and does a row say so when it cannot be fetched
@@ -27,14 +28,6 @@ export const OPENS_ON = Object.freeze({ prints: '3M', tf: 'D' })
 export function chartAheadHere() {
   if (!listPressOn('darkpool')) return false
   try { return window.matchMedia('(hover: hover) and (pointer: fine)').matches === true } catch { return false }
-}
-
-const SLOW_LINE = /^(slow-2g|2g|3g)$/
-function lineToSpare() {
-  try {
-    const c = navigator.connection
-    return !(c && (c.saveData === true || c.type === 'cellular' || SLOW_LINE.test(String(c.effectiveType || ''))))
-  } catch { return true }
 }
 
 /** The chart's code, for a click that has not come yet. A head start only: a failure is the click's to meet. */
