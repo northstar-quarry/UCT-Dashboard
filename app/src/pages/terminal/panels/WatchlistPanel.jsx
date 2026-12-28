@@ -280,7 +280,7 @@ export default function WatchlistPanel({ list: pick = null, onRun, onRows }) {
                 return (
                   <tr key={r.sym} data-testid={`terminal-watchlist-row-${r.sym}`}>
                     <td>
-                      <button type="button" className={styles.rowBtn} onClick={() => load(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
+                      <button type="button" className={styles.rowBtn} data-loads={r.sym} onClick={() => load(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
                         aria-label={`Load ${r.sym} into the linked panels`}>
                         <span className={styles.rowNum} aria-hidden="true">{i + 1}</span>
                         <span className={styles.sym} title={entities[r.sym] ? entities[r.sym].title : undefined}>{entities[r.sym] ? entities[r.sym].shown : r.sym}</span>

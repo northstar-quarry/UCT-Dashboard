@@ -33,3 +33,38 @@ export function typedSoloCharts(sym) {
   const s = String(sym || '').trim().toUpperCase() || null
   for (const fn of _typedLanes) { try { fn(s) } catch { /* a warm never costs the line */ } }
 }
+
+// ⭐ (2026-12-28, the chart-speed sprint, lane 5 "Every chart screen") A LIST'S ROWS AND THE CHART THEY LOAD. A click on a ticker in a
+// Terminal list sends it to the list's group, and the group's charts switch to it. A chart's hidden layer can be on that ticker
+// already only if somebody named it, so each chart hands its row path here (chart/useRowPress, the watchlist's own) and a list's
+// pointer reaches it through `soloRowPath` (components/terminal/useLoadingRows): the list pulls in no chart, and with none on the
+// board nothing happens.
+// A lane: { asked(): the security its chart was asked for, tf(): its timeframe, path }.
+const _rowLanes = new Set()
+
+/** Register a chart's rows lane; returns the unregister. */
+export function registerSoloRows(lane) {
+  _rowLanes.add(lane)
+  return () => { _rowLanes.delete(lane) }
+}
+
+const _following = (sym) => (sym ? [..._rowLanes].filter((l) => l.asked() === sym) : [])
+
+/** The timeframes of the charts on `sym` (each needs a row's bars before it can hold the row). */
+export function soloRowTfs(sym) { return [...new Set(_following(sym).map((l) => l.tf()))] }
+
+/**
+ * A row path (useListPointer's) for the lists of one group: `linked()` is the security the group shows now, so the charts on it are the
+ * ones a click would switch. One of them speaks for all (a name is for every chart on that security). A finger does what it did: the
+ * device's read of the ticker (primeSoloCharts), nothing more.
+ */
+export function soloRowPath(linked) {
+  const tell = (what) => (sym, x, y) => { _following(linked())[0]?.path[what](sym, x, y) }
+  return Object.freeze({
+    onRowIntent: () => {}, warmRow: tell('warmRow'), onRowPress: tell('onRowPress'),
+    onRowHoverRest: tell('onRowHoverRest'), onRowHoverMove: tell('onRowHoverMove'),
+  })
+}
+
+/** A row was clicked: the first thing its click does (useRowPress clickCame). */
+export function soloRowClicked() { for (const l of _rowLanes) l.path.clickCame() }

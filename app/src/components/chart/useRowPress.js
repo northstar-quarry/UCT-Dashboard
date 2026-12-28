@@ -17,28 +17,19 @@ import { flushSync } from 'react-dom'
 import { pressPreRenderAllowed, timePressRender } from './boardVisibility'
 import { pressChartsFor, pressPreRenderFits, PRESS_RENDER_MAX_CHARTS, pressStepFits, stageRowPrep, stagedRowFor, cancelRowPrep, runRowPrepStep, markPressTargets, slowPressDevice, noteRowRest } from './pressBoard'
 import { publishTypedNext, typedNextFor } from './neighborFrames'
+import { ROW_HOVER_STILL_PX, ROW_PRESS_INTENT, useKeyQuiet } from './useRowAsk'
 import { prefetchBarOnIntent } from '../../utils/barsWarm'
 import { afterPaint } from '../../utils/afterPaint'
-import { lastPress, ensurePressClock, PRESS } from '../../lib/pressClock'
+import { PRESS } from '../../lib/pressClock'
 
-/** (onRowHoverRest) how long a mouse rests on a row before it names that row the charts' next symbol; and how long after
- *  a key no rest does (an arrow walk scrolls rows under a still pointer). */
+export { ROW_HOVER_KEY_QUIET_MS, ROW_HOVER_STILL_PX, ROW_HOVER_WARM_MS, ROW_PRESS_INTENT, useListPointer } from './useRowAsk'
+
+/** (onRowHoverRest) how long a mouse rests on a row before it names that row the charts' next symbol. */
 export const ROW_HOVER_REST_MS = 80
-export const ROW_HOVER_KEY_QUIET_MS = 1000
 /** (onRowHoverRest, a measured slow device: pressBoard.slowPressDevice, or a big board: pressBoard PRESS_RENDER_MAX_CHARTS) a
  *  mouse STILL on a row this long names it (each move of
  *  ROW_HOVER_STILL_PX or more starts it again); the plain rest (ROW_HOVER_REST_MS from entering) stands behind it. */
 export const ROW_HOVER_STILL_MS = 25
-export const ROW_HOVER_STILL_PX = 4
-/** (onRowPress) the row's warm at a press: no debounce (barsWarm prefetchBarOnIntent; a hover's wait still pending is taken
- *  over, never run twice). */
-export const ROW_PRESS_INTENT = Object.freeze({ delay: 0 })
-/** (useListPointer) how long a mouse is on a row before its bars are asked for: the hover's own debounce (prefetchBarOnIntent),
- *  held here instead, where leaving the row ends it. */
-export const ROW_HOVER_WARM_MS = 120
-// the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
-// own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
-ensurePressClock()
 // (onRowPress, an overdue rest) the presses that make the key-quiet window, less the pointer press being handled now
 const PRESS_BUT_POINTER = PRESS.filter((t) => t !== 'pointerdown')
 
@@ -46,12 +37,14 @@ const PRESS_BUT_POINTER = PRESS.filter((t) => t !== 'pointerdown')
  * The row handlers of one list. `center()`: the symbol the list's charts show now. `tfs()`: the timeframes they show (each
  * row's bars are warmed on every one). Both are read when the pointer moves or presses, never in a render. `shown`: the charts'
  * symbol as this render saw it, for a host that has no store to follow it by (a row's name is withdrawn once it changes);
- * undefined: the host runs `dropRowName` itself.
+ * undefined: the host runs `dropRowName` itself. `ask(sym, tf, opts)`: how a row's bars are asked for, where it is not the
+ * lists' own warm (the Terminal's: a coin's go another way).
  * Every function returned is stable for the list's life. `clickCame()`: call it first in the row's click.
  */
-export function useRowPress({ center, tfs, shown = undefined }) {
-  const io = useRef({ center, tfs })
-  useLayoutEffect(() => { io.current = { center, tfs } })
+export function useRowPress({ center, tfs, shown = undefined, ask = prefetchBarOnIntent }) {
+  const io = useRef({ center, tfs, ask })
+  useLayoutEffect(() => { io.current = { center, tfs, ask } })
+  const pointer = useKeyQuiet()
   // (onRowPress) the cancel of a press's pre-render still waiting for the press's paint; (onRowHoverRest) the rest's timer and
   // the row the mouse is on ({ sym, at, movedAt, slow, x, y })
   const pressNameRef = useRef(null)
@@ -68,7 +61,7 @@ export function useRowPress({ center, tfs, shown = undefined }) {
   // (the pointer MOVING over a row, `x` given, names nothing: only the row's intent warms its bars)
   const onRowIntent = useCallback((sym, x) => {
     if (!sym || x !== undefined) return
-    for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf)
+    for (const tf of io.current.tfs()) io.current.ask(sym, tf)
   }, [])
   // ⚡ (2026-12-04, the owner's board: a click's flip was followed IN ITS OWN FRAME by a full draw of another row, frame
   // 24-31 ms -> 45-57 ms) A NAME A ROW PUBLISHED IS CONSUMED WHEN THE CHARTS LEAVE ITS CENTRE. A press (or a resting mouse)
@@ -124,7 +117,7 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     if (!sym || !cur || sym === cur) return
     if (overdue) {
       noteRowRest('overdue', sym)
-      for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
+      for (const tf of io.current.tfs()) io.current.ask(sym, tf, ROW_PRESS_INTENT)
       pressNameRef.current?.()
       pressNameRef.current = null
       restNamesRef.current?.(h.sym, h.slow, h.still === true, { quiet: PRESS_BUT_POINTER })
@@ -137,7 +130,7 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     // session, the tail), in a zero timer of its own (never the pointerdown's task). The click's prepare joins those
     // requests. A press that draws nothing (a busy page, #5206's budget on a slow PC) is the normal switch either way, its
     // rows on their way since the press. Network work only: nothing is rendered.
-    for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
+    for (const tf of io.current.tfs()) io.current.ask(sym, tf, ROW_PRESS_INTENT)
     pressNameRef.current?.()
     pressNameRef.current = null
     // ⛔ (2026-12-13, boardVisibility PRESS_RENDER_BUDGET_MS) a page whose press draws run past the release draws NOTHING
@@ -190,27 +183,14 @@ export function useRowPress({ center, tfs, shown = undefined }) {
   // POINTER THAT MOVED ONTO THE ROW SINCE THAT KEY IS NO ARROW WALK: the quiet rule is for rows a scroll moves under a STILL
   // pointer (an arrow walk, a wheel turn: Chrome then hovers the row now under it, at the coordinates the pointer already
   // had). A member who turns the wheel and then moves to a row (the rig's list walk does exactly that) had the rest refused
-  // for a second, so the click was the full switch. `ptrRef`: where the pointer was last seen on a row and when it last moved
-  // there (ROW_HOVER_STILL_PX or more; a first sighting is no move); the rest names the row inside the quiet window only when
-  // the pointer moved after the newest key, wheel or press (pressClock).
-  const ptrRef = useRef(null)
+  // for a second, so the click was the full switch. `pointer` (useRowAsk.js useKeyQuiet) knows where the pointer was last seen on
+  // a row and when it last moved there; the rest names the row inside the quiet window only when the pointer moved after the
+  // newest key, wheel or press (pressClock).
   const restNamesRef = useRef(null)   // (onRowPress, declared above: an overdue rest)
-  const notePointer = useCallback((x, y) => {
-    const nx = Number(x), ny = Number(y)
-    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return
-    const p = ptrRef.current
-    if (!p) { ptrRef.current = { x: nx, y: ny, movedAt: -Infinity }; return }
-    if (Math.abs(nx - p.x) < ROW_HOVER_STILL_PX && Math.abs(ny - p.y) < ROW_HOVER_STILL_PX) return
-    ptrRef.current = { x: nx, y: ny, movedAt: Date.now() }
-  }, [])
   useEffect(() => () => clearTimeout(hoverRestRef.current), [])
-  // (the key-quiet rule above, for the name and for the warm) a key, a wheel turn or a press this recently; and has the pointer
-  // moved since it?
-  const keyQuiet = (quiet) => Date.now() - lastPress(quiet) < ROW_HOVER_KEY_QUIET_MS
-  const movedSince = (quiet) => (ptrRef.current?.movedAt ?? -Infinity) > lastPress(quiet)
   const restNames = useCallback((sym, slow, still, { quiet = undefined } = {}) => {
-    if (keyQuiet(quiet)) {
-      if (!movedSince(quiet)) { noteRowRest('quiet', sym); return }
+    if (pointer.quiet(quiet)) {
+      if (!pointer.moved(quiet)) { noteRowRest('quiet', sym); return }
       noteRowRest('moved', sym)
     }
     const cur = io.current.center()
@@ -224,20 +204,20 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     // press asks them (ROW_PRESS_INTENT: no debounce; the hover's own wait is taken over, never run twice)
     if (pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS) {
       if (stagedRowFor(cur) !== String(sym).toUpperCase()) {
-        for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
+        for (const tf of io.current.tfs()) io.current.ask(sym, tf, ROW_PRESS_INTENT)
         nameRowNext(cur, sym, { staged: true, prompt: true })
       }
     }
     else if (slow) timePressRender(() => flushSync(() => nameRowNext(cur, sym)))
     else nameRowNext(cur, sym)
-  }, [nameRowNext])
+  }, [nameRowNext, pointer])
   restNamesRef.current = restNames
   // (a row the mouse has stayed on: useListPointer has done the waiting) its bars are asked for, by the same rule: a row a scroll or
   // an arrow walk left under a pointer that never moved is not one the member chose, and nothing is asked of the server for it
   const warmRow = useCallback((sym) => {
-    if (keyQuiet() && !movedSince()) return
-    for (const tf of io.current.tfs()) prefetchBarOnIntent(sym, tf, ROW_PRESS_INTENT)
-  }, [])
+    if (pointer.quiet() && !pointer.moved()) return
+    for (const tf of io.current.tfs()) io.current.ask(sym, tf, ROW_PRESS_INTENT)
+  }, [pointer])
   const armRest = useCallback(() => {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     const h = hoverRef.current
@@ -257,7 +237,7 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     clearTimeout(hoverRestRef.current); hoverRestRef.current = 0
     hoverRef.current = null
     if (!sym) return
-    notePointer(x, y)
+    pointer.note(x, y)
     const now = Date.now()
     const slow = slowPressDevice()
     if (slow) noteRowRest('slow')
@@ -270,9 +250,9 @@ export function useRowPress({ center, tfs, shown = undefined }) {
     const early = slow || (!!cur && pressChartsFor(cur) > PRESS_RENDER_MAX_CHARTS)
     hoverRef.current = { sym, at: now, movedAt: now, slow, early, x: Number(x), y: Number(y) }
     armRest()
-  }, [armRest, notePointer])
+  }, [armRest, pointer])
   const onRowHoverMove = useCallback((sym, x, y) => {
-    notePointer(x, y)
+    pointer.note(x, y)
     const h = hoverRef.current
     if (!h || !h.early || h.sym !== sym || !hoverRestRef.current) return
     const nx = Number(x), ny = Number(y)
@@ -280,55 +260,7 @@ export function useRowPress({ center, tfs, shown = undefined }) {
       && Math.abs(nx - h.x) < ROW_HOVER_STILL_PX && Math.abs(ny - h.y) < ROW_HOVER_STILL_PX) return
     h.x = nx; h.y = ny; h.movedAt = Date.now()
     armRest()
-  }, [armRest, notePointer])
+  }, [armRest, pointer])
   return useMemo(() => ({ onRowIntent, warmRow, onRowPress, onRowHoverRest, onRowHoverMove, clickCame, dropRowName }),
     [onRowIntent, warmRow, onRowPress, onRowHoverRest, onRowHoverMove, clickCame, dropRowName])
-}
-
-/**
- * The rows' pointer heard ONCE, on the element that holds them, for a list whose rows are drawn by several components (or have
- * pointer handlers of their own): what a watchlist row's own handlers do (pages/Watchlists.jsx WatchRow), with the same guards.
- * A mouse only, its main button only; resting on a row names it, staying on it warms its bars, leaving it ends both waits (a
- * pointer drawn across a list asks the server for nothing). A finger names nothing; its row's bars are asked for as it lands.
- * `path`: useRowPress's (null: no handler at all). `symAt(element)`: the ticker of the row that element is in, or null.
- */
-export function useListPointer(path, symAt) {
-  const at = useRef(symAt)
-  useLayoutEffect(() => { at.current = symAt })
-  const over = useRef(null)   // the row the pointer is on
-  const stay = useRef(0)      // its warm, still waiting
-  useEffect(() => () => clearTimeout(stay.current), [])
-  return useMemo(() => {
-    if (!path) return null
-    const { onRowIntent, warmRow, onRowPress, onRowHoverRest, onRowHoverMove } = path
-    const leave = () => {
-      if (over.current == null) return
-      over.current = null
-      clearTimeout(stay.current)
-      onRowHoverRest(null)
-    }
-    return {
-      onPointerDown: (e) => {
-        if (e.button !== 0 || e.pointerType !== 'mouse') return
-        const sym = at.current(e.target)
-        if (!sym) return
-        clearTimeout(stay.current)   // (the press asks for its row's bars itself)
-        onRowPress(sym)
-      },
-      onPointerOver: (e) => {
-        const sym = at.current(e.target)
-        if (!sym) { leave(); return }
-        if (sym === over.current) return
-        over.current = sym
-        clearTimeout(stay.current)
-        if (e.pointerType !== 'mouse') { onRowIntent(sym); return }
-        stay.current = setTimeout(() => warmRow(sym), ROW_HOVER_WARM_MS)
-        onRowHoverRest(sym, e.clientX, e.clientY)
-      },
-      onPointerMove: (e) => {
-        if (e.pointerType === 'mouse' && over.current != null) onRowHoverMove(over.current, e.clientX, e.clientY)
-      },
-      onPointerLeave: leave,
-    }
-  }, [path])
 }
