@@ -75,7 +75,11 @@ export function leanPreload({ filesOnly = FILES_ONLY } = {}) {
           css = new Map(chunks.map((c) => [c.fileName, [...(c.viteMetadata?.importedCss || [])]]))
           const holding = (mod) => chunks.find((c) => (c.moduleIds || []).some((id) => id.split('\\').join('/').endsWith(`/${mod}`)))
           stands = new Map()
+          // (a build of another page, a test harness, holds neither of the two: nothing to hand over. Said by module ids that can be read: in a build
+          // whose ids cannot, neither would be found either, and that one must stop)
+          const readable = chunks.some((c) => (c.moduleIds || []).some((id) => /\.m?jsx?$/.test(id.split('?')[0])))
           for (const [stand, real] of Object.entries(filesOnly)) {
+            if (readable && !holding(stand) && !holding(real)) continue
             const [s, r] = [stand, real].map((mod) => {
               const c = holding(mod)
               if (!c) throw new Error(`[uct] leanPreload: ${stand} stands for ${real}, and no chunk of this build holds ${mod}`)

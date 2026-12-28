@@ -122,6 +122,15 @@ describe('a real build', () => {
     await expect(make({ 'page.js': "export const open = () => import('./chart.js')" })).rejects.toThrow(/no chunk of this build holds stand\.js/)
   }, 60_000)
 
+  it('goes on when it is a build of another page, with neither in it', async () => {
+    const { said } = await make({ 'page.js': "export const open = () => import('./other.js')" })
+    expect(said).toEqual([])
+  }, 60_000)
+
+  it('stops when the module ids cannot be read: that looks the same', () => {
+    expect(() => ready(BUNDLE, {})).toThrow(/no chunk of this build holds/)
+  })
+
   it('stops when the chart is not in it', async () => {
     await expect(make({ 'page.js': "export const open = () => import('./stand.js')" })).rejects.toThrow(/no chunk of this build holds chart\.js/)
   }, 60_000)
