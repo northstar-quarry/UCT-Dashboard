@@ -390,12 +390,13 @@ def test_a_ranking_that_cannot_be_read_is_made_from_the_log(pod):
     assert not handed(ask(URLS[0])) and handed(ask(URLS[1])) and handed(ask(URLS[2]))
 
 
-def test_one_ranking_that_fails_holds_up_nothing_else(pod, monkeypatch):
+def test_one_ranking_that_fails_holds_up_nothing_else(pod, monkeypatch, capsys):
     def broken(store=None):
         raise ValueError("a day's file it cannot read")
     with monkeypatch.context() as m:
         m.setitem(svc.RANKINGS, "iv_percentile:whole", broken)
         assert pod.look() == f"{DAYS[-2]}, {DAYS[-1]} and 2 rankings kept, to be tried again"
+        assert "iv_percentile:whole was not ranked: ValueError: a day's file it cannot read" in capsys.readouterr().out
         pod.restart("follower")
         assert not handed(ask(URLS[0])) and not handed(ask(URLS[1])) and handed(ask(URLS[2]))
     pod.restart()
@@ -425,7 +426,7 @@ def test_the_bucket_out_of_reach_leaves_what_is_kept_where_it_is(pod, monkeypatc
 
 # ── the task ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_the_jobs_process_takes_the_task_and_starts_it_once(monkeypatch):
+def test_the_jobs_process_takes_the_task_and_starts_it_once(monkeypatch, capsys):
     assert kept.JOB in jobs_split.MOVED_BY_DEFAULT and jobs_split.starter(kept.JOB) is kept.start
     began = []
 
@@ -444,7 +445,7 @@ def test_the_jobs_process_takes_the_task_and_starts_it_once(monkeypatch):
 
     class Enough(BaseException):
         pass
-    did, waits = iter(["unchanged", RuntimeError("no answer"), "kept", None]), []
+    did, waits = iter(["unchanged", RuntimeError("no answer"), "two sessions kept", None]), []
 
     def look():
         one = next(did)
@@ -458,6 +459,9 @@ def test_the_jobs_process_takes_the_task_and_starts_it_once(monkeypatch):
     with pytest.raises(Enough):
         began[0]()
     assert waits == [kept.FIRST_LOOK_S] + [kept.LOOK_S] * 3                                 # a failed look is not the last
+    said = capsys.readouterr().out.splitlines()             # printed: the jobs process drops an INFO line
+    assert said[0] == "[options-kept] the look failed: RuntimeError: no answer"
+    assert len(said) == 2 and said[1].startswith("[options-kept] two sessions kept in 0.")
 
 
 def test_the_main_process_starts_it_only_where_the_task_is_its_own():

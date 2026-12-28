@@ -31,7 +31,6 @@ import functools
 import gzip
 import hashlib
 import json
-import logging
 import os
 import re
 import sqlite3
@@ -43,8 +42,6 @@ from typing import Optional
 from api.services.research import iv_history
 from api.services.research import options_screener as osc
 
-_log = logging.getLogger(__name__)
-
 JOB = "options_log_kept"
 SESSIONS = 2
 LOOK_S = 600.0
@@ -52,6 +49,8 @@ FIRST_LOOK_S = 15.0
 SAID = "kept.json"
 #: A screen file is opened a megabyte at a time with a breath between: the volume is the bars store's too.
 CHUNK, BREATH_S = 1 << 20, 0.03
+#: Printed, as the other moved tasks do: the jobs process sets up no log, and an INFO line there is dropped.
+_say = functools.partial(print, "[options-kept]", flush=True)
 
 
 def _dir() -> Optional[str]:
@@ -218,7 +217,7 @@ def look() -> str:
             ranked[name] = file
         except Exception as e:  # noqa: BLE001 - one ranking's failure holds up neither the lists nor the others
             failed.append(name)
-            _log.warning("[options-kept] %s was not ranked: %s: %s", name, type(e).__name__, e)
+            _say(f"{name} was not ranked: {type(e).__name__}: {e}")
             if was["code"] == code() and name in was["rankings"]:
                 ranked[name] = was["rankings"][name]
     now = {"mark": None if failed else mark, "code": code(), "screens": screens, "rankings": ranked}
@@ -250,8 +249,8 @@ def start() -> None:
             try:
                 did = look()
                 if did not in ("off", "unchanged"):
-                    _log.info("[options-kept] %s in %.1f s", did, time.monotonic() - began)
+                    _say(f"{did} in {time.monotonic() - began:.1f} s")
             except Exception as e:  # noqa: BLE001 - what is kept stays served; the next look tries again
-                _log.warning("[options-kept] the look failed: %s: %s", type(e).__name__, e)
+                _say(f"the look failed: {type(e).__name__}: {e}")
             time.sleep(LOOK_S)
     bars_cpu_pin.background_thread(_loop, "options-log-kept").start()
