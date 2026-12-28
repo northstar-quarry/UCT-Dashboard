@@ -37,6 +37,16 @@ export const SNAPSHOT_FIELDS_COMPARED = Object.freeze([...NON_BAR_FIELDS, 'newes
 //     paint rules stop applying (useBarSnapshotBars `_localOnly`: the extended-hours gap, the daily and weekly authority);
 //   - `deviceRows` moves without the rows only when a device copy JOINS, which the device rules must judge before a paint;
 //   - `tailStatus`, `status`, `error`, the forming flag and the developing bar are what the chart draws from.
+// ⛔⛔ (2026-12-28, the review of #6671, finding 1) ...AND ONLY BETWEEN TWO SNAPSHOTS THAT BOTH HOLD A SERVER ANSWER
+// (`restSeen` on the one the chart drew AND on the store's of now: `_stampsReleased`). The store's prefetch.edgeSettled
+// reads the LIVE entry's proof (`verifiedThrough`, `verifiedAt`) while the chart renders, and for a LOCAL copy (status
+// `provisional`) that proof chooses the rows drawn: the whole copy, or the stale context less its last candle
+// (useBarSnapshotBars `chosen`). A saved copy that joins with a later proof and the same rows moved a stamp and nothing
+// compared, the swap showed the stale context, and the catch-up after the paint drew one candle more: a second picture.
+// `provisional` needs `restSeen` false (status.js deriveStatus, both arms), and so does the local layer's tail rule
+// (`_localOnly`): between two answered snapshots no rule that chooses rows reads a stamp. Every other chart-side read of
+// that proof is a hold of a timeframe or session press (a chart in one shows another frame and proved no flip to defer).
+// The call sites are counted in useBarSnapshot.answerStamps.test.js (A7): a new one fails it.
 export const ANSWER_STAMP_FIELDS = Object.freeze(['verifiedThrough', 'completeThrough'])
 const DRAWN_FIELDS = NON_BAR_FIELDS.filter((k) => !ANSWER_STAMP_FIELDS.includes(k))
 /** The first compared field in which two snapshots differ, among `fields`, the forming flag and the developing bar; null: none. */
@@ -62,17 +72,20 @@ export function sameDrawnFields(a, b) {
   if (!a || !b) return false
   return _firstDiff(a, b, DRAWN_FIELDS) === null
 }
+/** Are the answer stamps released between these two snapshots? The switch on, and BOTH hold a server answer (above). */
+const _stampsReleased = (a, b) => pressLateCatchUpOn() && a?.restSeen === true && b?.restSeen === true
 /** THE SHOW'S PROOF (a flip's deferred catch-up, and the developing channel that feeds the chart meanwhile:
  *  useBarSnapshotBars drawsSameBase): does the snapshot a chart drew equal the store's of now in everything it draws from
- *  besides the bars? sameNonBarFields; with the switch on, the answer stamps may have moved (sameDrawnFields). */
+ *  besides the bars? sameNonBarFields; with the switch on and a server answer in both, the answer stamps may have moved
+ *  (sameDrawnFields). */
 export function sameShownFields(a, b) {
-  return pressLateCatchUpOn() ? sameDrawnFields(a, b) : sameNonBarFields(a, b)
+  return _stampsReleased(a, b) ? sameDrawnFields(a, b) : sameNonBarFields(a, b)
 }
 /** (diagnostics) which compared field keeps a show's catch-up in the press (`sameShownFields` false); null: none. */
 export function shownFieldMoved(a, b) {
   if (a === b) return null
   if (!a || !b) return 'snapshot'
-  return _firstDiff(a, b, pressLateCatchUpOn() ? DRAWN_FIELDS : NON_BAR_FIELDS)
+  return _firstDiff(a, b, _stampsReleased(a, b) ? DRAWN_FIELDS : NON_BAR_FIELDS)
 }
 
 /**

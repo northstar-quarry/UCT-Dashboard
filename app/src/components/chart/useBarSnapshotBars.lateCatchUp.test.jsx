@@ -13,11 +13,17 @@
 //      switch on or off; the reason is counted
 //   L6 a flip that did not prove the bars catches up in the show's task whatever moved (`showSyncWhy.bars`)
 //   L7 drawsSameBase follows the same proof: stamps apart, the same base with the switch on, another with it off
+//   L8 (the review of #6671, finding 1; red without the fix) A LOCAL COPY'S PROOF CHOOSES ITS ROWS. A saved copy with no
+//      server answer, the session closed, its proof short of the close: the chart draws the stale context (the copy less
+//      its last candle). The same rows join with a proof through the close while the layer is hidden: the store's
+//      edgeSettled now says closed and the chart would draw the whole copy. The proved flip must catch up IN the show,
+//      switch on or off: the rows right after the show are the rows after the paint (never one candle more, later)
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { pinWallClock } from '../../testing/pinnedWallClock'
 import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { keyOf } from '../../data/barStore/types'
+import { edgeSettled } from '../../data/barStore/prefetch'
 import { sameNonBarFields, sameDrawnFields } from '../../data/barStore/useBarSnapshot'
 import { memClear } from '../../utils/barsMemCache'
 import { BoardVisibilityContext, createBoardVisibility, hiddenFeedStats, __resetHiddenFeedForTests, __resetKeptCatchUpForTests } from './boardVisibility'
@@ -26,7 +32,8 @@ import { __setPressLateCatchUpForTests } from './pressSwitch'
 const { useBarSnapshotBars, drawsSameBase } = await import('./useBarSnapshotBars')
 
 // Tue 2026-09-22 13:17 ET (EDT): mid-session
-const clock = pinWallClock('2026-09-22T17:17:00Z')
+const MID_SESSION = '2026-09-22T17:17:00Z'
+const clock = pinWallClock(MID_SESSION)
 afterAll(() => clock.restore())
 const et = (h, m) => Math.floor(Date.UTC(2026, 8, 22, h + 4, m) / 1000)
 const b = (t, c = 10.5) => ({ t, o: 10, h: 11, l: 9, c, v: 100 })
@@ -71,7 +78,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
   vi.useFakeTimers({ toFake: FAKE })
 })
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); __setPressLateCatchUpForTests(null) })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); __setPressLateCatchUpForTests(null); clock.retarget(MID_SESSION) })
 
 /** A CURRENT layer (the double buffer's) that drew the key's answer (vouched through V0) and a developing bar; hidden. */
 function mountHidden() {
@@ -215,14 +222,72 @@ describe('a swap whose shown layer is behind only in the answer stamps catches i
 
   it('L7 drawsSameBase asks the same proof', () => {
     const bars = [b(1), b(2)]
-    const s = (o = {}) => Object.freeze({ key: K, sym: 'SIMX', tf: '5', status: 'current', bars, baseRev: 1, developing: null, verifiedThrough: 5, completeThrough: 2, ...o })
+    const s = (o = {}) => Object.freeze({ key: K, sym: 'SIMX', tf: '5', status: 'current', restSeen: true, bars, baseRev: 1, developing: null, verifiedThrough: 5, completeThrough: 2, ...o })
     __setPressLateCatchUpForTests(true)
     expect(drawsSameBase(s(), s({ baseRev: 2, bars: [b(1), b(2)], verifiedThrough: 6, completeThrough: 3 })), 'on: the stamps apart').toBe(true)
+    // (finding 1 of the review) a copy with no server answer: its proof chooses its rows, so the stamp is a difference
+    expect(drawsSameBase(s({ restSeen: false }), s({ restSeen: false, baseRev: 2, bars: [b(1), b(2)], verifiedThrough: 6 })), 'on: a local copy had its stamp released').toBe(false)
     expect(drawsSameBase(s(), s({ baseRev: 2, bars: [b(1), b(2)], verifiedThrough: 6, status: 'updating' })), 'on: a drawn field apart').toBe(false)
     expect(drawsSameBase(s(), s({ baseRev: 2, bars: [b(1), b(2, 11)], verifiedThrough: 6 })), 'on: a bar apart').toBe(false)
     __setPressLateCatchUpForTests(false)
     // (another pair: the answer is remembered per base)
     expect(drawsSameBase(s(), s({ baseRev: 2, bars: [b(1), b(2)], verifiedThrough: 6 })), 'off: a stamp is a difference, as before').toBe(false)
     expect(drawsSameBase(s(), s({ baseRev: 2, bars: [b(1), b(2)] })), 'off: nothing apart').toBe(true)
+  })
+
+  // Sat 2026-09-26 11:00 ET: no session. Friday's 5m rows, the last print 15:40 (short of the 16:00 close).
+  const fri = (h, m) => Math.floor(Date.UTC(2026, 8, 25, h + 4, m) / 1000)
+  const FRI_CLOSE = fri(16, 0)
+  const friRows = () => { const out = []; for (let t = fri(9, 30); t <= fri(15, 40); t += 300) out.push(b(t)); return out }
+  /** a saved copy joins (no server answer): the same rows each time, the proof it carries through `v` */
+  const savedCopy = (v) => dispatch({ type: 'mem-hit', payload: { bars: friRows(), verified_through: v } })
+  /** The scenario, with the switch `on` or off: the rows the chart draws right after the proved show and after the paint. */
+  async function localProofMoves(on) {
+    _resetBarStoreForTests(); memClear(); __resetHiddenFeedForTests(); __resetKeptCatchUpForTests()
+    __setPressLateCatchUpForTests(on)
+    clock.retarget('2026-09-26T15:00:00Z')
+    const N = friRows().length
+    const st = getBarStore()
+    const vis = createBoardVisibility({ layer: true, current: true })
+    const p = params({ _storeDevRef: { current: null }, _storeDevPaintRef: { current: vi.fn() } })
+    savedCopy(fri(15, 45))                                  // a proof short of the close
+    const wrapper = ({ children }) => <BoardVisibilityContext.Provider value={vis}>{children}</BoardVisibilityContext.Provider>
+    const view = renderHook(() => useBarSnapshotBars(p), { wrapper })
+    const base0 = st.getBaseSnapshot(K)
+    expect(base0.restSeen, 'NON-VACUITY: a copy with no server answer').toBe(false)
+    expect(base0.status, 'NON-VACUITY: the copy is provisional').toBe('provisional')
+    expect(edgeSettled(K, { showExtended: false }), 'NON-VACUITY: not proved through the close yet').not.toBe('closed')
+    expect(view.result.current.bars?.length, 'NON-VACUITY: the stale context, the copy less its last candle').toBe(N - 1)
+    act(() => { vis.set('hidden') })
+    savedCopy(FRI_CLOSE + 60)                               // the same rows, proved through the close
+    const base1 = st.getBaseSnapshot(K)
+    expect(base1, 'NON-VACUITY: a new base').not.toBe(base0)
+    expect(base1.verifiedThrough, 'NON-VACUITY: the proof moved').toBe(FRI_CLOSE + 60)
+    expect(base1.status, 'NON-VACUITY: the status did not move with it').toBe('provisional')
+    expect(base1.bars?.length, 'NON-VACUITY: the same rows').toBe(N)
+    expect(sameDrawnFields(base0, base1), 'NON-VACUITY: only a stamp moved').toBe(true)
+    expect(sameNonBarFields(base0, base1)).toBe(false)
+    expect(edgeSettled(K, { showExtended: false }), 'NON-VACUITY: the store now calls the copy settled through the close').toBe('closed')
+    expect(view.result.current.bars?.length, 'NON-VACUITY: the hidden layer has not re-rendered').toBe(N - 1)
+    act(() => { flipIn(vis) })
+    const afterShow = view.result.current.bars?.length
+    const feed = hiddenFeedStats()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500) })
+    const afterPaint = view.result.current.bars?.length
+    view.unmount()
+    return { N, afterShow, afterPaint, late: feed.late, showSync: feed.showSync, why: feed.showSyncWhy }
+  }
+
+  it('L8 a local copy whose proof moved: the rows drawn in the show are the rows drawn after the paint, switch on or off', async () => {
+    const off = await localProofMoves(false)
+    expect(off.afterShow, 'CONTROL (switch off): the show itself draws the whole copy').toBe(off.N)
+    expect(off.afterPaint).toBe(off.N)
+    const on = await localProofMoves(true)
+    expect(on.afterShow, 'the swap showed the stale context and the catch-up after the paint drew one candle more: a second picture').toBe(on.N)
+    expect(on.afterPaint, 'the rows changed after the paint').toBe(on.afterShow)
+    expect(on.afterShow, 'the rows differ with the catch-up in the press and after the paint').toBe(off.afterShow)
+    expect(on.late, 'a local copy had its catch-up moved after the paint').toBe(0)
+    expect(on.showSync).toBe(1)
+    expect(on.why).toEqual({ verifiedThrough: 1 })
   })
 })
