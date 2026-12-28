@@ -87,15 +87,15 @@
       "id": "ERW-10",
       "mutant": "the Code tab's read notes stay up over text they are not about",
       "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
-      "from": "  const unreadNotes = !edited && unread.source === source ? unread.notes : []",
-      "to": "  const unreadNotes = unread.notes",
+      "from": "  const unreadNotes = useScriptReadNotes(readNotes, source, !edited)",
+      "to": "  const unreadNotes = useScriptReadNotes(readNotes, source, true)",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
       "expectRed": "hidden while the text is edited"
     },
     {
       "id": "ERW-11",
       "mutant": "the Code tab never stops asking for a read that never settles",
-      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "file": "app/src/components/chart/builder/studio/useScriptReadNotes.js",
       "from": "      if (r && r.pending && tries < READ_NOTES_TRIES) { id = setTimeout(ask, READ_NOTES_MS); return }",
       "to": "      if (r && r.pending) { id = setTimeout(ask, READ_NOTES_MS); return }",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
