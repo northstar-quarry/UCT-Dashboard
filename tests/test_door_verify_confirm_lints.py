@@ -130,29 +130,47 @@ def test_THE_LINT_a_guide_drawn_at_a_setting_reads_it():
     assert door_lints.inert_settings("js", JS_LEVEL.replace("price: 61.8", 'price: "hi"')) == []
 
 
-JS_READS = ("indicator({ name: 'r', inputs: {}, data: ['FRED:DGS10'], symbols: ['SPY'], timeframes: [],\n"
+JS_READS = ("indicator({ name: 'r', inputs: {}, data: ['CBOE:VVIX'], symbols: ['SPY'], timeframes: [],\n"
             "  outputs: { x: { type: 'line' } }, compute(bar) { return { x: bar.symbol('SPY', 'close') } } })")
 
 
 def test_THE_SUPPLY_a_script_that_declares_reads_is_given_them_as_the_alert_lane_gives_them(monkeypatch):
     from api.services import alert_user_series as aus
-    # (2026-12-20, #5583) the ALERT LANE's supply is what this pins; 'FRED:DGS10' is a series the chart's own engine
-    # reads now (door_self_verify.MARKET_FAMILIES has 'fred'), so that path is held off here
+    # the ALERT LANE's supply is what this pins, on a read that lane has always answered ('CBOE:VVIX'). It read
+    # 'FRED:DGS10', which the check reads off the chart-reads route or not at all (2026-12-20, #5583; 2026-12-27)
     monkeypatch.setattr(dsv, "market_read", lambda did: False)
     asked = {}
     monkeypatch.setattr(aus, "_script_read_fns", lambda d, definition: asked.setdefault("reads", definition) and {"k": 1})
-    monkeypatch.setattr(aus, "_script_data_fns", lambda d, definition: {"FRED:DGS10": object()})
+    monkeypatch.setattr(aus, "_script_data_fns", lambda d, definition: {"CBOE:VVIX": object()})
     monkeypatch.setattr(aus, "_script_reads_supply", lambda definition, fns, rows, tf, **_k: {"symbols": ["SPY"], "read": len})
-    monkeypatch.setattr(aus, "_script_data_supply", lambda fns, rows, tf, sym: {"FRED:DGS10": [None] * len(rows)})
+    monkeypatch.setattr(aus, "_script_data_supply", lambda fns, rows, tf, sym: {"CBOE:VVIX": [None] * len(rows)})
     kw = dsv.js_supply(JS_READS, "AAPL", "D")(LONG[:300])
-    assert asked["reads"]["compute"] == {"symbols": ["SPY"], "timeframes": [], "data": ["FRED:DGS10"]}
-    assert kw["reads"]["symbols"] == ["SPY"] and len(kw["data_columns"]["FRED:DGS10"]) == 300
+    assert asked["reads"]["compute"] == {"symbols": ["SPY"], "timeframes": [], "data": ["CBOE:VVIX"]}
+    assert kw["reads"]["symbols"] == ["SPY"] and len(kw["data_columns"]["CBOE:VVIX"]) == 300
     assert dsv.js_supply("indicator({ compute(bar) { return {} } })", "AAPL", "D")(LONG) == {}   # CONTROL: none declared
 
     def refuse(d, definition):
         raise aus.AdmissionRefused("withheld", "no such read")
     monkeypatch.setattr(aus, "_script_read_fns", refuse)
     assert dsv.js_supply(JS_READS, "AAPL", "D") is None                                         # CONTROL: unsuppliable
+
+
+def test_THE_SUPPLY_a_market_wide_series_off_the_chart_reads_route_is_not_handed_to_the_alert_lane(monkeypatch):
+    """(2026-12-27) the alert lane answers the Breadth Library and the economic series now, building one cold when it
+    must; a member's check never waits for that. With the chart-reads route off, such a read is not supplied."""
+    from api.services import alert_user_series as aus
+
+    calls = []
+
+    def asked(d, definition):          # (recorded, never raised: `js_supply` reads any error as "not supplied")
+        calls.append(definition)
+        return {}
+    monkeypatch.setattr(dsv, "market_read", lambda did: False)
+    monkeypatch.setattr(aus, "_script_data_fns", asked)
+    monkeypatch.setattr(aus, "_script_read_fns", lambda d, definition: {})
+    for did in ("FRED:DGS10", "ECON:UST10Y2Y", "NYSE:ADV"):
+        assert dsv.js_supply(JS_READS.replace("CBOE:VVIX", did), "AAPL", "D") is None, did
+    assert calls == []
 
 
 # ⭐⭐ (2026-12-15, failure map class 18) a helper's length written as a number in compute is a setting the member cannot change

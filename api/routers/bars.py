@@ -754,6 +754,26 @@ def web_store_payload(family: str, ticker: str, tf: str, bars: int, since=None, 
     return None
 
 
+def formula_read_payload(family: str, ticker: str, tf: str, bars: int) -> dict | None:
+    """⭐⭐ (2026-12-27) The WHOLE `/api/bars` answer (rows and the `freshness` block) for a market-wide series a formula
+    or a script reads, from the producer this route serves the chart from: `web_store_payload`'s families, an economic
+    series (`/api/econ/bars`) and a FRED identity (`/api/bars/FRED:`). ONE dispatch, read by the door's self-check
+    (`held_series`) and by alerts, scans and backtests (`ast_data_supply.bars_payload`), so those lanes read the series
+    the chart draws (one exception, named there: `UCT_BREADTH_AS_PUBLISHED`). `family` is `serve_family`'s name for the read (a UCT breadth series is
+    `breadth_published`: the series as UCT published it, which is what the chart asks with `pit=1`). None for a family
+    that is not such a series (a stock, an index, a member's own data)."""
+    got = web_store_payload(family, ticker, tf, bars)
+    if got is not None:
+        return got
+    if family == "econ" and tf == "D":
+        from api.services.econ import formula_bars as _econ_bars
+        return _econ_bars.build_bars(ticker, tf, bars)
+    if family == "fred" and tf == "D":
+        from api.services import fred_series as _fred
+        return _fred.build_bars(ticker, tf, bars)
+    return None
+
+
 def held_series(ticker: str, tf: str, bars: int) -> list | None:
     """(2026-12-12) The bars the chart would be served for another symbol, from what this server already HOLDS: the same
     routing (`serve_family`: `CBOE:VIX` is the index `VIX`, `NYSE:NETHL` the breadth record) and the same producers as
@@ -777,12 +797,8 @@ def held_series(ticker: str, tf: str, bars: int) -> list | None:
     # ⭐ (2026-12-20, headline HL1220 breadth-D001: `data: ['ECON:UST10Y2Y', 'FRED:DFF']` was never checked) an economic
     # series a formula or script reads, from the SAME producers its own doors serve (`/api/econ/bars`, `/api/bars/FRED:`):
     # stored vintages, placed by release, no agency call
-    if fam == "econ" and tf == "D":
-        from api.services.econ import formula_bars as _econ_bars
-        return (_econ_bars.build_bars(name, tf, bars) or {}).get("bars") or None
-    if fam == "fred" and tf == "D":
-        from api.services import fred_series as _fred
-        return (_fred.build_bars(name, tf, bars) or {}).get("bars") or None
+    if fam in ("econ", "fred") and tf == "D":
+        return (formula_read_payload(fam, name, tf, bars) or {}).get("bars") or None
     if fam == PROVIDER:
         from api.services import local_bars
         return local_bars.read_bars(name, tf, bars) or None

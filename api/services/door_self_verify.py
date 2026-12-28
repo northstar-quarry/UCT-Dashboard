@@ -3314,13 +3314,20 @@ def market_reads_on() -> bool:
 
 def market_read(did: Any) -> bool:
     """Is this declared data read one the CHART computes from a series of its own (`US:A200`, `NYSE:NETHL`: a market's
-    breadth), which the alert lane does not answer (`ast_data_supply.NOT_ON_SERVER`)?"""
+    breadth; an economic series), which this check runs through the chart's own engine over the series this server
+    HOLDS (`market_columns`)? A read the alert lane does not answer (`ast_data_supply.NOT_ON_SERVER`), and
+    (2026-12-27) the families it answers from the route's producers since that day (`ROUTE_SERIES_FAMILIES`): the
+    alert lane may build a series cold, which a member's check never waits for, so those keep this route."""
     from api.services import ast_data_supply as ads
+    t = str(did or "").strip().upper()
     try:
-        got = ads.lane_refusal(str(did or "").strip().upper())
+        got = ads.lane_refusal(t)
+        routed = (ads.read_of(t) or {}).get("family") in ads.ROUTE_SERIES_FAMILIES
     except Exception:                                  # noqa: BLE001 -- not decided: the alert lane's own answer stands
         return False
-    if not got or got[0] != ads.NOT_ON_SERVER:
+    if got and got[0] != ads.NOT_ON_SERVER:
+        return False
+    if not got and not routed:
         return False
     try:
         from api.routers import bars as bars_route
@@ -3473,6 +3480,13 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     usi = dbr.usi_reads(data_ids) if tf == "D" and market_reads_on() else []
     data_ids = [d for d in data_ids if d not in usi]
     usi_cols = dbr.usi_columns(usi, sym, tf) if usi else None
+    # ⭐⭐ (2026-12-27) a market-wide series left over here (the chart-reads switch is off, or the chart is not daily) is
+    # not handed to the alert lane: that lane answers these families now, and builds a series cold when it must, which a
+    # member's check never waits for. Not supplied, so the run is skipped by name, as it was before that day.
+    from api.services import ast_data_supply as ads
+    if any((ads.read_of(d) or {}).get("family") in ads.ROUTE_SERIES_FAMILIES for d in data_ids):
+        logger.info("[self-verify] a market-wide series is not read off the chart-reads route here: not run")
+        return None
     try:
         from api.services import alert_user_series as aus
         definition = {"compute": {"symbols": syms, "timeframes": tfs, "data": data_ids}}
