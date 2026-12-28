@@ -75,3 +75,36 @@ describe('WorkspaceBell inbox actions', () => {
     expect(opened[0]?.sym).toMatch(/^[A-Z]+$/)
   })
 })
+
+// ⛔ The bell is a PASSIVE reader of the feed the app-wide center alert polls (ChartsWorkspace.routeLayer RL2): it lists
+// what that poller read and never fetches the feed on its own, except when the member opens it.
+import useSWR from 'swr'
+function Poller() {   // the same key and options as alerts2/AlertPopHost
+  useSWR(['/api/alerts?limit=20', 'u1'], ([url]) => fetch(url).then((r) => r.json()), { refreshInterval: 60000 })
+  return null
+}
+describe('WorkspaceBell reads the shared feed', () => {
+  const ROW = { id: 77, title: 'NVDA crossed above 150 (sample)', message: 'm', read: false, timestamp: new Date().toISOString() }
+  beforeEach(() => { localStorage.clear() })
+  const mount = (withPoller) => render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <AuthContext.Provider value={{ user: { id: 'u1' } }}>
+        {withPoller && <Poller />}
+        <MemoryRouter><WorkspaceBell /></MemoryRouter>
+      </AuthContext.Provider>
+    </SWRConfig>)
+  it('alone, it fetches nothing', async () => {
+    const f = vi.fn(async () => ({ ok: true, json: async () => [ROW] }))
+    vi.stubGlobal('fetch', f)
+    mount(false)
+    await act(() => new Promise((r) => setTimeout(r, 30)))
+    expect(f.mock.calls.filter(([u]) => String(u).startsWith('/api/alerts?'))).toEqual([])
+  })
+  it('beside the poller, it counts and lists the poller\'s rows', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [ROW] })))
+    mount(true)
+    expect(await screen.findByTestId('bell-count')).toHaveTextContent('1')
+    fireEvent.click(screen.getByTestId('workspace-bell'))
+    expect(await screen.findByText(/NVDA crossed above 150/)).toBeInTheDocument()
+  })
+})
