@@ -1,0 +1,62 @@
+/* app/src/alerts2/CreateAlert.module.css — the Create alert window: the Alert settings window's shape (AlertSettings.module.css),
+   a little smaller. White primary button; no gold. */
+.dialog { width: min(680px, calc(100vw - 32px)); height: min(600px, calc(100vh - 48px)); }
+.sym { width: 120px; font-weight: 700; text-transform: uppercase; }
+.sym::placeholder { text-transform: none; font-weight: 500; }
+.foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.sentence { flex: 1; min-width: 0; font-size: 12.5px; color: var(--signature-rest, #c9c6be); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.create {
+  height: 30px; padding: 0 14px; border: 0; border-radius: 7px; cursor: pointer;
+  background: var(--signature-bright, #f8f7f3); color: #111214; font: inherit; font-size: 12.5px; font-weight: 700;
+}
+.create:hover:not(:disabled) { background: #fff; }
+.create:disabled { opacity: .4; cursor: default; }
+.ok { font-size: 12px; color: var(--signature-rest, #c9c6be); }
+.bad { font-size: 12px; color: var(--signature-down, #e8665a); }
+.steps { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-size: 13px; line-height: 1.45; color: var(--signature-text, #ededed); }
+
+/* ── Edit alert (owner 12-28): the same window, no rail, centered and only as tall as it needs ── */
+.editDialog { width: min(440px, calc(100vw - 32px)); height: auto; max-height: calc(100vh - 48px); }
+.editHead { gap: 9px; padding: 16px 14px 2px 18px; }
+.editHead h2 { flex: none; font-size: 16px; }
+.editLight { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ut-green-bright, #34d17c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ut-green-bright, #34d17c) 16%, transparent); }
+.editKind { font-size: 12px; font-weight: 500; color: var(--signature-dim, #a9a59b); white-space: nowrap; }
+.grow { flex: 1; }
+.editScroll { flex: 0 1 auto; padding: 12px 18px 14px; }
+.editFoot { display: flex; align-items: center; gap: 8px; padding: 12px 14px 14px 18px; border-top: 1px solid var(--signature-line, #2a2c31); }
+.delete { height: 30px; padding: 0 10px; margin-left: -10px; border: 0; border-radius: 7px; background: none; cursor: pointer;
+  color: var(--signature-down, #e8665a); font: inherit; font-size: 12.5px; font-weight: 600; }
+.delete:hover:not(:disabled) { background: color-mix(in srgb, var(--signature-down, #e8665a) 12%, transparent); }
+.delete:disabled { opacity: .5; cursor: default; }
+.deleteAsk { background: color-mix(in srgb, var(--signature-down, #e8665a) 14%, transparent); }
+.editLightFired { background: var(--signature-bright, #f8f7f3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signature-bright, #f8f7f3) 12%, transparent); }
+.editLightExpired { background: var(--signature-down, #e8665a); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signature-down, #e8665a) 16%, transparent); }
+.lineNote { margin: 0; padding: 12px; border-radius: 9px; background: var(--signature-card, #1a1b1f); font-size: 12.5px; line-height: 1.5; color: var(--signature-rest, #c9c6be); }
+
+/* ── Alerts v2 round 10 (2026-12-28): note, "More options", the Trendline tab's lines, pause ── */
+.note { width: min(260px, 100%); }
+.moreBtn { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 4px 2px; margin: 2px 0;
+  border: 0; background: none; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600;
+  color: var(--signature-text, #ededed); text-align: left; }
+.moreBtn svg { flex: none; color: var(--signature-dim, #a9a59b); transition: transform .14s ease; }
+.moreBtn .moreOpen { transform: rotate(90deg); }
+.moreSum { flex: 1; min-width: 0; margin-left: 4px; font-weight: 500; color: var(--signature-dim, #a9a59b);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineRow { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px; }
+.lineRow + .lineRow { border-top: 1px solid var(--signature-line, #2a2c31); }
+.lineName { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 600;
+  color: var(--signature-text, #ededed); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lineLvl { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--signature-dim, #a9a59b); }
+.lineOn { font-size: 11px; font-weight: 600; color: var(--ut-green-bright, #34d17c); }
+.lineActs { display: flex; gap: 6px; flex: none; }
+.lineBtn { height: 26px; padding: 0 10px; border: 1px solid var(--signature-line, #2a2c31); border-radius: 6px;
+  background: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--signature-text, #ededed); }
+.lineBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--signature-text, #ededed) 8%, transparent); }
+.lineBtn:disabled { opacity: .5; cursor: default; }
+.lineOk { flex: none; max-width: 60%; font-size: 12px; color: var(--ut-green-bright, #34d17c); }
+.lineBad { flex: none; max-width: 60%; font-size: 12px; color: var(--signature-rest, #c9c6be); }
+.pause { height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; cursor: pointer;
+  color: var(--signature-rest, #c9c6be); font: inherit; font-size: 12.5px; font-weight: 600; }
+.pause:hover:not(:disabled) { background: color-mix(in srgb, var(--signature-text, #ededed) 8%, transparent); }
+.editLightPaused { background: var(--signature-dim, #a9a59b); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signature-dim, #a9a59b) 14%, transparent); }

@@ -81,12 +81,14 @@ describe('AlertBell in the desktop app', () => {
     await waitFor(() => expect(window.uctDesktop.setBadge).toHaveBeenCalledWith(2))
   })
 
-  it('a new alert is shown by the shell, with its tag and in-app path, and chimes once', async () => {
+  // Alerts v2 (2026-12-28): the ring left this bell for the center alert (alerts2/AlertPopHost), which rings ONE tab
+  // per alert (alerts2/ringClaim.js). The bell still hands every notification to the shell, once per tag.
+  it('a new alert is shown by the shell, with its tag and in-app path; the bell itself never rings', async () => {
     desktopShell()
     await newAlertArrives(nextUser(), { data: { research_url: '/research/AAPL' } })
     await waitFor(() => expect(window.uctDesktop.showNotification).toHaveBeenCalledTimes(1))
     expect(window.uctDesktop.showNotification).toHaveBeenCalledWith({ title: 'Alert new', body: 'm', path: '/research/AAPL', tag: 'uct-alert-new' })
-    await waitFor(() => expect(playAlertSound).toHaveBeenCalledWith('chime'))
+    expect(playAlertSound).not.toHaveBeenCalled()
     expect(showBrowserNotification).not.toHaveBeenCalled() // the page's own Notification is not used as well
   })
 
@@ -108,14 +110,13 @@ describe('AlertBell in the desktop app', () => {
     expect(window.uctDesktop.showNotification).not.toHaveBeenCalled()
     expect(playAlertSound).not.toHaveBeenCalled()
     expect(showBrowserNotification).not.toHaveBeenCalled()
-    // control: a real alert arriving after it is shown and chimes
+    // control: a real alert arriving after it is shown
     feed = [row('real'), ...feed]
     await act(async () => {
       await swrMutate(['/api/alerts?limit=20', userId])
       await new Promise((r) => setTimeout(r, 20))
     })
     await waitFor(() => expect(window.uctDesktop.showNotification).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(playAlertSound).toHaveBeenCalledWith('chime'))
   })
 
   it('a row without buttons sends none', async () => {
@@ -146,14 +147,14 @@ describe('AlertBell in the desktop app', () => {
     await newAlertArrives(nextUser())
     await waitFor(() => expect(showBrowserNotification).toHaveBeenCalledTimes(1))
     expect(showBrowserNotification.mock.calls[0][3].tag).toBe('uct-alert-new')
-    await waitFor(() => expect(playAlertSound).toHaveBeenCalledTimes(1))
+    expect(playAlertSound).not.toHaveBeenCalled()
   })
 
   it('an older shell (no alert-notify) keeps the page\'s own path', async () => {
     desktopShell({ capabilities: ['badge'], showNotification: undefined })
     await newAlertArrives(nextUser())
     await waitFor(() => expect(showBrowserNotification).toHaveBeenCalledTimes(1))
-    expect(playAlertSound).toHaveBeenCalledTimes(1)
+    expect(playAlertSound).not.toHaveBeenCalled()
   })
 })
 

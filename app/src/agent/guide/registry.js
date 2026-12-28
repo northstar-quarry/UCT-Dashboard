@@ -155,19 +155,21 @@ export const GUIDE_FEATURES = [
     doIt: { say: 'Tell me the rule — for example “alert me when RSI crosses above 70”.' },
   },
   {
-    // pages/charts/widgets/AlertsWidget.jsx — the widget's quick-add row; the widget comes off Widgets ▾ when it isn't on the board
+    // pages/charts/widgets/AlertsWidget.jsx Create alert → alerts2/CreateAlertHost.jsx (the centered window, Alerts v2 2026-12-28);
+    // the widget comes off Widgets ▾ when it isn't on the board
     id: 'alertPrice', except: /\bwidget\b.*\b(settings?|gear|appearance|look)\b/, terms: ['price alert', 'price alerts', 'alerts widget'], control: 'the Alerts widget', title: 'Setting a price alert', topic: 'alerts',
     words: [/\balerts?\b/, /\bnotify me\b/, /\b(get|be) alerted\b/],
     caps: ['alert.create'],
-    explain: 'The Alerts widget sets a price alert on any ticker: type the ticker, choose Above or Below, type the price, click Set. Add the widget from + Add widget → Alerts. On a chart, Alt+N sets one at the cursor.',
+    explain: 'The Alerts widget sets a price alert on any ticker: click Create alert, type the ticker, choose Crosses above or Crosses below, type the price, click Create alert. Add the widget from + Add widget → Alerts. On a chart, Alt+N sets one at the cursor.',
     steps: [
-      { target: 'workspace.widgets', name: 'the Add widget menu', text: 'Price alerts live in the Alerts widget. Click + Add widget.', waitFor: ['workspace.widgetsMenu', 'alerts.quickAdd'] },
-      { target: 'workspace.widgets.alerts', name: 'Alerts', text: 'Click Alerts to add it to your board.', waitFor: ['workspace.place', 'alerts.quickAdd'], off: 'Your board is full, so nothing can be added. Close a widget first.' },
-      { ...PLACE, waitFor: 'alerts.quickAdd' },
-      { target: { within: 'alerts.quickAdd', aria: 'Ticker' }, name: 'the Ticker box', text: 'Type the ticker.' },
-      { target: { within: 'alerts.quickAdd', attr: 'data-guide-dir' }, name: 'Above or Below', text: 'Choose Above or Below: which way the price has to cross.' },
-      { target: { within: 'alerts.quickAdd', aria: 'Price' }, name: 'the Price box', text: 'Type the price.' },
-      { target: 'alerts.set', name: 'Set', text: 'Click Set. The alert appears in this list, and × deletes it.', off: 'Set stays greyed out until the ticker and price are filled in.' },
+      { target: 'workspace.widgets', name: 'the Add widget menu', text: 'Price alerts live in the Alerts widget. Click + Add widget.', waitFor: ['workspace.widgetsMenu', 'alerts.create'] },
+      { target: 'workspace.widgets.alerts', name: 'Alerts', text: 'Click Alerts to add it to your board.', waitFor: ['workspace.place', 'alerts.create'], off: 'Your board is full, so nothing can be added. Close a widget first.' },
+      { ...PLACE, waitFor: 'alerts.create' },
+      { target: 'alerts.create', name: 'Create alert', text: 'Click Create alert.', waitFor: 'alerts.createWindow' },
+      { target: { within: 'alerts.createWindow', aria: 'Ticker' }, name: 'the Ticker box', text: 'Type the ticker.' },
+      { target: { within: 'alerts.createWindow', attr: 'data-guide-dir' }, name: 'the Condition list', text: 'Choose Crosses above or Crosses below: which way the price has to cross.' },
+      { target: { within: 'alerts.createWindow', aria: 'Price' }, name: 'the Price box', text: 'Type the price.' },
+      { target: 'alerts.set', name: 'Create alert', text: 'Click Create alert. The alert appears in the widget\'s Active list; hover it to pause, edit or delete it.', off: 'Create alert stays greyed out until the ticker and price are filled in.' },
     ],
     doIt: { say: 'Tell me the alert — for example “alert me if NVDA goes above 150”.' },
   },

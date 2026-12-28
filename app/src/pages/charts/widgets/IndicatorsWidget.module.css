@@ -1,0 +1,133 @@
+/* "My Indicators" board widget: a stacked list of indicator readings for the board's symbol. Token-driven, so it follows
+   its placed theme and the Widget settings window's look (density/basicLookStyle). */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.spacer { flex: 1 1 auto; }
+
+.list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.list:focus-visible {
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 6px 6px 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.row:last-child { border-bottom: 0; }
+
+.name {
+  font-size: var(--fs-sm, 12px);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.output { color: var(--text-muted); }
+
+.value {
+  font-size: var(--fs-sm, 12px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-bright, var(--text));
+  white-space: nowrap;
+}
+.row[data-state='refused'] .value,
+.row[data-state='none'] .value,
+.row[data-state='pending'] .value { font-weight: 400; color: var(--text-muted); }
+
+.why {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font-size: var(--fs-xs, 11px);
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  /* full strength: dimming it with opacity put the glyph under the contrast bar on a hovered row in the light themes
+     (terminalReachableContrast: uct:sand on --bg-hover 2.18) */
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.remove:hover, .remove:focus-visible { color: var(--text-primary); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+
+.hint {
+  padding: 12px 10px;
+  font-size: var(--fs-sm, 12px);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.add {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  background: var(--bg-elevated, transparent);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: var(--fs-xs, 11px);
+}
+.add:disabled { opacity: 0.5; }
+
+.asOf {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs, 11px);
+  color: var(--text-muted);
+}

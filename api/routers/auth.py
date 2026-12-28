@@ -4744,6 +4744,8 @@ _PREF_OPAQUE = "opaque"
 #: Only `joystick_hub` — the key this charter owns — carries a real schema.
 _PREFERENCE_KEYS = {
     "aisearch_settings": _PREF_OPAQUE,
+    # Alerts v2 (2026-12-27): templates, sound defaults, center-alert and quiet-hours choices (app/src/alerts2).
+    "alert_center_settings": _PREF_OPAQUE,
     "alert_sound": "alert_sound",
     "alert_sound_type": "alert_sound_type",
     "alerts_widget_settings": _PREF_OPAQUE,

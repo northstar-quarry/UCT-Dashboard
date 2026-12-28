@@ -102,6 +102,7 @@ import { STARTER_SCRIPT, START_CODE_LABEL, START_CODE_KEPT, START_CODE_TAKEN } f
 import { readError } from '../authoring/handEdit'
 import StartRange from './StartRange'
 import { PASTE_SCRIPT_HINT } from './rangeExamples'
+import ScriptReadNotes from './ScriptReadNotes'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
@@ -1235,6 +1236,7 @@ function StudioBody({
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
             : tookBench ? TOOK_PLACE_NOTE
               : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
+          {live && typeof js.source === 'string' && <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} />}
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (

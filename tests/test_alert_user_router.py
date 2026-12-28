@@ -455,6 +455,37 @@ def test_current_value_refuses_a_user_formula_BY_ITS_GATE_too(client):
     assert "[gate:repaint]" in r.json()["detail"]
 
 
+def test_current_value_PREFILLS_a_formula_that_reads_UCT_data(client, monkeypatch):
+    """(2026-12-28) The threshold box of an alert on an indicator that reads UCT data opened EMPTY: the prefill called
+    the member's value function with the bars alone, and a data read is placed on the alert's timeframe and symbol
+    (`call_series`, "THE ONE CALL SHAPE", which the evaluator and `diagnose` already go through). The number is the
+    chart's own on that bar (the parity fixture), so the box opens on what the armed alert will read."""
+    from pathlib import Path
+    from api.services import ast_data_supply as fds
+    fix = json.loads((Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "ast"
+                      / "unit8_server_families_parity.json").read_text("utf-8"))
+    case = next(c for c in fix["cases"] if c["tree"].get("value") == "US:ADR")
+    n = 19                                             # the newest of these bars is one the feed has a value on
+    chart = [dict(b, t=int(b["t"].replace("-", ""))) for b in fix["chart"][:n]]
+    want = case["expect"][n - 1]
+    assert isinstance(want, (int, float)) and want != chart[-1]["c"]      # not the bar's own close
+    monkeypatch.setattr(ev, "_fetch_bars_for_alert", lambda sym, tf, count=200: [dict(b) for b in chart])
+    feed = lambda t, tf="D", n=0: case["bars"].get(t, {"ticker": t, "tf": tf, "bars": []})   # noqa: E731
+    monkeypatch.setattr("api.services.breadth_symbols.build_breadth_bars", feed)
+    monkeypatch.setattr("api.services.market_indicators.series.build_bars", feed)
+    fds.clear_cache()
+    try:
+        tree = {"type": "sym", "value": "US:ADR", "args": [{"type": "series", "name": "close"}]}
+        save(USER_A, {**defn(tree=tree, name="Advance decline"), "meta": {"name": "Advance decline", "semantics": 2}})
+        r = client.get("/api/indicator-alerts/current-value",
+                       params={"sym": fix["symbol"], "tf": "D", "indicator": ADDRESS})
+        assert r.status_code == 200, r.text
+        assert r.json().get("detail") is None, r.json()
+        assert r.json()["value"] == pytest.approx(want)
+    finally:
+        fds.clear_cache()
+
+
 @pytest.fixture(autouse=True)
 def _symbols_are_listed(monkeypatch):
     """(2026-12-12) The create doors ask whether UCT can check the symbol; these tests are about the rest."""
