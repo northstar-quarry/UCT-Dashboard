@@ -458,3 +458,14 @@
   .v2Add { gap: 6px; padding: 0 8px; }
   .v2Ticker { flex-basis: 60px; }
 }
+
+/* Title row (owner 12-28: "the top border of the widget needs to be the same as others") — the frame draws the
+   icon and hairline as for the Watchlist; this is the Watchlist's list name (13.5px 700, strong text) and its
+   count (LibraryRail .count: 12px 500, quiet text). */
+.v2Title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 2px; }
+.v2TitleName {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13.5px; font-weight: 700; line-height: 1;
+  color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
+}
+.v2TitleCount { flex-shrink: 0; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--widget-text, var(--text-muted, #a9a59b)); }

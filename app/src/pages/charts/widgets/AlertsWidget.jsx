@@ -44,7 +44,8 @@ import CaptureMenu from '../../journal-2-0/components/CaptureMenu'
 import UIcon from '../../../components/ui/UIcon'
 import NewsSettingsPanel from './NewsSettingsPanel'
 import { alertsWidgetStyleVars, ALERTS_TEXT_SIZES } from './alertsWidgetSettings'
-import { useUctHeaderScale, headerScaleFor } from '../uctHeaderSlot'
+import { useUctHeaderScale, headerScaleFor, useUctHeaderSlotAlways } from '../uctHeaderSlot'
+import { createPortal } from 'react-dom'
 import { ALERTS_URL, levelNow, alertsCaptureSettings, alertPriceOf, buildAlertsCapture } from './captures/alertsCapture'
 import styles from './AlertsWidget.module.css'
 import Input from '../../../components/ui/Input'
@@ -110,6 +111,8 @@ export default function AlertsWidget({
   const rootStyle = useMemo(() => alertsWidgetStyleVars(settings), [settings])
   // The board header follows the Text size too (owner 12-01).
   useUctHeaderScale(headerScaleFor(ALERTS_TEXT_SIZES[settings.textSize] || ALERTS_TEXT_SIZES.m, ALERTS_TEXT_SIZES.m))
+  // Alerts v2: the frame shows the icon and a hairline (like the Watchlist); the name + count go in its title row.
+  const uctTitleRow = useUctHeaderSlotAlways('alerts')
   const menuVars = useMemo(() => {
     const canvas = settings.bgMode === 'gradient' ? (settings.bgGradient?.top || settings.bg) : settings.bg
     return menuThemeVars(canvas) || {}
@@ -377,6 +380,10 @@ export default function AlertsWidget({
 
   return (
     <div ref={rootRef} className={styles.root} style={rootStyle}>
+      {ALERTS_V2 && uctTitleRow && createPortal(
+        <span className={styles.v2Title}><span className={styles.v2TitleName}>Alerts</span>{active.length > 0 && <span className={styles.v2TitleCount}>{active.length}</span>}</span>,
+        uctTitleRow,
+      )}
       {settingsOpen && (
         <NewsSettingsPanel
           title="Alerts settings"
@@ -406,7 +413,7 @@ export default function AlertsWidget({
         <span className={styles.titleWrap}>
           <UIcon name="bell" size={14} />
           <span className={styles.title}>Alerts</span>
-          {active.length > 0 && <span className={styles.countBadge}>{active.length}</span>}
+          {!ALERTS_V2 && active.length > 0 && <span className={styles.countBadge}>{active.length}</span>}
         </span>
         {/* Send to Journal: freeze the alert list + live state into the note
             (payload capture — deleted alerts are unrecoverable; the capture is

@@ -1,4 +1,5 @@
 import { createContext, useContext, useLayoutEffect } from 'react'
+import { ALERTS_V2 } from '../../alerts2/flag'
 
 // UCT frame (owner 11-13): two places in the frame's title row a widget can draw into.
 //  · row      — its top row (tabs, New) beside the icon when the widget is wide enough: the
@@ -35,7 +36,8 @@ export const UCT_ONE_ROW_MIN_W = 240
 // it; Scanner shares its header). The name stays in the DOM for screen readers.
 // Theme Tracker too (owner 11-13: its periods take the title row).
 // Notebook too (owner 11-14: its title row says "Notebook", or the open note's path).
-export const UCT_ICON_ONLY_TITLE = Object.freeze(['watchlist', 'scanner', 'themes', 'tradeExchangeNews', 'notebook', 'calendar'])
+// Alerts v2 (owner 12-28): the Alerts title is built like the Watchlist's (icon, hairline, its own name in the row).
+export const UCT_ICON_ONLY_TITLE = Object.freeze(['watchlist', 'scanner', 'themes', 'tradeExchangeNews', 'notebook', 'calendar', ...(ALERTS_V2 ? ['alerts'] : [])])
 
 // ── Header size (owner 12-01) ────────────────────────────────────────────────────────────
 // The frame's header row (height, title, tabs, icons, window buttons and whatever a widget
