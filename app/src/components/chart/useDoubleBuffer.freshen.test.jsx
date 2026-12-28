@@ -25,6 +25,12 @@
 //       the real chart, StockChart.freshenPass.test.jsx R2 / R3); one whose pin is not known is left alone
 //   F14 (finding 5) the device rule, the saved-copy rule and the cover are asked AGAIN after the freshen: a refusal that
 //       appears during the pass stops the swap (F5 sets each before `would`, which only shows the question is asked first)
+//   F15 (finding 3) THE FRESHEN'S OWN BUDGET, wired: a page whose freshens cost over the budget (no press pre-render sample
+//       at all: a keyboard session) stops freshening, counted `freshenHeld.budget`; the press is the React switch and is
+//       counted in `stalePending` beside `freshenLost`; one press per FRESHEN_REPROBE_MS freshens again
+//   F16 a page over budget on POINTER draws is held too, and is re-probed the same way (never off until reload)
+//   F17 the stop after a lost freshen is counted `freshenHeld.backoff`; a press with nothing waiting asks no decision
+//       (the budget's own arithmetic: doubleBuffer.freshenBudget.test.js)
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act } from '@testing-library/react'
@@ -400,6 +406,86 @@ describe('useDoubleBuffer: freshen, then swap', () => {
       expect(flipFreshen(MEMBER, 'BBB')).toBe(true)
     })
     expect(writes, 'a frame was written for a chart whose pin is not known').toEqual([])
+  })
+
+  const CLOCK = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance']
+  it('F15 the freshen own budget: a page whose freshens are slow stops freshening; one press per re-probe tries again', () => {
+    vi.useFakeTimers({ toFake: CLOCK })
+    start()
+    // a keyboard session: no press pre-render sample at all, three freshens that each cost over the budget
+    for (const over of [40, 50, 60]) db.noteFreshen(true, true, 'sym', db.FRESHEN_BUDGET_MS + over, performance.now())
+    expect(FR.over, 'NON-VACUITY: the press pre-render budget says nothing').toBe(false)
+    goStale()
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB'), 'a page over the freshen budget freshened').toBe(false)
+      expect(flipFreshen(MEMBER, 'BBB')).toBe(false)
+    })
+    expect(FR.inSync).toEqual([])
+    expect(stats().freshenHeld.budget, 'the press held back was not counted').toBeGreaterThan(0)
+    expect(stats().freshenHeld.backoff).toBe(0)
+    // one press per FRESHEN_REPROBE_MS still freshens: a new sample
+    act(() => { vi.advanceTimersByTime(db.FRESHEN_REPROBE_MS - 2000) })
+    act(() => { expect(flipFreshenWould(MEMBER, 'BBB'), 'freshened again inside the re-probe window').toBe(false) })
+    act(() => { vi.advanceTimersByTime(4000) })
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB'), 'an over-budget page never tried again').toBe('freshen')
+      expect(flipFreshen(MEMBER, 'BBB')).toBe(true)
+    })
+    expect(FR.inSync).toEqual([true])
+    expect(stats().freshenMs.length, 'the re-probe took no sample').toBe(4)
+  })
+
+  it('F15b a press held back is the React switch, counted in stalePending beside freshenLost', () => {
+    const h = start()
+    for (const over of [40, 50, 60]) db.noteFreshen(true, true, 'sym', db.FRESHEN_BUDGET_MS + over, performance.now())
+    goStale()
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false)
+      h.rerender(<Widget sym="BBB" />)
+    })
+    expect(stats().why).toEqual({ stale: 1 })
+    expect(stats().stalePending.sym, 'a press React rendered with a re-render waiting is not in stalePending').toBe(1)
+    expect(stats().freshenLost, 'a press that was never freshened was counted lost').toBe(0)
+    expect(stats().freshenHeld.budget).toBeGreaterThan(0)
+  })
+
+  it('F16 a page over budget on pointer draws is held, and re-probed too', () => {
+    vi.useFakeTimers({ toFake: CLOCK })
+    start()
+    goStale()
+    FR.over = true
+    act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
+    expect(stats().freshenHeld.budget).toBe(1)
+    act(() => { vi.advanceTimersByTime(db.FRESHEN_REPROBE_MS - 1000) })
+    act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
+    act(() => { vi.advanceTimersByTime(2000) })
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB'), 'a page over on pointer draws never freshens again (off until reload)').toBe('freshen')
+      expect(flipFreshen(MEMBER, 'BBB')).toBe(true)
+    })
+    expect(FR.inSync).toEqual([true])
+    expect(stats().freshened).toBe(1)
+  })
+
+  it('F17 the stop after a lost freshen is counted; a press with nothing waiting asks no decision', () => {
+    start()
+    goStale()
+    FR.onFlush = () => {}   // the re-render ran and the chart reported nothing new
+    act(() => {
+      expect(flipFreshenWould(MEMBER, 'BBB')).toBe('freshen')
+      expect(flipFreshen(MEMBER, 'BBB')).toBe(false)
+    })
+    FR.pending = true
+    act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
+    expect(stats().freshenHeld).toEqual({ budget: 0, backoff: 1 })
+    // nothing waiting: the two free questions answer before any view is read
+    __resetFreshenForTests()
+    FR.pending = false
+    __endProofTaskForTests()
+    reads = 0
+    const held = { ...stats().freshenHeld }
+    act(() => { expect(flipFreshenWould(MEMBER, 'BBB')).toBe(false) })
+    expect(stats().freshenHeld, 'a press with nothing to freshen was counted as held').toEqual(held)
   })
 
   for (const [name, set] of [['the device rule', () => { HOLD.device = 'stale' }], ['the saved-copy rule', () => { HOLD.saved = 'behind' }], ['the cover (rows short of the view)', () => { HOLD.rows = 1 }]]) {

@@ -673,13 +673,69 @@ _stats.freshenSwapped = 0
 _stats.freshenLost = 0
 _stats.freshenBy = {}
 _stats.freshenMs = []
-/** A press freshened a hidden layer (`ran` false: nothing was waiting). `swaps`: its chart swaps now; `ms`: what it cost. */
-export function noteFreshen(ran, swaps = true, kind = 'sym', ms = null) {
+// (the review of #6671, findings 3 and 9) `freshenHeld`: presses with a re-render WAITING on a reported layer that were not
+// freshened, by why: `budget` (the freshen's own budget, below) or `backoff` (useDoubleBuffer FRESHEN_LOST_BACKOFF_MS).
+// `freshenThrew`: the flush threw (counted apart from `freshenMissed`). `freshenOver`: the page is over the budget now.
+// ⭐ READ `stalePending.sym` BESIDE `freshenLost` (noteDecision, above): the presses React rendered that were refused 'stale'
+// with a re-render waiting. With the switch on that is every press a freshen could have taken and did not: the backoff
+// caps `freshenLost` at one in 20 s, so a freshen that always fails shows as a few losses and many of these.
+_stats.freshenHeld = { budget: 0, backoff: 0 }
+_stats.freshenThrew = 0
+_stats.freshenOver = false
+/** A press freshened a hidden layer (`ran` false: nothing was waiting). `swaps`: its chart swaps now; `ms`: what it cost;
+ *  `now`: the page clock at its end (the budget's re-probe counts from it). */
+export function noteFreshen(ran, swaps = true, kind = 'sym', ms = null, now = _perfNow()) {
   if (!ran) { _stats.freshenMissed += 1; return }
   _stats.freshened += 1
   _stats.freshenBy[kind] = (_stats.freshenBy[kind] || 0) + 1
   if (!swaps) _stats.freshenRefused += 1
   if (Number.isFinite(ms)) { _stats.freshenMs.push(Math.round(ms * 10) / 10); if (_stats.freshenMs.length > 64) _stats.freshenMs.splice(0, _stats.freshenMs.length - 64) }
+  if (Number.isFinite(now) && now > _freshenLastRun) _freshenLastRun = now
+  _stats.freshenOver = freshenOverBudget()
+}
+/** A press that had a re-render waiting on a reported layer was not freshened: `why` 'budget' | 'backoff'. */
+export function noteFreshenHeld(why) { _stats.freshenHeld[why] = (_stats.freshenHeld[why] || 0) + 1 }
+/** The flush of a freshen threw. */
+export function noteFreshenThrew() { _stats.freshenThrew += 1 }
+// ⭐⭐ (2026-12-28, the review of #6671, finding 3) THE FRESHEN HAS A BUDGET OF ITS OWN, PER PAGE, AND IT RECOVERS. A freshen
+// is a hidden chart's render and its whole pass INSIDE the press. It was held back by the page's press pre-render budget
+// (boardVisibility pressRenderOverBudget), which is fed by POINTER presses only: a keyboard session never took a sample
+// and was never over budget, however slow its freshens; and a page that went over on slow pointer draws and was then
+// driven by keys took no new sample (the re-probe is a pointer press's) and never freshened again until reload.
+// The freshen is now judged on what IT costs (`freshenMs`: the hidden render, its chart pass, the frame and the proof):
+//   - with FRESHEN_BUDGET_MIN_SAMPLES of its own samples, the median of the last FRESHEN_BUDGET_SAMPLES against
+//     FRESHEN_BUDGET_MS, the press pre-render's own bound (a hidden draw that slow does not belong in a press);
+//   - before that, the page's pre-render verdict stands in (`pressOver`: the same hidden draw, timed at pointer presses);
+//   - over budget, ONE press per FRESHEN_REPROBE_MS still freshens: a new sample, so a page that was only busy comes
+//     back, and a page judged on pointer draws is judged on its freshens after FRESHEN_BUDGET_MIN_SAMPLES of them.
+export const FRESHEN_BUDGET_MS = 100
+export const FRESHEN_BUDGET_SAMPLES = 5
+export const FRESHEN_BUDGET_MIN_SAMPLES = 3
+export const FRESHEN_REPROBE_MS = 20000
+let _freshenLastRun = -Infinity   // the page clock at the last freshen that ran
+let _freshenOverSeen = null       // ...and when a press first found the page over budget (the first re-probe counts from it)
+/** The median cost of this page's recent freshens, ms; null before FRESHEN_BUDGET_MIN_SAMPLES of them. */
+export function freshenMedian() {
+  const s = _stats.freshenMs.slice(-FRESHEN_BUDGET_SAMPLES)
+  if (s.length < FRESHEN_BUDGET_MIN_SAMPLES) return null
+  s.sort((a, b) => a - b)
+  return s[Math.floor(s.length / 2)]
+}
+/** Is the freshen over its budget on this page? `pressOver`: the page's press pre-render is over ITS budget (asked by the
+ *  caller: this module reads nothing of the board), which decides only while the freshen has too few samples of its own. */
+export function freshenOverBudget(pressOver = false) {
+  const m = freshenMedian()
+  return m != null ? m > FRESHEN_BUDGET_MS : !!pressOver
+}
+/** May a press freshen now (`now`: the page clock)? Not on an over-budget page, except one press per FRESHEN_REPROBE_MS. */
+export function freshenAllowed(now, pressOver = false) {
+  const m = freshenMedian()
+  // judged on its own freshens: the re-probe counts from the last one that ran (the sample that put it over)
+  if (m != null) { _freshenOverSeen = null; return m <= FRESHEN_BUDGET_MS || now - _freshenLastRun >= FRESHEN_REPROBE_MS }
+  if (!pressOver) { _freshenOverSeen = null; return true }
+  // ...or on the page's pre-render verdict: from the first press that found it over, or the last freshen since
+  if (_freshenOverSeen == null) _freshenOverSeen = now
+  return now - Math.max(_freshenLastRun, _freshenOverSeen) >= FRESHEN_REPROBE_MS
 }
 // ⭐ (2026-12-13, the low-end rig) EACH RE-TARGET'S OWN STAGE CLOCKS, readable from the page before any press (the object is
 // on `window.__uctDoubleBuffer` from this module's load, not from the first decision): `retargetLog[]` = { sym, tf, mode
@@ -741,6 +797,8 @@ export function __resetDoubleBufferStatsForTests() {
   _stats.flips = 0; _stats.switches = 0; _stats.why = {}; _stats.retargets = 0; _stats.contentFlips = 0; _stats.last.length = 0; _stats.log.length = 0
   _stats.retargetLog.length = 0; _stats.starvedRetargets = 0
   _stats.freshened = 0; _stats.freshenMissed = 0; _stats.freshenRefused = 0; _stats.freshenSwapped = 0; _stats.freshenLost = 0; _stats.freshenBy = {}; _stats.freshenMs.length = 0
+  _stats.freshenHeld = { budget: 0, backoff: 0 }; _stats.freshenThrew = 0; _stats.freshenOver = false
+  _freshenLastRun = -Infinity; _freshenOverSeen = null
   __resetTransitionStarveForTests()
 }
 

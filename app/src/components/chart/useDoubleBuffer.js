@@ -50,7 +50,7 @@ import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/bar
 import { afterPaint } from '../../utils/afterPaint'
 import {
   doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteRetarget,
-  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen } from './doubleBuffer'
+  requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
 import { isRatioSymbol } from '../../lib/ratioSymbol'
@@ -635,27 +635,35 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     //     and reports inside it, never split; flushSync: committed before it returns), then the UNCHANGED probe: the flip is
     //     proved again on the layer's new report by the same `decide` (flipDecision, the view, the cover, the device rules),
     //     and the swap carries that proof. Nothing here decides a flip.
-    // ⛔ Not on a page whose press draws are over budget (boardVisibility pressRenderOverBudget, the existing rule: a hidden
-    // draw that slow does not belong in a press), and not for FRESHEN_LOST_BACKOFF_MS after a freshen that did not end in a
-    // proved flip (a layer whose report waits for the host worker, a view the new rows moved): the press it cost was a
-    // freshen AND a React switch, and one of those is enough to stop asking on this page for a while.
+    // ⛔ Not on a page whose FRESHENS are over budget (doubleBuffer freshenAllowed: the freshen's own measured cost, with
+    // a re-probe; a hidden draw that slow does not belong in a press), and not for FRESHEN_LOST_BACKOFF_MS after a freshen
+    // that did not end in a proved flip (a layer whose report waits for the host worker, a view the new rows moved): the
+    // press it cost was a freshen AND a React switch, and one of those is enough to stop asking on this page for a while.
     // ⛔ What draws a hidden layer, and when, is untouched: this runs only on the branch "a member cannot swap", in the
     // press, for a re-render that was already waiting.
     const freshenTarget = (s) => {
       if (!pressFreshenOn() || !eligibleRef.current || cutoffRef.current || anchorRef.current || !s) return null
-      if (pressRenderOverBudget() || _now() < _freshenLostUntil) return null
-      try { if (typeof swapOkRef.current === 'function' && swapOkRef.current() !== true) return null } catch { return null }
       const b = bufRef.current
       const f = b.front
       const h = IDX.find((i) => i !== f)
       if (h == null || b.syms[h] !== s || s === b.syms[f] || _storeRev() == null) return null
+      // (the review of #6671, 9) the two free questions first: a re-render WAITING on a layer that has reported. A press
+      // with nothing to freshen asks nothing else (it paid two more decisions before it took the React switch).
+      if (!hasPendingCurrent(handles[h]) || !reportsRef.current[h]) return null
+      // ⛔ THE FRESHEN'S OWN BUDGET (doubleBuffer freshenAllowed: its measured cost on this page, one re-probe per
+      // FRESHEN_REPROBE_MS; the press pre-render's verdict only until it has samples of its own), then the stop after a
+      // freshen that did not end in a swap. Both counted (`freshenHeld`): this press had something to freshen.
+      const at = _now()
+      if (!freshenAllowed(at, pressRenderOverBudget())) { noteFreshenHeld('budget'); return null }
+      if (at < _freshenLostUntil) { noteFreshenHeld('backoff'); return null }
+      try { if (typeof swapOkRef.current === 'function' && swapOkRef.current() !== true) return null } catch { return null }
       let els = null
       try { els = layerElsRef.current ? layerElsRef.current() : null } catch { els = null }
       if (!els || !els[f] || !els[h] || !els[f].isConnected || !els[h].isConnected) return null
       try {
         const ok = slotOkRef.current, set = settingsRef.current, cut = cutoffRef.current, anch = anchorRef.current
         const now = decideRef.current(s, b, ok, set, cut, anch)
-        if (now.d.flip || now.d.why !== 'stale' || now.s !== h || !hasPendingCurrent(handles[h])) return null
+        if (now.d.flip || now.d.why !== 'stale' || now.s !== h) return null
         if (decideRef.current(s, b, ok, set, cut, anch, null, { asIfCurrent: true }).d.flip !== true) return null
         return { tok: _taskNow(), sym: s, b, h }
       } catch { return null }
@@ -678,7 +686,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         if (!t) return !!swapTarget(s)
         const t0 = _now()
         let ran = 0
-        try { runSyncPass(() => flushSync(() => { ran = flushCurrentNow(handles[t.h]) })) } catch { ran = 0 }
+        try { runSyncPass(() => flushSync(() => { ran = flushCurrentNow(handles[t.h]) })) } catch { ran = 0; noteFreshenThrew() }
         // ⭐ (2026-12-28, the review of #6671, finding 2) THE FRESHENED LAYER IS FRAMED HERE, AS ITS REPORT WOULD HAVE FRAMED IT.
         // Every hidden pass is re-pinned in the next quiet task after its report (`mirrorSoon`); that task skips a layer that
         // has become the front, and this layer is the front before any task runs. Its pass moves the pin: the answer brings
@@ -692,7 +700,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         if (ran > 0) { try { mirrorNowRef.current?.(t.h, true) } catch { /* a mirror is best effort: the proof below still decides */ } }
         const swaps = probe(s)
         freshRef.current = ran > 0 ? { tok: _taskNow(), sym: s } : null
-        noteFreshen(ran > 0, swaps, 'sym', _now() - t0)
+        const t1 = _now()
+        noteFreshen(ran > 0, swaps, 'sym', t1 - t0, t1)
         if (ran > 0 && !swaps) _freshenLostUntil = _now() + FRESHEN_LOST_BACKOFF_MS
         return swaps
       },
