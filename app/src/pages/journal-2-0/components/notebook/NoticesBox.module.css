@@ -114,12 +114,19 @@ a.title:focus-visible,
 }
 
 @media (max-width: 1024px) {
-  .summary,
-  .title {
+  .summary {
     min-height: var(--tap-min);
   }
-  span.title {
-    min-height: 0; /* a title that is not a link is not a target */
+  /* The two lines of a notice stay together: the finger's height is the pair's, and both lines open it. */
+  .main {
+    position: relative;
+    justify-content: center;
+    min-height: var(--tap-min);
+  }
+  a.title::after {
+    content: '';
+    position: absolute;
+    inset: 0;
   }
   .dismiss {
     min-width: var(--tap-min);

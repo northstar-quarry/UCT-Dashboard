@@ -314,6 +314,8 @@ export const SURFACES = Object.freeze({
   // the one share form.
   'components/notebook/library/Window.jsx': { coveredBy: 'my-tools-widgets' },
   'components/notebook/library/ItemRow.jsx': { coveredBy: 'my-tools-widgets' },
+  // The question a row asks in place ("Delete …?" with its two answers); a11y/journalStyles.a11y.test.jsx opens it in Manage templates.
+  'components/notebook/library/AskRow.jsx': { coveredBy: 'styles-manager' },
   'components/notebook/library/LibrarySheet.jsx': { coveredBy: 'community-gallery-browse' },
   'components/notebook/library/ItemCard.jsx': { coveredBy: 'community-gallery-browse' },
   'components/notebook/library/MoreMenu.jsx': { coveredBy: 'community-gallery-browse' },

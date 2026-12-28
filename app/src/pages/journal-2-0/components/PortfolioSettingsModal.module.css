@@ -76,10 +76,10 @@ span.wrong { margin: 0; }
 /* On a phone the groups stand in a row over the open one. */
 @media (max-width: 640px) {
   .frame { display: flex; flex-direction: column; height: calc(92dvh - 150px); }
-  .groups { flex: none; flex-direction: row; gap: 20px; padding: 0 16px; border-right: 0; border-bottom: 1px solid var(--set-line); }
+  .groups { flex: none; flex-direction: row; gap: 20px; padding: 0 16px; border-right: 0; }
   .groups > button { padding: 0; border-radius: 0; white-space: nowrap; }
   .groups > button:hover { background: none; }
-  .groups > button[aria-selected='true'] { background: none; box-shadow: inset 0 -2px 0 var(--ut-gold); }
+  .groups > button[aria-selected='true'] { background: none; box-shadow: none; }
   .pane { flex: 1; min-height: 0; padding: 4px 16px 24px; scrollbar-gutter: auto; }
   .three { grid-template-columns: minmax(0, 1fr); }
   .four { grid-template-columns: repeat(2, minmax(0, 1fr)); }

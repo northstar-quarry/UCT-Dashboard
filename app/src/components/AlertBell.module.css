@@ -30,8 +30,10 @@
   position: absolute;
   top: 2px; right: 0;
   min-width: 16px; height: 16px;
-  background: var(--loss);
-  color: var(--text-bright);
+  /* A count, not a loss: it stays red whatever colours the member picked for up and down. White on it in every theme (the
+     theme's bright text is nearly black in a light one), and the red a step deeper so that the small digits read on it. */
+  background: color-mix(in srgb, var(--error) 88%, #000000);
+  color: #ffffff;
   font-family: var(--font-mono);
   /* Finish batch (2026-11-05, owner-approved app-wide): 9 px was the one size under the type scale on every screen;
      the scale's smallest step: 10 px, and 11 on a phone (<=640, tokens.css's phone comfort scale; a tablet stays 10).
@@ -172,7 +174,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--loss);
+  background: var(--error);
   box-shadow: 0 0 0 1.5px var(--bg-elevated);
 }
 
