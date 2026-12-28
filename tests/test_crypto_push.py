@@ -102,6 +102,22 @@ def test_the_thread_ends_with_the_last_page_and_a_full_process_refuses(monkeypat
     _listening(go())
 
 
+def test_when_too_many_charts_ask_the_pages_are_told_less_often(monkeypatch):
+    from api.services import crypto_live
+    crypto_live._reset_for_tests()
+    at = [1000.0]
+    monkeypatch.setattr(crypto_live, "_now", lambda: at[0])
+    assert crypto_push._wait_s() == crypto_push.PUMP_S
+    for _ in range(int(crypto_live.LIVE_POLL_BUSY_PER_S * crypto_live.LIVE_POLL_WINDOW_S * 3)):
+        crypto_live.live_poll_ms()
+        at[0] += 1.0 / (crypto_live.LIVE_POLL_BUSY_PER_S * 1.5)
+    assert crypto_live.live_poll_ms() == crypto_live.LIVE_POLL_BUSY_MS
+    assert crypto_push._wait_s() == crypto_push.PUMP_BUSY_S
+    at[0] += 60                                                    # everybody left: the last rate says nothing about now
+    assert crypto_push._wait_s() == crypto_push.PUMP_S
+    crypto_live._reset_for_tests()
+
+
 def _app(access):
     app = FastAPI()
     app.include_router(crypto_stream.router)
