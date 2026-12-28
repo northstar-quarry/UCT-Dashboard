@@ -2052,6 +2052,9 @@ import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } f
 import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
 import { prepareFrameConflation } from './chart/prepareFrame'
 import { afterPaint } from '../utils/afterPaint'
+// (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
+import { rangeAlreadyWidest } from './chart/rangeNav'
+import RangeHint from './chart/RangeHint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
 import KeyboardHelpOverlay from './chart/KeyboardHelpOverlay'
@@ -2149,9 +2152,6 @@ import { sessionBarsOf, viewRowsOf, ohlcBaseOf, closeDataOf, volDataOf, volMaDat
 import { closeDataWanted } from './chart/closeDataGate'
 // (a line of its own: #6607 adds to the rangeNav import above, and one shared line would conflict)
 import { originDrawn } from './chart/rangeNav'
-// (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
-import { rangeAlreadyWidest } from './chart/rangeNav'
-import RangeHint from './chart/RangeHint'
 import { neighborFramesOn, stableSig, identitySig } from './chart/neighborFrames'
 import {
   useNeighborFrames, deriveSession, deriveDisplay, deriveHvc, deriveOhlcBase, deriveClose, deriveVol, deriveVolMa,
