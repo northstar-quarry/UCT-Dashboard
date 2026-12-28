@@ -35,6 +35,9 @@ def test_select_takes_dev_sets_only():
 
 
 def test_the_proxy_sees_exactly_the_messages_run_turn_sends(monkeypatch):
+    from datetime import datetime
+    from api.services.uct_agent import clock
+    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 28, 10, 0, tzinfo=clock.ET))
     monkeypatch.setenv(turn.NL1_ENV, "1")
     it = _item()
     c = caller_of(_resp({"disposition": "answer", "reply": "ok", "question": None, "ops": [], "unsupported_category": None,
