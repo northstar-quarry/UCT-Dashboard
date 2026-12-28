@@ -50,10 +50,11 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
   // ⚡ (2026-12-22) `front`: the FRONT symbol's own window, the one Go draws ~200 ms on. Its lake pieces are asked as a
   // waiting chart's (`wanted`: at once, not among the eight background places beside the rows' primes; network
   // `_windowReadOne`). The rows beside it keep their turn.
-  const _readAhead = (s, key, ac, depth, front = false) => {
+  // (`drawn`, 2026-12-26: the drawn rows of the view Go gives, all its read lands: network `_trimWindow`)
+  const _readAhead = (s, key, ac, depth, front = false, drawn = 0) => {
     try {
       if (!s?.ensure) return
-      const p = s.ensure(key, { priority: 'background', warm: true, race: true, ...(front ? { wanted: true } : {}), ...(depth > 0 ? { depth } : {}), ...(ac ? { signal: ac.signal } : {}) })
+      const p = s.ensure(key, { priority: 'background', warm: true, race: true, ...(front ? { wanted: true } : {}), ...(depth > 0 ? { depth } : {}), ...(drawn > 0 ? { drawn } : {}), ...(ac ? { signal: ac.signal } : {}) })
       if (p && typeof p.catch === 'function') p.catch(() => {})
     } catch { /* a warm only */ }
   }
@@ -143,7 +144,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
      */
     // `depth` (2026-12-10): the rows the chart's view draws at the date (its width and the lookback). Read ahead at fewer,
     // Go painted them in a wide view and the chart's own read then filled the rest in: a staged paint.
-    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false, tf: paneTf = null, rest = false, depth = 0 } = {}) {
+    draft(ms, { sym, neighbors = [], tfs = [], showExtended = false, tf: paneTf = null, rest = false, depth = 0, drawn = 0 } = {}) {
       if (rest && cur?.typed) return []
       if (!enabled || !sym || touch()) { stop(); return [] }
       const iso = Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null
@@ -166,7 +167,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           if (!key) continue
           keys.push(key)
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
-          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth, sy === syms[0])
+          if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth, sy === syms[0], drawn)
         }
       }
       return keys

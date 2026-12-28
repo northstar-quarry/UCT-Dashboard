@@ -31,6 +31,7 @@ import {
   useDividends,
 } from './calendar/useCalendarData'
 import { mondayOf, currentWeekMonday, localIso } from './calendar/weekAnchor'
+import { fmtWeekRange } from './calendar/weekLabel'
 import { DEFAULT_FILTERS, applyFilters } from './calendar/filterLogic'
 import { tierWeek, FEATURED_CAP } from './calendar/importance'
 import CalendarHeader, { DEFAULT_EVENT_TYPES } from './calendar/CalendarHeader'
@@ -71,16 +72,6 @@ export function fetchWithDeadline(url, ms = NEXT_REPORT_TIMEOUT_MS) {
   })
   const req = fetch(url, ctl ? { signal: ctl.signal } : undefined)
   return Promise.race([req, deadline]).finally(() => clearTimeout(timer))
-}
-
-function fmtWeekRange(start, end) {
-  const s = new Date(start + 'T00:00:00')
-  const e = new Date(end   + 'T00:00:00')
-  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  if (s.getMonth() === e.getMonth()) {
-    return `${months[s.getMonth()]} ${s.getDate()}–${e.getDate()}, ${s.getFullYear()}`
-  }
-  return `${months[s.getMonth()]} ${s.getDate()} – ${months[e.getMonth()]} ${e.getDate()}, ${s.getFullYear()}`
 }
 
 // ── Time helpers (Week Navigator) ────────────────────────────────────────────

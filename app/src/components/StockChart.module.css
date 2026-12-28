@@ -16,7 +16,7 @@
 /* TC2000-style date-range bar — bottom-left, just above the volume pane. */
 .rangeBar {
   position: absolute;
-  left: 8px;
+  left: 4px; /* (owner 2026-12-27) 4 + 1 border + 3 pad + 7 button pad = 15: "3M" starts where the Volume legend's marker does (8 + 7) */
   bottom: calc(22% + 32px); /* fallback (above the volume pane) until the rAF sampler pins it live */
   z-index: 6;
   display: flex;

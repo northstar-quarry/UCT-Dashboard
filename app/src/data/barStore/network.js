@@ -48,7 +48,8 @@ import {
 } from '../../utils/intradayTailPoll'
 import { classifyIntradayTail } from '../../utils/marketSession'
 import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '../../utils/barsBackfill'
-import { barsSessionQuery, drawnInRth } from '../../components/chart/barTime'
+import { barsSessionQuery, drawnInRth, rthRowCount } from '../../components/chart/barTime'
+import { inExtendedSession, sessionClampApplies } from './extendedSession'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
@@ -60,6 +61,7 @@ import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { joinPartial } from './partialRows'
 import { windowEndOf } from './historyFeed'
+import { windowKeepFrom, keptFellShort } from './windowTrim'
 import { seriesStartOf, provenLakeFloor } from './seriesStart'
 import { _closeMismatch } from '../../utils/barsMerge'
 // (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
@@ -83,6 +85,8 @@ export const WINDOW_LAKE_MAX_WAIT_MS = 800
  *  holds too few, or has not answered in WINDOW_LAKE_MAX_WAIT_MS. A view thousands of bars wide asks up to ~20,000 rows
  *  (coverRows windowReadRows), about 1.4 MB of the origin's work, which the lake's edge holds. */
 export const WINDOW_RACE_MAX_ROWS = 4000
+/** (2026-12-26, review of #6571 R2-1) the trimmed landings whose whole answer is kept (`_landWhole`): ~19,000 rows each */
+export const WHOLE_KEPT_MAX = 4
 const HEAD_START = Symbol('head start')
 const JOINED = Symbol('a non-warm joiner')
 
@@ -620,6 +624,8 @@ export function createNetwork({
       r = {
         key, refs: 0, sessions: new Map(), priority: 'background', depth: 0,
         cover: 0,                 // D/W/M: the rows a view of this key will draw (barsCountFor `cover`)
+        drawn: 0,                 // a dated window: the drawn rows its views asked for (coverRows windowDrawnRows; `_trimWindow`)
+        plainDepth: 0,            // ...and the deepest ask of it that named rows, not a view's drawn rows (never trimmed)
         inflight: null,           // { ac, kind, promise }
         side: null,               // the edge fallback's cover tail, beside `inflight` (see _armEdgeFallback)
         back: null,               // a scroll-back / history read a chart's own tail took the slot from (see _takeSlot)
@@ -834,6 +840,7 @@ export function createNetwork({
     const plainDg = !viaLake && p?.window && isIntradayTf(p.tf)
       ? _dateWindowDiag(r.key, bars, warm, { source: 'origin', lake: r.windowLakeOff ? 'lake-off' : 'no-lake-path', gate: 'not-tried' }) : null
     const plainDgAt = steady()
+    if (p?.window) r.dateDg = plainDg   // (`_trimWindow` stamps the record of the read that lands; a lake read's own: `_windowRead`)
     return _send(r, 'tail', url, priority, async (json) => {
       if (plainDg) { plainDg.ms = Math.round(steady() - plainDgAt); plainDg.rows = Array.isArray(json?.bars) ? json.bars.length : null }
       // ⭐ (2026-12-22) A DATE BEFORE THE SERIES STARTS IS SETTLED, AND SHOWS THE FIRST BARS (`_beforeStartRows`)
@@ -850,6 +857,9 @@ export function createNetwork({
         registry.dispatch(r.key, { type: ACTION.REST_ERROR, key: r.key, gen, payload: { error: json?.error || 'bad_answer' } })
         return { error: true, retryAfterSec: json?.retry_after ?? null }
       }
+      // ⚡ (2026-12-26, R4) a dated window lands the rows its views draw, not the whole read (`_trimWindow`)
+      const trimmedFrom = !early && !delta ? _trimWindow(r, p, json) : null
+      if (trimmedFrom) json = trimmedFrom.json
       // (2026-12-14, `_besideDelta`) a delta asked beside a full read that the entry would refuse is not applied, nor counted
       // as an answer (`notAnswer`: `_send`): the full read in flight brings the new history
       // (only the job `_besideDelta` sent: a caller's `beside` that found no full read in flight asks as any other ask)
@@ -889,9 +899,20 @@ export function createNetwork({
       // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
-      const after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
+      let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
         ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
+      // (the rows held stand for the read of `bars` while they are these rows: `windowStands`)
+      if (trimmedFrom && _trimFellShort(trimmedFrom, after)) {
+        json = trimmedFrom.whole
+        after = registry.dispatch(r.key, { type, key: r.key, gen, payload: json, neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}),
+          ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
+        if (r.dateDg) r.dateDg.trim = 'short-whole'
+      } else if (trimmedFrom && Array.isArray(after?.bars)) {
+        _noteWindowStands(r.key, after.bars, bars, trimmedFrom.drawn)
+        if (!landed) _keepWhole(r.key, trimmedFrom.whole, bars)   // (a staged deeper join is not in the answer)
+        if (r.dateDg) { r.dateDg.kept = after.bars.length; r.dateDg.drawn = trimmedFrom.drawn }
+      }
       // ⛔⛔ (2026-11-30) A RISE THE REDUCER STAGED (reducer `_riseNeverShrinks`: the re-read did not cover the held span) keeps
       // the held frame under the OLD history_rev: nothing is deepened here (a window at the new rev would only ask another
       // full read); after the backoff (reducer RISE_RETRY_POLLS: deltas merge meanwhile) a poll's delta asks the full read,
@@ -986,6 +1007,112 @@ export function createNetwork({
   //     taken (the lake's adjustment is the present basis, the origin's).
   // `windowLakeOff`: a key whose lake read fell back asks the origin for the rest of its record's life (a later life asks
   // the lake again: the index is held, so a refusal costs nothing).
+  /**
+   * ⚡⚡ (2026-12-26, the cloud A/A rig's R4: 739 late date jumps, read p50 ~316 ms then ~235 ms of main-thread merge) A DATED
+   * WINDOW LANDS THE ROWS ITS VIEWS DRAW. A wide regular-hours view asks its drawn rows grossed up by a busy name's
+   * regular-hours share (coverRows windowReadRows: 7,519 drawn rows -> 19,000), and the answer, the lake's, the origin's or
+   * the held rows', landed whole: a thin 1m name's 19,000 rows hold ~18,000 drawn rows, a 60m regular-session grid's 6,000
+   * every one of them, for a view drawing 7,119 or 1,849. Every row was merged into the entry and handed to the chart
+   * before the paint. Now the answer keeps its newest rows holding `r.drawn` drawn rows (windowTrim.windowKeepFrom), the
+   * share a busy name's answer always gave the view, and the rows deeper than that are not landed: the URL, the race and
+   * the lake's pieces are exactly as before; only what lands is smaller.
+   *   - only where a view asked by its drawn rows (`r.drawn`: the chart's subscription, the switch's prepare, the date
+   *     box's read-ahead; coverRows windowDrawnRows) and the read is a regular-hours one (the read's own session, as
+   *     `_windowFromHeld` reads it, and no extended-hours ask of the record): an extended view draws every row;
+   *   - never fewer whole rows than an ask that named ROWS (`r.plainDepth`: a replay's or a neighbour's warm of 4,000);
+   *   - ⛔ never short: the rows kept are a suffix holding the newest `r.drawn` drawn rows bar for bar, and an answer with
+   *     fewer is landed whole. A view draws at most its width plus its studies' lookback, which `r.drawn` covers: the
+   *     askers raise it by the chart's own (windowLookback, review of #6571 F1), and a chart whose studies read further
+   *     than it can bound (an anchored AVWAP, a swing anchor, Pine, a length above 400) asks NO_TRIM (Infinity): whole.
+   *   - ⛔ a later ask of more drawn rows than a trimmed landing kept (a second, wider view; a study added) is read again
+   *     (`start`, `windowStands`: review of #6571 F3/F7), never answered by the rows it kept.
+   * Returns `{ json, whole, from, firstT, drawn }` (the trimmed answer, the first row kept), or null: nothing cut.
+   */
+  function _trimWindow(r, p, json) {
+    if (!p?.window || !isIntradayTf(p.tf) || !(r.drawn > 0) || !Array.isArray(json?.bars)) return null
+    if ((p.session ?? _session(r)) !== 'rth' || r.ethOnce > 0) return null
+    // ⛔ (2026-12-26, coins) ONLY A US-SESSION SYMBOL IS TRIMMED: the drawn rows are counted on the US regular session, and a
+    // coin's (a pair's, a foreign listing's, a breadth series') day is its own (a coin's 24h AVWAP reaches 1,440 1m rows,
+    // more than any US day holds), so its window always lands whole
+    if (!sessionClampApplies(p.sym)) return null
+    // (counted as the store keeps them: a row outside its day's extended session, a closed day's, never enters the entry,
+    // reducer `_finishRows` clampToExtendedSession)
+    const kept = (b) => drawnInRth(b) && inExtendedSession(b.t)
+    const from = windowKeepFrom(json.bars, r.drawn, r.plainDepth, kept)
+    if (!(from > 0)) return null
+    const suffix = json.bars.slice(from)
+    // (review of #6571, F6) a suffix whose drawn rows repeat a time (the reducer keeps one) holds fewer than counted: whole,
+    // before any landing, so no short entry is ever dispatched (the guard after the landing catches what this cannot see)
+    const times = new Set()
+    for (const b of suffix) if (kept(b)) times.add(b.t)
+    if (times.size < r.drawn) return null
+    return { json: { ...json, bars: suffix }, whole: json, from, firstT: suffix[0]?.t, drawn: r.drawn }
+  }
+  /** ⛔ THE GUARD (never a short view): the entry `after` a trimmed landing draws fewer than the drawn rows kept (the
+   *  reducer refused a row the count took: a duplicate, an off-grid fold, a bar it cannot read). Then the WHOLE answer is
+   *  landed at once, in the same task (no frame between the two), exactly as before this rule. True when it did. */
+  // (review of #6571, F6) counted on the KEPT SUFFIX as landed (rows at or after its first), never on rows the entry held
+  // older than it (a staged deeper join), which would hide a suffix the reducer cut short
+  function _trimFellShort(t, after) {
+    return !!t && keptFellShort(after?.bars, t.firstT, t.drawn, (rows, cap) => rthRowCount(rows, null, cap))
+  }
+  // window key -> { rows, depth }: a trimmed answer's rows (the entry's array as landed) and the read of `depth` rows they
+  // stand for (`windowStands`): store.ensure counts them as that depth, so an ask of the same view never reads it again
+  const windowStood = new Map()
+  /** An ask of `r` (`start` / `fetchOnce`): a view's drawn rows raise `r.drawn`; an ask naming rows only, `r.plainDepth`. */
+  function _noteDrawn(r, depth, drawn) {
+    if (drawn > 0) r.drawn = Math.max(r.drawn || 0, Math.floor(drawn))
+    else if (depth > 0) r.plainDepth = Math.max(r.plainDepth || 0, Math.floor(depth))
+  }
+  function _noteWindowStands(key, rows, depth, drawn) {
+    windowStood.delete(key)
+    windowStood.set(key, { rows, depth, drawn })
+    if (windowStood.size > 500) windowStood.delete(windowStood.keys().next().value)
+  }
+  // ⛔⛔ (review of #6571 R2-1) THE WHOLE ANSWER OF THE LAST FEW TRIMMED LANDINGS, KEPT: window key -> { json, depth }
+  // (`json`: the answer before the trim, `depth` the rows it read; it stands behind the landing `_stood` names). A view that comes to
+  // need more drawn rows than were kept (a study added that reads further, a wider pane) lands it AT ONCE, in the same task
+  // (`_landWhole`): no read, no frame drawn on the shorter rows. Bounded (WHOLE_KEPT_MAX answers, the oldest out); where it
+  // is gone, the view's hold (useBarSnapshotBars `_studyHold`) keeps the new study off the rows until a read lands.
+  const wholeKept = new Map()
+  function _keepWhole(key, json, depth) {
+    wholeKept.delete(key)
+    wholeKept.set(key, { json, depth })
+    while (wholeKept.size > WHOLE_KEPT_MAX) wholeKept.delete(wholeKept.keys().next().value)
+  }
+  /** Land `key`'s kept whole answer now. True if it did. ⛔ Only behind `_windowShort` (its one guard: the rows held are the
+   *  trimmed landing's own array, `_stood`), as both callers ask it. */
+  function _landWhole(key) {
+    const w = wholeKept.get(key)
+    if (!w) return false
+    wholeKept.delete(key)
+    const after = registry.dispatch(key, { type: ACTION.REST_FULL, key, gen: registry.getSnapshot(key).gen, payload: w.json, neverShrink: true })
+    windowStood.delete(key)
+    // the whole answer stands for the read it answered, for any view (`windowStands`)
+    const landed = Array.isArray(after?.bars) && after.bars.length > 0
+    if (landed) _noteWindowStands(key, after.bars, w.depth, Infinity)
+    return landed
+  }
+  /** A view asking `drawn` drawn rows of `key`: are the rows held a trimmed landing that kept fewer? */
+  function _windowShort(key, drawn) {
+    const w = _stood(key)
+    return !!w && drawn > 0 && drawn > w.drawn
+  }
+  /** The trimmed landing `key` holds now (`{ rows, depth, drawn }`), while its rows are the ones it landed; else null. */
+  function _stood(key) {
+    const w = windowStood.get(key)
+    if (!w) return null
+    if (registry.peek(key)?.bars !== w.rows) { windowStood.delete(key); return null }
+    return w
+  }
+  /** The depth the rows `key` holds stand for (a trimmed window's read), while they are the rows it landed; else 0.
+   *  ⛔ (review of #6571, F7) only for an ask of a view's drawn rows (`drawn`) no more than the landing kept: an ask naming
+   *  rows only, or a wider view, is not answered by them. */
+  function windowStands(key, drawn = 0) {
+    const w = _stood(key)
+    if (!w || !(drawn > 0) || !(drawn <= w.drawn)) return 0
+    return w.depth
+  }
   const windowSources = new Map()   // window key -> 'lake' | 'origin' | 'held': where its last read was answered (bounded)
   function _noteWindowSource(key, src) {
     windowSources.delete(key)
@@ -1094,6 +1221,7 @@ export function createNetwork({
   }
   async function _windowRead(r, url, bars, priority, signal, opts) {
     const dg = _dateWindowDiag(r.key, bars, opts?.warm)
+    r.dateDg = dg
     if (!dg) return _windowReadOne(r, url, bars, priority, signal, opts, null)
     const t0 = steady()
     try {
@@ -2654,7 +2782,8 @@ export function createNetwork({
     /** (review of #2938, T1) the slow history answers of this page (diagnostics; the rig reads it). */
     slowHistory: () => slowHistory.slice(),
     /** Start (refcount) the loop for `key`. First start requests immediately. */
-    start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false } = {}) {
+    // `drawn` (2026-12-26): the drawn rows the asking view needs (coverRows windowDrawnRows), on a dated window: `_trimWindow`
+    start(key, { session = 'rth', priority = 'visible', depth = 0, hidden = false, drawn = 0 } = {}) {
       const r = _rec(key)
       r.refs++
       // (hidden-only depth) this ref's visibility; a shown ref pays any depth the key owes (below)
@@ -2667,6 +2796,13 @@ export function createNetwork({
       r.sessions.set(session, (r.sessions.get(session) || 0) + 1)
       r.priority = _best(r.priority, priority)
       r.depth = Math.max(r.depth, depth || 0)
+      _noteDrawn(r, depth, drawn)
+      // ⛔ (review of #6571, F3) A VIEW THAT DRAWS MORE THAN A TRIMMED LANDING KEPT IS READ AGAIN. A window key is read once
+      // (`_nextDelay`), so a second, wider view (another pane, a study added: windowLookback) joining a key that landed
+      // trimmed for a narrower one held the narrower rows for good. Read now (the landing trims at the raised `r.drawn`, or
+      // lands whole), unless a read is already on its way (it lands at the raised `r.drawn` too).
+      // ⛔ (R2-1) ...and first, the whole answer kept for it, landed now (`_landWhole`): nothing to read
+      if (_windowShort(key, drawn) && !_landWhole(key) && r.refs > 1 && !r.inflight && r.timer == null) _schedule(r, 0)
       if (r.refs === 1) {
         _onHold(key)
         _schedule(r, 0)
@@ -3051,9 +3187,12 @@ export function createNetwork({
      * server holding only today's few rows while it backfills shares no bar with a lake that ends yesterday, the
      * reducer keeps none of it, and the history that exists would fill in after the paint. False without a lake.
      * ⛔ Not the proof of a whole series (reducer `wholeFrom`, historyComplete): the server may still be fetching more.
-     * ⭐ A WINDOW (a chart at a past date) is read ONCE, whole (`_nextDelay`), and never scrolls back: once answered, and not
-     * `filling`, nothing more of it is coming, however wide the view (the sweep's dated charts under a 5,800-bar zoom, 600
-     * and 4,000 rows: held 4 s every time). Not while a read of it is out, or rows of the lake's wait to join it.
+     * ⭐ A WINDOW (a chart at a past date) is read ONCE (`_nextDelay`): once answered, and not `filling`, nothing more of its
+     * READ is coming, however wide the view (the sweep's dated charts under a 5,800-bar zoom, 600 and 4,000 rows: held 4 s
+     * every time). Not while a read of it is out, or rows of the lake's wait to join it. ⚠️ (2026-12-26) "nothing older" is
+     * about the switch's wait only: a window does scroll back afterwards (the chart's `scrollBack` and its dwell
+     * re-landing, useBarSnapshotBars `_histPrependOn`), which is how rows a trimmed landing left out (`_trimWindow`) come
+     * in when the member zooms out past them.
      */
     nothingOlder(key) {
       const p = parseKey(key)
@@ -3061,7 +3200,10 @@ export function createNetwork({
       if (p.window) {
         const w = registry.peek(key)
         const r = keys.get(key)
+        // ⛔ (review of #6571 R2-2) ...nor while a read of it is queued (`r.timer`: `start`'s re-read for a wider view), or a
+        // view of it asks more drawn rows than a trimmed landing kept (`_windowShort`: its read is owed)
         return !!w?.restSeen && w.bars.length > 0 && !w.error && !r?.inflight && !r?.side && !r?.filling && !r?.pendingDeepen && !fillRounds.has(key)
+          && r?.timer == null && !(r && _windowShort(key, r.drawn))
       }
       if (!history?.olderBars) return false
       const from = heldFrom.get(key)
@@ -3298,6 +3440,19 @@ export function createNetwork({
     lakeCarriesWindow(key) { return lakeCarriesWindow(key) },
     /** Where window `key`'s last read was answered on this page: 'lake' | 'origin' | null (diagnostics, the rig). */
     windowSource(key) { return windowSources.get(key) ?? null },
+    /** (2026-12-26) The depth a dated window's held rows stand for when its answer was trimmed to its views' drawn rows
+     *  (`_trimWindow`), while the entry holds those rows; 0 otherwise. store.ensure reads it as the held depth. */
+    windowStands(key, drawn = 0) { return windowStands(key, drawn) },
+    /** (R2-1) Are `key`'s rows a trimmed landing that kept fewer than `drawn` drawn rows (a view's hold)? */
+    windowShort(key, drawn = 0) { return _windowShort(key, drawn) },
+    /** (R2-1) A view of `key` needs `drawn` drawn rows: when the rows held are a trimmed landing that kept fewer, its kept
+     *  whole answer lands now (true), in this task; false when it is not kept (the caller asks a read). */
+    widenWindow(key, drawn = 0) {
+      if (!_windowShort(key, drawn)) return false
+      const r = keys.get(key)
+      if (r) _noteDrawn(r, 0, drawn)
+      return _landWhole(key)
+    },
     /** Poll `key` now. `abort`: drop the request in flight first (invalidate). `again`: a request that has been out too
      *  long is not trusted (STALE_ASK_MS: the stream reconnected, or the member's Retry); `spread`: at a random moment. */
     kick(key, { abort = false, again = false, spread = false } = {}) {
@@ -3332,12 +3487,13 @@ export function createNetwork({
     // whole answer lands. Sticks to the record (a later chart's read of the key races anyway).
     // `wanted` (2026-12-22, the date box's read-ahead of the FRONT chart's own window): the lake pieces of this warm are asked
     // as a waiting chart's (`_windowReadOne`: at once, never among the background places). Sticks to the record too.
-    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false, wanted = false } = {}) {
+    fetchOnce(key, { priority = 'urgent', depth = 0, session = 'rth', signal = null, warm = false, front = false, full = false, cover = 0, newest = false, beside = false, race = false, wanted = false, drawn = 0 } = {}) {
       if (signal?.aborted) return Promise.resolve({ aborted: true })
       const r = _rec(key)
       if (race) r.raceWarm = true
       if (wanted) r.wantedWarm = true
       r.depth = Math.max(r.depth, depth || 0)
+      _noteDrawn(r, depth, drawn)
       // ⛔ (review of #3093) THE ONE GUARD: a D/W/M key's cover never sticks beyond one page (DATE_COVER_MAX); the cover page
       // and every tail read it from here, and the deep join brings the rest of a dated need
       const _c = Number.isFinite(cover) ? cover : 0

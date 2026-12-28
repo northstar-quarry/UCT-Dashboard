@@ -12,6 +12,9 @@ import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
 import { hostLanePendingFor } from './chart/engine/hostLaneAsync'
 import { recordPaint, PaintMemberContext, noteMemberView, VIEW_LOOKBACK_ROWS } from './chart/paintLog'
+import { trimLookback, setChartLookback } from '../data/barStore/windowLookback'
+import { historyLookbackOf } from './chart/historyLookback'
+import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
@@ -2074,7 +2077,7 @@ import {
 } from './chart/engine/displayTarget'
 import { parsePaneOfTarget, parseSource, sourceInputsOf, symbolsNeeded } from './chart/engine/sourceRef'
 import { readsVendorPrefix, setIndexHistoryNote } from './chart/engine/indexHistoryNotice'
-import { chromePlan, lookbackTight, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
+import { chromePlan, lookbackTight, lookbackOverPrice, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
@@ -10147,11 +10150,32 @@ function StockChartBody({
     showExtended, replayCutoff, viewWindow: _anchorViewWindow, warm: backgroundWarm, devRef: _storeDevRef, devPaintRef: _storeDevPaintRef })
   const barsOverride = _ratioId ? ratioPrimary.bars : _hostBars
   const barsOverridePending = _ratioId ? ratioPrimary.pending : _hostBarsPending
+  // ⛔⛔ (2026-12-26, review of #6571 F1) how far left of a dated view this chart's studies read (fails closed: NO_TRIM
+  // for any study it cannot bound): the rows its window lands (useBarSnapshotBars `_windowLookback`), and, while it is
+  // mounted, the page's (`setChartLookback`: the switch's prepare and the date box's read-ahead ask before this chart has
+  // the key, so they use the largest lookback on the page)
+  // (#6578: the ONE answer, chart/historyLookback historyLookbackOf, with the inputs the switch's floor gives it (#6576), on
+  // the READ VIEW `csView` so a studio preview's script counts; null, unknown: NO_TRIM, windowLookback trimLookback)
+  // ⛔ (review of #6578, F3) PER CHART, FOR THE KEY READ: the page's registry asks each chart what IT reads at the read's
+  // timeframe and session (a session AVWAP is 78 rows on 5m, 390 on 1m), never one number taken at this chart's own tf
+  // (#6578 ef0cba1849: the session KIND sizes a session AVWAP: a coin's is the 24-hour day, 'allDay', as #6576's floor
+  // passes it; and a coin's window is never trimmed at all, network `_trimWindow` sessionClampApplies)
+  const _lookbackAt = useCallback(
+    (tf, extended) => trimLookback(replayCutoff || barsOverrideProp != null ? null
+      : historyLookbackOf({
+        cs: csView, overlays: resolvedOverlays, volumeMa: volMaPeriodEff, compare: compareSymbol || indexPaneSymbol || null,
+        tf, session: _pairId ? 'allDay' : extended ? 'extended' : 'rth',
+      })),
+    [csView, resolvedOverlays, volMaPeriodEff, compareSymbol, indexPaneSymbol, replayCutoff, barsOverrideProp, _pairId],
+  )
+  const _windowLookback = useMemo(() => _lookbackAt(resolvedTf, showExtended), [_lookbackAt, resolvedTf, showExtended])
+  const [_lookbackId] = useState(() => ({}))
+  useEffect(() => setChartLookback(_lookbackId, _lookbackAt), [_lookbackId, _lookbackAt])
   // ── Bar DATA region → chart/useLegacyChartBars.js | chart/useBarSnapshotBars.js (P3-S1 `useChartBars`) ──
   const {
     bars, data: _srcData, error: _srcError, retry: _srcRetry, isValidating, compareData, idbReadyForRef, idbBarsRef,
     dailyRepairTodayRef, paintSymRef, _tailCatchupRef, _lastTailStatusRef, _histMutateRef,
-    _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike,
+    _resolveDailyTodaySeed, _isCustomTf, _hasOverride, _customBaseIntraday, _intradayLike, _studyHold,
     _histPrependOn: _srcPrependOn, _loadOlder: _srcLoadOlder, _symU, _idbBasisMismatch, _staleContext, _tfSwitchHold, _historyStaging, _historyPartial, _historyUnavailable,
   } = useChartBars({
     sym, resolvedTf, _barsTf, _econId, showExtended, showOvernight, isIntraday, dedupMs, breadthSeries, replayCutoff,
@@ -10162,6 +10186,9 @@ function StockChartBody({
     viewWindow: _anchorViewWindow,
     // (review of #3081) ...and on D/W/M the date itself: a chart at a date is never painted short of it (useBarSnapshotBars)
     anchorDate: anchorWidth > 0 && !replayCutoff ? anchorDate : null, anchorWidth: anchorWidth > 0 ? anchorWidth : null,
+    // (2026-12-26, review of #6571 F1) ...and how far left of it this chart's studies read: a dated window lands only the
+    // rows they need (network `_trimWindow`), or whole (windowLookback NO_TRIM)
+    _windowLookback,
     compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,
@@ -10176,6 +10203,14 @@ function StockChartBody({
     _intradayDeepBackfillEnabled, _intradaySmoothSwitchEnabled, _persistHistorySoon,
     barsSwrOnErrorRetry, fetcher, _storeDevRef, _storeDevPaintRef,
   })
+  // ⛔⛔ (2026-12-26, review of #6571 R2-1) the studies DRAWN this frame: the live ones, or, while the rows are short of
+  // them (`_studyHold`: a study added to a dated chart that landed trimmed, until its rows land), the ones drawn before
+  // (chart/studyHold). The engine's instances and the overlay lines read these; the legend and settings read the live ones.
+  const _studyDrawRef = useRef(null)
+  const _studyDraw = heldStudies(_studyDrawRef.current, !!_studyHold, csView, resolvedOverlays)
+  _studyDrawRef.current = _studyDraw
+  const _drawView = _studyDraw.view
+  const _drawOverlays = _studyDraw.overlays
   // A ratio's answer, failure, retry and older windows are its legs' (the hook above speaks the bars route's shapes).
   const data = _ratioId ? ratioPrimary.data : _srcData
   const error = _ratioId ? ratioPrimary.error : _srcError
@@ -12272,14 +12307,14 @@ function StockChartBody({
   }
   useNeighborFrames({ on: _nfOn, sym, tf: resolvedTf, showExtended, engineRef, recipes: _nfRecipes, rows: bars, viewWindow: _anchorViewWindow, tfBar: tfBarCodes })
   const overlayData = useMemo(() => {
-    if (!__heavy.sessionAppliedBars?.length || !resolvedOverlays?.length) return []
-    return resolvedOverlays.map(ov => {
+    if (!__heavy.sessionAppliedBars?.length || !_drawOverlays?.length) return []
+    return _drawOverlays.map(ov => {
       const raw = ov.type === 'EMA'
         ? computeEMA(__heavy.sessionAppliedBars, ov.period, overlaysFromStart)
         : computeSMA(__heavy.sessionAppliedBars, ov.period, overlaysFromStart)
       return { data: raw.map(p => ({ time: adjustTime(p.time), value: p.value })), color: ov.color }
     })
-  }, [sessionAppliedBars, resolvedOverlays, adjustTime, overlaysFromStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
+  }, [sessionAppliedBars, _drawOverlays, adjustTime, overlaysFromStart])  /* eslint-disable-line react-hooks/exhaustive-deps -- the box (__heavy) is read at use time; the deps above are the values */
   // Drive the MA tail opacity each frame of the Setup⇄Result crossfade (the
   // overlay loop in updateChart owns the tail DATA; this only re-tints it as the
   // alpha animates). No-op for charts that don't fade.
@@ -14489,13 +14524,13 @@ function StockChartBody({
             ..._storedNorm.dropped.map(d => (d && d.inst && typeof d.inst === 'object' && typeof d.inst.defId === 'string' ? d.inst.defId : null)).filter(Boolean),
           ])
           const source = engineDrawsAnything()
-            ? migrateLegacyToInstances(csView, engineRegistry)   // instances are the authority…
+            ? migrateLegacyToInstances(_drawView, engineRegistry)   // instances are the authority… (R2-1: as drawn)
               .filter((i) => {
                 if (storedIds.has(i && i.instanceId)) return true   // stored: always
                 if (!ENGINE_OWNED.has(i && i.defId)) return false  // …projected: FLIPPED only
                 return !liveStoredDefIds.has(i.defId)              // …and not already drawn
               })
-            : csView.indicatorInstances                      // Flip A: only STORED instances draw
+            : _drawView.indicatorInstances                   // Flip A: only STORED instances draw
           const migrated = normalizeInstances(source, engineRegistry).kept
             // ⚠️ ONE GATE NOW, AND IT USED TO BE TWO (B5 Task 4). The second read
             // `|| (engineOn && ENGINE_OWNED.has(i.defId))` — a
@@ -14554,7 +14589,7 @@ function StockChartBody({
             showMaLabels: !!cs.showMaLabels,
             lastBarOff: !!lastBarOffRef.current,
             ema9Color: ema9MatchCandle ? mbUpOpaque : null,
-            targetOf: (inst) => resolveDisplayTarget(inst, csView),
+            targetOf: (inst) => resolveDisplayTarget(inst, _drawView),
           }).kept
           // ⭐ ON AN ECONOMIC PRIMARY, AN INSTANCE THAT READS THE CHART'S OWN
           // O/H/L/C/V (the default EMA 9 / 20 / SMA 50 / 200, an RSI of close) has
@@ -16681,7 +16716,7 @@ function StockChartBody({
     // reasoning is at the `useInstalledUserDefinitions` call site above.
     // ⭐ (2026-11-18) `data?.newest_bar_is_forming` is read into every run's context (the binder sync above), so it
     // is named here: a flag that lands with the same bars re-syncs, and the binder's memo (keyed on it) recomputes.
-  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, visibleBarsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint, fitAxis, axisTextMax])
+  }, [volumePaneHeightPct, filteredBars, displayBars, ohlcData, closeData, volData, overlayData, comparisonData, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, sym, showVolume, markers, j2.markers, flowMarkers, mergedPriceLines, allPriceLines, dpZones, sessionShadeBands, _shadeOn, watermark, watermarkOpacity, watermarkCompact, cs, adjustTime, resolvedTf, _engineSymbolDep, vwapOverride, hideWatermark, hidePriceLine, leftBarPad, modelBookLook, frozen, candleFrameFade, fadeCutoff, fitPriceToCandles, dailyDefaultBars, visibleBarsOverride, canvasTheme, sessionPreviewLastBar, sessionCandleActive, sessionExtReady, userDefsGeneration, sessionAppliedBars, _extendOverlaysLive, liveUpdates, _storeLive, calcFrames, applyAverageZOrder, showExtended, _intradayLike, fundamentalSources, marketCapAuthoritySources, economicSources, _econId, historyFromListing, listingUnserved, tvRunStart, listingOutOfReach, strategyHistoryWindow, strategyWindowPending, strategyListingDepth, otherSymbolExchangeOf, lowerTfSources, csView, secondarySources, serverColumnsGeneration, runtimeListsGeneration, visibleBarsGeneration, compactAxes, _plotWindowFullKey, _pinnedFull, _overlayActive, _hasOverride, _study, tickLabelChars, paintMember, layerPaint, fitAxis, axisTextMax, _drawView])
 
   // Effect: update chart when data or settings change (NO cleanup — chart persists)
   // ⚡ ONE PASS PER SWITCH (2026-11-19): on a symbol / timeframe switch the layout effect below already ran
@@ -20314,6 +20349,7 @@ function StockChartBody({
     // guard would skip re-writing the new node because the computed value didn't
     // change; keying on the element as well re-pins it immediately after a remount.
     let lastBottom = -1, lastTop = -1, lastRb = null, lastVl = null
+    let lastAvoidKey = '', avoidNode = null, avoidW = 0, avoidH = 0   // (owner 12-27) the lookback bar's box, told to the badge rows under it
     // The lookback bar is hidden (CSS: `.rangeBar:not([data-placed])`) until it sits at the anchor it
     // will keep -- see `lookbackPlacementSettled`. `rbSeen*` times each bar NODE, so a remount (a
     // symbol flip) waits again, and the time limit can never leave it hidden.
@@ -20477,6 +20513,21 @@ function StockChartBody({
             const tight = lookbackTight(measured)
             if (rb.hasAttribute('data-tight') !== tight) rb.toggleAttribute('data-tight', tight)
             if (bottom !== lastBottom || rb !== lastRb) { lastBottom = bottom; lastRb = rb; rb.style.bottom = `${bottom}px` }
+            // (owner 2026-12-27) The bar sits flush on Volume's border, over the left end of the events' badge row: tell
+            // the badge rows its box (in the price pane's px) so a badge it would cover steps up above it. The bar's size
+            // is read once per node (it changes only with the text size, which remounts nothing — re-read on resize too).
+            {
+              if (rb !== avoidNode || !avoidW) { avoidNode = rb; avoidW = rb.offsetLeft + rb.offsetWidth; avoidH = rb.offsetHeight }
+              const over = lookbackOverPrice(measured) && avoidW > 0
+              const avoid = over ? { right: avoidW + 4, top: Math.round(H - bottom - avoidH - plan.priceTop) } : null
+              const key = avoid ? `${avoid.right}|${avoid.top}` : ''
+              if (key !== lastAvoidKey) {
+                lastAvoidKey = key
+                for (const ref of [earnBadgeRef, splitBadgeRef, divBadgeRef, ipoBadgeRef]) {
+                  try { ref.current?.setOptions?.({ avoid }) } catch { /* detached */ }
+                }
+              }
+            }
             // Shown only once the anchor is final: the axis reserve has landed, and no separate
             // Volume pane is expected or that pane exists with a height. Before that the bar painted
             // ~76px low and then jumped up (WebKit, Ticker Hub 390/834).

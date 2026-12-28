@@ -74,7 +74,9 @@ def _run(source: str, rows: List[Mapping[str, Any]], sym: str, tf: str) -> Optio
         supply = dsv.js_supply(source, sym, tf)
         if supply is None:
             return None
-        return ssl.run(source, rows, **supply(rows))
+        # (2026-12-25) the drawings themselves too, when the gone-row branch is on: a table row the follow-up took out
+        from api.services import door_followup_kept   # noqa: PLC0415
+        return ssl.run(source, rows, raw_drawings=door_followup_kept.gone_row_on(), **supply(rows))
     except (ssl.ScriptRefused, der.NotSupplied, LookupError):
         return None
 

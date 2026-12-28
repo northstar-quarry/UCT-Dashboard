@@ -23,6 +23,7 @@ import { memo, useCallback, useContext, useEffect, useRef, useState, useSyncExte
 import { noQuotes } from './tradeExchangeNewsQuotes'
 import useSWR from 'swr'
 import UIcon from '../../../components/ui/UIcon'
+import { copyText } from './tradeExchangeNewsCopy'
 import { AuthContext } from '../../../context/AuthContext'
 import { useAgentAccess } from '../../../agent/agentFlag'
 import compassMark from '../../../components/intro/assets/compass-mark.webp'
@@ -140,31 +141,6 @@ function rowPropsEqual(a, b) {
   return true
 }
 
-/** Copy `text` exactly as given: the async clipboard, else the legacy copy command
- *  (a browser that blocks both gets `false`, never a thrown error). */
-async function copyText(text) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch { /* fall through to the legacy path */ }
-  try {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.setAttribute('readonly', '')
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand?.('copy') === true
-    ta.remove()
-    return ok
-  } catch {
-    return false
-  }
-}
-
 const COPY_FEEDBACK_MS = 1400
 
 /** One click: the WHOLE original headline (also the part behind Show more). */
@@ -178,9 +154,10 @@ function CopyButton({ text }) {
   const label = state === 'ok' ? 'Headline copied' : state === 'err' ? 'Copy failed: the browser blocked the clipboard' : 'Copy headline'
   return (
     <button type="button" className={`${styles.rowBtn}${state ? ' ' + styles.rowBtnOn + ' ' + (state === 'ok' ? styles.rowBtnOk : styles.rowBtnErr) : ''}`}
-      onClick={async (e) => { e.stopPropagation(); setState((await copyText(text)) ? 'ok' : 'err') }}
+      onClick={async (e) => { e.stopPropagation(); setState((await copyText(text, e.currentTarget)) ? 'ok' : 'err') }}
       aria-label={label} title={label}>
-      <UIcon name={state === 'ok' ? 'check' : state === 'err' ? 'x' : 'copy'} size={11} />
+      {/* ⛔ gold={false}: UIcon paints gold by default, and Copy is not a "current/chosen" mark */}
+      <UIcon name={state === 'ok' ? 'check' : state === 'err' ? 'x' : 'copy'} size={11} gold={false} />
       {state && <span className={styles.srOnly} role="status">{label}</span>}
     </button>
   )
@@ -355,7 +332,7 @@ export function InlineExplanation({ item, onClose, openerRef }) {
         <ExplainTitle agentVoice={agentVoice} />
         {body && (
           <button type="button" className={styles.explainCopy}
-            onClick={async () => setCopied((await copyText(explanationText(body))) ? 'ok' : 'err')}
+            onClick={async (e) => setCopied((await copyText(explanationText(body), e.currentTarget)) ? 'ok' : 'err')}
             aria-label={copied === 'ok' ? 'Explanation copied' : copied === 'err' ? 'Copy failed' : 'Copy explanation'}
             title={copied === 'ok' ? 'Copied' : copied === 'err' ? 'The browser blocked the clipboard' : 'Copy explanation'}>
             <UIcon name={copied === 'ok' ? 'check' : copied === 'err' ? 'x' : 'copy'} size={10} gold={false} />
@@ -486,7 +463,7 @@ export function ActionsMenu({ item, anchorEl, hostEl, themeVars, onClose, onNote
             <UIcon name="library" size={12} gold={false} /> {saved ? 'Collections…' : 'Add to Collection…'}
           </button>
           <button type="button" role="menuitem" className={styles.menuItem}
-            onClick={async () => { const ok = await copyText(item.content || ''); onCopied?.(ok); onClose() }}>
+            onClick={async (e) => { const ok = await copyText(item.content || '', e.currentTarget); onCopied?.(ok); onClose() }}>
             <UIcon name="copy" size={12} gold={false} /> Copy Headline
           </button>
         </>

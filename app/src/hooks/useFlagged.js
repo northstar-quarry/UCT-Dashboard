@@ -109,6 +109,9 @@ export function __resetFlaggedSyncForTests() {
   _flushAgain = false
 }
 
+import { isAutoFlaggedName } from './flaggedLabel'
+export { FLAGGED_LIST_LABEL, isAutoFlaggedName } from './flaggedLabel'
+
 export function useFlagged() {
   const [flagged, setFlagged] = useState(read)
   const [isShared, setIsShared] = useState(false)
@@ -188,8 +191,7 @@ export function useFlagged() {
       // Auto-generated names (the plain "Flagged", or the legacy "Flagged (Name)"
       // some accounts still have stored) are treated as "no custom name" → the UI
       // shows a clean "Flagged". Only a genuinely user-chosen name is surfaced.
-      const autoNames = ['Flagged', `Flagged (${user.display_name || 'You'})`]
-      if (data.name && !autoNames.includes(data.name)) {
+      if (data.name && !isAutoFlaggedName(data.name)) {
         setFlaggedName(data.name)
       }
     })

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildLevelStrip, stripPosition, strikeCoverage, tradeLevels,
-         nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent } from './gexLevels'
+         nextLevelAbove, nextLevelBelow, peakGex, levelTone, wallsAdjacent,
+         gammaBehaviour, gammaRole } from './gexLevels'
 
 const base = () => ({
   spot: 268.07,
@@ -318,5 +319,80 @@ describe('TSLA 2026-12-27: a range needs the safety net on', () => {
     expect(c.isPositive).toBe(true)        // spot 273.90 is ABOVE the flip
     expect(c.pinSetup).toBe(false)
     expect(c.squeezeSetup).toBe(true)
+  })
+})
+
+describe('a derived gamma level says WHICH WAY it acts, not just how big', () => {
+  // SPY 2026-12-27, read off the live panel. Every Large Gamma level on AMZN,
+  // TSLA and SPY happened to be POSITIVE, which is exactly why the chart could
+  // strip the sign for two days and look right on three tickers.
+  const spy = () => ({
+    spot: 740.23,
+    levels: {
+      call_wall: { strike: 745, gex: 1.61e9, label: 'Ceiling', role: 'resistance' },
+      put_wall: { strike: 730, gex: -4.305e8, label: 'Floor', role: 'support' },
+      zero_gamma: { strike: 739.03, label: 'Flip Line', role: 'gamma_flip' },
+    },
+    strikes: [
+      { strike: 750, gex: 5.641e8 },
+      { strike: 755, gex: 3.967e8 },
+      { strike: 735, gex: 3.908e8 },
+      { strike: 723, gex: -1.61e8 },
+      { strike: 720, gex: -1.14e8 },
+    ],
+  })
+
+  it('SPY tonight: all three Large Gamma levels absorb', () => {
+    const strip = buildLevelStrip(spy(), { maxGamma: 3 })
+    const gamma = strip.filter((l) => l.kind === 'gamma')
+    expect(gamma.map((l) => l.strike).sort((a, b) => a - b)).toEqual([735, 750, 755])
+    for (const lv of gamma) expect(gammaBehaviour(lv)).toBe('absorbs')
+    expect(gammaRole(gamma.find((l) => l.strike === 735))).toBe('cushion')   // below spot
+    expect(gammaRole(gamma.find((l) => l.strike === 750))).toBe('drag')      // above spot
+    expect(gammaRole(gamma.find((l) => l.strike === 755))).toBe('drag')
+  })
+
+  it('a NEGATIVE strike is a trapdoor below spot and an accelerant above it', () => {
+    // The case no shipped fixture had. Dropping the 735/750/755 builds lets
+    // the real negative strikes rank, which is how a reader meets one.
+    const d = spy()
+    d.strikes = [
+      { strike: 723, gex: -1.61e8 },   // below spot
+      { strike: 760, gex: -1.40e8 },   // above spot
+    ]
+    const strip = buildLevelStrip(d, { maxGamma: 2 })
+    const below = strip.find((l) => l.strike === 723)
+    const above = strip.find((l) => l.strike === 760)
+    expect(gammaBehaviour(below)).toBe('amplifies')
+    expect(gammaBehaviour(above)).toBe('amplifies')
+    expect(gammaRole(below)).toBe('trapdoor')
+    expect(gammaRole(above)).toBe('accelerant')
+  })
+
+  it('the tone splits on sign, so the chart cannot draw both the same gold', () => {
+    const d = spy()
+    d.strikes = [{ strike: 735, gex: 3.908e8 }, { strike: 723, gex: -1.61e8 }]
+    const strip = buildLevelStrip(d, { maxGamma: 2 })
+    expect(levelTone(strip.find((l) => l.strike === 735))).toBe('gamma')
+    expect(levelTone(strip.find((l) => l.strike === 723))).toBe('gamma_amp')
+  })
+
+  it('⛔ a Floor is NEVER a trapdoor: its minus sign is convention, not behaviour', () => {
+    // put_wall.gex is negative on every ticker, every time. Reading a sign off
+    // a classified wall would mark every floor on every chart as a hole.
+    const strip = buildLevelStrip(spy(), { maxGamma: 3 })
+    const floor = strip.find((l) => l.name === 'Floor')
+    expect(floor.gex).toBeLessThan(0)
+    expect(gammaBehaviour(floor)).toBeNull()
+    expect(gammaRole(floor)).toBeNull()
+    expect(levelTone(floor)).toBe('support')   // unchanged
+  })
+
+  it('spot and the flip carry no behaviour', () => {
+    const strip = buildLevelStrip(spy(), { maxGamma: 3 })
+    expect(gammaRole(strip.find((l) => l.kind === 'spot'))).toBeNull()
+    expect(gammaRole(strip.find((l) => l.name === 'Flip Line'))).toBeNull()
+    expect(gammaBehaviour(null)).toBeNull()
+    expect(gammaBehaviour({ kind: 'gamma', gex: 0 })).toBeNull()
   })
 })

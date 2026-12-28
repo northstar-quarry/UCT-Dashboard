@@ -36,6 +36,7 @@ export function createEarningsBadgePrimitive(initial) {
     estimateColor: '#94a3b8',   // upcoming report — medium grey (no results yet)
     glyphColor: null,   // null = GLYPH fallback; StockChart passes the canvas color
     fontPx: BADGE_FONT_PX,
+    avoid: null,        // {right, top}: the lookback bar's box in this pane (StockChart) — badges under it step up
     ...initial,
   }
   let chart = null
@@ -111,6 +112,10 @@ export function createEarningsBadgePrimitive(initial) {
               if (x == null || x < 0 || x > mediaSize.width) continue
             }
             const rect = { x: x - w / 2, y: rowTop, w, h }
+            // (owner 2026-12-27) the lookback bar sits flush on the volume border, over this row's left end: a badge it
+            // would cover steps up above it instead (`avoid` = the bar's right edge and top, in this pane's px).
+            const av = opts.avoid
+            if (av && rect.x < av.right && rect.y + rect.h > av.top) rect.y = Math.max(0, av.top - h - 2)
             if (rect.x < 0 || rect.x + rect.w > mediaSize.width) continue
             if (!p.estimate && intersects(rect, drawn)) continue
             drawn.push(rect)

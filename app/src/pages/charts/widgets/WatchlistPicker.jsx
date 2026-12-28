@@ -12,6 +12,7 @@ import { writeListIntoCaches } from '../../../lib/watchlistCache'
 import { useState, useCallback, useMemo, useRef } from 'react'
 import useSWR from 'swr'
 import { useFlagged } from '../../../hooks/useFlagged'
+import { FLAGGED_LIST_LABEL } from '../../../hooks/flaggedLabel'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
 import UIcon from '../../../components/ui/UIcon'
 import { useWatchlistTemplates } from '../../watchlist/watchlistTemplates'
@@ -92,7 +93,7 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
   const query = q.trim().toLowerCase()
   const match = name => !query || String(name || '').toLowerCase().includes(query)
 
-  const flaggedLabel = flaggedName || 'Flagged'
+  const flaggedLabel = flaggedName || FLAGGED_LIST_LABEL
   const showFlagged = match(flaggedLabel)
   // The admin account OWNS every prebuilt (UCT-curated) list, so the owner's own fetch
   // returns ~30 UCT names — including the 12 dated Sunday Scans issues — as "his".

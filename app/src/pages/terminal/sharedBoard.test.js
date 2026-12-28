@@ -7,10 +7,15 @@ import { ARG_KINDS } from './args'
 import { FUNCTIONS } from './functions'
 import { arrangementOf, setArrangement } from './boardLayout'
 import { defaultLayout, normalizeLayout, setCount } from './boardModel'
+import { decodeSpec } from '../screener/shell/specUrl'
+import { tableOfScreen } from './panels/buildTableModel'
 import { STARTER_BOARDS, buildStarterBoard } from './starterBoards'
-import { PRIVATE_KINDS, fromShared, sharedWords, toShared } from './sharedBoard'
+import { PRIVATE_KINDS, fromShared, sharedTable, sharedWords, tableLinkOf, toShared } from './sharedBoard'
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../tests/fixtures/terminal_shared_boards.json')
+const A_TABLE = { v: 3, count: 1, arr: '1a', panels: [{ code: 'TABLE', table: {
+  filters: [{ key: 'universe', op: 'eq', value: 'uct' }, { key: 'price', op: 'lte', max: 50 }, { key: 'sector', op: 'in', values: ['Technology', 'Health Care'] }],
+  sort: { key: 'rs_rank', dir: 'desc' }, columns: ['ticker', 'price', 'rs_rank'] } }] }
 const board = (...panels) => normalizeLayout({ ...setCount(defaultLayout(), panels.length), panels: panels.map((p, i) => ({ id: `p${i + 1}`, channel: 'A', sym: null, args: [], ...p })) })
 
 describe('what leaves', () => {
@@ -135,7 +140,44 @@ describe('opening one', () => {
 
 it('the ready-made boards as this writes them are the server\'s fixture (tests/test_terminal_shared_board.py takes each whole)', () => {
   const now = Object.fromEntries(STARTER_BOARDS.map((s) => [s.id, toShared(buildStarterBoard(defaultLayout(), s))]))
+  now['a-table'] = A_TABLE
   if (globalThis.process?.env.WRITE_FIXTURE) fs.writeFileSync(FIXTURE, `${JSON.stringify(now, null, 1)}\n`)
   expect(JSON.parse(fs.readFileSync(FIXTURE, 'utf8'))).toEqual(now)
   expect(FUNCTIONS.length).toBeGreaterThan(100)
+})
+
+describe('a table\'s setup', () => {
+  const table = (more = {}) => ({ filters: [{ key: 'universe', op: 'eq', value: 'uct' }, { key: 'price', op: 'lte', max: 50 }, { key: 'sector', op: 'in', values: ['Technology', 'Health Care'] }],
+    sort: { key: 'rs_rank', dir: 'desc' }, columns: ['ticker', 'price', 'rs_rank'], indicators: ['ind:SECRET'], rest: {}, ...more })
+  const CLEAN = { filters: table().filters, sort: table().sort, columns: table().columns }
+  it('columns, order and conditions leave with the first TABLE panel, never its name or number', () => {
+    const got = toShared(board({ code: 'GP' }, { code: 'TABLE', args: ['12'] }, { code: 'TABLE', args: ['13'] }), () => table())
+    expect(got.panels).toEqual([{ code: 'GP' }, { code: 'TABLE', table: CLEAN }, { code: 'TABLE' }])
+    expect(toShared(board({ code: 'TABLE', args: ['12'] })).panels).toEqual([{ code: 'TABLE' }])
+  })
+  it('the member\'s own stocks become the UCT universe', () => {
+    for (const own of [{ key: 'tickers', op: 'in', values: ['SECRT'] }, { key: 'list', op: 'in', value: 'SECRET' }]) {
+      const got = sharedTable(table({ filters: [own, { key: 'price', op: 'lte', max: 50 }] }))
+      expect(JSON.stringify(got)).not.toContain('SECR')
+      expect(got.filters).toEqual([{ key: 'universe', op: 'eq', value: 'uct' }, { key: 'price', op: 'lte', max: 50 }])
+    }
+  })
+  it('a table that cannot leave whole does not leave', () => {
+    for (const more of [{ rest: { logic: { all: [] } } }, { rest: { rank: {} } }, { filters: [{ key: 'scan', op: 'in', value: 'abc' }] },
+      { filters: [{ key: 'price', op: 'lte', max: {} }] }, { filters: [{ key: 'a b', op: 'eq', value: 1 }] }, { columns: [] }]) expect(sharedTable(table(more))).toBeNull()
+  })
+  it('opening one hands back the table and an ordinary panel; a damaged one opens the board without it', () => {
+    const shared = toShared(board({ code: 'TABLE' }), () => table())
+    const got = fromShared(defaultLayout(), shared)
+    expect(got.table).toEqual(CLEAN)
+    expect(got.board.panels[0]).toMatchObject({ code: 'TABLE', args: [] })
+    expect(fromShared(defaultLayout(), { ...shared, panels: [{ code: 'TABLE', table: { filters: 'x' } }] })).not.toHaveProperty('table')
+  })
+  it('the panel gets the same table back: conditions, order and columns', () => {
+    expect(tableOfScreen(decodeSpec(tableLinkOf(CLEAN)))).toEqual({ ...CLEAN, indicators: [], rest: {} })
+  })
+  it('the fixture the server test reads is what this file writes', () => {
+    expect(A_TABLE.panels[0]).toEqual({ code: 'TABLE', table: CLEAN })
+    expect(toShared(board({ code: 'TABLE' }), () => table())).toEqual(A_TABLE)
+  })
 })
