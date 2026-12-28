@@ -62,6 +62,7 @@ import { BoardChartsContext, boardChartCount } from './boardCharts'
 import { patchOptsWithTheme, themeAllChartWidgets, patchWidgetOptsWithTheme, mapThemeToWidgetSettings, WIDGET_GLOBAL_PREF_KEYS, CHART_THEME_BY_ID, appThemeToChartTheme, appThemeSurface, tagAppTheme, resolveGlobalPrefSettings, themeWithAppSurface } from '../../components/chart/chartThemes'
 import { dividerFor, chromeFor, panelFor, toolbarFor } from '../../utils/dividerColor'
 import { widgetOwnChrome, chartTypeCanvasEntry } from './widgetChrome'
+import useToolbarMenuDismiss from './useToolbarMenuDismiss'
 import { matchChartOn, leadChartLook, leadChartId, applyLookToWidgets, globalPrefWrites, pickLook, placeGlobalPrefWidgets, followsChart } from './matchChartLook'
 import MergedSeamOverlay from './MergedSeamOverlay'
 import { computeSeams, freeEdges } from './mergedSeams'
@@ -3805,6 +3806,9 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
     setLayoutsMenuOpen(false); setLayoutsSub(null); setToolsMenuOpen(false)
     setAddMenuOpen(false); setOpenMenuOpen(false); setSaveMenuOpen(false); setMcMenuOpen(false)
   }, [])
+  // Escape, or a press anywhere else, closes whichever of the four toolbar menus is open (useToolbarMenuDismiss.js)
+  const dismissToolbarMenus = useCallback(() => { closeToolbarMenus(); setWHover(null); setConfirmDeleteId(null) }, [closeToolbarMenus])
+  useToolbarMenuDismiss(widgetsMenuOpen || layoutsMenuOpen || toolsMenuOpen || syncMenuOpen, dismissToolbarMenus, styles.tbMenu)
 
   // ── TERM-051: version history (a member restore) ──────────────────────────
   // The panel lives HERE, not inside the Layouts menu, and its outcome is told
