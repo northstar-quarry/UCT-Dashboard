@@ -13,14 +13,18 @@ from api.services import bars_fetch, bars_sqlite as bs, feature_flag_index as ff
 from api.services import ffseed_intraday as intraday, ffseed_onemin as onemin, ffseed_onemin_depth as depth
 
 ET = ZoneInfo("America/New_York")
-ASOF = date(2026, 12, 18)                 # Fri
-LISTED = date(2026, 11, 2)                # Mon: the symbol's first day (34 sessions before ASOF)
-FIRST_HELD = date(2026, 12, 14)           # the store's 1m begins here (the pass's first reach)
-QUIET = (date(2026, 11, 30), date(2026, 12, 11))   # no minute at all: a stretch of over seven days
-TARGET = 400                              # the 1m pack's depth here: the listing's whole life (~100 rows) is short of it
-NIGHT = datetime(2026, 12, 19, 1, 0, tzinfo=ET)    # Fri 12-18's night, before the pre-open re-read (01:30)
-NEXT_ASOF = date(2026, 12, 21)            # Mon
-NEXT_NIGHT = datetime(2026, 12, 22, 1, 0, tzinfo=ET)
+# (Every day here is BEFORE the day this was written: a proof's span ends at the instant the vendor was asked, the
+# real clock, so a scenario dated after it could never be covered.)
+ASOF = date(2026, 11, 20)                 # Fri
+LISTED = date(2026, 10, 5)                # Mon: the symbol's first day (35 sessions through ASOF)
+FIRST_HELD = date(2026, 11, 16)           # the store's 1m begins here (the pass's first reach)
+QUIET = (date(2026, 11, 2), date(2026, 11, 13))    # no minute at all: a stretch of over seven days
+TARGET = 400                              # the 1m pack's depth here: the listing's whole life (~105 rows) is short of it
+NIGHT = datetime(2026, 11, 21, 1, 0, tzinfo=ET)    # Fri 11-20's night, before the pre-open re-read (01:30)
+NEXT_ASOF = date(2026, 11, 23)            # Mon
+NEXT_NIGHT = datetime(2026, 11, 24, 1, 0, tzinfo=ET)
+LATER = date(2026, 12, 4)                 # Fri, two weeks on
+LATER_NIGHT = datetime(2026, 12, 5, 1, 0, tzinfo=ET)
 
 
 def et(d: date, h: int, m: int) -> int:
@@ -142,7 +146,8 @@ def test_a_quiet_stretch_inside_the_proved_life_does_not_cut_the_named_copy():
     stretch, so the pack's read is not cut there and the copy is every stored row."""
     vendor = _vendor(quiet=QUIET)
     _daily()
-    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='THIN' AND tf='D' AND ts>=? AND ts<=?", (20261130, 20261211))
+    bs._conn().execute("DELETE FROM ohlcv WHERE ticker='THIN' AND tf='D' AND ts>=? AND ts<=?",
+                       tuple(int(d.strftime("%Y%m%d")) for d in QUIET))
     bs._conn().commit()
     _hold(rows=[b for b in vendor if datetime.fromtimestamp(b["t"], ET).date() >= FIRST_HELD])
     assert _pass(_fetch_from(vendor))["proved"] == 1
@@ -268,13 +273,13 @@ def test_a_symbol_whose_own_run_began_after_its_first_daily_day_is_never_asked(m
     """A renamed company: the daily reaches back across the rename, the vendor's minutes under the symbol do not."""
     from api.services import bars_symbol_since
     _young()
-    monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: "2026-11-16")
+    monkeypatch.setattr(bars_symbol_since, "since_of", lambda s: (LISTED + timedelta(days=14)).isoformat())
     _refused_without_a_read("capped")
 
 
 def test_a_stored_minute_older_than_the_listing_day_is_never_asked():
     _young()
-    bs.put_bars("THIN", "1", [{"t": et(date(2026, 10, 1), 10, 0), "o": 9.0, "h": 9.1, "l": 8.9, "c": 9.0, "v": 10}])
+    bs.put_bars("THIN", "1", [{"t": et(LISTED - timedelta(days=4), 10, 0), "o": 9.0, "h": 9.1, "l": 8.9, "c": 9.0, "v": 10}])
     _refused_without_a_read("before_listing")
 
 
@@ -384,8 +389,9 @@ def test_an_older_minute_in_the_store_ends_the_name():
     vendor = _young()
     _pass(_fetch_from(vendor))
     assert _build()[0]["rth_whole"] == ["THIN"]
-    bs.put_bars("THIN", "1", [{"t": et(date(2026, 10, 30), 10, 0), "o": 9.0, "h": 9.1, "l": 8.9, "c": 9.0, "v": 10}])
-    bars_fetch.note_provider_span("THIN", "1", et(date(2026, 10, 30), 0, 0), et(ASOF, 20, 0))   # (uncut: the name alone)
+    before = LISTED - timedelta(days=5)                    # Wed 09-30
+    bs.put_bars("THIN", "1", [{"t": et(before, 10, 0), "o": 9.0, "h": 9.1, "l": 8.9, "c": 9.0, "v": 10}])
+    bars_fetch.note_provider_span("THIN", "1", et(before, 0, 0), et(ASOF, 20, 0))   # (uncut: the name alone decides)
     tr, st, _ = _build()
     assert "rth_whole" not in tr and st["rth_whole"] == 0
 
@@ -402,7 +408,7 @@ def test_a_store_refilled_from_a_later_day_ends_the_name():
 def test_an_older_daily_day_in_the_store_ends_the_name():
     vendor = _young()
     _pass(_fetch_from(vendor))
-    bs.put_bars("THIN", "D", [{"t": "2026-10-20", "o": 9.0, "h": 9.5, "l": 8.5, "c": 9.1, "v": 4000}], date_tf=True)
+    bs.put_bars("THIN", "D", [{"t": "2026-09-21", "o": 9.0, "h": 9.5, "l": 8.5, "c": 9.1, "v": 4000}], date_tf=True)
     assert "rth_whole" not in _build()[0]
 
 
@@ -424,14 +430,14 @@ def test_a_copy_cut_at_a_later_quiet_stretch_is_not_named_until_the_pass_asks_ag
     the vendor again (once), its span covers the stretch, and the copy is named again."""
     vendor = _young()
     _pass(_fetch_from(vendor))
-    later = date(2026, 12, 30)
+    later = LATER
     new = [{"t": et(later, 9, 31), "o": 11.0, "h": 11.1, "l": 10.9, "c": 11.0, "v": 100},
            {"t": et(later, 15, 59), "o": 11.0, "h": 11.1, "l": 10.9, "c": 11.0, "v": 100}]
     bs.put_bars("THIN", "1", new)
     tr, _st, _ = _build(asof=later)
     assert "rth_whole" not in tr and tr["symbols"]["THIN"][2] == 2, "cut at the stretch: two rows, no name"
     asked = []
-    night = datetime(2026, 12, 31, 1, 0, tzinfo=ET)
+    night = LATER_NIGHT
     got = _pass(_fetch_from(vendor + new, asked), asof=later, now=night)
     assert asked == [("THIN", LISTED, later)] and got["proved"] == 1 and got["standing"] == 0
     tr, _st, _ = _build(asof=later)
@@ -454,9 +460,9 @@ def test_a_refused_answer_is_asked_again_on_a_later_session_and_three_times_at_m
     _pass(bad)
     asked = []
     assert _pass(_fetch_from(vendor, asked, complete=False))["settled"] == 1 and asked == [], "not twice in a session"
-    sessions = [(date(2026, 12, 21), 22), (date(2026, 12, 22), 23), (date(2026, 12, 23), 24)]
+    sessions = [(date(2026, 11, 23), 24), (date(2026, 11, 24), 25), (date(2026, 11, 25), 26)]
     for i, (asof, day) in enumerate(sessions):
-        got = _pass(_fetch_from(vendor, asked, complete=False), asof=asof, now=datetime(2026, 12, day, 1, 0, tzinfo=ET))
+        got = _pass(_fetch_from(vendor, asked, complete=False), asof=asof, now=datetime(2026, 11, day, 1, 0, tzinfo=ET))
         assert got["read"] == (1 if i < depth.WHOLE_TRIES - 1 else 0), i
     assert len(asked) == depth.WHOLE_TRIES - 1
     assert depth.load_whole()["symbols"]["THIN"][4] == depth.WHOLE_TRIES
@@ -541,7 +547,7 @@ def test_a_pass_stops_at_its_deadline():
     def clock():
         t[0] += 40.0
         return t[0]
-    got = depth.whole_sweep(ASOF, ["AAA", "BBB"], how="on", fetch=_fetch_from(vendor), deadline=100, per_min=0,
+    got = depth.whole_sweep(ASOF, ["AAA", "BBB"], how="on", fetch=_fetch_from(vendor), deadline=60, per_min=0,
                             n_workers=1, now=NIGHT, clock=clock, split_listed=lambda s, a, b: False)
     assert got["read"] == 1 and got["not_reached"] == 1 and got["complete"] is False
 
