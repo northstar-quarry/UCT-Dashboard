@@ -29,6 +29,7 @@ from tests.test_ffseed import _ALL, _eth_day, _fake_read, _trading_days
 
 REPO = Path(__file__).resolve().parents[1]
 _DAILY_FINAL = sv.daily_final                                     # (the real one: the autouse fixture stands in for it)
+_RECORD_ROWS = sv._record_rows                                    # (the real one: a test that slows it wraps this)
 ASOF = date(2026, 11, 18)
 NIGHT = datetime(2026, 11, 19, 4, 0, tzinfo=timezone.utc)        # 23:00 ET: closed, outside the overlap window
 DAYS = [d for d in _trading_days(date(2026, 11, 2), 13) if d <= ASOF]
@@ -1682,21 +1683,22 @@ def test_H9_a_deadline_passed_in_the_step_spends_no_more_than_its_room(cache, mo
     table, door = _world(names)
     plain = _build(table)["packs"]["5"]
     # a pack whose own step does not fit what is left stays the worker's, whole, and no read is waited for
+    check = 3 / sv.PACE * sv.STEP_MARGIN                         # (review K1) the check of its three records: 0.9 s
     f = _factory(door, "on", room=10.0)
     assert _build(table, served=f)["packs"]["5"] == plain and door.calls == []
     assert f.runs[0].report["5"] == {"result": "not taken: 10 s of the caller's room are left and this pack's step "
-                                               "needs about 45 s"}
-    # with room for the step, the wait is what is left beyond it: here 1 s, one read of three
+                                               "needs about 46 s"}
+    # with room for the step and its check, the wait is what is left beyond them: here 1 s, one read of three
     table, door = _world(names)
     door.latency = 1.0
-    f = _factory(door, "on", room=sv.STEP_S_OTHER + 1.0)
+    f = _factory(door, "on", room=sv.STEP_S_OTHER + check + 1.0)
     _build(table, served=f)
     rep = f.runs[0].report["5"]
     assert rep["waited_s"] <= 2.0 and rep["kept"] == {"unread": 2} and f.runs[0]._spent >= rep["waited_s"]
     # the night's own measure of the step (the sidecar's `step_s`) replaces the default
     table, door = _world(names)
     f = _factory(door, "on", room=10.0, cost={"5": 2.0})
-    assert f(ASOF, "B", {"5": list(names)})._cost("5") == 2.0 * sv.STEP_MARGIN + 5.0 == 8.0
+    assert f(ASOF, "B", {"5": list(names)})._cost("5") == 2.0 * sv.STEP_MARGIN + 5.0 + check == 8.9
     assert _build(table, served=_factory(door, "on", room=10.0, cost={"5": 2.0}))["packs"]["5"] != plain
     # no room passed: the budget alone, as before
     assert _factory(door, "on")(ASOF, "B", {"5": list(names)})._room is None
@@ -1738,6 +1740,83 @@ def test_H9c_the_check_too_ends_inside_the_room(monkeypatch):
     assert _build(table, served=f)["packs"]["5"] == plain
     rep = f.runs[0].report["5"]
     assert rep["result"].startswith("REFUSED: the check could not be made: 1 of 2") and rep["check"]["unread"] == 1
+
+
+def _two_packs(monkeypatch, room, n=20):
+    """A rebuild with a room that takes the 5m pack and then the daily (review K1 of #6716): `n` symbols, every daily
+    read landed before the build hands a pack over, each pack's own work as long as the room holds back for it (the 5m
+    41.5 s, the daily its whole 180 s). Returns the run."""
+    names = [f"S{i:02d}" for i in range(n)]
+    table, door = _world(names, shared=True)
+    day, served_day = _daily(), _daily(vol=2222)[-600:]
+    for s in names:
+        table[(s, "D")] = day
+        door.rows[(s, "D")] = served_day
+    real, calls = _RECORD_ROWS, {"5": 0, "D": 0}
+    work = {"5": 41.5 / n, "D": sv.STEP_S["D"] / n}
+
+    def slow(data, tr, sym):                                     # the judge's own read of each record, and no other
+        calls[tr["tf"]] += 1
+        if calls[tr["tf"]] <= n:
+            door.sleep(work[tr["tf"]])
+        return real(data, tr, sym)
+    monkeypatch.setattr(sv, "_record_rows", slow)
+    f = _factory(door, "on", room=room)
+
+    def served(asof, build, by_tf):
+        run = f(asof, build, by_tf)
+        run.reader.wait("D", 1e9)                                # the daily's reads all landed, before any pack's turn
+        assert run.reader.left("D") == 0 and run.reader.left("5") == n
+        return run
+    _build(table, served=served, tfs=("5", "D"))
+    return f.runs[0]
+
+
+def test_K1_the_room_holds_back_a_later_packs_check_too_so_the_daily_is_not_refused_for_an_earlier_packs_wait(monkeypatch):
+    """Review K1 of #6716. The room held back each later pack's STEP alone: the 5m pack waited its allowed 5 seconds,
+    did its own work, and left the daily exactly its 180 s; the daily's own work used them, its 20-read check had half
+    a second, and a daily whose every read had landed was REFUSED. With the check held back too, the 5m pack may not
+    wait here (its records stay the worker's, and its line says so) and the daily is published with the server's rows."""
+    check = 20 / sv.PACE * sv.STEP_MARGIN                        # 6 s a pack of 20 records
+    run = _two_packs(monkeypatch, room=sv.STEP_S_OTHER + sv.STEP_S["D"] + 5.0)
+    five, daily = run.report["5"], run.report["D"]
+    assert daily["result"] == "published" and daily["replaced"] == 20 and daily["check"]["same"] == 20, daily["result"]
+    assert five["kept"] == {"unread": 20} and "not_waited" in five and five["result"] == "published (no record differs)"
+    assert run._cost("D") == sv.STEP_S["D"] + check and run._cost("5") == sv.STEP_S_OTHER + check
+    # with room for both packs' checks beyond their steps, the 5m pack waits again, and both carry the server's rows
+    run = _two_packs(monkeypatch, room=sv.STEP_S_OTHER + sv.STEP_S["D"] + 2 * check + 8.0)
+    five, daily = run.report["5"], run.report["D"]
+    assert five["result"] == daily["result"] == "published" and five["replaced"] == daily["replaced"] == 20
+    assert "not_waited" not in five and 3.5 < five["waited_s"] < 5.0
+
+
+def test_K1b_what_is_held_back_for_a_packs_check(cache, monkeypatch):
+    table, rows, first = _night(monkeypatch)                     # AAA, BBB, CCC: published with the server's rows
+    f = _keeping(_door(rows), room=1000.0)
+    run = f(ASOF, "B2", {"5": ["AAA", "BBB", "CCC", "NEW", "NEWER"], "D": [f"S{i:03d}" for i in range(400)]})
+    assert run.reader.pace() == sv.PACE and set(run.keep) == {"5"}
+    # a kept pack: the records the keep does not list (they are read in full, so they may be sampled)...
+    assert run._check_s("5") == 2 / sv.PACE * sv.STEP_MARGIN
+    # ...and the ones whose confirmation found them moved, as far as the confirmations have got
+    assert run.reader.moved_n("5") == 0
+    run.reader.moved["5"] = {"rev": 1, "tail": 2}
+    assert run.reader.moved_n("5") == 3 and run._check_s("5") == 5 / sv.PACE * sv.STEP_MARGIN
+    # a pack with no keep (the daily, always): a full sample, and never more than the sample
+    assert run._check_s("D") == sv.CHECK_SAMPLE / sv.PACE * sv.STEP_MARGIN
+    assert run._check_s("60") == 0.0, "a pack this build does not take"
+    assert run._cost("D") == sv.STEP_S["D"] + run._check_s("D")
+    run.close()
+    # between 06:30Z and 08:30Z the same sample takes longer: the pace of the moment, not a constant
+    slow = _keeping(_door(rows, at=datetime(2026, 11, 19, 7, 0, tzinfo=timezone.utc)), room=1000.0)(
+        ASOF, "B3", {"D": [f"S{i:03d}" for i in range(400)]})
+    assert slow.reader.pace() == sv.PACE_OVERLAP and slow._check_s("D") == sv.CHECK_SAMPLE / sv.PACE_OVERLAP * sv.STEP_MARGIN
+    slow.close()
+    # the build that takes early reads over counts its own packs' symbols
+    run = _keeping(_door(rows))(ASOF, "B4", {"5": ["AAA"]})
+    assert run._check_s("D") == 0.0
+    run.adopt("B5", {"D": ["AAA", "BBB"]}, 100.0)
+    assert run._check_s("D") == 2 / sv.PACE * sv.STEP_MARGIN
+    run.close()
 
 
 def test_H10_when_the_sample_cannot_be_read_the_records_read_in_full_go_back_and_the_kept_stay(cache, monkeypatch):

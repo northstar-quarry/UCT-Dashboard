@@ -97,7 +97,9 @@ time than they need: the records taken at night went back to the worker's rows b
   * A DEADLINE PASSED IN (`room_s`). The pre-open pass hands the build the seconds this step may ADD to it: what is
     left before the extended-hours packs must begin their own publish, beyond the main publish's reserve. Every second
     the step spends on the build's thread counts against it (the wait, the check, its own work); a pack whose step
-    would not fit is left the worker's whole, and said. `ffseed_preopen.reserve_s` holds FFSEED_SERVED_PREOPEN_S
+    would not fit is left the worker's whole, and said. No pack waits into what the packs after it still need: each
+    one's own work AND its check before publish (`Run._cost`: the daily, last and never kept, reads a full sample
+    again; review K1 of #6716). `ffseed_preopen.reserve_s` holds FFSEED_SERVED_PREOPEN_S
     (default 600) for it while the switch is not off, so the extended-hours packs never lose their publish to this
     step, in any mode.
   * THE CHECK of a kept record is its confirmation (every one of them, not a sample); the sample before publish is
@@ -560,6 +562,11 @@ class Reader:
         if n and self._started:
             self.start()                              # (reader threads that ran out of reads have ended)
         return n
+
+    def moved_n(self, tf: str) -> int:
+        """Confirmations of `tf` that found their record moved so far (each is read in full, and may be sampled)."""
+        with self._cv:
+            return sum((self.moved.get(tf) or {}).values())
 
     def knows(self, tf: str, sym: str) -> bool:
         with self._cv:
@@ -1274,6 +1281,7 @@ class Run:
         #: step cost the build that made it
         self.keep: Dict[str, Kept] = dict(keep or {})
         self._cost_s: Dict[str, float] = dict(cost or {})
+        self._asked: Dict[str, int] = {key: len(syms) for key, syms in by_tf.items()}   # symbols asked, a pack
         #: A DEADLINE PASSED IN: the seconds this step may add to the build (None: the budget alone), and what it has
         #: spent of them on the build's thread
         self._room = None if room is None else max(0.0, float(room))
@@ -1314,6 +1322,7 @@ class Run:
         self.skipped = frozenset(skipped)
         for tf in self.tfs:
             self._depth.setdefault(tf, ffseed.depth_for(tf_of(tf)))
+        self._asked.update({key: len(syms) for key, syms in by_tf.items()})
         self._todo = list(self.tfs)
         self._room = None if room is None else max(0.0, float(room))
         self._spent = 0.0
@@ -1326,9 +1335,22 @@ class Run:
 
     def _cost(self, tf: str) -> float:
         """What this pack's own step costs the build's thread, seconds: the night's measure with a margin, else a
-        default."""
+        default; AND ITS CHECK BEFORE PUBLISH (`_check_s`; review K1 of #6716). The room held back for a later pack was
+        its step alone: an earlier pack could wait until only that was left, and the daily (last, never kept, a full
+        sample to read again) was then REFUSED for a check it had no time for, with every one of its reads landed."""
         c = self._cost_s.get(tf)
-        return c * STEP_MARGIN + 5.0 if c is not None else STEP_S.get(tf, STEP_S_OTHER)
+        return (c * STEP_MARGIN + 5.0 if c is not None else STEP_S.get(tf, STEP_S_OTHER)) + self._check_s(tf)
+
+    def _check_s(self, tf: str) -> float:
+        """What the check before publish of the pack `tf` may take, seconds: the second read of its sample, at the pace
+        of this moment, with the step's margin. The sample is drawn from the records read in full in THIS build: every
+        record of a pack with no keep (the daily, always), else the ones the keep does not list and the ones whose
+        confirmation has found them moved so far; never more than CHECK_SAMPLE."""
+        n = self._asked.get(tf, 0)
+        k = self.keep.get(tf)
+        if k is not None:
+            n = max(0, n - len(k.records)) + self.reader.moved_n(tf)
+        return min(CHECK_SAMPLE, n) / self.reader.pace() * STEP_MARGIN
 
     def _select(self, rows: list, tf: str) -> List[dict]:
         from api.services import ffseed
