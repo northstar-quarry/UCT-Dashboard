@@ -490,9 +490,10 @@ export const scenarios = {
     const { edge, B } = await returning(mod, { eth: ['5'], tabOpts: feed.tabOpts })
     expect(Object.keys((await B.ask({ op: 'info' })).eth), 'NON-VACUITY: an extended copy on the disk').toEqual(['e5'])
     await B.ask({ op: 'live', visible: true, atOpen: true })          // every page sends it: the worker now "keeps" extended bars
-    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order' })     // its switch is off: no `eth`
+    // its switch is off: no `eth`, and no chart of it reads an extended copy; its view is the default one, extended
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [], extView: true, morning: 'order' })
     await through(B)
-    expect(asked(edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15'])
+    expect(asked(edge)).toEqual(['D', '5', '15', '1', 'ext/5', 'ext/15'])
   },
 
   'a browser that keeps the extended copies but whose chart shows REGULAR hours: the regular pack first, theirs in their own pass': async (mod) => {

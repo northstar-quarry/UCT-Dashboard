@@ -367,9 +367,10 @@ export function createDeviceClient({
    *  the regular names: the leader takes an `e` copy first only for such a chart. */
   const inViewEth = new Set()
   /** ⛔ (review of #6720, 4) EVERY ASK SENT BEFORE THE FIRST CHART PAINT IS FOR AN EXPIRED HELD COPY ONLY (`ifExpired`: the
-   *  leader answers 'serves' and begins nothing otherwise). The early ask at 'start' arms the naming of timeframes, and the
-   *  first chart's read names one before the paint: unmarked, that ask began an ingest on every page load, a brand-new
-   *  device's first download included. True from the early ask until the ask after the first paint goes. */
+   *  leader answers 'serves' and begins nothing otherwise): the early ask of 'start' itself, and each one after it. That
+   *  early ask arms the naming of timeframes, and the first chart's read names one before the paint: unmarked, it began an
+   *  ingest on every page load, a brand-new device's first download included. True from the early ask (start()) until
+   *  the ask after the first paint goes. */
   let prePaint = false
   const _prePaintAsk = () => (prePaint ? { ifExpired: true } : {})
   /** ...and (5) WHAT CAN PAINT: does the page's view show extended hours? There a regular 1 / 5 / 15 / 30-minute copy
@@ -819,16 +820,14 @@ export function createDeviceClient({
     return _call({ op: 'live', visible: _visibleNow(), sentAt: now(), ..._eth(), ..._keep(), ...(Number.isFinite(t0) ? { openedAt: t0 } : {}) })
   }
 
-  /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds).
-   *  `early` (MORNING FIRST at 'start'): the ask start() sends before the first paint; the leader begins an ingest for it
-   *  only when a held copy no longer serves (`ifExpired`). */
-  function _askIngest(recheck, early = false) {
+  /** Ask the leader to bring the seed up to date (`recheck`: a long-lived page's periodic ask, which the leader bounds). */
+  function _askIngest(recheck) {
     lastIngestAt = now()
     _readMorning()
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ...(early ? { ifExpired: true } : _prePaintAsk()) }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ..._prePaintAsk() }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -942,7 +941,7 @@ export function createDeviceClient({
         // 'serves' and begins nothing otherwise). The gate below waits for the first chart paint and an idle page because
         // "reads keep serving the held generation": that is not so for an expired copy, whose every read is the server's
         // until its successor lands. The member's Off was read fresh a few lines up (the first start of this page load).
-        if (_readMorning() === 'start') { prePaint = true; try { _askIngest(false, true) } catch { /* the ask below goes as ever */ } }
+        if (_readMorning() === 'start') { prePaint = true; try { _askIngest(false) } catch { /* the ask below goes as ever */ } }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins

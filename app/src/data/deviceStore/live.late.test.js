@@ -61,11 +61,22 @@ export const scenarios = {
     expect(o.why('EARLY', '5', ASOF)).toBe('ok')
     names.add('GONE')
     expect(o.why('GONE', '5', ASOF)).toBe('late')
-    o.clear()
-    o.sink.reset({ day: DAY })
+    o.clear()                                                          // (a replay drops everything first: liveFeed.resync)
     for (const sym of ['AAA', 'GONE']) five(o, sym, 9, 30)
     o.sink.frameDone({ day: DAY, minute: at(9, 34) })
     expect(o.why('GONE', '5', ASOF)).toBe('ok')
+  },
+
+  'a sink fed with no filter before it: a bar it cannot file is remembered all the same': async (live) => {
+    const names = new Set(['AAA'])
+    const o = overlayOver(live, names)
+    o.sink.reset({ day: DAY })
+    for (const sym of ['AAA', 'NEWT']) o.sink.upsert(sym, '5', bar(9, 30))
+    o.sink.frameDone({ day: DAY, minute: at(9, 34) })
+    names.add('NEWT')
+    o.sink.upsert('NEWT', '5', bar(9, 35))
+    o.sink.frameDone({ day: DAY, minute: at(9, 39) })
+    expect([o.why('NEWT', '5', ASOF), o.why('AAA', '5', ASOF)]).toEqual(['late', 'ok'])
   },
 
   'the feed spells BRK.B what a pack spells BRK-B: dropped under one spelling, late under the other': async (live) => {
