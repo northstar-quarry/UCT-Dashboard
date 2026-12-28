@@ -1517,6 +1517,10 @@ DATA_READ_ACTIONS = frozenset({
     # AFTER the plan; any value the model's reply wrote first would be invented
     "definition.valueOn",
 })
+#: Every action that only READS: the member's card is the answer and nothing is written. The local-only ones (the FINRA, ratings,
+#: ownership and market-regime cards) were missing from the talk rule below: live 2026-12-28 "how shorted is GME" planned
+#: stock.shortInterest under `answer`, the op was dropped, and the member got an unreadable reply or a title with no figures.
+READ_ACTIONS = DATA_READ_ACTIONS | LOCAL_ONLY_ACTIONS
 #: Brain response handling (owner, 2026-11-03, before activation). Planner v1 writes `reply` BEFORE any knowledge is
 #: read, so a plan holding ANY knowledge read (playbook.*, decided by action name: knowledge.frame) never serves it,
 #: not even beside a write: free text cannot be checked for a definition UCT's knowledge base never gave. The member
@@ -2737,7 +2741,7 @@ def promote_talk_reads(env: Any, msg: str | None = None, cap_names: set[str] | N
     """⛔ LT-15 (live 2026-11-03): "describe the setup on nvda" — the planner returned the right READ op
     (chart.describeSetup) under disposition `answer`, with the reply "Checking NVDA's daily setup now.". TALK never
     carries ops, so the op was dropped and the member saw the announcement and then nothing. An `answer` whose ops
-    are ALL data reads (DATA_READ_ACTIONS, decided by name: read-only, nothing written) is served as the `apply`
+    are ALL data reads (READ_ACTIONS, decided by name: read-only, nothing written) is served as the `apply`
     it plainly is: the read runs, its card leads, and the pre-read reply is dropped by the data-read rule in
     sanitize_envelope. Anything else in the ops (a write, an unknown action) leaves TALK exactly as it was."""
     if not isinstance(env, dict) or env.get("disposition") != "answer":
@@ -2751,7 +2755,7 @@ def promote_talk_reads(env: Any, msg: str | None = None, cap_names: set[str] | N
         # still refuses it when agent.undo is not in this request's manifest. Never any other write.
         log.info("uct_agent talk with agent.undo: served as apply, dropped a %d-char reply", len(str(env.get("reply") or "")))
         return {**env, "disposition": "apply", "question": None, "reply": ""}
-    if not ops or not all(isinstance(o, dict) and o.get("action") in DATA_READ_ACTIONS for o in ops):
+    if not ops or not all(isinstance(o, dict) and o.get("action") in READ_ACTIONS for o in ops):
         return env
     log.info("uct_agent talk with data-read ops: served as apply (%s)",
              ",".join(sorted({str(o.get("action")) for o in ops})))
@@ -3011,7 +3015,7 @@ def bounded_ref_targets(raw: Any, valid_refs: set[str]) -> dict | None:
 def _writes_in_talk(ops: list, cap_names: set[str]) -> list[str]:
     """The actions of a TALK reply's ops that WRITE (not a data read, not a knowledge read, offered to this request)."""
     return [str(o.get("action")) for o in ops if isinstance(o, dict) and o.get("action") in cap_names
-            and o.get("action") not in DATA_READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
+            and o.get("action") not in READ_ACTIONS and not _kn_frame().is_knowledge_action(o.get("action"))]
 
 
 def plan_faults(env: Any, capabilities: list[dict], valid_refs: set[str], ref_targets: dict | None = None) -> tuple[list[str], list[str]]:
