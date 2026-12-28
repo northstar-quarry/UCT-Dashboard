@@ -535,3 +535,10 @@
   .v2Head > span:nth-child(2) { border-right: 0; }
 }
 @container (max-width: 280px) { .v2List { --v2-grid: 92px minmax(0, 1fr); } }
+/* Owner 12-28: compacted, Create alert reads "New" (no plus). */
+.v2CreateShort { display: none; }
+@container (max-width: 480px) {
+  .v2Create { width: auto; padding: 0 10px; }
+  .v2CreatePlus { display: none; }
+  .v2CreateShort { display: inline; }
+}
