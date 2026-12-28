@@ -120,6 +120,11 @@ const CASES = [
     tree: op('-', sym('FRED:AMTMNO'), { type: 'offset', value: 5, args: [sym('FRED:AMTMNO')] }),
     bars: { 'FRED:AMTMNO': { bars: rows((i) => (DAYS[i] < '2026-11-05' ? 588000 : DAYS[i] < '2026-12-03' ? 591250 : 590100)),
       freshness: { rule: 'monthly', lastUpdated: '2026-12-03', historyBegins: '1992-02-01', nextDue: '2027-01-06', lateFrom: '2027-01-09' } } } },
+  // ⭐⭐ (2026-12-28) a cash index (`ast_data_supply.INDEX_FAMILY`): the index chart's own bars, which carry no freshness
+  // block. A session the copy does not hold (a hole, and the two sessions after it ends) is unknown, never carried
+  { id: 'index: the chart\'s close over INDEX:SPX, a hole and a copy that ends two sessions early', family: 'index',
+    tree: op('/', CLOSE, call('sma', sym('INDEX:SPX'), num(2))),
+    bars: { 'INDEX:SPX': { bars: rows((i) => 6800 + ((i * 13) % 90), ['2026-11-12', '2026-12-03', '2026-12-04']) } } },
   { id: 'two families in one tree: UCT breadth less Cboe VVIX, one of them late', family: 'mixed',
     tree: op('-', sym('UCTA50'), sym('CBOE:VVIX')),
     bars: { UCTA50: { bars: rows((i) => 40 + i), freshness: daily('2026-11-24', '2026-11-27', '2026-11-25') },

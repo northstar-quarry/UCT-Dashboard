@@ -3317,12 +3317,13 @@ def market_read(did: Any) -> bool:
     breadth; an economic series), which this check runs through the chart's own engine over the series this server
     HOLDS (`market_columns`)? A read the alert lane does not answer (`ast_data_supply.NOT_ON_SERVER`), and
     (2026-12-27) the families it answers from the route's producers since that day (`ROUTE_SERIES_FAMILIES`): the
-    alert lane may build a series cold, which a member's check never waits for, so those keep this route."""
+    alert lane may build a series cold, which a member's check never waits for, so those keep this route. (2026-12-28)
+    A cash index, which the alert lane answers since that day, keeps this route too: nothing changes for this check."""
     from api.services import ast_data_supply as ads
     t = str(did or "").strip().upper()
     try:
         got = ads.lane_refusal(t)
-        routed = (ads.read_of(t) or {}).get("family") in ads.ROUTE_SERIES_FAMILIES
+        routed = (ads.read_of(t) or {}).get("family") in (*ads.ROUTE_SERIES_FAMILIES, ads.INDEX_FAMILY)
     except Exception:                                  # noqa: BLE001 -- not decided: the alert lane's own answer stands
         return False
     if got and got[0] != ads.NOT_ON_SERVER:

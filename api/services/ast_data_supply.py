@@ -49,8 +49,8 @@ back by ``tests/test_ast_data_supply.py``: one case per family, the chart's colu
     fixture on the #3491 filings by ``tests/test_sweep_reads_everything.py``.
 
 WHAT STAYS REFUSED, BY NAME (``lane_refusal`` / ``sweep_refusal``): every vocabulary read outside the families above and
-``server_financial_fields()`` (the event spellings of earnings, dividends and splits, the USI breadth spellings, an
-index, a crypto pair); any read on a timeframe other than the daily one (the chart serves weekly for some, a later
+``server_financial_fields()`` (the event spellings of earnings, dividends and splits; the USI breadth spellings,
+whose door is staged by role; a crypto pair, served only to a caller its switch admits); any read on a timeframe other than the daily one (the chart serves weekly for some, a later
 unit); and in a universe sweep a symbol's daily document fields (a held copy proves nothing about the sessions after
 it was gathered) and a member's private series (``PRIVATE``). A UCT series and a financial document in
 one formula are read, each placed on its own (⚰️ refused as ``data-read:mixed-venues`` until the chart drew them, 2026-12-12).
@@ -70,8 +70,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 #: identities (``FRED:*``). ⚰️ Until now a formula reading one drew on the chart and was refused in alerts, scans and
 #: backtests (``data-read:not-on-server``): 258 of the vocabulary's reads.
 ROUTE_SERIES_FAMILIES = frozenset(("breadth_library", "econ", "econ_fred", "fred"))
+#: ⭐⭐ (2026-12-28) A CASH INDEX (``INDEX:SPX``, ``INDEX:NDX``, ``INDEX:RUT``, ``INDEX:DJX``): the daily bars this server
+#: already HOLDS for the index's own chart (``index_bars.held_index_bars``: memory, then disk, its unsettled newest bar
+#: withheld as the chart's is, never a vendor call from an alert), each session's close on that session's bar.
+#: ⚰️ Refused until now because the index door answers with no freshness block, so an alert could not tell a stopped
+#: feed from a quiet day. ``index_payload`` dates it (a daily feed: ``data_freshness.RULE_DAILY``), and a session the
+#: held copy does not reach is UNKNOWN on its bar, never the session before carried forward (``sym_alignment_mask``).
+INDEX_FAMILY = "index"
 SERVER_BARS_FAMILIES = frozenset(("uct_breadth", "mi_positioning", "mi_volatility", "mi_sentiment", "mi_breadth",
-                                  "mi_mcclellan")) | ROUTE_SERIES_FAMILIES
+                                  "mi_mcclellan", INDEX_FAMILY)) | ROUTE_SERIES_FAMILIES
 #: The route families (``api.routers.bars.serve_family``) whose answer is such a series, each from ONE producer
 #: (``bars.formula_read_payload``).
 ROUTE_PRODUCED = ("breadth_published", "breadth", "market_indicator", "econ", "fred")
@@ -396,10 +403,31 @@ def bars_payload(ticker: str, symbol: Optional[str] = None) -> dict:
             return breadth_symbols.build_breadth_bars(t, "D", BARS_WANT) or {}
         from api.routers import bars as bars_route
         fam, name = bars_route.serve_family(t)
+        if fam == INDEX_FAMILY and (read_of(t) or {}).get("family") == INDEX_FAMILY:
+            return index_payload(name)
         if fam not in ROUTE_PRODUCED:
             return {}
         return bars_route.formula_read_payload(fam, name, "D", BARS_WANT) or {}
     return _cached(("bars", t), build)
+
+
+def index_payload(name: str) -> dict:
+    """⭐⭐ (2026-12-28) A cash index's daily bars as this server HOLDS them, with the freshness block the index door does
+    not carry: its newest held session, and the day a chart bar is late for want of the next one (a daily feed, one
+    session of slack, as every daily series here). ``{}`` when none are held: the read says so by name
+    (``bars_series``), and nothing is fetched for an alert."""
+    from api import index_bars
+    from api.services import data_freshness
+    from api.services.ast_interpret import _iso_day
+    rows = [r for r in (index_bars.held_index_bars(name, "D", BARS_WANT) or []) if isinstance(r, Mapping)]
+    days = [d for d in (_iso_day(r.get("t")) for r in rows) if d]
+    if not days:
+        return {}
+    out = {"ticker": name, "tf": "D", "bars": rows}
+    fresh = data_freshness.block(data_freshness.RULE_DAILY, max(days), min(days))
+    if fresh:
+        out["freshness"] = fresh
+    return out
 
 
 def freshness_record_of(ticker: str, payload: Mapping[str, Any]) -> Optional[dict]:
