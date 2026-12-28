@@ -16,7 +16,7 @@
 // fetched until the edit is applied (`supplyNotes`); and with no run on the chart at all (`unsuppliedOf`) it runs on the
 // chart's own bars only. Each is named instead of shown as the program's fault.
 import { loadSandbox, runScript, ScriptLaneError } from '../../engine/jsLane/jsSandbox.js'
-import { scriptSupplyFor } from '../../engine/scriptColumns'
+import { scriptSupplyFor, noDataWhyOf } from '../../engine/scriptColumns'
 import { CHECK_BARS, definitionFromScript } from '../authoring/jsScriptAnswer'
 import { isPreviewInstanceId } from '../studio/chartPreview'
 import { whyEmpty, emptyWords, valueText } from './barInspection'
@@ -77,11 +77,37 @@ function chartSupply(Q, source, run, maxBars, ticker) {
     const notes = []
     const off = Object.keys(got.unserved || {})
     const none = (got.noData || []).filter((t) => !off.includes(t))
-    if (none.length) notes.push(`UCT holds no data for ${none.join(', ')} on this chart, so ${none.length === 1 ? 'it reads' : 'they read'} empty.`)
+    // (2026-12-28) a read the server gave a reason for says it, in the server's words; the rest are named together
+    const told = none.filter((t) => noDataWhyOf(t, at))
+    for (const t of told) notes.push(`${noDataWhyOf(t, at)}. It reads empty here.`)
+    const bare = none.filter((t) => !told.includes(t))
+    if (bare.length) notes.push(`UCT holds no data for ${bare.join(', ')} on this chart, so ${bare.length === 1 ? 'it reads' : 'they read'} empty.`)
     if (off.length) notes.push(`${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} not served on this chart’s timeframe, so ${off.length === 1 ? 'it reads' : 'they read'} empty.`)
     return { bars, inputs, data: got.data || {}, reads: (got.reads && got.reads.supply) || null, notes }
   } catch {
     return null     // a program that does not even declare cleanly is the run's own error, below, on the chart's bars
+  }
+}
+
+/**
+ * ⭐ (2026-12-28) WHAT THE CHART COULD NOT HAND THE PROGRAM IT DRAWS, as sentences: a read with no data (with the
+ * server's own reason), a read this timeframe does not serve, a read the chart refuses. The Code tab says them under
+ * its status once a program is applied, so an empty pane is explained where the member is looking; the same sentences
+ * "Look inside a bar" ends on (`chartSupply`, one decision). `{pending: true, notes: []}` while a read is still on its
+ * way or the chart has not drawn the program yet (ask again), else `{pending: false, notes}`. Never throws.
+ */
+export async function readNotesOf(source, chart, { maxBars = CHECK_BARS, defId = null } = {}) {
+  try {
+    const run = chartRunOf(chart, defId)
+    if (!run) return { pending: true, notes: [] }
+    const Q = await loadSandbox()
+    const ticker = chart && (typeof chart.symbol === 'string' ? chart.symbol : chart.ctx && chart.ctx.sym)
+    const fed = chartSupply(Q, source, run, maxBars, ticker)
+    if (!fed) return { pending: false, notes: [] }
+    const waiting = fed.notes.length === 1 && fed.notes[0] === WAITING
+    return { pending: waiting, notes: waiting ? [] : fed.notes }
+  } catch {
+    return { pending: false, notes: [] }
   }
 }
 
