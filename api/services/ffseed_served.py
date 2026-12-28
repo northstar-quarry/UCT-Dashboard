@@ -33,15 +33,40 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
        seam         (daily) the worker holds no row on the tail's first day, or the two closes there differ by over 2%
        unencodable  the pack format cannot hold a value bit for bit, or it is past the store's grain
        fewer_bars   (a last guard: the judges allow none) the record would hold fewer bars than the worker's
+       known_wrong  the record would hold a bar the known-wrong list names in its wrong form (`ffseed_known_wrong`:
+                    the packs' own corrections, and the vendor's 22 bad prints by minute): a listed bar never reaches
+                    a device from the server's store either (review H3)
+       stale        every answer was marked stale (below): bars-api was still refreshing the series behind it
        no_rows / warming / refused / not_public / http / edge / unread / market_hours / door_failing / error: no
                     usable answer
      A pack never loses a symbol, and never a bar, because of this module.
-  4. THE CHECK BEFORE PUBLISH (`Run._check`). A seeded sample of 40 symbols whose record is now the server's is read
-     AGAIN and compared, row for row, with the record decoded from the FINAL pack bytes. A difference on a symbol whose
-     `history_rev` did not move refuses that pack's served records: the worker's own pack is published, as before, and
-     an ERROR is logged. A symbol whose `history_rev` moved is counted (`moved`: the server rewrote it between the two
-     reads); more than half the sample moved, or more than a quarter unreadable, refuses the pack too.
+  4. THE CHECK BEFORE PUBLISH, two parts (review H4), both on the FINAL pack bytes; either failing refuses that pack's
+     served records: the worker's own pack is published, as before, and an ERROR is logged.
+       a. EVERY replaced record is decoded from the final bytes, as a device decodes it, and must be exactly the rows
+          that were judged (`_decode_fault`: all of them, no network; a fault of the splice or the encoding).
+       b. A seeded sample of the REPLACED records (CHECK_SAMPLE = 299, every one when there are fewer: a fault in 1% of
+          a pack's replaced records is met with probability 1 - 0.99^299 = 95%) is read AGAIN (`Run._check`) and each
+          record compared with the answer's RAW rows, bar by bar on `t` (`raw_fault`): not through this module's own
+          cut or encoding, so a fault there is seen. A difference on a symbol whose `history_rev` did not move
+          refuses; one whose `history_rev` moved is counted (`moved`: the server rewrote it between the two reads);
+          more than half the sample moved, or more than a quarter unreadable, refuses too. Cost: 299 reads a pack, 60 s
+          at 5 a second (100 s at 3), about 6 minutes for the six packs; they go ahead of the queued reads
+          (`Reader.front`).
   5. Nothing is written to either bar store, and nothing to disk.
+  6. THE ONE WRITER STANDS DOWN FOR A PACK PUBLISHED HERE (review H1). The manifest entry of a pack with replaced
+     records carries `served: {records, replaced, of}`; `one_writer` then publishes none of the worker's rows for that
+     pack's symbols and carries no changed day from a difference with it (the build before, or the undo build after):
+     bars-api, with ONE_WRITER_INSTALL=1, would write them over its own rows. In code, on the build's own record: it
+     holds through a restart and whatever a variable says.
+  7. WHAT THE PACK RECONCILE NO LONGER SEES (review M5). `pack_reconcile` compares the PUBLISHED packs with bars-api's
+     store and has the vendor arbitrate each difference, correcting bars-api where it is the wrong one. A record taken
+     here equals that store, so its bars are never flagged again. What still puts bars-api right for them is on
+     bars-api alone: the night's settle (the as-of session), the daily settle (the daily), and the vendor check
+     (`bars_vendor_check`: every stored 5m / 15m / 30m / 60m bar of its span against Massive's own; BARS_VENDOR_CHECK
+     must be 1 for it to write). Each pack's line counts the bars it replaced that differ from the worker's row
+     (`differs_from_worker`: `asof_session`, `older`): the bars that went to arbitration before. A night where `older`
+     does not fall while BARS_VENDOR_CHECK is dry says nothing is correcting them. Kept records, the ext packs and
+     the extended-hours packs are compared and arbitrated as before.
 
 CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here and a test in tests/test_ffseed_served.py):
   * retry with back-off: a 429, a 5xx, a network error, or a 401 / 403 (the edge asked WEB, which refuses a read with no
@@ -55,7 +80,9 @@ CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here 
   * never in market hours (14:30 to 21:00Z on a weekday, or the regular session of a trading day): no read is made and
     every record keeps the worker's.
   * an answer the server marks stale (`Server-Timing: bars;desc="stale-swr"`: the stored rows, a refresh running behind
-    them) is read once more after 2 s and only the second answer is used.
+    them that may rewrite the newest bars) is NEVER taken (review M1). It is read again after 2 s, and once more 30 s
+    after that; the first answer that is not marked stale is the one used, and a record whose third answer is still
+    marked keeps the worker's (`stale`).
   * the read budget (FFSEED_SERVED_BUDGET_S, default 1200): the build waits for reads at most this long in all, and
     for one pack only when its reads can land inside what is left; a record not read by its pack's turn keeps the
     worker's.
@@ -94,6 +121,7 @@ ext packs), `ext/<tf>` (one of them); FFSEED_SERVED_TFS still narrows the timefr
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -104,6 +132,7 @@ import re
 import threading
 import time
 import urllib.parse
+from array import array
 from collections import deque
 from datetime import date, datetime, timezone
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -134,7 +163,8 @@ RTH_ROWS = 1000
 #: reads that land in time must be the ones that remove the most repaints; a pack whose reads cannot land inside what
 #: is left of the budget is not waited for at all (`Run.apply`).
 READ_ORDER = ("60", "D", "30", "15", "5", "1")
-#: GETs one record costs, for the wait's estimate alone: every daily answer was marked stale on 2026-12-28 (read twice)
+#: GETs one record costs, for the wait's estimate alone: every daily answer was marked stale on 2026-12-28 (read
+#: twice; a third read, where the second is still marked, is not in the estimate)
 GETS_PER_READ = {"D": 2}
 PACE = 5.0                          # reads a second (FFSEED_SERVED_PACE can only lower it)
 PACE_OVERLAP = 3.0                  # ...between OVERLAP_UTC (the cloud rig's nightly sweep and its calibration)
@@ -153,10 +183,15 @@ BREAKER_FAILS = 6                   # failed tries
 BREAKER_WINDOW_S = 600.0            # ...inside this window: the pace halves and every read rests BREAKER_REST_S
 BREAKER_REST_S = 120.0
 BREAKER_TRIPS = 3                   # the third burst ends the reads of this build
-STALE_REREAD_S = 2.0                # a stale-marked answer is read again this much later
+STALE_REREAD_S = 2.0                # a stale-marked answer is read again this much later,
+STALE_LATER_S = 30.0                # ...and once more this much after that (then the record keeps the worker's)
+STALE_REREADS_S = (STALE_REREAD_S, STALE_LATER_S)
+FRONT_POLL_S = 0.05                 # how often a queued read looks again while a caller's reads go ahead of it
 BUDGET_S = 1200                     # the longest a build waits for reads, in all (FFSEED_SERVED_BUDGET_S)
 CLOSE_TOL = 0.005                   # the two newest closes: further apart is another basis
-CHECK_SAMPLE = 40                   # symbols read again per pack before it is published
+#: replaced records read again per pack before it is published (every one when there are fewer): the smallest sample
+#: that meets a fault in 1% of them 95 times in 100 (0.99 ** 299 = 0.0495)
+CHECK_SAMPLE = 299
 CHECK_MAX_S = 300.0                 # the longest that second read of a pack's sample may take
 CHECK_UNREAD_MAX = 0.25             # more of the sample unreadable than this: no check was made, the pack is refused
 CHECK_MOVED_MAX = 0.5               # more of the sample rewritten between the two reads than this: the reads are stale
@@ -306,12 +341,14 @@ def _unpack_rows(blob: bytes, facts: dict, tf: str) -> List[dict]:
 class Answer:
     """One read's outcome: the selected rows (`rows()`, exactly the doubles the door sent) and the `history_rev` the
     answer stated, or why there are none (`why`)."""
-    __slots__ = ("ok", "why", "rev", "tf", "blob", "facts", "at", "stale")
+    __slots__ = ("ok", "why", "rev", "tf", "blob", "facts", "at", "stale", "raw")
 
     def __init__(self, ok: bool, why: str = "", *, rev=None, tf: str = "", blob: bytes = b"", facts: Optional[dict] = None,
-                 at: float = 0.0, stale: bool = False):
+                 at: float = 0.0, stale: bool = False, raw: Optional[list] = None):
         self.ok, self.why, self.rev, self.tf = ok, why, rev, tf
         self.blob, self.facts, self.at, self.stale = blob, facts, at, stale
+        #: (a check read, `Reader.read_now`) the answer's `bars` exactly as the door sent them: no cut, no encoding
+        self.raw = raw
 
     @classmethod
     def no(cls, why: str) -> "Answer":
@@ -387,8 +424,8 @@ class Reader:
         self._direct = bool(direct)                   # the door is bars-api itself: no edge stamps its answers
         self._deadline = deadline                     # no read is made at or after this (unix s)
         self._recent: List[bool] = []                 # the last answers: was each a vendor fetch (FETCH_LAYERS)?
-        self._jobs = deque((tf, sym, False) for tf, sym in jobs)
-        self._later: List[Tuple[float, Tuple[str, str, bool]]] = []      # a stale answer's second read: (not before, job)
+        self._jobs = deque((tf, sym, 0) for tf, sym in jobs)             # (pack key, symbol, re-reads made so far)
+        self._later: List[Tuple[float, Tuple[str, str, int]]] = []       # a stale answer's next read: (not before, job)
         self._left: Dict[str, int] = {}
         for tf, _sym, _again in self._jobs:
             self._left[tf] = self._left.get(tf, 0) + 1
@@ -405,8 +442,9 @@ class Reader:
         self._trips = 0
         self._last_slow = -1e18
         self._workers: List[threading.Thread] = []
-        self.n = {"gets": 0, "ok": 0, "reread": 0, "backoff": 0, "edge_web": 0, "slow": 0, "bursts": 0, "bare_401": 0,
-                  "fetches": 0, "fetch_slowed": 0}
+        self._front = 0                               # callers whose own reads go ahead of the queued ones (`front`)
+        self.n = {"gets": 0, "ok": 0, "reread": 0, "stale": 0, "backoff": 0, "edge_web": 0, "slow": 0, "bursts": 0,
+                  "bare_401": 0, "fetches": 0, "fetch_slowed": 0}
         #: {timeframe: {the serve layer the answer names (Server-Timing `bars;desc=`): answers}}: `sqlite` / `mem` are
         #: plain store reads; `stale-swr`, `sd-partial`, `fetch`, `cold-*` are answers behind which bars-api asked, or
         #: is asking, the vendor (the side effect a member's first visit has too). Counted, never a reason.
@@ -424,19 +462,35 @@ class Reader:
         top = PACE_OVERLAP if OVERLAP_UTC[0] <= m < OVERLAP_UTC[1] else PACE
         return max(PACE_FLOOR, min(top, pace_cap()) * self._factor)
 
-    def _slot(self) -> None:
-        """Wait for this read's turn: after every pause, one read each 1 / pace seconds."""
+    def _slot(self, front: bool = False) -> None:
+        """Wait for this read's turn: after every pause, one read each 1 / pace seconds. A queued read (`front` False)
+        also waits while a caller's own reads go ahead of it (`front()`)."""
         while True:
             with self._cv:
                 if self.stopped:
                     return
                 now = self._mono()
                 at = max(self._pause_until, self._free_at)
-                if now >= at:
+                if self._front and not front:
+                    wait = max(FRONT_POLL_S, at - now)
+                elif now >= at:
                     self._free_at = now + 1.0 / self.pace()
                     return
-                wait = at - now
+                else:
+                    wait = at - now
             self._sleep(wait)
+
+    @contextlib.contextmanager
+    def front(self):
+        """Until this ends the caller's own reads (`read_now`) go AHEAD of the queued ones: the check before publish
+        reads at the whole pace, not a share of it beside the packs still being read (299 reads: 60 s, not 5 min)."""
+        with self._cv:
+            self._front += 1
+        try:
+            yield self
+        finally:
+            with self._cv:
+                self._front -= 1
 
     def _pause(self, seconds: float) -> None:
         with self._cv:
@@ -482,13 +536,15 @@ class Reader:
             self._stop_locked(why)
 
     # ---- one read
-    def _read(self, tf: str, sym: str) -> Answer:
+    def _read(self, tf: str, sym: str, *, raw: bool = False, front: bool = False) -> Answer:
+        """One read, tried up to ATTEMPTS times. `raw`: the answer keeps the door's rows as they came (`Answer.raw`)
+        instead of the pack's cut of them; `front`: the caller's own read (`front()`)."""
         path = url_for(sym, tf_of(tf))                    # (`tf` is the pack's key here: `5`, `ext/5`)
         bare, why = 0, "http"
         for attempt in range(ATTEMPTS):
             if self.stopped:
                 return Answer.no(self.stopped)
-            self._slot()
+            self._slot(front)
             if self.stopped:                              # (stopped while this read waited its turn)
                 return Answer.no(self.stopped)
             if in_market_hours(self._utc()):              # asked AFTER the wait: the moment the read would be made
@@ -508,7 +564,7 @@ class Reader:
                 self._slow()                              # never keep reading into a slow tier
             edge = str(headers.get("x-bars-edge") or "").strip().lower()
             if status == 200 and (edge == "tier" or self._direct):
-                got = self._parse(body, headers, tf)
+                got = self._parse(body, headers, tf, raw)
                 if got is not None:
                     return got
             elif status == 200:
@@ -536,7 +592,7 @@ class Reader:
             self._failed(attempt, headers)
         return Answer.no(self.stopped or why)
 
-    def _parse(self, body: bytes, headers: Dict[str, str], tf: str) -> Optional[Answer]:
+    def _parse(self, body: bytes, headers: Dict[str, str], tf: str, raw: bool = False) -> Optional[Answer]:
         """The answer of a 200 from the tier; None when it is not one (a failed try)."""
         try:
             j = json.loads(body)
@@ -548,6 +604,10 @@ class Reader:
         if j.get("no_data") or j.get("error") or j.get("warming") or not isinstance(rows, list) or not rows:
             return Answer.no("no_rows")
         frame = tf_of(tf)
+        if raw:
+            rev = j.get("history_rev")
+            rev = rev if isinstance(rev, (int, float)) and not isinstance(rev, bool) else None
+            return Answer(True, rev=rev, tf=frame, at=self._now(), stale=_served_stale(headers), raw=rows)
         try:
             sel = self._select(_clean(rows, frame), tf)
             if not sel:
@@ -575,8 +635,8 @@ class Reader:
         return Answer(True, rev=rev, tf=frame, blob=blob, facts=facts, at=self._now(), stale=_served_stale(headers))
 
     # ---- the queue
-    def _take(self) -> Optional[Tuple[str, str, bool]]:
-        """The next read: a second read that is due, else the next first read; None when none is left (or stopped)."""
+    def _take(self) -> Optional[Tuple[str, str, int]]:
+        """The next read: a re-read that is due, else the next first read; None when none is left (or stopped)."""
         while True:
             with self._cv:
                 if self.stopped:
@@ -592,14 +652,18 @@ class Reader:
                 wait = min(at for at, _job in self._later) - now
             self._sleep(max(0.01, wait))
 
-    def _finish(self, job: Tuple[str, str, bool], a: Answer) -> None:
+    def _finish(self, job: Tuple[str, str, int], a: Answer) -> None:
         tf, sym, again = job
         with self._cv:
-            if a.ok and a.stale and not again and not self.stopped:
-                # the stored rows, a refresh running behind them: read once more, and only that answer is used
-                self.n["reread"] += 1
-                self._later.append((self._mono() + STALE_REREAD_S, (tf, sym, True)))
-                return
+            if a.ok and a.stale:
+                # the stored rows, a refresh running behind them that may rewrite the newest bars: NEVER the answer
+                # used. Read again (STALE_REREADS_S); still marked after the last one, the record keeps the worker's.
+                if again < len(STALE_REREADS_S) and not self.stopped:
+                    self.n["reread"] += 1
+                    self._later.append((self._mono() + STALE_REREADS_S[again], (tf, sym, again + 1)))
+                    return
+                self.n["stale"] += 1
+                a = Answer.no("stale")
             if a.ok:
                 self.n["ok"] += 1
             self._ans[(tf, sym)] = a
@@ -665,15 +729,15 @@ class Reader:
         with self._cv:
             return max(0, self._left.get(tf, 0))
 
-    def read_now(self, tf: str, sym: str) -> Answer:
-        """One read made now, by the caller, through the same pace and pauses (the check before publish)."""
-        a = self._read(tf, sym)
-        if a.ok and a.stale:
-            self._sleep(STALE_REREAD_S)
+    def read_now(self, tf: str, sym: str, after: float = 0.0) -> Answer:
+        """One read made now (or `after` seconds from now), by the caller, through the same pace and pauses, ahead of
+        the queued reads inside `front()`: the check before publish. The answer carries the door's rows as they came
+        (`Answer.raw`), stale-marked or not (`Answer.stale`): the caller decides."""
+        if after > 0:
+            self._sleep(after)
             with self._cv:
                 self.n["reread"] += 1
-            a = self._read(tf, sym)
-        return a
+        return self._read(tf, sym, raw=True, front=True)
 
 
 # --------------------------------------------------------------------------------------------
@@ -743,9 +807,107 @@ def judge_daily(worker: List[dict], whole: bool, tail: List[dict]) -> Tuple[Opti
     return None, joined
 
 
+def known_wrong(sym: str, tf: str, rows: List[dict]) -> bool:
+    """Does the record `rows` hold a bar the known-wrong list names in its wrong form: one the packs' own correction
+    would change, drop or leave the ticker out for (`ffseed_known_wrong.checked`, which compares first), or one of the
+    vendor's listed bad prints (`bad_print`)? The worker's record passed that list when it was built; the server's
+    rows pass it here or are not taken."""
+    from api.services import ffseed_known_wrong as kw
+    got = kw.checked(sym, tf, rows)
+    if got is None or (got is not rows and got != rows):
+        return True
+    return kw.bad_print(sym, tf, rows) is not None
+
+
+def _bad_prints_in(data: bytes, tr: dict) -> List[str]:
+    """THE NIGHTLY PROBE OF THE PACK: the symbols of the pack `data` whose record holds a listed bad print."""
+    from api.services import ffseed_known_wrong as kw
+    out = []
+    for sym in sorted(kw.bad_print_symbols() & set(tr["symbols"])):
+        if kw.bad_print(sym, tr["tf"], _record_rows(data, tr, sym)) is not None:
+            out.append(sym)
+    return out
+
+
 def _record_rows(data: bytes, tr: dict, sym: str) -> List[dict]:
     """A pack record's rows, decoded from the pack's bytes."""
     return fmt.ints_to_served(fmt.decode_symbol_fast(data, tr, sym), tr["tf"])
+
+
+def _digest(rows: List[dict], tf: str) -> bytes:
+    """A record's rows as 16 bytes: every `t` and the bits of every value."""
+    h = hashlib.blake2b(digest_size=16)
+    if tf in fmt.DATE_TFS:
+        h.update("|".join(str(b["t"]) for b in rows).encode("ascii"))
+    else:
+        h.update(array("q", [int(b["t"]) for b in rows]).tobytes())
+    h.update(array("d", [float(b[k]) for b in rows for k in "ohlcv"]).tobytes())
+    return h.digest()
+
+
+def _decode_fault(new: bytes, tf: str, judged: Dict[str, bytes]) -> Optional[str]:
+    """THE CHECK, part a: why the pack `new` does NOT hold, for EVERY replaced record, exactly the rows that were
+    judged (`judged`: {symbol: `_digest` of them}), or None. Each record is decoded from the final bytes as a device
+    decodes it (the trailer's entry, the body, its crc)."""
+    tr = fmt.read_trailer(new)
+    for sym, want in judged.items():
+        try:
+            got = _digest(_record_rows(new, tr, sym), tf)
+        except Exception as e:  # noqa: BLE001 - a record that cannot be decoded is the fault
+            return f"{sym}: the record in the final bytes cannot be decoded ({type(e).__name__})"
+        if got != want:
+            return f"{sym}: the record in the final bytes does not decode to the rows that were judged"
+    return None
+
+
+def _regular(ts: int) -> bool:
+    """Does the bar that starts at `ts` belong to a regular session? Read from the NYSE calendar directly: not
+    `ffseed.select_window`, the cut the records were made with."""
+    from api.services import rth_calendar as cal
+    if cal.ET is None:
+        return False
+    et = datetime.fromtimestamp(int(ts), cal.ET)
+    m = et.hour * 60 + et.minute
+    return cal.is_trading_day(et.date()) and cal.RTH_OPEN_MIN <= m < cal.rth_close_min(int(et.strftime("%Y%m%d")))
+
+
+def raw_fault(tf: str, final: List[dict], raw: list) -> Optional[str]:
+    """THE CHECK, part b: why the record `final` (decoded from the pack's final bytes) is NOT what the answer's rows
+    `raw` say, or None. `raw` is the door's `bars` as they came: nothing of this module's cut (`_clean`,
+    `ffseed.select_window`) or encoding (`_pack_rows`) lies between, so a fault there is seen.
+      * every bar of the record is in the answer, on its `t`, with the same five values (the daily: the bars from the
+        answer's first day on; the older ones are the worker's);
+      * no bar of the answer inside the record's span is missing from the record (intraday: no regular-session bar,
+        by the calendar)."""
+    daily = tf in fmt.DATE_TFS
+    by_t: dict = {}
+    for b in raw:
+        if not isinstance(b, dict):
+            continue
+        t = b.get("t")
+        if daily:
+            by_t[str(t)[:10]] = b
+        elif isinstance(t, (int, float)) and not isinstance(t, bool) and t == int(t):
+            by_t[int(t)] = b
+    if not by_t:
+        return "the answer holds no bar"
+    part = [b for b in final if str(b["t"])[:10] >= min(by_t)] if daily else final
+    if not part:
+        return "no bar of the record is in the answer's span"
+    have = set()
+    for b in part:
+        t = str(b["t"])[:10] if daily else int(b["t"])
+        r = by_t.get(t)
+        if r is None:
+            return f"the record's bar {t} is not in the answer"
+        if any(r.get(k) != b[k] for k in "ohlcv"):
+            return f"the bar {t} differs"
+        have.add(t)
+    lo, hi = min(have), max(have)
+    for t in by_t:
+        if lo <= t <= hi and t not in have and (daily or _regular(t)):
+            return f"the answer's bar {t} is not in the record"
+    return None
 
 
 _MARKS = ("partial", "rth_whole", "series_from", "ended", "t_base")
@@ -835,6 +997,10 @@ class Run:
                 "reads": dict(self.reader.n), "asked": self.reader.total, "secs": round(secs, 1),
                 "budget_s": round(self.budget, 1), "waited_s": round(self.budget - self._budget_left, 1),
                 "stopped": None if self.reader.stopped == "closed" else self.reader.stopped,
+                # (review M5) the replaced bars that differ from the worker's row and are older than the as-of session:
+                # the pack reconcile no longer sees them; only bars-api's own vendor check still can
+                "differs_from_worker_older": sum((r.get("differs_from_worker") or {}).get("older", 0)
+                                                 for r in self.report.values()),
                 "packs": {tf: {k: r.get(k) for k in ("symbols", "served", "kept", "result")}
                           for tf, r in self.report.items()}}, sort_keys=True))
         except Exception:  # noqa: BLE001
@@ -896,9 +1062,11 @@ class Run:
         equal: List[str] = []
         taken: List[str] = []
         revs: Dict[str, object] = {}
+        judged: Dict[str, bytes] = {}                      # each replaced record's rows as judged (`_digest`)
         moved: Dict[str, dict] = {}
         ages: List[float] = []
         bars = {"changed": 0, "added": 0}
+        differs = {"asof_session": 0, "older": 0}          # (review M5) replaced bars that are not the worker's row
         now = self.reader._now()
 
         def keep(sym: str, why: str) -> None:
@@ -929,12 +1097,17 @@ class Run:
                 if len(rows) < len(worker):                # (the judges allow none: no record ever gets shorter here)
                     keep(sym, "fewer_bars")
                     continue
+                if known_wrong(sym, frame, rows):          # (review H3) a listed bar is never taken from the server
+                    keep(sym, "known_wrong")
+                    continue
                 ages.append(now - a.at)
                 revs[sym] = a.rev
                 if rows == worker:
                     equal.append(sym)
                     continue
+                digest = _digest(rows, frame)
                 facts = donor.add_served(sym, rows)
+                judged[sym] = digest
             except fmt.SeedError:
                 keep(sym, "unencodable")
                 revs.pop(sym, None)
@@ -953,8 +1126,12 @@ class Run:
                 donor.mark_series_from(sym, int(series_from[sym]))
             taken.append(sym)
             was = {b["t"]: b for b in worker}
-            bars["changed"] += sum(1 for b in rows if b["t"] in was and was[b["t"]] != b)
-            bars["added"] += sum(1 for b in rows if b["t"] not in was)
+            for b in rows:
+                if b["t"] not in was:
+                    bars["added"] += 1
+                elif was[b["t"]] != b:
+                    bars["changed"] += 1
+                    differs["asof_session" if ffseed.session_ymd_of(b, tr["tf"]) == self._asof_ymd else "older"] += 1
             d = {("bars", None): facts["bars"] - len(worker)}
             if not whole_pack:
                 d[("short", None)] = int(facts["bars"] < n) - int(len(worker) < n)
@@ -963,14 +1140,24 @@ class Run:
         served_n = len(equal) + len(taken)
         rep.update({"served": served_n, "equal": len(equal), "replaced": len(taken), "kept": dict(sorted(kept.items())),
                     "share": round(served_n / max(1, len(tr["symbols"])), 4), "bars": bars, "names": names,
+                    "differs_from_worker": differs,
                     "waited_s": round(waited, 1), "unread": self.reader.left(tf),
                     "layers": dict(sorted((self.reader.layers.get(tf) or {}).items())),
                     "age_s": round(max(ages), 1) if ages else None,
                     "t_base_replaced": sum(1 for s in taken if s in (tr.get("t_base") or {}))})
         new = fmt.splice(data, donor.finish(), taken) if taken else data
-        fault = shape_fault(data, new, taken) if taken else None
+        fault = (shape_fault(data, new, taken) or _decode_fault(new, frame, judged)) if taken else None
+        rep["decoded"] = len(judged) if taken and fault is None else 0
+        # THE NIGHTLY PROBE (review H3): the symbols whose record holds a listed bad print in the worker's own pack
+        # (`worker`) and in the pack with this step's records (`after`: never one more than `worker`). `kept.known_wrong`
+        # beside it is the server's side: the answers that held a listed bar tonight
+        try:
+            mine = _bad_prints_in(data, tr)
+            rep["bad_prints"] = {"worker": mine, "after": _bad_prints_in(new, fmt.read_trailer(new)) if taken else mine}
+        except Exception:  # noqa: BLE001 - a count only
+            log.exception("[ffseed-served] tf=%s: the bad-print probe of the pack failed", tf)
         judged = time.perf_counter()
-        check = self._check(tf, new, sorted(equal + taken), revs) if fault is None else {}
+        check = self._check(tf, new, sorted(taken), revs) if fault is None else {}
         rep["check"] = {k: v for k, v in check.items() if k != "why"}
         # what the step itself cost the build, beside the wait for its reads (`waited_s`) and the check's reads
         rep["step_s"] = round(max(0.0, judged - began - waited), 1)
@@ -987,42 +1174,53 @@ class Run:
         st = copy.deepcopy(stats)
         for sym in taken:
             ffseed.move_counts(st, moved[sym], 1)
+        # THE MANIFEST SAYS IT (`ffseed.manifest_entry`: the entry's `served`). The one writer reads it there
+        # (`one_writer.stood_down`): it publishes none of the worker's rows for this pack's symbols and carries no day
+        # because this pack differs from the build before or after it (bars-api would install them over its own)
+        st["served"] = {"records": served_n, "replaced": len(taken), "of": len(tr["symbols"])}
         self._moved[tf] = moved
         rep["result"] = "published"
         log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, json.dumps(rep, sort_keys=True))
         return new, st
 
-    def _check(self, tf: str, new: bytes, served: List[str], revs: Dict[str, object]) -> dict:
-        """THE CHECK BEFORE PUBLISH: a seeded sample of `served` read again, each compared with its record decoded
-        from `new` (the bytes that would be published). `why`: the refusal, when there is one."""
+    def _check(self, tf: str, new: bytes, taken: List[str], revs: Dict[str, object]) -> dict:
+        """THE CHECK BEFORE PUBLISH, part b: a seeded sample of the replaced records `taken` read again, each compared
+        with its record decoded from `new` (the bytes that would be published) by `raw_fault`: against the answer's
+        rows as they came. `why`: the refusal, when there is one. A stale-marked answer that differs is read once
+        more (the stored rows, a refresh behind them) and that answer decides."""
         seed = int.from_bytes(hashlib.sha256(f"{self.build}/{tf}/served".encode()).digest()[:8], "big")
-        sample = random.Random(seed).sample(served, min(CHECK_SAMPLE, len(served)))
-        out: dict = {"sample": len(sample), "same": 0, "moved": 0, "unread": 0, "differ": []}
+        sample = random.Random(seed).sample(taken, min(CHECK_SAMPLE, len(taken)))
+        out: dict = {"sample": len(sample), "of": len(taken), "same": 0, "moved": 0, "unread": 0, "differ": []}
         if not sample:
             return out
         tr = fmt.read_trailer(new)
         t0 = self.reader._mono()
-        for sym in sample:
-            if self.reader._mono() - t0 > CHECK_MAX_S:
-                out["unread"] += 1
-                continue
-            a = self.reader.read_now(tf, sym)
-            if not a.ok:
-                out["unread"] += 1
-                continue
-            final, again = _record_rows(new, tr, sym), a.rows()
-            if tr["tf"] == "D":
-                final = [b for b in final if b["t"] >= again[0]["t"]]
-            if final == again:
-                out["same"] += 1
-            elif a.rev is not None and revs.get(sym) is not None and a.rev != revs[sym]:
-                out["moved"] += 1                          # the server rewrote this series between the two reads
-            else:
-                out["differ"].append(sym)
+        first_why = None
+        with self.reader.front():
+            for sym in sample:
+                if self.reader._mono() - t0 > CHECK_MAX_S:
+                    out["unread"] += 1
+                    continue
+                a = self.reader.read_now(tf, sym)
+                why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw) if a.ok else None
+                if a.ok and why is not None and a.stale:
+                    out["stale"] = out.get("stale", 0) + 1
+                    a = self.reader.read_now(tf, sym, after=STALE_REREAD_S)
+                    why = raw_fault(tr["tf"], _record_rows(new, tr, sym), a.raw) if a.ok else None
+                if not a.ok:
+                    out["unread"] += 1
+                elif why is None:
+                    out["same"] += 1
+                elif a.rev is not None and revs.get(sym) is not None and a.rev != revs[sym]:
+                    out["moved"] += 1                      # the server rewrote this series between the two reads
+                else:
+                    out["differ"].append(sym)
+                    first_why = first_why or f"{sym}: {why}"
         out["secs"] = round(self.reader._mono() - t0, 1)
         if out["differ"]:
             out["why"] = (f"{len(out['differ'])} of {len(sample)} sampled records differ from a second read of the "
-                          f"server though its history_rev did not move ({', '.join(out['differ'][:EXAMPLES])})")
+                          f"server though its history_rev did not move ({', '.join(out['differ'][:EXAMPLES])}; "
+                          f"{first_why})")
         elif out["unread"] > CHECK_UNREAD_MAX * len(sample):
             out["why"] = f"the check could not be made: {out['unread']} of {len(sample)} sampled records were not read again"
         elif out["moved"] > CHECK_MOVED_MAX * len(sample):

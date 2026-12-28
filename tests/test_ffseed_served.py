@@ -9,7 +9,10 @@ What is pinned here, one rule of the design's containment table a test (each pro
   R  the reads: the door's own first reads, this module's User-Agent, 5 a second (3 in the overlap window), back-off on
      401 / 429 / 5xx / network, never an answer web gave, never in market hours, a stale-marked answer read twice,
      the read budget
-  C  the check before publish reads the FINAL bytes; a difference with an unmoved history_rev refuses the pack
+  C  the check before publish reads the FINAL bytes: every replaced record decodes to the rows that were judged, and a
+     sample of them is compared with a second answer's rows AS THEY CAME; a difference with an unmoved history_rev
+     refuses the pack
+  O  the one writer stands down for a pack published here; K  a known-wrong bar is never taken from the server
 """
 import copy
 import hashlib
@@ -779,10 +782,11 @@ def test_R12_no_read_is_made_in_market_hours_and_every_record_keeps_the_workers(
     assert [round(c[0] - 5000.0, 4) for c in door.calls] == [0.0, 0.2, 0.4, 0.6, 0.8]   # none at 14:30:00Z or after
 
 
-def test_R13_a_stale_marked_answer_is_read_once_more_and_only_the_second_is_used():
+def test_R13_a_stale_marked_answer_is_never_taken_it_is_read_again_until_one_is_not():
+    """(review M1) Behind a stale-marked answer bars-api is refreshing the series and may rewrite its newest bars."""
     table, door = _world(("AAA", "BBB"))
     first, second = _five(vol=1111), _five(vol=2222)
-    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second, stale=True)]
+    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second)]
     door.rows[("AAA", "5")] = second
     f = _factory(door, "on")
     data = _build(table, served=f)["packs"]["5"]
@@ -790,14 +794,38 @@ def test_R13_a_stale_marked_answer_is_read_once_more_and_only_the_second_is_used
     a1, a2 = door.asked("AAA")[:2]
     assert a2[0] - a1[0] >= 2.0                                                  # 2 s later, never sooner
     assert len(door.asked("BBB")) == 2                                           # unmarked: one read, and the check's
-    assert f.runs[0].reader.n["reread"] >= 1
-    assert f.runs[0].report["5"]["layers"] == {"sqlite": 1, "stale-swr": 2}      # (counted when the pack was judged)
-    # a second answer that failed is not replaced by the first
+    assert f.runs[0].reader.n["reread"] == 1 and f.runs[0].reader.n["stale"] == 0
+    assert f.runs[0].report["5"]["layers"] == {"sqlite": 2, "stale-swr": 1}      # (counted when the pack was judged)
+    # the second answer still marked: once more, 30 s later, and that one is used
+    table, door = _world(("AAA", "BBB"))
+    third = _five(vol=3333)
+    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second, stale=True), _ok(third)]
+    door.rows[("AAA", "5")] = third
+    f = _factory(door, "on")
+    data = _build(table, served=f)["packs"]["5"]
+    assert fmt.read_served(data, "AAA") == _rth(third)
+    a1, a2, a3 = door.asked("AAA")[:3]
+    assert a2[0] - a1[0] >= 2.0 and a3[0] - a2[0] >= 30.0 and f.runs[0].reader.n["reread"] == 2
+    # the third still marked: the record keeps the worker's, counted, and the pack loses nothing
+    table, door = _world(("AAA", "BBB"))
+    door.script[("AAA", "5")] = [_ok(first, stale=True), _ok(second, stale=True), _ok(third, stale=True)]
+    plain = _build(table)["packs"]["5"]
+    f = _factory(door, "on")
+    data = _build(table, served=f)["packs"]["5"]
+    _kept(plain, data, f.runs[0].report["5"], "stale")
+    assert len(door.asked("AAA")) == 3 and f.runs[0].reader.n["stale"] == 1
+    # a re-read that failed is not replaced by the stale answer before it
     door = Door(latency=0.0)
     door.script[("AAA", "5")] = [_ok(_bars(), stale=True)] + [(503, {}, b"")] * 9
     r = _reader(door, [("5", "AAA")])
     r.wait("5", 1e9)
     assert r.answer("5", "AAA").why == "http"
+    # ...and a stale-marked answer that arrives after the reads have stopped is not one either
+    r = _reader(Door(latency=0.0), [("5", "AAA")])
+    _status, headers, body = _ok(_bars(), stale=True)
+    r.stop("closed")
+    r._finish(("5", "AAA", 0), r._parse(body, headers, "5"))
+    assert r.answer("5", "AAA").why == "stale" and r._later == []
 
 
 def test_R14_what_is_not_read_inside_the_budget_keeps_the_workers_record():
@@ -903,7 +931,8 @@ def test_C2_a_series_the_server_rewrote_between_the_reads_is_counted_not_refused
     f = _factory(door, "on")
     data = _build(table, served=f)["packs"]["5"]
     rep = f.runs[0].report["5"]
-    assert rep["check"] == {"sample": 3, "same": 2, "moved": 1, "unread": 0, "differ": [], "secs": rep["check"]["secs"]}
+    assert rep["check"] == {"sample": 3, "of": 3, "same": 2, "moved": 1, "unread": 0, "differ": [],
+                            "secs": rep["check"]["secs"]}
     assert rep["result"] == "published" and fmt.read_served(data, "BBB") == _rth(door.rows[("BBB", "5")])
     # a moved history_rev with the SAME rows is the same record
     table, door = _world()
@@ -919,25 +948,36 @@ def test_C2_a_series_the_server_rewrote_between_the_reads_is_counted_not_refused
     assert f.runs[0].report["5"]["result"].startswith("REFUSED")
 
 
-def test_C3_the_check_reads_the_final_bytes(monkeypatch):
-    """A pack that is not what the reads said (a fault between the judge and the bytes) is caught by the check."""
-    table, door = _world()
+def test_C3_every_replaced_record_is_decoded_from_the_final_bytes(monkeypatch):
+    """A pack that is not what was judged (a fault between the judge and the bytes) is caught for EVERY replaced record,
+    with no read: here 1 of 60, which a sample of 40 would have missed one time in three."""
+    names = [f"S{i:02d}" for i in range(60)]
+    table, door = _world(names)
     plain = _build(table)
     real = fmt.splice
 
     def faulty(pack, donor, symbols):
         other = fmt.PackBuilder("5", asof=ASOF.isoformat(), build=fmt.read_trailer(pack)["build"], depth=DEPTH)
-        other.add_served("CCC", _rth(_five(vol=31337)))          # CCC's record is not the rows the door answered
-        return real(real(pack, donor, symbols), other.finish(), ["CCC"])
+        other.add_served("S41", _rth(_five(vol=31337)))          # S41's record is not the rows the door answered
+        return real(real(pack, donor, symbols), other.finish(), ["S41"])
     monkeypatch.setattr(sv.fmt, "splice", faulty)
+    monkeypatch.setattr(sv, "CHECK_SAMPLE", 0)                   # no second read at all: part a alone must see it
     f = _factory(door, "on")
     built = _build(table, served=f)
     rep = f.runs[0].report["5"]
-    assert rep["check"]["differ"] == ["CCC"] and rep["result"].startswith("REFUSED")
-    assert built["packs"] == plain["packs"]
+    assert rep["result"] == "REFUSED: S41: the record in the final bytes does not decode to the rows that were judged"
+    assert rep["check"] == {} and rep["decoded"] == 0 and len(door.calls) == 60
+    assert built["packs"] == plain["packs"] and built["manifest"] == plain["manifest"]
+    # CONTROL: the honest splice decodes, all 60
+    monkeypatch.setattr(sv.fmt, "splice", real)
+    f = _factory(door, "on")
+    assert _build(table, served=f)["packs"] != plain["packs"] and f.runs[0].report["5"]["decoded"] == 60
 
 
-def test_C4_the_sample_is_forty_seeded_by_the_build_and_the_pack():
+def test_C4_the_sample_is_299_replaced_records_seeded_by_the_build_and_the_pack(monkeypatch):
+    # the size: the smallest sample that meets a fault in 1% of the replaced records 95 times in 100
+    assert sv.CHECK_SAMPLE == 299 and 0.99 ** 299 <= 0.05 < 0.99 ** 298
+    monkeypatch.setattr(sv, "CHECK_SAMPLE", 40)
     names = [f"S{i:02d}" for i in range(60)]
     table, door = _world(names)
     f = _factory(door, "dry")
@@ -952,7 +992,8 @@ def test_C4_the_sample_is_forty_seeded_by_the_build_and_the_pack():
             firsts.add(c[1])
         return out
     sample = again(door)
-    assert len(sample) == len(set(sample)) == sv.CHECK_SAMPLE == 40 and f.runs[0].report["5"]["check"]["same"] == 40
+    assert len(sample) == len(set(sample)) == 40 and f.runs[0].report["5"]["check"]["same"] == 40
+    assert f.runs[0].report["5"]["check"]["of"] == 60
     table2, door2 = _world(names)
     _build(table2, served=_factory(door2, "dry"))
     assert again(door2) == sample                                                # the same build: the same symbols
@@ -963,6 +1004,26 @@ def test_C4_the_sample_is_forty_seeded_by_the_build_and_the_pack():
     run.apply("5", data, stats)
     other = again(door)[len(sample):]
     assert len(door.calls) - n0 == 100 and set(other[-40:]) != set(sample)       # another build: another sample
+    # every replaced record when there are fewer than the sample
+    monkeypatch.setattr(sv, "CHECK_SAMPLE", 299)
+    table3, door3 = _world(names)
+    f = _factory(door3, "dry")
+    _build(table3, served=f)
+    assert f.runs[0].report["5"]["check"]["sample"] == 60 and sorted(again(door3)) == names
+
+
+def test_C4b_the_sample_is_drawn_from_the_replaced_records_alone():
+    """A record equal to the server's is the worker's own bytes: reading it again finds nothing. 9 of 12 are equal
+    here; the three replaced ones are the whole sample."""
+    names = [f"S{i:02d}" for i in range(12)]
+    table, door = _world(names)
+    for s in names[:9]:
+        door.rows[(s, "5")] = _five()
+    f = _factory(door, "on")
+    _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert (rep["equal"], rep["replaced"], rep["check"]["sample"], rep["check"]["of"], rep["check"]["same"]) == (9, 3, 3, 3, 3)
+    assert [len(door.asked(s)) for s in names] == [1] * 9 + [2] * 3
 
 
 def test_C5_a_check_that_could_not_be_made_or_reads_that_went_stale_refuse_the_pack(monkeypatch):
@@ -1036,3 +1097,287 @@ def test_C7_the_step_never_costs_a_build_its_pack(monkeypatch, caplog):
     def cannot(asof, build, by_tf):
         raise RuntimeError("no run")
     assert _build(table, served=cannot)["packs"] == plain["packs"]
+
+
+# ---- O: the one writer stands down for a pack published here (review H1 of #6670) --------------------------------
+
+def test_O1_the_manifest_says_which_packs_carry_the_servers_rows_and_the_one_writer_reads_it_there():
+    from api.services import one_writer
+    table, door = _world()
+    door.rows[("BBB", "5")] = _five()                           # BBB: the server's rows ARE the worker's
+    e = _build(table, served=_factory(door, "on"))["manifest"]["tfs"]["5"]
+    assert e["served"] == {"records": 3, "replaced": 2, "of": 3} and one_writer.stood_down(e)
+    # dry, a refused pack, a pack whose every record equals the server's, and no step at all: the worker's own pack
+    plain = _build(table)["manifest"]["tfs"]["5"]
+    assert "served" not in plain and not one_writer.stood_down(plain)
+    assert _build(table, served=_factory(door, "dry"))["manifest"]["tfs"]["5"] == plain
+    same = Door()
+    for s in ("AAA", "BBB", "CCC"):
+        same.rows[(s, "5")] = _five()
+    assert _build(table, served=_factory(same, "on"))["manifest"]["tfs"]["5"] == plain
+    refused = Door()
+    for s in ("AAA", "BBB", "CCC"):
+        refused.rows[(s, "5")] = _five(vol=4321)
+    refused.script[("BBB", "5")] = [_ok(refused.rows[("BBB", "5")], rev=7), _ok(_five(vol=9999), rev=7)]
+    f = _factory(refused, "on")
+    assert _build(table, served=f)["manifest"]["tfs"]["5"] == plain and f.runs[0].report["5"]["result"].startswith("REFUSED")
+
+
+def test_O2_the_version_1_copy_of_a_served_daily_pack_says_so_too():
+    """DUAL-PUBLISH: the entry devices and the one writer read at the main key is the version 1 copy."""
+    from api.services import one_writer
+    worker = _daily(700, end=date(1971, 6, 30)) + _daily(900)   # a series from before 1970: the pack names a `t_base`
+    plain, built, rep, _ = _d_world(worker, [dict(b, v=2222) for b in worker[-600:]])
+    m = built["manifest"]
+    assert rep["t_base_replaced"] == 1 and "v2/D" in built["packs"]
+    for e in (m["tfs"]["D"], m["v2"]["tfs"]["D"]):
+        assert e["served"] == {"records": 2, "replaced": 2, "of": 2} and one_writer.stood_down(e)
+    assert "served" not in plain["manifest"]["tfs"]["D"] and "served" not in plain["manifest"]["v2"]["tfs"]["D"]
+
+
+# ---- K: a known-wrong bar is never taken from the server (review H3 of #6670) -------------------------------------
+
+def _listed(tmp_path, monkeypatch, **keys):
+    from api.services import ffseed_known_wrong as kw
+    p = tmp_path / f"known-wrong-{len(list(tmp_path.iterdir()))}.json"
+    p.write_text(json.dumps({"fix": {}, "out": {}, **keys}))
+    monkeypatch.setattr(kw, "PATH", str(p))
+    monkeypatch.delenv("FFSEED_KNOWN_WRONG", raising=False)
+    return kw
+
+
+def test_K1_an_answer_that_holds_a_bar_the_known_wrong_list_names_keeps_the_workers_record(tmp_path, monkeypatch):
+    """The list's own entries (`fix` / `served` / `drop` / `out`), compared first: the server's row in its WRONG form."""
+    good = _rth(_five())
+    t = good[-40]["t"]
+    was = next(b for b in good if b["t"] == t)
+    wrong = [was["o"], round(was["h"] + 3.0, 4), was["l"], was["c"]]
+    right = [was["o"], was["h"], was["l"], was["c"], was["v"]]
+    server = [dict(b, h=wrong[1], v=4321) if b["t"] == t else dict(b, v=4321) for b in _five()]
+    for key, entry in (("served", [[t, wrong, right]]), ("fix", [[t, wrong, right]]), ("drop", [[t, wrong]]),
+                       ("out", [[t, wrong]])):
+        _listed(tmp_path, monkeypatch, **{key: {"5": {"AAA": entry}}})
+        _kept(*_one(server), "known_wrong")
+    # CONTROL: the same list, the server's row NOT in the listed wrong form: taken (the list compares first)
+    _listed(tmp_path, monkeypatch, served={"5": {"AAA": [[t, wrong, right]]}})
+    plain, data, rep = _one(_five(vol=4321))
+    assert rep["kept"] == {} and rep["replaced"] == 2 and fmt.read_served(data, "AAA") == _rth(_five(vol=4321))
+    # ...and another timeframe's entry, or another ticker's, says nothing about this record
+    _listed(tmp_path, monkeypatch, served={"15": {"AAA": [[t, wrong, right]]}, "5": {"ZZZ": [[t, wrong, right]]}})
+    assert _one(server)[2]["kept"] == {}
+
+
+def test_K2_an_answer_that_holds_a_listed_bad_print_keeps_the_workers_record(tmp_path, monkeypatch):
+    good = _rth(_five())
+    bar = good[-40]
+    minute = bar["t"] + 240                                     # the fifth minute of that 5m bar
+    spike = round(bar["h"] + 3.5, 4)
+    server = [dict(b, h=spike, v=4321) if b["t"] == bar["t"] else dict(b, v=4321) for b in _five()]
+    _listed(tmp_path, monkeypatch, bad_print={"AAA": [[minute, spike, None]]})
+    plain, data, rep = _one(server)
+    _kept(plain, data, rep, "known_wrong")
+    assert rep["bad_prints"] == {"worker": [], "after": []}     # the probe of the pack: no listed print in it
+    # CONTROL: the server's bar without the print is taken; so is a print in a bar that does not contain the minute
+    assert _one(_five(vol=4321))[2]["kept"] == {}
+    _listed(tmp_path, monkeypatch, bad_print={"AAA": [[bar["t"] + 300, spike, None]]})
+    assert _one(server)[2]["kept"] == {}
+    # the worker's own record holds the print and the server's does not: the server's is taken, and the probe says so
+    _listed(tmp_path, monkeypatch, bad_print={"AAA": [[minute, spike, None]]})
+    mine = [dict(b, h=spike) if b["t"] == bar["t"] else b for b in _five()]
+    plain, data, rep = _one(_five(vol=4321), worker_rows=mine)
+    assert rep["kept"] == {} and rep["bad_prints"] == {"worker": ["AAA"], "after": []}
+    assert next(b for b in fmt.read_served(data, "AAA") if b["t"] == bar["t"])["h"] != spike
+    # ...and when both hold it the worker's record stays, as before this step, and the probe names it
+    plain, data, rep = _one(server, worker_rows=mine)
+    _kept(plain, data, rep, "known_wrong")
+    assert rep["bad_prints"] == {"worker": ["AAA"], "after": ["AAA"]}
+
+
+def test_K3_a_bad_print_is_found_in_the_bar_of_any_timeframe_that_contains_its_minute(tmp_path, monkeypatch):
+    kw = _listed(tmp_path, monkeypatch, bad_print={"SPY": [[1796660940, 724.02, None]], "META": [[1796660940, None, 644.385]]})
+    minute = 1796660940                                         # 2026-12-07 11:29 ET
+    assert datetime.fromtimestamp(minute, timezone.utc).strftime("%Y-%m-%d %H:%M") == "2026-12-07 16:29"
+
+    def bar(t, h=721.15, l=720.31):
+        return {"t": t, "o": 720.6, "h": h, "l": l, "c": 720.33, "v": 10}
+    for tf, start in (("1", minute), ("5", minute - 240), ("15", minute - 840), ("30", minute - 1740),
+                      ("60", minute - 3540)):
+        assert kw.bad_print("SPY", tf, [bar(start - 86400, h=724.02), bar(start, h=724.02)]) == [minute, 724.02, None], tf
+        assert kw.bad_print("SPY", tf, [bar(start)]) is None, "the bar without the print"
+        assert kw.bad_print("SPY", tf, [bar(start - sv_step(tf), h=724.02)]) is None, "the bar before: not that minute"
+        assert sv.known_wrong("SPY", tf, [bar(start, h=724.02)]) and not sv.known_wrong("SPY", tf, [bar(start)])
+    assert kw.bad_print("SPY", "D", [bar("2026-12-04", h=724.02), bar("2026-12-07", h=724.02)]) == [minute, 724.02, None]
+    assert kw.bad_print("SPY", "D", [bar("2026-12-04", h=724.02), bar("2026-12-07")]) is None
+    assert kw.bad_print("META", "15", [bar(minute - 840, l=644.385)]) == [minute, None, 644.385]
+    assert kw.bad_print("META", "15", [bar(minute - 840, h=644.385)]) is None, "a low is compared with the low"
+    assert kw.bad_print("AAPL", "15", [bar(minute - 840, h=724.02)]) is None and kw.bad_print("SPY", "15", []) is None
+    assert kw.bad_print_symbols() == {"SPY", "META"}
+    # an entry that cannot be read is no entry (and never an exception)
+    kw = _listed(tmp_path, monkeypatch, bad_print={"SPY": [["x"]]})
+    assert kw.bad_print("SPY", "15", [bar(minute - 840, h=724.02)]) is None
+
+
+def sv_step(tf):
+    return {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 3600}[tf]
+
+
+def test_K4_the_shipped_list_names_the_22_bad_prints_and_the_packs_own_correction_does_not_read_them():
+    from api.services import ffseed_known_wrong as kw
+    got = json.loads(Path(kw.PATH).read_text(encoding="ascii"))["bad_print"]
+    assert len(got) == 22 and got["SPY"] == [[1796660940, 724.02, None]] and got["META"] == [[1796660940, None, 644.385]]
+    for sym, rows in got.items():
+        for minute, high, low in rows:
+            assert minute % 60 == 0 and (high is not None or low is not None), sym
+            assert ffseed.is_rth_bar(minute - minute % 300), sym
+    # `checked` (what `ffseed.build_tf` applies to the worker's rows) is blind to the key: a build without this step
+    # is what it was
+    rows = [{"t": 1796660940 - 840, "o": 720.6, "h": 724.02, "l": 720.31, "c": 720.33, "v": 10}]
+    assert kw.checked("SPY", "15", rows) == rows and kw.bad_print("SPY", "15", rows) == [1796660940, 724.02, None]
+
+
+# ---- C (review H4 of #6670): the sample is compared with the answer's rows AS THEY CAME ---------------------------
+
+def test_C8_a_fault_in_this_modules_own_cut_is_seen_by_the_second_read(monkeypatch):
+    """Both reads used to pass through `_clean` -> `select_window` -> the pack encoding, so a fault there was on both
+    sides of the comparison. The second read is now compared raw."""
+    table, door = _world()
+    plain = _build(table)
+    real = sv._clean
+    t_bad = _rth(_five())[-30]["t"]
+
+    def faulty(rows, tf):
+        return [dict(b, h=round(b["h"] + 0.01, 4)) if b["t"] == t_bad else b for b in real(rows, tf)]
+    monkeypatch.setattr(sv, "_clean", faulty)
+    f = _factory(door, "on")
+    built = _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert sorted(rep["check"]["differ"]) == ["AAA", "BBB", "CCC"] and rep["decoded"] == 3, "the bytes ARE what was judged"
+    assert rep["result"].startswith("REFUSED: 3 of 3 sampled records differ") and f"the bar {t_bad} differs" in rep["result"]
+    assert built["packs"] == plain["packs"]
+
+
+def test_C9_a_bar_of_the_answer_that_the_cut_dropped_is_seen_by_the_second_read(monkeypatch):
+    """The server holds a regular-session bar the worker lacks; a cut that loses it leaves a record no judge refuses
+    (the worker never held that bar). The raw comparison names it."""
+    gone = _rth(_five())[-30]["t"]
+    table, door = _world(("AAA", "BBB"))
+    two = DAYS[-2:]                                              # (156 regular bars: the depth, 200, cuts neither side)
+    table[("AAA", "5")] = _five(days=two, skip={gone})
+    door.rows[("AAA", "5")] = _five(vol=4321, days=two)
+    plain = _build(table)
+    real = sv.Run._select
+
+    def lossy(self, rows, tf):
+        return [b for b in real(self, rows, tf) if b["t"] != gone]
+    monkeypatch.setattr(sv.Run, "_select", lossy)
+    f = _factory(door, "on")
+    built = _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["result"].startswith("REFUSED") and f"the answer's bar {gone} is not in the record" in rep["result"]
+    assert built["packs"] == plain["packs"]
+    # CONTROL: the honest cut takes the bar, and the record gains it
+    monkeypatch.setattr(sv.Run, "_select", real)
+    f = _factory(door, "on")
+    data = _build(table, served=f)["packs"]["5"]
+    assert f.runs[0].report["5"]["result"] == "published" and gone in {b["t"] for b in fmt.read_served(data, "AAA")}
+    assert f.runs[0].report["5"]["bars"]["added"] == 1
+
+
+def test_C10_raw_fault_one_reason_each():
+    rows = _rth(_five(vol=7))
+    raw = _five(vol=7)                                           # the door's rows: extended hours and all
+    assert sv.raw_fault("5", rows, raw) is None
+    assert sv.raw_fault("5", rows, [dict(b, t=float(b["t"])) for b in raw]) is None, "a whole number sent as a float"
+    assert sv.raw_fault("5", rows, []) == "the answer holds no bar"
+    assert sv.raw_fault("5", rows, ["x", {"t": "2026-11-18"}]) == "the answer holds no bar"
+    t = rows[10]["t"]
+    assert sv.raw_fault("5", rows, [b for b in raw if b["t"] != t]) == f"the record's bar {t} is not in the answer"
+    for k in "ohlcv":
+        assert sv.raw_fault("5", rows, [dict(b, **{k: b[k] + 1}) if b["t"] == t else b for b in raw]) == f"the bar {t} differs"
+    assert sv.raw_fault("5", [b for b in rows if b["t"] != t], raw) == f"the answer's bar {t} is not in the record"
+    # an extended-hours bar of the answer inside the span is not the record's to hold, nor a bar outside the span
+    pre = next(b["t"] for b in raw if rows[0]["t"] < b["t"] < rows[-1]["t"] and not ffseed.is_rth_bar(b["t"]))
+    assert pre not in {b["t"] for b in rows} and sv.raw_fault("5", rows[5:-5], raw) is None
+    # the daily: the bars from the answer's first day on; the older ones are the worker's
+    worker, tail = _daily(), _daily(vol=2222)[-600:]
+    joined = worker[:300] + tail
+    assert sv.raw_fault("D", joined, tail) is None
+    assert sv.raw_fault("D", worker, tail) == f"the bar {tail[0]['t']} differs"
+    assert sv.raw_fault("D", joined[:-1], tail) is None, "(a later day of the answer is outside the record's span)"
+    assert sv.raw_fault("D", joined[:400] + joined[401:], tail) == f"the answer's bar {joined[400]['t']} is not in the record"
+    assert sv.raw_fault("D", worker[:200], tail) == "no bar of the record is in the answer's span"
+
+
+def test_C11_the_checks_reads_go_ahead_of_the_queued_ones():
+    """299 reads beside four reader threads at one shared pace would take five minutes: while the check reads, a queued
+    read waits its turn out."""
+    door = Door(latency=0.0)
+    door.rows[("AAA", "5")] = _bars()
+    r = _reader(door, [("5", "AAA")])
+    naps = []
+
+    def nap(s):
+        naps.append(s)
+        if len(naps) >= 3:
+            raise StopIteration                                  # (it would wait for ever: the test ends the wait)
+        door.sleep(s)
+    def bounded(s):
+        naps.append(s)
+        assert len(naps) < 50, "this read waits behind the front it should be past"
+        door.sleep(s)
+    with r.front():
+        r._sleep = nap
+        with pytest.raises(StopIteration):
+            r._slot()                                            # a queued read: not while the front is held
+        assert naps == [sv.FRONT_POLL_S] * 3 and door.calls == []
+        r._sleep = bounded
+        a = r.read_now("5", "AAA")                               # the caller's own read goes
+        assert a.ok and a.raw == _bars() and len(door.calls) == 1
+    assert r._front == 0
+    r._slot()                                                    # released: a queued read has its turn again
+
+
+def test_C12_a_stale_marked_second_answer_that_differs_is_read_once_more(monkeypatch):
+    table, door = _world()
+    rows = door.rows[("BBB", "5")]
+    old = [dict(b, v=1) for b in rows]
+    # the check's read of BBB: the stored rows, a refresh behind them (stale-marked, not yet what was judged), then
+    # the refreshed ones
+    door.script[("BBB", "5")] = [_ok(rows), _ok(old, stale=True), _ok(rows)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["result"] == "published" and rep["check"]["same"] == 3 and rep["check"]["stale"] == 1
+    a = door.asked("BBB")
+    assert len(a) == 3 and a[2][0] - a[1][0] >= sv.STALE_REREAD_S
+    # a stale-marked answer that says the same is not read again; one that still differs refuses
+    table, door = _world()
+    door.script[("BBB", "5")] = [_ok(rows), _ok(rows, stale=True)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert len(door.asked("BBB")) == 2 and "stale" not in f.runs[0].report["5"]["check"]
+    table, door = _world()
+    door.script[("BBB", "5")] = [_ok(rows), _ok(old, stale=True), _ok(old, stale=True)]
+    f = _factory(door, "on")
+    _build(table, served=f)
+    assert f.runs[0].report["5"]["result"].startswith("REFUSED: 1 of 3 sampled records differ")
+
+
+# ---- M (review M5 of #6670): what the pack reconcile no longer sees is counted --------------------------------------
+
+def test_M5_the_replaced_bars_that_differ_from_the_workers_row_are_counted_by_session(caplog):
+    """A record taken here equals bars-api's store, so the pack reconcile never flags its bars again. The line says how
+    many replaced bars are not the worker's row: on the as-of session (the night's settle still reads it) and older
+    (only bars-api's own vendor check still can)."""
+    table, door = _world()
+    door.rows[("BBB", "5")] = _five()                           # equal: nothing of it is counted
+    last = [b["t"] for b in _rth(_five())][-78:]                # the as-of session's 78 bars
+    door.rows[("CCC", "5")] = [dict(b, v=4321) if b["t"] in last[:5] or b["t"] == last[0] - 86400 else b for b in _five()]
+    f = _factory(door, "on")
+    with caplog.at_level(logging.WARNING):
+        _build(table, served=f)
+    rep = f.runs[0].report["5"]
+    assert rep["replaced"] == 2 and rep["bars"] == {"changed": DEPTH + 6, "added": 0}
+    assert rep["differs_from_worker"] == {"asof_session": 78 + 5, "older": (DEPTH - 78) + 1}
+    done = [r.getMessage() for r in caplog.records if "[ffseed-served] on build=" in r.getMessage() and " done: " in r.getMessage()]
+    assert done and json.loads(done[-1].split(" done: ", 1)[1])["differs_from_worker_older"] == (DEPTH - 78) + 1

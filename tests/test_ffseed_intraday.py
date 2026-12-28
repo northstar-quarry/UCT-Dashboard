@@ -1395,6 +1395,67 @@ def test_a_rebuild_whose_recorded_base_is_gone_diffs_against_the_published_build
     assert _applies(r2, b1["tfs"]["D"]["key"], d["key"], b2["tfs"]["D"]["key"])
 
 
+def test_a_rebuild_forced_long_after_the_sessions_build_diffs_against_the_build_devices_hold(r2):
+    """(review M2 of #6670) A rebuild forced half a day after the session's build went out (FFSEED_FORCE_ASOF on a closed
+    day) finds every device that has been open since on THAT build: a delta from the build before would make each of
+    them download every pack whole. It diffs against the published build, and names that build's own delta as the one
+    step of its chain for a device still on the build before."""
+    b0 = ffseed.build_and_publish(asof=THU, now=_utc(FRI, 1, 31), **_d_only())
+    b1 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 1, 37), **_d_only())
+    b2 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 13, 40), forced=True, **_d_only())     # 12 h 3 min later
+    e = b2["tfs"]["D"]
+    assert e["delta"]["base"] == b1["build"]
+    assert _applies(r2, b1["tfs"]["D"]["key"], e["delta"]["key"], e["key"]), "a device on the session's build: one delta"
+    (step,) = e["chain"]
+    assert step["build"] == b1["build"] and step["delta"]["base"] == b0["build"] and "chain" not in step
+    assert step["key"] == b1["tfs"]["D"]["key"] and step["sha256"] == b1["tfs"]["D"]["sha256"]
+    assert _applies(r2, b0["tfs"]["D"]["key"], step["delta"]["key"], step["key"]), "a device on the build before: the step"
+    assert r2.builds() == sorted([b0["build"], b1["build"], b2["build"]]), "both stay on R2"
+    assert json.loads(r2.get("ffseed/latest.json"))["tfs"]["D"]["chain"] == [step]
+    # CONTROL: the same moment, NOT forced (the pre-open pass, a gated retry): the recorded base, no chain, as before
+    b3 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 13, 50), **_d_only())
+    assert b3["tfs"]["D"]["delta"]["base"] == b0["build"] and "chain" not in b3["tfs"]["D"]
+    # ...and the night's own flag (`nightly(forced=True)`) says "forced" as the argument does
+    ffseed._forced_build.on = True
+    try:
+        b4 = ffseed.build_and_publish(asof=FRI, now=_utc(SUN, 13, 50), **_d_only())
+    finally:
+        ffseed._forced_build.on = False
+    assert b4["tfs"]["D"]["delta"]["base"] == b3["build"] and b4["tfs"]["D"]["chain"][0]["build"] == b3["build"]
+    assert b4["tfs"]["D"]["chain"][0]["delta"]["base"] == b0["build"]
+
+
+def test_a_rebuild_forced_soon_after_the_sessions_build_diffs_as_any_rebuild(r2):
+    """Inside FORCED_FROM_PUBLISHED_S devices still hold the build before: the recorded base, as before."""
+    assert ffseed.FORCED_FROM_PUBLISHED_S == 12 * 3600
+    b0 = ffseed.build_and_publish(asof=THU, now=_utc(FRI, 1, 31), **_d_only())
+    b1 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 1, 37), **_d_only())
+    b2 = ffseed.build_and_publish(asof=FRI, now=_utc(SAT, 13, 36), forced=True, **_d_only())     # 11 h 59 min later
+    assert b2["tfs"]["D"]["delta"]["base"] == b0["build"] and "chain" not in b2["tfs"]["D"]
+    # ...and a forced FIRST build of a session is no rebuild at all
+    b4 = ffseed.build_and_publish(asof=MON, now=_utc(TUE, 20, 0), forced=True, **_d_only())
+    assert b4["tfs"]["D"]["delta"]["base"] == b2["build"] and "chain" not in b4["tfs"]["D"]
+    assert ffseed.build_age_s("20261121T0137Z", _utc(SAT, 13, 37)) == 12 * 3600 and ffseed.build_age_s("x") is None
+    assert b1["build"] == "20261121T0137Z"
+
+
+def test_the_nights_forced_flag_reaches_the_publish_path(monkeypatch):
+    """`nightly(forced=True)` (FFSEED_FORCE_ASOF) is what `build_and_publish` reads, on the building thread alone, and
+    it is gone when the night ends (a later night, a retry, the pre-open pass are not forced)."""
+    seen = []
+    monkeypatch.setattr(ffseed, "_nightly", lambda asof, **kw: seen.append(getattr(ffseed._forced_build, "on", False)) or {})
+    ffseed.nightly(FRI, forced=True)
+    ffseed.nightly(FRI)
+    assert seen == [True, False] and getattr(ffseed._forced_build, "on", False) is False
+
+    def boom(asof, **kw):
+        raise RuntimeError("a night that failed")
+    monkeypatch.setattr(ffseed, "_nightly", boom)
+    with pytest.raises(RuntimeError):
+        ffseed.nightly(FRI, forced=True)
+    assert getattr(ffseed._forced_build, "on", False) is False and not ffseed.building()
+
+
 @pytest.mark.parametrize("tfs", [7, "D", ["D"]])
 def test_a_malformed_recorded_base_reads_as_no_record_and_never_stops_a_rebuild(r2, tmp_path, tfs):
     ffseed.build_and_publish(asof=THU, now=_utc(FRI, 1, 31), **_d_only())
