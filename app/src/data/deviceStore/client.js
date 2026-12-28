@@ -137,7 +137,7 @@ import { lastPress, PRESS, PRESS_OR_TYPE } from '../../lib/pressClock'
 import { noteDeviceFiles } from './residue'
 import { serverSkewMs, serverNow } from '../../lib/serverClock'
 import { absentClaimUntil } from './sessions'
-import { batchPhase, noteBatchJoin, onBatchClose, answerMayWait, onTypedNames, isTypedTop, onTypedPath } from './readSchedule'
+import { batchPhase, noteBatchJoin, onBatchClose, answerMayWait, onTypedNames, isTypedTop } from './readSchedule'
 
 /** Where the first-frame seed's manifest lives (the edge, docs/charts/first-frame-seed-format.md section 2:
  *  `latest.json` names the build and each timeframe's url / bytes / sha256). Overridable per browser. */
@@ -229,50 +229,6 @@ export const READ_SCHEDULE_KEY = 'uct.deviceStore.readSchedule'
 const _readSchedule = () => { try { return localStorage.getItem(READ_SCHEDULE_KEY) !== '0' } catch { return true } }
 /** The longest an answer held for an idle page waits (./readSchedule answerMayWait): its idle callback's timeout. */
 export const HELD_ANSWER_MAX_MS = 400
-/**
- * ⭐⭐ (2026-12-26, the cloud rig's 23,800 switches: 1,190 late, the #2 cause an input event waiting behind this client's
- * onmessage, 386 of them on the slow device; 547 of the 1,190 typed) INPUT FIRST. Two rules, one key:
- *   1. A WORKER MESSAGE WAITS FOR A PENDING INPUT. When `navigator.scheduling.isInputPending()` says a key press or click is
- *      queued, the worker's message is not handled in this task: its read answers are put in the synchronous cache NOW (so
- *      the input's own look, peekBars in the key press's task, finds them: no decode, a Map set each), and the message is
- *      handled in a later task (REPLY_YIELD: scheduler.postTask, else a MessageChannel), after the input. Every message
- *      after it waits behind it (the store's order: a pack generation's cache drop never overtakes an answer sent before
- *      it). ONE MESSAGE IS ONE UNIT: a `replies` batch (a board's charts) is never split, so the board still paints in one
- *      frame. At most REPLY_DEFERS_MAX deferrals a message (an input stream cannot starve a chart's answer). Nothing is
- *      dropped and no answer changes: it reaches its asker one input later. A browser with no isInputPending (Firefox,
- *      Safari) handles every message at once, as before.
- *   2. A TYPED-THROUGH ANSWER IS NOT DECODED WHILE THE MEMBER IS STILL TYPING. An answer held for an idle page (readSchedule
- *      answerMayWait: a name typed through, a completion the member is not on) was handed over at the first idle callback,
- *      at most HELD_ANSWER_MAX_MS later even on a busy page: its asker then built ~15-20 ms of store rows, often just before
- *      Enter. Now, for a read of the TYPED LANE (urgent, asked while its name was on the path), its idle callback looks
- *      again: still off the path of a live session, it waits for the next one (at most HELD_TYPING_MAX_MS in all). A plain
- *      read of such a name (a board panel's refresh, a completion's background read) goes at its first idle callback. A session that ENDS (Enter, the search closed) hands its held answers over at the next
- *      idle moment, never inside that key's task. Typed back, asked for in earnest, or dispose: at once, as before. The copy
- *      is in the cache all along (Enter on it paints from the peek); never null in its place.
- * `localStorage['uct.deviceStore.inputFirst'] = '0'` turns both off in this browser (read once per client).
- */
-export const INPUT_FIRST_KEY = 'uct.deviceStore.inputFirst'
-const _inputFirst = () => { try { return localStorage.getItem(INPUT_FIRST_KEY) !== '0' } catch { return true } }
-/** A worker message is deferred behind pending input at most this many times; then it is handled. */
-export const REPLY_DEFERS_MAX = 4
-/** A typed-through answer is held past idle callbacks while the member types for at most this long. */
-export const HELD_TYPING_MAX_MS = 5000
-/** Is an input event queued for this page (Chromium: navigator.scheduling.isInputPending)? false where unknown. */
-const _inputPending = () => {
-  try { const s = globalThis.navigator?.scheduling; return typeof s?.isInputPending === 'function' ? s.isInputPending() === true : false } catch { return false }
-}
-/** Run `fn` in a later task, behind the input queued now. */
-const _replyYield = (fn) => {
-  try { if (typeof globalThis.scheduler?.postTask === 'function') { globalThis.scheduler.postTask(fn, { priority: 'user-visible' }); return } } catch { /* fall through */ }
-  try {
-    const ch = new MessageChannel()
-    ch.port1.onmessage = () => { try { ch.port1.close() } catch { /* closed */ } fn() }
-    ch.port2.postMessage(0)
-    return
-  } catch { /* fall through */ }
-  setTimeout(fn, 0)
-}
-
 /** One held answer per idle callback (each its own task, so a key press queued meanwhile goes first). */
 const _whenQuiet = (fn) => {
   try { if (typeof requestIdleCallback === 'function') { requestIdleCallback(() => fn(), { timeout: HELD_ANSWER_MAX_MS }); return } } catch { /* fall through */ }
@@ -355,9 +311,6 @@ export function createDeviceClient({
   pageOrigin = _pageOrigin,
   readSchedule = _readSchedule,
   quiet = _whenQuiet,
-  inputFirst = _inputFirst,
-  inputPending = _inputPending,
-  replyYield = _replyYield,
 } = {}) {
   let worker = null
   let dead = false
@@ -441,12 +394,7 @@ export function createDeviceClient({
   const batchQ = []              // urgent read messages held in the open batch (./readSchedule batchDeviceReads), in order
   const heldAnswers = new Map()  // `${tf}|${SYM}` → { sym, release }: answers cached and held for an idle page
   const readSt = new Map()       // `${tf}|${SYM}` → the in-flight read's state (`hot`: asked for in earnest since it left)
-  const sched = { batches: 0, batched: 0, held: 0, released: 0, early: 0, rehold: 0, yields: 0, precached: 0 }   // diagnostics: readScheduleStats()
-  // ⭐ (2026-12-26) INPUT FIRST (see INPUT_FIRST_KEY): the worker's messages not handled yet, in arrival order
-  let firstOn = true
-  try { firstOn = inputFirst() !== false } catch { firstOn = true }
-  const inbox = []               // {m, at, defers, pre}: each a whole worker message (a `replies` batch is one)
-  let drainQueued = false
+  const sched = { batches: 0, batched: 0, held: 0, released: 0, early: 0 }   // diagnostics: readScheduleStats()
   let offBatch = null
   let offTyped = null
   let status = null
@@ -596,17 +544,29 @@ export function createDeviceClient({
     if (dead) return null
     if (worker) return worker
     try { worker = makeWorker() } catch { dead = true; return null }
-    const me = worker
     worker.onmessage = (e) => {
       const at = stamp()
       const m = e?.data
       if (!m) return
-      // ⭐ (2026-12-26) INPUT FIRST (see INPUT_FIRST_KEY): nothing waiting and no input queued, handled now, as before
-      if (!firstOn) { _handle(m, at); return }
-      inbox.push({ m, at, defers: 0, pre: false, w: me })
-      // (round 2) behind a deferred message it waits too, but its answers are in the cache in THIS task, for the input's peek
-      if (!drainQueued) _drain()
-      else _precache()
+      if (m.id != null) {
+        _answer(m, at)
+      } else if (m.type === 'replies' && Array.isArray(m.replies)) {
+        // ⭐ (2026-12-23, ./readSchedule) A BATCH'S ANSWERS, the ones that settled together in the worker: each exactly as its
+        // own message would be (an answer not on the path of the next key is held there: getBars _handOver)
+        for (const r of m.replies) if (r && r.id != null) _answer(r, at)
+      } else if (m.type === 'event') {
+        if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
+        if (m.event?.type === 'gen' && m.event.build && isEthSlot(m.event.tf)) ethHeld()
+        // (2026-12-06) a pack moved, or the leader took a new absent list: what it vouches for may have changed
+        if (m.event?.type === 'gen' || m.event?.type === 'absent') _refreshAbsent()
+        if (m.event?.type === 'wm') _refreshWm()
+        if (m.event?.type === 'gen') _refreshDs()
+      } else if (m.type === 'status') {
+        status = m
+        if (m.supported === false) dsFacts = { supported: false }
+        if (_holdsSeed(m.info)) { _maybePersist(); _noteFiles() }
+        if (m.info?.eth && Object.keys(m.info.eth).length) ethHeld()
+      }
     }
     worker.onerror = () => {
       dead = true
@@ -617,83 +577,6 @@ export function createDeviceClient({
       worker = null
     }
     return worker
-  }
-
-  const _inputWaiting = () => { try { return inputPending() === true } catch { return false } }
-
-  /** ⭐ (2026-12-26) INPUT FIRST: handle the oldest waiting message, unless an input is queued: then the read answers of the
-   *  messages ahead of any other kind go into the synchronous cache now (_precache), and it waits for a later task. ONE
-   *  MESSAGE PER TASK, as the browser delivers them: its askers' continuations (getBars' cache put, the store's rows) run
-   *  in this task's microtasks, before the next message (a pack generation's drop) is handled. A board's `replies` batch
-   *  is one message, never split. */
-  function _drain() {
-    drainQueued = false
-    // (round 2) a message of a worker this client let go of (dispose or an error, then a new worker: `w` is the worker it
-    // came from) is never handled: its pack generation would drop the NEW worker's copies. The one guard for it.
-    while (inbox.length && inbox[0].w !== worker) inbox.shift()
-    if (!inbox.length || dead) return
-    const u = inbox[0]
-    if (!(u.defers < REPLY_DEFERS_MAX && _inputWaiting())) {
-      inbox.shift()
-      // (round 2) a throw in one message's handling never strands the ones behind it
-      try { _handle(u.m, u.at) } finally { if (inbox.length && !drainQueued) _again() }
-      return
-    }
-    u.defers++
-    sched.yields++
-    _precache()
-    _again()
-  }
-  /** The next _drain, in a later task. */
-  function _again() {
-    drainQueued = true
-    try { replyYield(_drain) } catch { drainQueued = false; Promise.resolve().then(_drain) }   // (no task to yield to: after this one's microtasks)
-  }
-
-  /** The read answers waiting in the inbox, put in the synchronous cache now, exactly as getBars puts them when its answer is
-   *  handled: the input's own peek finds them. Columns only (a Map set): no rows are built here, and no asker is told.
-   *  (Safe across a pack generation waiting among them: an answer sent before it is dropped by it when it is handled, in
-   *  order; one sent after it is put again by its own handling.) Only a read still waiting for its answer (`sentOf`: a
-   *  read that timed out is forgotten there, and its late answer is cached by nobody, as before). */
-  function _precache() {
-    for (const u of inbox) {
-      if (u.pre) continue
-      u.pre = true
-      const m = u.m
-      const rs = m.id != null ? [m] : m.type === 'replies' && Array.isArray(m.replies) ? m.replies : []
-      for (const r of rs) {
-        try {
-          const o = r && r.id != null && r.ok ? sentOf.get(r.id) : null
-          const res = r?.res
-          if (o?.op !== 'read' || !o.sym || !res?.t?.length) continue
-          _put(keyOf(o.sym, o.tf), Object.freeze(res))
-          sched.precached++
-        } catch { /* its own handling puts it */ }
-      }
-    }
-  }
-
-  /** One worker message, handled. */
-  function _handle(m, at) {
-    if (m.id != null) {
-      _answer(m, at)
-    } else if (m.type === 'replies' && Array.isArray(m.replies)) {
-      // ⭐ (2026-12-23, ./readSchedule) A BATCH'S ANSWERS, the ones that settled together in the worker: each exactly as its
-      // own message would be (an answer not on the path of the next key is held there: getBars _handOver)
-      for (const r of m.replies) if (r && r.id != null) _answer(r, at)
-    } else if (m.type === 'event') {
-      if (m.event?.type === 'gen') { _drop(String(m.event.tf)); _maybePersist(); _noteFiles() }
-      if (m.event?.type === 'gen' && m.event.build && isEthSlot(m.event.tf)) ethHeld()
-      // (2026-12-06) a pack moved, or the leader took a new absent list: what it vouches for may have changed
-      if (m.event?.type === 'gen' || m.event?.type === 'absent') _refreshAbsent()
-      if (m.event?.type === 'wm') _refreshWm()
-      if (m.event?.type === 'gen') _refreshDs()
-    } else if (m.type === 'status') {
-      status = m
-      if (m.supported === false) dsFacts = { supported: false }
-      if (_holdsSeed(m.info)) { _maybePersist(); _noteFiles() }
-      if (m.info?.eth && Object.keys(m.info.eth).length) ethHeld()
-    }
   }
 
   /** One answer (`m`: {id, ok, res, tm}) handed to its asker, if it is still waiting. */
@@ -743,30 +626,15 @@ export function createDeviceClient({
       heldAnswers.set(k, { sym: String(sym).toUpperCase(), release })
       if (prev) prev.release(true)
       sched.held++
-      // ⭐ (2026-12-26) INPUT FIRST, rule 2 (see INPUT_FIRST_KEY): at an idle moment it is handed over, unless the member is
-      // still typing past it (its asker would build rows nobody paints, in front of the next key): then the next idle one
-      const since = now()
-      const onQuiet = () => {
-        if (done) return
-        let still = false
-        if (firstOn && !dead && st.typed === true) { try { still = answerMayWait(sym) && now() - since < HELD_TYPING_MAX_MS } catch { still = false } }
-        if (!still) { release(false); return }
-        sched.rehold++
-        try { quiet(onQuiet) } catch { release(false) }
-      }
-      try { quiet(onQuiet) } catch { release(false) }
+      try { quiet(() => release(false)) } catch { release(false) }
     })
   }
-  /** Every held answer whose name is on the path of the next key again (the member typed it back): handed over now.
-   *  ⭐ (2026-12-26) INPUT FIRST: only one typed BACK to (readSchedule onTypedPath: the top or the guess now). One freed for
-   *  any other reason (the session ENDED: Enter, the search closed) is not handed over in that key's task: its idle
-   *  callback hands it over (an ask in earnest, Enter's own read of it, still takes it at once: getBars). */
+  /** Every held answer whose name is on the path of the next key again (the member typed it back): handed over now. */
   function _releaseTyped() {
     for (const h of [...heldAnswers.values()]) {
-      let now_ = false
-      if (firstOn) { try { now_ = onTypedPath(h.sym) } catch { now_ = false } }
-      else { try { now_ = !answerMayWait(h.sym) } catch { now_ = true } }
-      if (now_) h.release(true)
+      let wait = true
+      try { wait = answerMayWait(h.sym) } catch { wait = false }
+      if (!wait) h.release(true)
     }
   }
 
@@ -1077,9 +945,7 @@ export function createDeviceClient({
       // read of what was then its top): never held
       let offPath = false
       if (urgent === true) { try { offPath = answerMayWait(sym) } catch { offPath = false } }
-      // (`typed`, round 2: an URGENT read asked while its name was on the typing path, the typed lane's own: only such a read is
-      // held past its first idle callback; a plain read of a `seen` name, a board panel's refresh, is not: INPUT FIRST rule 2)
-      const st = { dropped: false, p: null, hot: handNow === true || offPath, typed: urgent === true }
+      const st = { dropped: false, p: null, hot: handNow === true || offPath }
       const S = String(sym).toUpperCase()
       const p = _read(k, S, tf, urgent === true, st).then((res) => {
         let out = null
@@ -1201,7 +1067,7 @@ export function createDeviceClient({
     },
     /** (2026-12-23, diagnostics: ./readSchedule) batches sent and the reads in them; answers held for an idle page, handed
      *  over, and handed over early (an ask in earnest, the name typed again, dispose); held now; on (the READ_SCHEDULE_KEY). */
-    readScheduleStats() { return { on: schedOn, inputFirst: firstOn, ...sched, holding: heldAnswers.size, inbox: inbox.length } },
+    readScheduleStats() { return { on: schedOn, ...sched, holding: heldAnswers.size } },
     /** Diagnostics: the asks held (each with a read still waiting, plus the one this task is filling). */
     asksHeld() { return asks.length },
     /** Diagnostics: reads the worker did not answer within READ_TIMEOUT_MS. */
@@ -1240,7 +1106,6 @@ export function createDeviceClient({
       for (const h of [...heldAnswers.values()]) h.release(true)
       heldAnswers.clear()
       batchQ.length = 0
-      inbox.length = 0   // (2026-12-26) messages deferred behind an input: every asker is answered null below, as before
       try { offBatch?.() } catch { /* gone */ } offBatch = null
       try { offTyped?.() } catch { /* gone */ } offTyped = null
       for (const r of pending.values()) r(null)

@@ -128,11 +128,6 @@ describe('RS2 the answers not on the path of the next key wait for an idle page'
     w.answer('AAP', '5', copy)
     expect(await stateOf(p), 'not handed over in the answer task').toBe('pending')
     expect(c.peekBars('AAP', '5')?.c[0], 'the copy is cached the moment it lands').toBe(7)
-    // (2026-12-26, client INPUT FIRST: client.inputFirst.test.js IF2) an idle moment while the member still types past it
-    // hands nothing over; the session over, the next idle moment does
-    runIdle()
-    expect(await stateOf(p), 'still typing past it').toBe('pending')
-    noteTypedNames(null)
     runIdle()
     const s = await stateOf(p)
     expect(s.v).toBe(c.peekBars('AAP', '5'))
@@ -184,7 +179,6 @@ describe('RS3 under a flood the name typed now goes first', () => {
     w.onmessage({ data: { type: 'replies', replies: ['N', 'NV', 'NVD', 'NVDA'].map((s) => w.reply(s, '5', COLS())) } })
     await hops(8)
     expect(order).toEqual(['NVDA'])
-    noteTypedNames(null)                            // (2026-12-26, INPUT FIRST IF2: held while the member types past them)
     runIdle()
     await Promise.all([...old, top])
     expect(order).toEqual(['NVDA', 'N', 'NV', 'NVD'])
