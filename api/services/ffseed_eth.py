@@ -59,6 +59,9 @@ MAX_CHILDREN = 6
 CHILD_GRACE_S = 45
 #: No delta is begun later than this into the publish (the whole of it stays under about six minutes).
 DELTA_UNTIL_S = 330
+#: (ONE SOURCE: `ffseed_served.eth_step`) what a publish still needs after the served rows' step, before the session's
+#: quiet gap ends: its uploads and deltas (under DELTA_UNTIL_S) and the margin the pre-open pass keeps before the open
+SERVED_AFTER_S = 18 * 60
 _tries: Dict[str, int] = {}
 
 
@@ -630,6 +633,9 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     m["main_build"] = main.get("build")         # the main build these follow (`rebuild_due`)
     if isinstance(main.get("splits"), dict):
         m["splits"] = main["splits"]            # what tomorrow's deltas must not carry across (ffseed.attach_delta)
+    # (ONE SOURCE, 2026-12-29) the packs FFSEED_SERVED_PACKS names carry the server's rows (`_served_step`); off, dry or
+    # on any doubt, these very packs. The delta clock does not count the step: the uploads keep the window they had.
+    t0 += _served_step(asof, m, packs, ext)
     for tf, data in packs.items():
         entry = m["tfs"][tf]
         ffseed._upload_pack(entry, data)
@@ -647,6 +653,23 @@ def publish(asof: date, main: dict, need: Iterable[str] = (), *, ext: str = "bui
     except Exception:  # noqa: BLE001
         log.exception("[ffseed-eth] prune failed (non-fatal)")
     return m
+
+
+def _served_step(asof: date, m: dict, packs: Dict[str, bytes], ext: str) -> float:
+    """(ONE SOURCE) `ffseed_served.eth_step` on the build `m` and its `packs`, both changed in place for a pack that is
+    published with the server's rows, with the room this publish has for it: what is left of the session's quiet gap
+    beyond SERVED_AFTER_S and, when the ext packs are built after it, their own room (`ext_room_s`). Returns the
+    seconds it took. Nothing with FFSEED_SERVED off or no `e` pack named. Never raises."""
+    t = time.monotonic()
+    try:
+        from api.services import ffseed_intraday, ffseed_served
+        if ffseed_served.mode() != "off" and ffseed_served.eth_keys():
+            room = (ffseed_intraday.gap_end(asof) - _wall() - SERVED_AFTER_S
+                    - (ext_room_s() if ext_enabled() and ext == "build" else 0))
+            ffseed_served.eth_step(asof, m, packs, room_s=max(0.0, room))
+    except Exception:  # noqa: BLE001 - the worker's own packs are published, as before
+        log.exception("[ffseed-eth] the served rows' step failed (the worker's own packs are published, as before)")
+    return time.monotonic() - t
 
 
 def _builds_of(m: dict) -> List[str]:

@@ -151,8 +151,17 @@ def ext_enabled() -> bool:
 
 
 def eth_publish_s() -> int:
-    """What the extended publish needs: its own, plus building the ext packs again (`ffseed_eth.ext_room_s`) when on."""
-    return ETH_PUBLISH_S + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+    """What the extended publish needs: its own (`eth_own_s`), plus building the ext packs again
+    (`ffseed_eth.ext_room_s`) when on."""
+    return eth_own_s() + (ffseed_eth.ext_room_s() if ext_enabled() else 0)
+
+
+def eth_own_s() -> int:
+    """What the extended publish of the main symbols' packs needs: ETH_PUBLISH_S, and (ONE SOURCE) what the served
+    rows' step holds for them (`ffseed_served.preopen_reserve_s(eth=True)`: 0 unless that switch is on and names an
+    `e` pack), so the step has room before the open and the publish never loses its own to it."""
+    from api.services import ffseed_served
+    return ETH_PUBLISH_S + ffseed_served.preopen_reserve_s(eth=True)
 
 
 def at_min() -> int:
@@ -700,11 +709,11 @@ def _run(asof: date, symbols: Optional[Iterable[str]] = None) -> dict:
     ext_built = bool(st["changed"].get("ext"))
     # (2026-12-22) D AND ITS W / M IN ONE MANIFEST, where the night has the room for it beside every publish still owed
     # (weekends, holidays, a weekday pass that read quickly: `_publish_main`); else as before (`wm_now`)
-    eth_owed = (eth_publish_s() if ext_built else ETH_PUBLISH_S) if (
+    eth_owed = (eth_publish_s() if ext_built else eth_own_s()) if (
         ffseed_eth.enabled() and (st["changed"].get("eth") or ext_built) and not pub.get("eth")) else 0
     for part, need, publish in (
             ("main", MAIN_PUBLISH_S, lambda: _publish_main(asof, eth_owed)),
-            ("eth", eth_publish_s() if ext_built else ETH_PUBLISH_S,
+            ("eth", eth_publish_s() if ext_built else eth_own_s(),
              lambda: ffseed_eth.publish(asof, ffseed._read_published_manifest() or {},
                                         ext="build" if ext_built else "carry"))):
         moved = st["changed"].get(part) or (part == "eth" and ext_built)
