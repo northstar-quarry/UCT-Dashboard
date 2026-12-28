@@ -1515,6 +1515,17 @@ let _tailLoadNonce = 0
 // fraction there would leave a freshly-opened narrow widget with no clearance —
 // so approximate from the container (minus a typical price axis) instead.
 // Null only when neither is measurable.
+/**
+ * ⚡ (2026-12-26, R10) A RANGE BUTTON'S VIEW, APPLIED IN THE PRESS: the build's library edit `setVisibleLogicalRangeNow`
+ * (scripts/chartLibraryPatch.mjs) queues the range as `setVisibleLogicalRange` does and applies it to the time scale in
+ * the call, so the chart reports the new view at once and every visible-range listener runs in the press, not inside the
+ * next frame's draw (what they ask for then lands in that frame, not the one after). The draw applies the queued range
+ * again: the view drawn is the one it always was. A library without the edit (vitest's, the shipped build) queues it.
+ */
+function setRangeNow(ts, range) {
+  if (typeof ts.setVisibleLogicalRangeNow === 'function') ts.setVisibleLogicalRangeNow(range)
+  else ts.setVisibleLogicalRange(range)
+}
 function plotWidthOf(chart, containerEl = null) {
   try {
     const w = chart?.timeScale?.().width?.()
@@ -2038,7 +2049,8 @@ import CompanyLogo from './CompanyLogo'
 import { composeScreenshot, downloadBlob, copyBlobToClipboard, chartStateToUrl, urlToChartState } from './chart/chartScreenshot'
 import ScreenshotPopover from './chart/ScreenshotPopover'
 import { INDICATOR_CHORDS, matchShortcut, resolveTfCycle, chartNeverBindsKey } from './chart/keyboardShortcuts'
-import { RANGE_OPTS, RANGE_REST_MS, rangeWindow } from './chart/rangeOptions'
+import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
+import { prepareFrameConflation } from './chart/prepareFrame'
 import { afterPaint } from '../utils/afterPaint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
 import { anyAverageOn, withAveragesShown } from './chart/averageVisibility'
@@ -21905,7 +21917,7 @@ function StockChartBody({
       // the click, GNK D did not because nothing committed after it).
       userViewMovedRef.current = true
       const i = Number.isFinite(at) ? Math.max(0, barIdxAtOrAfter(bars, at)) : 0
-      ts.setVisibleLogicalRange({ from: i - W / 2, to: i + W / 2 })   // that bar at the centre
+      setRangeNow(ts, { from: i - W / 2, to: i + W / 2 })   // that bar at the centre
       appliedRangeRef.current = { val: 'origin', from: i - W / 2, to: i + W / 2 }
       return true
     } catch { return false }
@@ -22166,20 +22178,51 @@ function StockChartBody({
 
   // The window the last range button framed: getDateMeta reports that range only while the chart still shows it.
   const appliedRangeRef = useRef(null)
+  /**
+   * The frame a range press of `val` (a month count or 'ytd') sets on the rows drawn: `{ from, to }` in full-history
+   * indices, or null when they cannot be measured. ONE routine for the press (applyRange) and its preparation
+   * (prepareRange), so what is prepared is what the press frames.
+   * Window width = the lookback span converted to bars via the series' own bar density (timeframe-agnostic: D/W/M and
+   * intraday). Anchor the newest candle at the SAME fractional position (lastCandlePos) as the default/reset view, NOT a
+   * fixed bars-of-right-pad: a fixed bar pad drifts the last candle left/right across ranges because bar spacing widens as
+   * fewer bars show (3M's 3-bar gap is wide; 5Y's 3-bar gap overlaps the price axis). Sizing `to` by the plot-width
+   * fraction keeps the right edge pinned so switching 3M→6M→1Y→5Y only zooms, never shifts the anchor.
+   * ⭐ …unless the member set their OWN right gap (TC2000 parity, owner 12-01): then it is that many bars, on every range.
+   * ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
+   */
+  const rangeFrameFor = (val, _bars = __heavy.committed.filteredBars) => {
+    if (!chartRef.current || !_bars || _bars.length < 2 || val === 'origin') return null
+    const lastIdx = _bars.length - 1
+    const lastMs = _dateToMs(_bars[lastIdx].t)
+    const firstMs = _dateToMs(_bars[0].t)
+    if (!Number.isFinite(lastMs) || !Number.isFinite(firstMs) || lastMs <= firstMs) return null
+    const d = new Date(lastMs)
+    const cutoffMs = val === 'ytd'
+      ? Date.UTC(d.getUTCFullYear(), 0, 1)
+      : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
+    const msPerBar = (lastMs - firstMs) / lastIdx
+    const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
+    if (!(windowBars >= 1)) return null
+    return rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
+      gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
+  }
   // ⚡ (2026-12-04, production, the test account's board: a 1Y / 5Y press on a 5m or 60m chart spent 33-160 ms of its click
   // handing the library the 9,000-20,000 older candles of the wider view, every series re-set, 64-96 ms press to pixels)
   // THE MOUSE RESTING ON A RANGE BUTTON WIDENS THE RENDER WINDOW TO THAT RANGE, the view untouched (windowedChart
   // `ensureFrom`: the same extension a pan left makes before paint). The press that follows only moves the view.
   // Nothing is fetched and nothing is framed here; a range whose history is not loaded prepares nothing.
+  // ⚡ (2026-12-26, R3: the first press of a range after the series were set drew 58-216 ms at 3x CPU, the same press again
+  // 13-32) ...TO THE PRESS'S OWN FRAME (rangeFrameFor: the frame applyRange sets, so the press's own `setVisibleLogicalRange`
+  // extends nothing more; it was the range's whole span, a five-year window where the axis frames ~11,000 bars), and every
+  // series builds the conflated rows that frame draws (chart/prepareFrame.js): the press's draw finds them held.
   const prepareRange = (val) => {
     try {
       if (val === 'origin') { prepareOriginRange(); return }
       if (pendingNavRef.current) return
-      const _bars = __heavy.committed.filteredBars
-      if (!chartRef.current || !_bars || _bars.length < 2) return
-      const lastIdx = _bars.length - 1
-      const w = rangeWindow(_dateToMs(_bars[0].t), _dateToMs(_bars[lastIdx].t), lastIdx, val)
-      if (w) chartRef.current.window?.ensureFrom?.(w.from, w.span)
+      const f = rangeFrameFor(val)
+      if (!f) return
+      chartRef.current.window?.ensureFrom?.(f.from, f.to - f.from)
+      prepareFrameConflation(chartRef.current, f.from, f.to)
     } catch { /* a chart mid-teardown: the press extends as before */ }
   }
   // ⚡ (2026-12-19) ...AND ORIGIN PREPARES ITS OWN: where the press will frame at once (the history proved whole as drawn, or the
@@ -22304,10 +22347,6 @@ function StockChartBody({
       if (!ts || !_bars || _bars.length < 2) return
       const lastMs = _dateToMs(_bars[_bars.length - 1].t)
       if (!Number.isFinite(lastMs)) return
-      const d = new Date(lastMs)
-      const cutoffMs = val === 'ytd'
-        ? Date.UTC(d.getUTCFullYear(), 0, 1)
-        : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - val, d.getUTCDate())
       const lastIdx = _bars.length - 1
       const firstMs = _dateToMs(_bars[0].t)
       if (!Number.isFinite(firstMs) || lastMs <= firstMs) return
@@ -22335,23 +22374,13 @@ function StockChartBody({
         startNavLoad({ kind: 'range', target: val })
         return
       }
-      const msPerBar = (lastMs - firstMs) / lastIdx
-      const windowBars = msPerBar > 0 ? (lastMs - cutoffMs) / msPerBar : lastIdx
-      if (!(windowBars >= 1)) return
-      // Anchor the newest candle at the SAME fractional position (lastCandlePos)
-      // as the default/reset view — NOT a fixed bars-of-right-pad. A fixed bar pad
-      // drifts the last candle left/right across ranges because bar spacing widens
-      // as fewer bars show (3M's 3-bar gap is wide; 5Y's 3-bar gap overlaps the
-      // price axis). Sizing `to` by the plot-width fraction keeps the right edge
-      // pinned so switching 3M→6M→1Y→5Y only zooms, never shifts the anchor.
-      // ⭐ …unless the member set their OWN right gap (TC2000 parity, owner 12-01): then it is that many bars, on every range.
-      // ⛔ Never wider than the axis holds (a year of 1-minute bars blanked the chart): rangeNav.rangeFrame.
-      const { from, to } = rangeFrame({ lastIdx, windowBars, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current),
-        gapBars: memberGapBars, unknownGapBars: rightPadBars || 3 })
+      const _f = rangeFrameFor(val, _bars)
+      if (!_f) return
+      const { from, to } = _f
       // ⛔ A RANGE BUTTON IS THE MEMBER MOVING THE VIEW (the Go-to-date rule, as Origin above): without
       // this the switch's settling guard put the outgoing zoom width back on the next commit.
       userViewMovedRef.current = true
-      ts.setVisibleLogicalRange({ from, to })
+      setRangeNow(ts, { from, to })
       appliedRangeRef.current = { val, from, to }
       // PERSIST the chosen range as the active view-lock so EVERY next ticker
       // (searched or scanned) opens on this same window — until the user pans/zooms

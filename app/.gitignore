@@ -25,3 +25,7 @@ dist-ssr
 
 # (2026-12-12) tools/multi_pane_switch_timing.py dev-server cache
 .vite-multipane-timing/
+
+# (2026-12-26) tools/range_press_timing.py: its production build of the probe page, and its cache
+dist-rangepress*/
+.vite-rangepress/
