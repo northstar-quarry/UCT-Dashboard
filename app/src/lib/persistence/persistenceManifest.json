@@ -5611,6 +5611,17 @@
       ]
     },
     {
+      "key": "uct.tickerPopup.code",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Ticker popup: its chart's code asked for ahead, switch",
+      "files": [
+        "app/src/components/popupAhead.js"
+      ]
+    },
+    {
       "key": "uct.tickerPopup.warm",
       "store": "localStorage",
       "scope": "device-local",

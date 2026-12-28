@@ -17,7 +17,7 @@ import TickerActionsMenu, { useTickerActions } from './TickerActions'
 import { useTickerHub } from './mobile/TickerHubContext'
 import MoreDoor from './mobile/MoreDoor'
 import { useIsTouch } from '../hooks/useBreakpoint'
-import { hoverTicker, leaveTicker, popupOpened } from './popupAhead'
+import { askPopupChartAhead, hoverTicker, leaveTicker, popupChartReady, popupOpened } from './popupAhead'
 import ChartPane, { loadChartPane } from './chart/pane/ReadyChartPane'
 import { prefetchBarsToIDB } from '../utils/barsWarm'
 import { packsSkipped } from '../lib/lightPacks'
@@ -39,6 +39,17 @@ import TerminalDoor from './TerminalDoor'
 const FundamentalSnapshot = lazy(() => import('./FundamentalSnapshot'))
 const AboutPanel = lazy(() => import('./fundamentals/AboutPanel'))
 const TheStreetPanel = lazy(() => import('./fundamentals/TheStreetPanel'))
+
+const CHART_LOADING = <div className={styles.chartLoading}>Loading chart…</div>
+// The chart's code could not be fetched: said in the popup, and the page under it is left as it is. The button asks again, and so does the next popup.
+const chartLost = (again) => (
+  <div className={styles.chartLoading} role="status">
+    <span>{typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'You are offline, so this chart could not load.'
+      : 'This chart could not load. If it still does not after another try, a newer version of the site may be out: reload the page when it suits you.'}</span>
+    <button type="button" className={styles.modalModeBtn} onClick={again}>Try again</button>
+  </div>
+)
 
 // `tab` is still this component's state (the voice page hint reads it, and it
 // seeds ChartPane's timeframe), but the visible button row is ChartPane's now.
@@ -154,6 +165,8 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
   const closeModal = () => { if (controlled) onClose?.(); else setModalOpen(false) }
   // Back (Android, the iOS edge-swipe, the browser's) closes the open chart modal before it leaves the page.
   useSheetHistory(modalOpen, closeModal)
+  // The chart's code, asked for while this ticker is on screen and nothing else is going on: the first popup draws its chart in the click
+  useEffect(() => { if (!controlled) askPopupChartAhead() }, [controlled])
   // the header's "+ Compare" door loads as the popup opens (CompareSymbolSearchLazy.jsx): its placeholder is drawn
   // identically until then
   useEffect(() => { if (modalOpen) preloadCompareSymbolSearch().catch(() => {}) }, [modalOpen])
@@ -750,7 +763,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
               style={chartFitPx != null && view === 'chart' ? { minHeight: 0 } : undefined}
             >
               {view === 'chart' ? (
-                <Suspense fallback={<div className={styles.chartLoading}>Loading chart…</div>}>
+                <Suspense fallback={CHART_LOADING}>
                   {/* `stored={null}` with no `onStore` = THE user's own chart:
                       ChartPane reads and writes the global chart_settings blob, so
                       this popup renders whatever they configured on /charts.
@@ -758,7 +771,9 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                       OWN header ticker is the search box (drives `activeSym`), so
                       ChartPane's identity row stays a static company label. */}
                   <ChartPane
-                    plain
+                    plain={!popupChartReady()}
+                    standIn={CHART_LOADING}
+                    failed={chartLost}
                     sym={activeSym}
                     tf={TAB_TO_TF[tab]}
                     onTfChange={next => setTab(TF_TO_TAB[next] || tab)}

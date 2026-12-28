@@ -2,8 +2,8 @@
  * A ticker's popup with the REAL chart in it (2026-12-28; TickerPopup.ahead.test.jsx has a stand-in): the real popup, ChartPane, StockChart and bar
  * store, on a page that warms no list. The device's copy is a stand-in that answers as the device's worker does, a little after it is asked; the
  * server answers nothing at all. The drawing library is a stand-in that keeps each chart's candles.
- *   D1 a ticker the mouse rested on, held by the device: the click draws the chart whole, from the device's copy; nothing about its candles
- *      changes afterwards. The hover asked the server for the two reads that
+ *   D1 a ticker the mouse rested on, held by the device: the click draws the chart whole, from the device's copy, in its own work (the first popup
+ *      of the page load); nothing about its candles changes afterwards. The hover asked the server for the two reads that
  *      chart makes, and the click sends neither again
  *   CONTROL its switch off: the same click has no candle to draw, and the hover's read went out for nothing
  * Mutation proof: the hover's days not asked for -> D1 red; asked of the older module -> D1 red.
@@ -85,8 +85,8 @@ describe("a ticker's popup with its real chart, on a page that warms no list", (
     await wait(M.REST + dev.LAG + 200)
     expect(dev.read.has('AMD D'), "NON-VACUITY: the hover read the device's copy").toBe(true)
     expect(asked.map(path).sort(), "and asked the server for the chart's own two reads").toEqual(OWN_TWO)
-    fireEvent.click(screen.getByTestId('ticker-AMD'))
-    await waitFor(() => expect(pricesIn(lib, document.body)).toEqual([PRICE.AMD]))
+    fireEvent.click(screen.getByTestId('ticker-AMD')) // (React's work of the click is done when this returns, and no timer or frame has run)
+    expect(pricesIn(lib, document.body), 'drawn in the click').toEqual([PRICE.AMD])
     const first = chart().drawn.at(-1)
     expect(first.split(',').length, 'whole').toBe(N)
     await wait(1200)
