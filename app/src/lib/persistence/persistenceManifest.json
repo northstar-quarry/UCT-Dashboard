@@ -4177,6 +4177,17 @@
       ]
     },
     {
+      "key": "uct.listPress.darkpool",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Dark Pool",
+      "kind": "internal",
+      "label": "Dark Pool rows: chart asked for ahead of the click, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.listPress.screener",
       "store": "localStorage",
       "scope": "device-local",
