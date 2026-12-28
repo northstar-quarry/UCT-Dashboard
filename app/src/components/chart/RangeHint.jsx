@@ -24,10 +24,11 @@ export default function RangeHint({ api, tf }) {
     return () => clearTimeout(t)
   }, [said])
   const on = said && said.tf === tf
+  // (short on purpose: no wider than the range bar it stands on, so a phone or a small grid cell never cuts it)
   // (mounted always, empty when silent: a live region a screen reader already knows of announces its new text)
   return (
     <span role="status" data-range-hint={on ? said.range : undefined} className={styles.rangeHint}>
-      {on ? `Widest view on ${tfLabel(tf)}. For ${said.range}, use a longer timeframe.` : null}
+      {on ? `Widest ${tfLabel(tf)} view. Use a longer timeframe.` : null}
     </span>
   )
 }

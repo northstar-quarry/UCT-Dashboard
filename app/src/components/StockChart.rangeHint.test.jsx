@@ -103,7 +103,7 @@ describe('a range press that cannot widen the view', () => {
     await wait(400)
     const sets = R.sets, renders = R.renders, commits = R.commits
     press('5Y')
-    expect(hint()?.textContent).toBe('Widest view on 5m. For 5Y, use a longer timeframe.')
+    expect(hint()?.textContent).toBe('Widest 5m view. Use a longer timeframe.')
     expect(hint().getAttribute('role')).toBe('status')
     expect(R.view).toEqual(widest)
     expect(R.sets).toBe(sets + 1)                                      // (the press still asks its frame, as before)
