@@ -409,10 +409,11 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
    * for that view (its rows, and the right cut of a dated view), one re-set of every series with a few screens of rows.
    * An extension keeps the window's other end, so a jump years back handed the library every bar from there to the
    * present (or to the old cut). Only a view with NO bar inside the window (its right edge left of the start, or its left
-   * edge at or past the end). Asked by the date box's anchor frame only (control.placeFor, StockChart applyAnchorFrame),
-   * right before it sets the range: a pan, a zoom and the range buttons keep extending, as their rails pin (realLwc,
-   * netChangePaint.window: the rows an extension adds, the press that brings the first bar in). Returns whether it
-   * re-placed.
+   * edge at or past the end). Asked right before a range is set (control.placeFor) by the date box's anchor frame and,
+   * since 2026-12-28, by Origin and by the ways back from it (StockChart placeWindowFor): Origin's extension handed every
+   * series every row from the first bar to the window's end inside the click (21,795 to 48,361 rows, 22-100 ms). A pan, a
+   * zoom and 3M to 5Y from the present keep extending, as their rails pin (realLwc, netChangePaint.window: the rows an
+   * extension adds, a range set with no ask that brings the first bar in). Returns whether it re-placed.
    */
   function replaceFor(from, to) {
     if (st.extending || !on() || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return false
@@ -878,7 +879,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     windowEndTime: () => st.weTime,
     /** Extend the window so full index `from` (and a screen before it) is inside it. */
     ensureFrom,
-    /** (the date box's anchor frame) Re-place the window for the view `from`..`to` (full indices) when no bar of that view
+    /** (the date box's anchor frame, Origin and the ways back from it) Re-place the window for the view `from`..`to` (full indices) when no bar of that view
      *  is inside it: a new load's cut, right cut included. Returns whether it re-placed. */
     placeFor: (from, to) => replaceFor(from, to),
     /** The library chart. */

@@ -1,0 +1,219 @@
+// app/src/components/StockChart.originWindow.test.jsx
+//
+// ⚡ (2026-12-28, the press profile, section 7 "Origin") ORIGIN MOVES THE RENDER WINDOW TO THE FIRST BAR, IT DOES NOT WIDEN IT. Origin on
+// an intraday chart whose rows are held re-set every series with every row from the first bar to the present inside the click
+// (21,795 to 48,361 rows, 22-100 ms). The REAL StockChart on the bar store and the REAL library members run, 13,260 rows of 5
+// minutes held and drawn, the pointer rested on the button; what the library is handed is counted, and what it then holds is
+// compared with the same chart whose render window is off (it holds every row).
+//   O1 the press hands no series more than a window, frames the first bar in its own task, and hands nothing at the rest;
+//      CONTROL (the switch off) it hands every row
+//   O2 VALUES: every series at the first 200 bars (candles and their net-change colours, volume, averages) equals the whole chart's
+//   O3 the way back: a pan from the first bar to the present, step by step, ends on the whole chart's bars and values
+//   O4 the way back by a button: 3M after Origin hands no more than its own window, and shows the whole chart's bars and values
+//   O5 3M and 1Y from the present widen the window as before: the same rows, call for call, with the switch on and off
+// O1 is red on build 2 before this change (13,260 rows a series).
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { pinWallClock } from '../testing/pinnedWallClock'
+import { loadWithBarStore } from '../testing/barStoreModes'
+import { installRecordingCanvas } from '../testing/stockChartLibraryTrace'
+import { etUnix } from '../data/barStore/__fixtures__/seededSeries'
+
+const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] }))
+vi.mock('lightweight-charts', async () => (await import('../testing/stockChartLibraryTrace')).recordingLibrary(S))
+vi.mock('../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
+vi.mock('../utils/barsIDB', async (orig) => ({ ...(await orig()), idbGet: async () => null, idbPut: async () => {}, idbPutMonotonic: async () => {} }))
+vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
+vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
+vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: null, plan: 'free', isPaid: false, loading: false }), useIsPaid: () => false,
+  AuthContext: { Provider: ({ children }) => children },
+}))
+
+const clock = pinWallClock('2026-11-14T16:00:00Z')   // a Saturday: nothing forms
+afterAll(() => clock.restore())
+const KEY = 'RB_5'
+const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
+
+const CLOSED = ['2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07']   // (a day the market was closed: the store keeps no bar of it)
+/** `n` sessions of regular-hours 5-minute rows up to Fri 2026-11-13, oldest first. */
+function sessions(n) {
+  const dates = []
+  for (let ms = Date.UTC(2026, 10, 13); dates.length < n; ms -= 86_400_000) {
+    const wd = new Date(ms).getUTCDay()
+    const d = new Date(ms).toISOString().slice(0, 10)
+    if (wd !== 0 && wd !== 6 && !CLOSED.includes(d)) dates.push(d)
+  }
+  const out = []
+  let i = 0
+  for (const d of dates.reverse()) for (let m = 570; m < 960; m += 5, i++) {
+    const c = 80 + Math.sin(i / 17) * 6 + i * 0.001
+    out.push({ t: etUnix(d, m), o: c - 0.3, h: c + 0.9, l: c - 1.1, c, v: 1000 + ((i * 7919) % 90000) })
+  }
+  return out
+}
+const ALL = sessions(170)                 // 13,260 rows
+const HELD = 14 * 78
+const WINDOW = 1000                        // more rows than Origin's window holds at an ordinary zoom, far fewer than the history
+let M
+
+const raw = () => S.chart.timeScale()
+const all = () => [...S.live.values()].filter((x) => x.chart === S.chart)
+const candles = () => all().filter((x) => x.kind === 'candle').at(-1).s
+const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(15) } return false }
+/** Every series, in the order made: what it is, and its rows at the first `n` bars, values and colours included. */
+const held = (n) => { const end = candles().data()[n].time; return all().map((x) => ({ kind: x.kind, rows: x.s.data().filter((r) => r.time < end).map((r) => ({ ...r })) })).filter((x) => x.rows.length) }
+/** What is on screen: the first and last bar in view, and every series' rows between them. */
+function screenRows() {
+  const r = raw().getVisibleLogicalRange(), c = candles().data()
+  const t0 = c[Math.max(0, Math.ceil(r.from))].time, t1 = c[Math.min(c.length - 1, Math.floor(r.to))].time
+  return { across: Math.round(r.to - r.from), blankLeft: Math.max(0, Math.round(-r.from)), blankRight: Math.max(0, Math.round(r.to - (c.length - 1))), t0, t1,
+    series: all().map((x) => ({ kind: x.kind, rows: x.s.data().filter((q) => q.time >= t0 && q.time <= t1).map((q) => ({ ...q })) })).filter((x) => x.rows.length) }
+}
+/** The most rows any one series was handed since call `mark` (setData, summed per series), and how many series were handed any. */
+function handedSince(mark) {
+  const by = new Map()
+  for (const c of S.calls.slice(mark)) if (c.m === 'setData') by.set(c.id, (by.get(c.id) || 0) + c.rows.length)
+  return { most: Math.max(0, ...by.values()), series: by.size }
+}
+/** A press as the browser makes it: no act, so React flushes only what a click flushes; read after the task's own microtasks. */
+async function pressRaw(label) {
+  const was = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  try { screen.getByText(label).click(); for (let i = 0; i < 20; i++) await Promise.resolve() } finally { globalThis.IS_REACT_ACT_ENVIRONMENT = was }
+}
+
+/** A 5m chart with its whole history held and drawn, at the present. `flags`: this browser's switches. */
+async function chart(flags = {}) {
+  cleanup()
+  Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
+  localStorage.clear()
+  for (const [k, v] of Object.entries(flags)) localStorage.setItem(k, v)
+  vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
+  vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
+  vi.stubGlobal('fetch', vi.fn((url) => {
+    const json = (b) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => b }; r.clone = () => r; return r }
+    const u = String(url)
+    if (!/\/api\/bars\/RB\?tf=5(&|$)/.test(u)) return Promise.resolve(json({}))
+    const to = /[?&]to=([^&]+)/.exec(u)?.[1]
+    return Promise.resolve(json({ ticker: 'RB', tf: '5', bars: to ? ALL.filter((b) => b.t < etUnix(to, 960)).slice(-9000) : ALL.slice(-HELD), newest_bar_is_forming: false,
+      series_from: ALL[0].t }))   // (the server says where the series starts: with every row held, the history is proved whole)
+  }))
+  M = await loadWithBarStore(true, async () => ({ StockChart: (await import('./StockChart')).default, store: (await import('../data/barStore')).getBarStore() }))
+  installRecordingCanvas()
+  render(<M.StockChart sym="RB" tf="5" backgroundWarm={false} forceExtendedHours={false} showRangeSelector colorByNetChange />)
+  expect(await until(() => S.chart && all().some((x) => x.kind === 'candle' && x.s.data().length) && !!screen.queryByText('Origin'), 20_000), 'the chart is up').toBe(true)
+  await wait(300)
+  await act(async () => { M.store.registry.dispatch(KEY, { type: 'scroll-back', key: KEY, gen: M.store.registry.getSnapshot(KEY).gen, server: true,
+    payload: { ticker: 'RB', tf: '5', bars: ALL.slice(0, ALL.length - HELD) } }) })
+  await wait(700)
+  expect(M.store.peek(KEY).bars.length, 'NON-VACUITY: every row is held').toBe(ALL.length)
+}
+/** ...and Origin pressed on it, the pointer rested on the button first. */
+async function origin(flags) {
+  await chart(flags)
+  const rest = S.calls.length
+  act(() => { fireEvent.pointerEnter(screen.getByText('Origin'), { pointerType: 'mouse' }) })
+  await wait(700)
+  const atRest = handedSince(rest), mark = S.calls.length
+  await pressRaw('Origin')
+  return { atRest, press: handedSince(mark), view: raw().getVisibleLogicalRange() }
+}
+const OFF = { 'uct.renderwindow.off': '1' }
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+describe('Origin moves the render window to the first bar', () => {
+  it('O1 the press hands no series more than a window, and frames the first bar in its own task; CONTROL the switch off hands every row', async () => {
+    const o = await origin()
+    expect(o.press.series, 'NON-VACUITY: the press handed rows').toBeGreaterThan(2)
+    expect(o.press.most).toBeLessThanOrEqual(WINDOW)
+    expect(o.atRest.most, 'the rest handed rows for a press that moves the window').toBe(0)
+    expect(Math.round(o.view.from + o.view.to), 'the first bar at the centre').toBe(0)
+    expect(o.view.to).toBeGreaterThan(20)
+    const first = candles().data()[0].time
+    await wait(900)
+    expect(raw().getVisibleLogicalRange().from, 'the view moved after the press').toBeCloseTo(o.view.from, 3)
+    expect(handedSince(0).most, 'NON-VACUITY: nothing but counted calls').toBeGreaterThan(0)
+    expect(candles().data().length).toBeLessThanOrEqual(WINDOW)
+    const c = await origin({ 'uct.chart.originPlace': '0' })
+    expect(Math.max(c.press.most, c.atRest.most), 'CONTROL').toBeGreaterThanOrEqual(ALL.length)
+    expect(candles().data()[0].time).toBe(first)
+  }, 120_000)
+
+  it('O2 every series at the first 200 bars holds the values of the whole chart', async () => {
+    await origin()
+    await wait(1200)
+    const got = held(200)
+    await origin(OFF)
+    await wait(1200)
+    expect(candles().data().length, 'NON-VACUITY: this one holds every row').toBe(ALL.length)
+    const want = held(200)
+    expect(want.filter((x) => x.kind === 'line' && x.rows.some((r) => Number.isFinite(r.value))).length, 'NON-VACUITY: averages').toBeGreaterThan(1)
+    expect(got.find((x) => x.kind === 'candle').rows.length).toBe(200)
+    expect(new Set(want.find((x) => x.kind === 'candle').rows.map((r) => r.color)).size, 'NON-VACUITY: net-change colours').toBeGreaterThan(1)
+    expect(got.map((x) => [x.kind, x.rows.length])).toEqual(want.map((x) => [x.kind, x.rows.length]))
+    expect(got).toEqual(want)
+  }, 120_000)
+
+  it('O3 a pan from the first bar to the present ends on the bars of the whole chart', async () => {
+    const pan = async () => {
+      let n = 0
+      for (; n < 60; n++) {
+        const r = raw().getVisibleLogicalRange()
+        if (r.to >= ALL.length + 4) break
+        const d = Math.min(400, ALL.length + 5 - r.to)
+        await act(async () => { raw().setVisibleLogicalRange({ from: r.from + d, to: r.to + d }) })
+        await wait(40)
+      }
+      await wait(600)
+      return n
+    }
+    await origin()
+    expect(await pan(), 'NON-VACUITY: many steps').toBeGreaterThan(20)
+    const got = screenRows()
+    await origin(OFF)
+    await pan()
+    const want = screenRows()
+    expect(want.t1, 'NON-VACUITY: at the newest bar').toBe(candles().data().at(-1).time)
+    expect(got).toEqual(want)
+  }, 180_000)
+
+  it('O4 3M after Origin: its own window, not every row, and the bars and values of the whole chart', async () => {
+    await origin()
+    await wait(900)
+    const mark = S.calls.length
+    await pressRaw('3M')
+    const h = handedSince(mark)
+    await wait(900)
+    const got = screenRows()
+    expect(h.most).toBeLessThan(ALL.length * 0.7)
+    await origin(OFF)
+    await wait(900)
+    await pressRaw('3M')
+    await wait(900)
+    const want = screenRows()
+    expect(want.across, 'NON-VACUITY: three months').toBeGreaterThan(4000)
+    expect(want.t1).toBe(candles().data().at(-1).time)
+    expect(got).toEqual(want)
+  }, 120_000)
+
+  it('O5 3M and 1Y from the present widen the window as before, call for call', async () => {
+    const run = async (flags) => {
+      await chart(flags)
+      const out = []
+      for (const label of ['3M', '1Y']) {
+        const mark = S.calls.length
+        await pressRaw(label)
+        await wait(400)
+        out.push(S.calls.slice(mark).filter((c) => c.m === 'setData').map((c) => [c.id, c.rows.length, c.rows[0]?.[0], c.rows.at(-1)?.[0]]))
+        expect(candles().data().at(-1).time, `${label}: the window still ends at the newest bar`).toBe(S.newest ?? (S.newest = candles().data().at(-1).time))
+      }
+      return out
+    }
+    const on = await run({})
+    expect(on[0].length, 'NON-VACUITY: 3M widened it').toBeGreaterThan(2)
+    expect(await run({ 'uct.chart.originPlace': '0' })).toEqual(on)
+  }, 120_000)
+})

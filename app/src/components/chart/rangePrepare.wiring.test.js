@@ -45,7 +45,10 @@ describe('the range bar prepares its range before the click', () => {
     const W = /const W = \(cur && Number\.isFinite\(cur\.from\) && Number\.isFinite\(cur\.to\) && cur\.to > cur\.from\) \? \(cur\.to - cur\.from\) : 200/
     expect(prep).toMatch(W)
     expect(press).toMatch(W)
-    expect(prep).toMatch(/chartRef\.current\.window\?\.ensureFrom\?\.\(-W \/ 2, W\)/)
+    // (2026-12-28) ON PURPOSE: the press MOVES the window to the first bar (placeWindowFor, before it sets the range), so the pointer
+    // widens nothing for it; with the switch `place` off both are as they were. 3M to 5Y above still widen, at the pointer and in the press.
+    expect(prep).toMatch(/if \(!rangeOn\('place'\)\) chartRef\.current\.window\?\.ensureFrom\?\.\(-W \/ 2, W\)/)
+    expect(press).toMatch(/placeWindowFor\(chartRef\.current, i - W \/ 2, i \+ W \/ 2\)\n\s*setRangeNow\(ts, /)
     expect(press).toMatch(/setRangeNow\(ts, \{ from: i - W \/ 2, to: i \+ W \/ 2 \}\)/)   // (#6581: applied in the call, StockChart setRangeNow)
     expect(prep).not.toMatch(/setVisibleLogicalRange|startNavLoad|applyRange/)
   })
@@ -55,6 +58,8 @@ describe('the range bar prepares its range before the click', () => {
     expect(body).toMatch(/const _f = rangeFrameFor\(val, _bars\)/)
     expect(body).toMatch(/const \{ from, to \} = _f\n\s*(?:[^\n]*\n\s*){0,4}setRangeNow\(ts, \{ from, to \}\)/)
     expect(body).not.toMatch(/rangeFrame\(\{/)
+    // (2026-12-28) back from Origin the window is moved, never widened: asked after the view is read, right before the range is set
+    expect(body).toMatch(/view: ts\.getVisibleLogicalRange\(\)[^\n]*\n\s*placeWindowFor\(chartRef\.current, from, to\)[^\n]*\n\s*setRangeNow\(ts, \{ from, to \}\)/)
     const h = src.indexOf('const rangeFrameFor = (val, _bars = __heavy.committed.filteredBars) => {')
     expect(h).toBeGreaterThan(0)
     expect(src.slice(h, src.indexOf('\n  }\n', h))).toMatch(/return rangeFrame\(\{ lastIdx, windowBars, plotWidthPx: plotWidthOf\(chartRef\.current, containerRef\.current\),/)

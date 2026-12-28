@@ -5,8 +5,9 @@
 // reached left of the window the load had cut around the present, and the extension (ensureFrom -> extendTo) re-set
 // EVERY series with every row from the date to the window's end, in the Enter's task or the scheduler task right after
 // it. The anchor frame now asks the window to re-place itself (control.placeFor) before it sets the range: a frame with no
-// bar inside the window gets the window a new load would cut for it. (Only the date box's frame asks: a pan, a zoom and the
-// range buttons keep extending, as realLwc and netChangePaint.window pin.)
+// bar inside the window gets the window a new load would cut for it. (The date box's frame asks and, since 2026-12-28, Origin
+// and the presses back from it, StockChart placeWindowFor: a pan, a zoom and 3M to 5Y from the present keep extending, as
+// realLwc and netChangePaint.window pin.)
 //   J1 a jump years back: the library holds a few screens around the view, cut on the right too (CONTROL: the same jump
 //      as an extension held everything from the date to the present)
 //   J2 the same picture as a load opened at that view (range in full indices, times, x of the edge bars, prices)
@@ -14,6 +15,9 @@
 //   J4 a frame that overlaps the window is not re-placed (it extends, as before: the window's end stays where it was)
 //   J5 the window off (every bar): nothing is re-placed
 //   J6 a range set WITHOUT the anchor frame's ask (a range button, a pan) still extends, as before
+//   J7 Origin: the first bar at the centre, a few hundred rows, cut on the right; older rows then joined in front keep the view
+//   J8 back from Origin: a range at the present re-places the window there (no cut); a range that overlaps it extends the end
+//   J9 a range button's frame from the present holds the newest bar: the ask moves nothing
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { createChart, CandlestickSeries, HistogramSeries, LineSeries } from 'lightweight-charts'
 import { createWindowedChart, rawOf, renderWindowRows, RENDER_WINDOW_OFF_KEY } from './windowedChart'
@@ -144,6 +148,60 @@ describe('a view clear of the render window re-places it', () => {
     expect(b.chart.window.windowStart()).toBe(0)
     expect(b.chart.window.windowEnd()).toBeNull()
     expect(rawOf(b.candles).data().length).toBe(N)
+  })
+
+  const ORIGIN = { from: -SPAN / 2, to: SPAN / 2 }
+  const view = (b) => { const r = b.ts.getVisibleLogicalRange(); return [Math.round(r.from), Math.round(r.to)] }
+  it('J7 Origin: a few hundred rows from the first bar, every value the app\'s own; older rows joined in front keep the view', async () => {
+    const b = board(); await open(b)
+    expect(b.chart.window.windowStart(), 'NON-VACUITY: windowed').toBeGreaterThan(ORIGIN.to)
+    expect(anchorFrame(b, ORIGIN)).toBe(true)
+    // the chart's own re-set in the same pass keeps the window (it re-set every row before: realLwc, the press that brings the first bar in)
+    b.candles.setData(BARS); b.vol.setData(VOL); b.ma.setData(MA)
+    await frame()
+    expect(view(b)).toEqual([ORIGIN.from, ORIGIN.to])
+    for (const [s, rows] of [[b.candles, BARS], [b.vol, VOL], [b.ma, MA]]) {
+      const h = rawOf(s).data()
+      expect(h.length).toBeLessThanOrEqual(1000)
+      expect(h.length).toBeGreaterThanOrEqual(200)
+      // (the library lists no whitespace: the average's first 20 slots)
+      expect(h).toEqual(rows.filter((r) => r.open !== undefined || r.value !== undefined).slice(0, h.length))
+    }
+    const older = Array.from({ length: 2500 }, (_, i) => ({ time: T(i - 2500), open: 100, high: 103, low: 98, close: 101 }))
+    b.candles.setData([...older, ...BARS]); b.vol.setData([...older.map((x) => ({ time: x.time, value: 5 })), ...VOL]); b.ma.setData([...older.map((x) => ({ time: x.time, value: 101 })), ...MA])
+    await frame()
+    expect(view(b), 'the same bars, at their new indices').toEqual([ORIGIN.from + 2500, ORIGIN.to + 2500])
+    expect(b.candles.dataByIndex(2500).time).toBe(T(0))
+    expect(b.chart.window.windowEnd(), 'still cut').not.toBeNull()
+  })
+
+  it('J8 back from Origin: the present re-places the window there, no cut; a view that overlaps it extends the end', async () => {
+    const b = board(); await open(b)
+    anchorFrame(b, ORIGIN); await frame()
+    const we = b.chart.window.windowEnd()
+    expect(anchorFrame(b, { from: we - 50, to: we + 150 }), 'overlaps: extended').toBe(false)
+    await frame()
+    expect(b.chart.window.windowStart()).toBe(0)
+    expect(b.chart.window.windowEnd()).toBeGreaterThan(we)
+    expect(anchorFrame(b, { from: N - 1 - SPAN, to: N - 1 })).toBe(true)
+    await frame()
+    expect(b.chart.window.windowEnd()).toBeNull()
+    expect(rawOf(b.candles).data().length).toBeLessThanOrEqual(1500)
+    const a = board(); await open(a)
+    expect(picture(b)).toEqual(picture(a))
+  })
+
+  it('J9 a range button from the present: the ask moves nothing, the range extends as before', async () => {
+    const b = board(); await open(b)
+    const wide = { from: N - 1 - 6000, to: N + 20 }
+    expect(anchorFrame(b, wide)).toBe(false)
+    await frame()
+    const c = board(); await open(c)
+    c.ts.setVisibleLogicalRange(wide)
+    await frame()
+    expect(b.chart.window.windowEnd()).toBeNull()
+    expect(b.chart.window.windowStart()).toBe(c.chart.window.windowStart())
+    expect(rawOf(b.candles).data().length).toBe(rawOf(c.candles).data().length)
   })
 
   it('J6 a range set without the anchor frame\'s ask still extends: the window end stays', async () => {

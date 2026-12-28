@@ -1526,6 +1526,17 @@ function setRangeNow(ts, range) {
   if (typeof ts.setVisibleLogicalRangeNow === 'function') ts.setVisibleLogicalRangeNow(range)
   else ts.setVisibleLogicalRange(range)
 }
+/**
+ * ⚡ (2026-12-28, the press profile: Origin on an intraday chart whose rows are held, 9 of 25 presses, 22-100 ms in the click)
+ * A VIEW THE APP IS ABOUT TO SET WITH NO BAR IN THE RENDER WINDOW MOVES THE WINDOW THERE (chart/windowedChart.js replaceFor),
+ * never widens it: Origin's extension handed every series every row from the first bar to the present. Asked by Origin and by
+ * the presses that lead back from it (a range button, Reset view: their view lies right of the window Origin left). From the
+ * present a range button's view holds the newest bar, which the window holds, so nothing is moved and it widens as before.
+ * Values are the app's: every series keeps its whole rows, the library is handed a part of them. Switch: rangeSwitches `place`.
+ */
+function placeWindowFor(chart, from, to) {
+  if (rangeOn('place')) { try { chart?.window?.placeFor?.(from, to) } catch { /* the window's own: the range widens it */ } }
+}
 function plotWidthOf(chart, containerEl = null) {
   try {
     const w = chart?.timeScale?.().width?.()
@@ -8761,6 +8772,7 @@ function StockChartBody({
       const len = lastBarCountRef.current || 0
       if (len > 1) {
         const { from, to } = computeDefaultLogicalRange(len, resolvedTf, { dailyDefaultBars, leftBarPad, rightPadBars, memberGapBars, visibleBarsOverride, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
+        placeWindowFor(chartRef.current, from, to)   // (back from Origin)
         ts.setVisibleLogicalRange({ from, to })
       } else {
         ts.resetTimeScale()
@@ -21998,6 +22010,7 @@ function StockChartBody({
       // the click, GNK D did not because nothing committed after it).
       userViewMovedRef.current = true
       const i = Number.isFinite(at) ? Math.max(0, barIdxAtOrAfter(bars, at)) : 0
+      placeWindowFor(chartRef.current, i - W / 2, i + W / 2)
       setRangeNow(ts, { from: i - W / 2, to: i + W / 2 })   // that bar at the centre
       appliedRangeRef.current = { val: 'origin', from: i - W / 2, to: i + W / 2 }
       return true
@@ -22407,7 +22420,8 @@ function StockChartBody({
     if (whole || deep) {
       const cur = chartRef.current.timeScale().getVisibleLogicalRange()
       const W = (cur && Number.isFinite(cur.from) && Number.isFinite(cur.to) && cur.to > cur.from) ? (cur.to - cur.from) : 200
-      chartRef.current.window?.ensureFrom?.(-W / 2, W)
+      // (2026-12-28: the press moves the window to the first bar, a few hundred rows; widening it here first handed the library all of them)
+      if (!rangeOn('place')) chartRef.current.window?.ensureFrom?.(-W / 2, W)
       return
     }
     if (BARSTORE && isIntraday) prepareOrigin()
@@ -22667,8 +22681,8 @@ function StockChartBody({
       userViewMovedRef.current = true
       // (2026-12-28) the chart already shows the most it can: the press moves nothing, and says so (rangeNav.rangeAlreadyWidest).
       // `whole`: every row held on screen is the most there is only when no older row can come
-      const _widest = rangeAlreadyWidest({ frame: _f, view: ts.getVisibleLogicalRange(), lastIdx, gapBars: memberGapBars, whole: _wholeDrawn,
-        plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
+      const _widest = rangeAlreadyWidest({ frame: _f, view: ts.getVisibleLogicalRange(), lastIdx, gapBars: memberGapBars, whole: _wholeDrawn, plotWidthPx: plotWidthOf(chartRef.current, containerRef.current) })
+      placeWindowFor(chartRef.current, from, to)   // (back from Origin: read the view above first, a moved window renumbers it)
       setRangeNow(ts, { from, to })
       if (_widest) rangeHintRef.current?.show({ range: RANGE_OPTS.find(([, v]) => v === val)?.[0] ?? String(val), tf: resolvedTf, sym })
       appliedRangeRef.current = { val, from, to }

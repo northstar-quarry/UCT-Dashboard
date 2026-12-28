@@ -7,5 +7,6 @@ export const RANGE_SWITCHES = Object.freeze({
   reads: 'uct.chart.rangeReads',        // a range one older window does not cover asks the next one, inside the same wait
   wait: 'uct.chart.rangeWait',          // the wait says so, and lasts as long as the read runs (RANGE_READ_WAIT_MS)
   origin: 'uct.chart.originWait',       // Origin keeps waiting while its read runs (ORIGIN_READ_WAIT_MS)
+  place: 'uct.chart.originPlace',       // Origin moves the render window to the first bar (and the way back moves it back); '0': widens it
 })
 export const rangeOn = (name) => { try { return globalThis.localStorage?.getItem(RANGE_SWITCHES[name]) !== '0' } catch { return true } }
