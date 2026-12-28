@@ -1,9 +1,9 @@
 /* app/src/alerts2/WorkspaceBell.module.css — the top-row bell and its menu (Signature floating menu). */
 .btn { position: relative; }
 .count {
-  position: absolute; top: 1px; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
-  background: var(--signature-down, #e8665a); color: #fff; font: 700 9.5px/16px Inter, system-ui, sans-serif; text-align: center;
-  font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 0 0 2px var(--signature-panel, #111214);
+  position: absolute; top: 3px; right: 0; min-width: 12px; height: 12px; padding: 0 3px; box-sizing: border-box; border-radius: 6px;
+  background: var(--signature-down, #e8665a); color: #fff; font: 700 8px/12px Inter, system-ui, sans-serif; text-align: center;
+  font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 0 0 1.5px var(--signature-panel, #111214);
   animation: bellCountPop 0.32s cubic-bezier(.3, 1.6, .5, 1);
 }
 .still, .wiggle { display: inline-flex; transform-origin: 50% 2px; }
