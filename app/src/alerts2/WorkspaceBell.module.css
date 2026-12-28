@@ -1,10 +1,19 @@
 /* app/src/alerts2/WorkspaceBell.module.css — the top-row bell and its menu (Signature floating menu). */
 .btn { position: relative; }
 .count {
-  position: absolute; top: 2px; right: 1px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 5px;
-  background: var(--signature-sel, #2c2e33); color: var(--signature-text, #ededed); font: 600 9.5px/15px Inter, system-ui, sans-serif; text-align: center;
-  font-variant-numeric: tabular-nums; pointer-events: none;
+  position: absolute; top: 1px; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+  background: var(--signature-down, #e8665a); color: #fff; font: 700 9.5px/16px Inter, system-ui, sans-serif; text-align: center;
+  font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 0 0 2px var(--signature-panel, #111214);
+  animation: bellCountPop 0.32s cubic-bezier(.3, 1.6, .5, 1);
 }
+.still, .wiggle { display: inline-flex; transform-origin: 50% 2px; }
+.wiggle { animation: bellWiggle 0.9s ease-in-out; }
+@keyframes bellWiggle {
+  0% { transform: rotate(0) } 12% { transform: rotate(16deg) } 26% { transform: rotate(-13deg) } 40% { transform: rotate(10deg) }
+  54% { transform: rotate(-7deg) } 68% { transform: rotate(4deg) } 82% { transform: rotate(-2deg) } 100% { transform: rotate(0) }
+}
+@keyframes bellCountPop { from { transform: scale(0.4) } to { transform: scale(1) } }
+@media (prefers-reduced-motion: reduce) { .wiggle, .count { animation: none; } }
 .menu {
   position: fixed; z-index: 2147481000; width: 360px; max-height: min(520px, 78vh); display: flex; flex-direction: column; overflow: hidden;
   background: var(--signature-panel, #111214); border: 1px solid var(--signature-outline, #383b41); border-radius: 10px;

@@ -13,8 +13,16 @@ import { alertPriceText } from '../lib/alertPrice'
 import { setAlertSpotlight } from '../lib/alertSpotlight'
 import { relativeTime } from '../lib/presentation/relativeTime'
 import { stripMarkdown } from '../lib/inlineMarkdown'
-import { popSampleAlert, openAlertSettings, openCreateAlert } from './popBus'
+import { popSampleAlert, openAlertSettings, openCreateAlert, POP_EVENT } from './popBus'
 import styles from './WorkspaceBell.module.css'
+
+// When the bell was last opened, per user, so the badge counts only what came in since (row dots still show unread).
+const SEEN_KEY = 'uct.alerts.bellSeenAt.v1'
+const readSeen = (uid) => { try { return Number(JSON.parse(localStorage.getItem(SEEN_KEY) || '{}')[uid]) || 0 } catch { return 0 } }
+const writeSeen = (uid, at) => {
+  try { const m = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); m[uid] = at; localStorage.setItem(SEEN_KEY, JSON.stringify(m)) } catch { /* private mode */ }
+}
+const stampOf = (a) => { const v = Date.parse(a?.timestamp); return Number.isFinite(v) ? v : 0 }
 
 const fetcher = (url) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : []))
 const BellIcon = ({ size = 16 }) => (
@@ -36,6 +44,31 @@ export default function WorkspaceBell({ className = '' }) {
   const { data: all } = useSWR(open && userId ? ALL_ALERTS_KEY : null, fetcher)
   const items = Array.isArray(feed) ? feed : []
   const unread = items.filter((a) => !a.read).length
+  // Unchecked = unread and newer than the last time the bell was opened, plus sample alerts popped since (not saved).
+  const [seenAt, setSeenAt] = useState(() => readSeen(userId))
+  useEffect(() => { setSeenAt(readSeen(userId)) }, [userId])
+  const [samplePops, setSamplePops] = useState(0)
+  const unchecked = items.filter((a) => !a.read && stampOf(a) > seenAt).length + samplePops
+  // The wiggle: on every alert that goes off, and whenever the unchecked count grows.
+  const [wiggle, setWiggle] = useState(0)
+  const lastCount = useRef(unchecked)
+  useEffect(() => {
+    if (unchecked > lastCount.current) setWiggle((w) => w + 1)
+    lastCount.current = unchecked
+  }, [unchecked])
+  useEffect(() => {
+    const onPop = (e) => {
+      if (e.detail?.sample) setSamplePops((n) => n + 1)
+      else mutate()
+      setWiggle((w) => w + 1)
+    }
+    window.addEventListener(POP_EVENT, onPop)
+    return () => window.removeEventListener(POP_EVENT, onPop)
+  }, [mutate])
+  const markChecked = () => {
+    const at = Math.max(Date.now(), ...items.map(stampOf))
+    writeSeen(userId, at); setSeenAt(at); setSamplePops(0)
+  }
   const armed = (Array.isArray(all) ? all : []).filter((a) => alertState(a) === 'armed')
 
   useEffect(() => {
@@ -69,7 +102,7 @@ export default function WorkspaceBell({ className = '' }) {
         ref={btnRef}
         type="button"
         className={`${className} ${styles.btn}`}
-        aria-label={unread ? `Alerts, ${unread} unread` : 'Alerts'}
+        aria-label={unchecked ? `Alerts, ${unchecked} new` : 'Alerts'}
         aria-expanded={open}
         aria-haspopup="dialog"
         title="Alerts and notifications"
@@ -77,11 +110,12 @@ export default function WorkspaceBell({ className = '' }) {
         onClick={() => {
           const r = btnRef.current?.getBoundingClientRect()
           if (r) setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right - 4) })
+          if (!open) markChecked()
           setOpen((o) => !o)
         }}
       >
-        <BellIcon />
-        {unread > 0 && <span className={styles.count}>{unread > 9 ? '9+' : unread}</span>}
+        <span key={wiggle} className={wiggle ? styles.wiggle : styles.still}><BellIcon /></span>
+        {unchecked > 0 && <span key={`n${unchecked}`} className={styles.count} data-testid="bell-count">{unchecked > 99 ? '99+' : unchecked}</span>}
       </button>
       {open && createPortal(
         <div
