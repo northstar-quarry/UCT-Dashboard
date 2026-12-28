@@ -105,7 +105,7 @@ CONTEXT = {
     "failed": [{"path": "/api/bars/:id", "status": 500, "at": 1766500000}], "crash": False,
 }
 WORDS = "The 30 minute chart shows yesterday's bars"
-FIXED_LINE = "Fixed: The 30 minute chart shows yesterday's bars. Tell us if it is still wrong."
+FIXED_LINE = "This is fixed now: The 30 minute chart shows yesterday's bars. Tell us if you still see it."
 
 
 # ── own_words, fixed_line, mask: pure ────────────────────────────────────────
@@ -144,16 +144,18 @@ def test_own_words_takes_another_limit():
 def test_fixed_line_is_the_exact_sentence():
     assert handoff.fixed_line(WORDS, 1042) == FIXED_LINE
     assert handoff.fixed_line("the chart froze!\nand more below", 1042) == (
-        "Fixed: the chart froze. Tell us if it is still wrong.")
+        "This is fixed now: the chart froze. Tell us if you still see it.")
     # Nothing to say back: it names the report.
-    assert handoff.fixed_line("", 1042) == "Fixed: report 1042. Tell us if it is still wrong."
-    assert handoff.fixed_line("?!", 7) == "Fixed: report 7. Tell us if it is still wrong."
-    assert handoff.fixed_line("", None) == "Fixed: your report. Tell us if it is still wrong."      # no number either
+    assert handoff.fixed_line("", 1042) == "Report 1042 is fixed now. Tell us if you still see the problem."
+    assert handoff.fixed_line("?!", 7) == "Report 7 is fixed now. Tell us if you still see the problem."
+    assert handoff.fixed_line("", None) == "Your report is fixed now. Tell us if you still see the problem."   # no number either
     # Words that were cut end with the mark: no full stop after it.
     assert handoff.fixed_line("word " * 30, 1042) == (
-        "Fixed: " + " ".join(["word"] * 24) + ELLIPSIS + " Tell us if it is still wrong.")
-    for line in (handoff.fixed_line(WORDS, 1042), handoff.fixed_line("", 1042)):
+        "This is fixed now: " + " ".join(["word"] * 24) + ELLIPSIS + " Tell us if you still see it.")
+    for line in (handoff.fixed_line(WORDS, 1042), handoff.fixed_line("", 1042), handoff.fixed_line("", None)):
         assert chr(0x2014) not in line and "ticket" not in line.lower()
+        # the news comes first: the line never opens with the member's complaint or the bare word "Fixed:"
+        assert not line.startswith("Fixed:") and "is fixed now" in line.split(".")[0].replace("This is", "is")
 
 
 @pytest.mark.parametrize("typed,said_back", [
@@ -167,10 +169,10 @@ def test_fixed_line_is_the_exact_sentence():
 ])
 def test_the_ready_line_says_the_title_back_only_when_it_says_something(typed, said_back):
     line = handoff.fixed_line(typed, 1042)
-    by_number = "Fixed: report 1042. Tell us if it is still wrong."
+    by_number = "Report 1042 is fixed now. Tell us if you still see the problem."
     assert (line != by_number) is said_back, line
     if said_back:
-        assert line == f"Fixed: {handoff.own_words(typed)}. Tell us if it is still wrong."
+        assert line == f"This is fixed now: {handoff.own_words(typed)}. Tell us if you still see it."
 
 
 # Shapes the masking must find, put together here from plain pieces so that no line of this file reads as a
@@ -1179,7 +1181,7 @@ def test_the_brief_stops_before_the_support_forms_diagnostics(env):
 
     assert brief["words"] == "The chart froze at the open"
     assert "TestBrowser" not in json.dumps(brief) and "diagnostics" not in json.dumps(brief)
-    assert _view(env, t["id"])["fixed_line"] == "Fixed: The chart froze at the open. Tell us if it is still wrong."
+    assert _view(env, t["id"])["fixed_line"] == "This is fixed now: The chart froze at the open. Tell us if you still see it."
     assert "TestBrowser" in _one("SELECT message FROM ticket_messages WHERE id = ?", (t["message_id"],))["message"]
 
 

@@ -88,6 +88,34 @@ describe('suggestFaqs', () => {
     expect(suggestFaqs('loadi', FAQS)).toEqual([])         // a report matches whole words only
   })
 
+  it('⛔ a report needs words that say something: two ordinary ones ("screen", "phone") offer nothing', () => {
+    const LIST = [
+      ...FAQS,
+      { id: 'clip', q: 'How do I save pages from the web or my phone into the Notebook?', keywords: 'clip page phone share notebook' },
+      { id: 'page-down', q: 'A whole page (Journal / Charts) will not load', keywords: 'page blank journal load white' },
+      { id: 'joystick', q: 'What is the joystick control on my phone screen?', keywords: 'joystick phone screen' },
+    ]
+    // the final walk 2026-12-28: a report about a filter sheet was offered an answer about something else
+    expect(suggestFaqs('The Filters sheet covers half the screen on my phone', LIST)).toEqual([])
+    expect(suggestFaqs('The page looks wrong on my phone', LIST)).toEqual([])
+    // one word that says something and one ordinary one is still not enough...
+    expect(suggestFaqs('The joystick page', LIST)).toEqual([])
+    // ...two that say something are, and one of those with two ordinary ones is too
+    expect(ids(suggestFaqs('The page is blank when I open the journal on my phone', LIST))).toEqual(['page-down'])
+    expect(ids(suggestFaqs('the joystick on my phone screen', LIST))).toEqual(['joystick'])
+    // a single ordinary word typed offers nothing; a single word that says something still does
+    expect(suggestFaqs('phone', LIST)).toEqual([])
+    expect(ids(suggestFaqs('joystick', LIST))).toEqual(['joystick'])
+  })
+
+  it('a search box is not held to that: the member chose the words', () => {
+    const LIST = [{ id: 'clip', q: 'How do I save pages from the web or my phone into the Notebook?', keywords: 'clip page phone share notebook' }]
+    expect(ids(suggestFaqs('phone page', LIST, 8, { prefix: true }))).toEqual(['clip'])
+    expect(ids(suggestFaqs('phone', LIST, 8, { prefix: true }))).toEqual(['clip'])
+    expect(suggestFaqs('phone page', LIST)).toEqual([])
+    expect(ids(suggestFaqs('phone page', LIST, 3, { strict: false }))).toEqual(['clip'])       // and it can be asked for
+  })
+
   it('a list that is not a list, an answer with no id, and nothing typed all give nothing', () => {
     expect(suggestFaqs('price alert', null)).toEqual([])
     expect(suggestFaqs('', FAQS)).toEqual([])
