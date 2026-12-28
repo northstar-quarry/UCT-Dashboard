@@ -540,6 +540,30 @@ describe('the declared inputs settle before they mint a tokenizer', () => {
     expect(currentCompletions(view().state).map((o) => o.label)).toContain(NAME)
   })
 
+  // (2026-12-27) a JavaScript indicator's program types against ITS vocabulary (`jsCompletions.js`), at mount and after a
+  // dialect change alike; the formula source would offer `sma` after `bar.ta.` only by accident and never `past` after `bar.`
+  it('the js dialect completes from the JavaScript lane’s own list, and never from the formula one', async () => {
+    vi.useRealTimers()
+    const { view } = mount({ value: 'const a = bar.', dialect: 'js' })
+    act(() => { view().dispatch({ selection: { anchor: 14 } }); startCompletion(view()) })
+    await waitFor(() => expect(completionStatus(view().state)).toBe('active'))
+    const offered = currentCompletions(view().state).map((o) => o.label)
+    expect(offered).toContain('past')
+    expect(offered).toContain('isLast')
+    expect(offered).not.toContain('sma')
+  })
+
+  it('and a change TO the js dialect brings that list with it', async () => {
+    vi.useRealTimers()
+    const { view, set } = mount({ value: 'const a = bar.ta.', dialect: 'formula' })
+    const before = view().state.facet(language)
+    set({ dialect: 'js' })
+    await waitFor(() => expect(view().state.facet(language)).not.toBe(before))
+    act(() => { view().dispatch({ selection: { anchor: 17 } }); startCompletion(view()) })
+    await waitFor(() => expect(completionStatus(view().state)).toBe('active'))
+    expect(currentCompletions(view().state).map((o) => o.label)).toContain('zigzag')
+  })
+
   it('⛔ and a NEW inputs object with the SAME names reconfigures nothing at all', () => {
     const { set, view } = mount({ value: NAME, inputs: { [NAME]: true } })
     act(() => { vi.advanceTimersByTime(5000) })

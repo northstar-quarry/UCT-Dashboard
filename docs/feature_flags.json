@@ -4092,6 +4092,16 @@
       "last_changed": "never set",
       "note": "Unset and the read defaults ON (`!== '0'`), so multi-chart grid warming is live. Setting it to '0' is the kill switch."
     },
+    "VITE_JS_CODE_TAB": {
+      "status": "dark",
+      "where": [],
+      "owner": "owner",
+      "railway_value": "UNSET",
+      "baked_value": "'' (empty - the ENV mirror in Dockerfile.web)",
+      "baked_measured_on": "not measured (declared 2026-12-27 with the read)",
+      "last_changed": "never set",
+      "note": "Unset and the read defaults ON (`!== '0'`, app/src/components/chart/builder/studio/jsCodeTabGate.js), so the Create an Indicator dock shows a Code tab for a JavaScript indicator where the member edits its program by hand (ScriptCodeView.jsx; the chart's sandbox checks it, no model call, nothing saved until the member saves). Setting it to '0' is the kill switch: a JavaScript indicator is then changed by asking only."
+    },
     "VITE_RS_SPLIT_ENABLED": {
       "status": "armed",
       "since": "2026-11-18",

@@ -222,6 +222,8 @@
 .codeLabel { font-size: 11.5px; font-weight: 600; color: var(--menu-text-faint, #93939a); }
 .codeInput { width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px; background: #0a0a0b; color: var(--menu-text, #ededed);
   border: 1px solid var(--menu-border, #2a2a2e); border-radius: 8px; font: 12px/1.5 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); }
+/* (2026-12-27) a JavaScript indicator's program before the editor arrives: code keeps its own lines */
+.jsCodeInput { white-space: pre; overflow: auto; tab-size: 2; min-height: 240px; }
 .codeInput:focus { outline: none; border-color: color-mix(in srgb, var(--menu-accent, #dcbb5e) 60%, transparent); }
 .codeInput[readonly] { color: var(--menu-text-dim, #b4b4ba); }
 .codeStatus { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }

@@ -1,0 +1,183 @@
+// app/src/components/chart/builder/studio/ScriptCodeView.test.jsx
+//
+// The Code tab of a JavaScript indicator, on its own: what it says while the member types, what Apply does with what
+// the sandbox answers, and that the draft is the caller's. The editor chunk is not loaded here (`loadEditor` answers
+// none), so the box is the textarea every member has until it arrives.
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { useState } from 'react'
+import ScriptCodeView from './ScriptCodeView'
+import { CODE_WORDS, JS_CHECK_MS, fileNameOf } from './scriptCodeWords'
+
+const SOURCE = "indicator({ name: 'Stop', outputs: { s: { type: 'line' } }, compute(bar) { return { s: 1 } } })"
+const NO_EDITOR = () => Promise.resolve(null)
+
+// the dock's side of the bargain: it holds the draft, and an applied program becomes the `source`
+function Harness({ check, apply, source = SOURCE, onDraftSeen, ...rest }) {
+  const [draft, setDraft] = useState(null)
+  const [src, setSrc] = useState(source)
+  const applied = async (text) => { const r = await apply(text); if (r && r.ok) setSrc(text); return r }
+  return <ScriptCodeView source={src} name="Stop line" check={check} apply={applied} draft={draft} loadEditor={NO_EDITOR}
+    onDraft={(d) => { setDraft(d); onDraftSeen?.(d) }} {...rest} />
+}
+function mount(props = {}) {
+  const check = props.check || vi.fn(async () => ({ ok: true }))
+  const apply = props.apply || vi.fn(async () => ({ ok: true, changed: true }))
+  const onDraftSeen = vi.fn()
+  const view = render(<Harness {...props} check={check} apply={apply} onDraftSeen={onDraftSeen} />)
+  return { check, apply, onDraftSeen, ...view }
+}
+const box = () => screen.getByTestId('create-indicator-js-code')
+const status = () => screen.getByTestId('create-indicator-js-status')
+const type = (text) => fireEvent.change(box(), { target: { value: text } })
+const settle = async (ms = JS_CHECK_MS) => { await act(async () => { vi.advanceTimersByTime(ms) }); await act(async () => {}) }
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+describe('before anything is typed', () => {
+  it('shows the program, says it is the one on the chart, and has nothing to apply or discard', () => {
+    const { check } = mount()
+    expect(box().value).toBe(SOURCE)
+    expect(status().textContent).toBe(CODE_WORDS.same)
+    expect(status().getAttribute('data-state')).toBe('valid')
+    expect(screen.getByTestId('create-indicator-js-apply').disabled).toBe(true)
+    expect(screen.getByTestId('create-indicator-js-revert').disabled).toBe(true)
+    expect(check).not.toHaveBeenCalled()
+  })
+  it('a program that never ran is said to have not run', () => {
+    mount({ runs: false })
+    expect(status().textContent).toBe(CODE_WORDS.broken)
+    expect(status().getAttribute('data-state')).toBe('invalid')
+  })
+})
+
+describe('while the member types', () => {
+  it('the sandbox is asked once, after a pause, about the text as it stands', async () => {
+    const { check } = mount()
+    type(`${SOURCE} // a`)
+    type(`${SOURCE} // ab`)
+    expect(status().textContent).toBe(CODE_WORDS.checking)
+    expect(check).not.toHaveBeenCalled()
+    await settle(JS_CHECK_MS - 1)
+    expect(check).not.toHaveBeenCalled()
+    await settle(1)
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(check).toHaveBeenCalledWith(`${SOURCE} // ab`)
+    expect(status().textContent).toBe(CODE_WORDS.valid)
+  })
+  it('a refusal is said in the sandbox’s words, without the guard’s code', async () => {
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'script:runtime: ReferenceError: nope is not defined, line 1' })) })
+    type(`${SOURCE} nope()`)
+    await settle()
+    expect(status().textContent).toBe('The chart cannot run this: ReferenceError: nope is not defined, line 1')
+    expect(status().getAttribute('data-state')).toBe('invalid')
+  })
+  it('"not a function" names the call the lane does not have', async () => {
+    const text = 'indicator({ compute(bar) { return { s: bar.ta.smaa("close", 5) } } })'
+    mount({ check: vi.fn(async () => ({ ok: false, error: 'script:runtime: TypeError: not a function, line 1' })) })
+    type(text)
+    await settle()
+    expect(status().textContent).toBe('The chart cannot run this: TypeError: not a function, line 1. bar.ta.smaa is not something a program can call. Did you mean bar.ta.sma?')
+  })
+  it('⛔ an answer about text the member has since changed is dropped', async () => {
+    let release
+    const check = vi.fn(() => new Promise((r) => { release = r }))
+    mount({ check })
+    type(`${SOURCE} // old`)
+    await settle()
+    type(`${SOURCE} // new`)
+    await act(async () => { release({ ok: false, error: 'script:syntax: stale' }) })
+    expect(status().textContent).toBe(CODE_WORDS.checking)
+  })
+  it('typing the program back to what it was is no edit: the draft is dropped', async () => {
+    const { onDraftSeen } = mount()
+    type(`${SOURCE} //`)
+    expect(onDraftSeen).toHaveBeenLastCalledWith(`${SOURCE} //`)
+    type(SOURCE)
+    expect(onDraftSeen).toHaveBeenLastCalledWith(null)
+    expect(status().textContent).toBe(CODE_WORDS.same)
+  })
+  it('Discard puts the program back', () => {
+    mount()
+    type('something else')
+    fireEvent.click(screen.getByTestId('create-indicator-js-revert'))
+    expect(box().value).toBe(SOURCE)
+    expect(screen.getByTestId('create-indicator-js-code-view').getAttribute('data-edited')).toBe('false')
+  })
+})
+
+describe('Apply', () => {
+  it('sends the text as it stands; applied, the draft is dropped and the member is told it is not saved yet', async () => {
+    const onShowChat = vi.fn()
+    const { apply, onDraftSeen } = mount({ onShowChat })
+    type(`${SOURCE} // edit`)
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-apply')) })
+    expect(apply).toHaveBeenCalledWith(`${SOURCE} // edit`)
+    expect(onDraftSeen).toHaveBeenLastCalledWith(null)
+    expect(status().textContent).toContain(CODE_WORDS.applied)
+    fireEvent.click(screen.getByTestId('create-indicator-js-show-chat'))
+    expect(onShowChat).toHaveBeenCalledTimes(1)
+  })
+  it('⛔ refused, the text stays as typed and the sandbox’s words are said', async () => {
+    const { onDraftSeen } = mount({ apply: vi.fn(async () => ({ ok: false, error: 'script:pane-empty: the price pane holds no drawn output' })) })
+    type(`${SOURCE} // edit`)
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-apply')) })
+    expect(box().value).toBe(`${SOURCE} // edit`)
+    expect(onDraftSeen).not.toHaveBeenLastCalledWith(null)
+    expect(status().textContent).toBe('The chart cannot run this: the price pane holds no drawn output')
+  })
+  it('Ctrl+Enter applies; with nothing edited it does nothing', async () => {
+    const { apply } = mount()
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true }) })
+    expect(apply).not.toHaveBeenCalled()
+    type(`${SOURCE} // edit`)
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true }) })
+    expect(apply).toHaveBeenCalledTimes(1)
+  })
+  it('⛔ while the dock is busy (a turn in flight, a save) Apply is off', async () => {
+    const { apply } = mount({ busy: true })
+    type(`${SOURCE} // edit`)
+    expect(screen.getByTestId('create-indicator-js-apply').disabled).toBe(true)
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter', metaKey: true }) })
+    expect(apply).not.toHaveBeenCalled()
+  })
+  it('an apply the dock did not run is said in the dock’s own words, not as a program error', async () => {
+    mount({ apply: vi.fn(async () => ({ ok: false, notRun: true, error: 'The conversation changed while this ran. Apply it again.' })) })
+    type(`${SOURCE} // edit`)
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-apply')) })
+    expect(status().textContent).toBe('The conversation changed while this ran. Apply it again.')
+    expect(box().value).toBe(`${SOURCE} // edit`)
+  })
+  it('an apply that throws is a refusal, never a crash', async () => {
+    mount({ apply: vi.fn(async () => { throw new Error('boom') }) })
+    type(`${SOURCE} // edit`)
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-apply')) })
+    expect(status().textContent).toBe('The chart cannot run this: boom')
+  })
+})
+
+describe('the program as a file', () => {
+  it('is named for the indicator', () => {
+    expect(fileNameOf('RS Line (vs. SPY)')).toBe('rs-line-vs-spy.js')
+    expect(fileNameOf('')).toBe('indicator.js')
+    expect(fileNameOf('***')).toBe('indicator.js')
+  })
+  it('Copy offers the text as typed, and Download is there', () => {
+    mount()
+    expect(screen.getByTestId('create-indicator-js-copy').textContent).toBe('Copy code')
+    expect(screen.getByTestId('create-indicator-js-download').textContent).toBe('Download .js')
+  })
+})
+
+describe('the editor', () => {
+  it('takes the textarea’s place once it has loaded, with the js dialect and the same text', async () => {
+    vi.useRealTimers()
+    const Fake = ({ value, dialect, testId, onChange }) => <input data-testid={testId} data-dialect={dialect} value={value} onChange={(e) => onChange(e.target.value)} />
+    render(<ScriptCodeView source={SOURCE} check={async () => ({ ok: true })} apply={async () => ({ ok: true })} onDraft={() => {}} loadEditor={() => Promise.resolve(Fake)} />)
+    const ed = await screen.findByTestId('create-indicator-js-editor')
+    expect(ed.getAttribute('data-dialect')).toBe('js')
+    expect(ed.value).toBe(SOURCE)
+    expect(screen.queryByTestId('create-indicator-js-code')).toBeNull()
+  })
+})
