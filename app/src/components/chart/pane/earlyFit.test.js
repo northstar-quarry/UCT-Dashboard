@@ -5,6 +5,7 @@
 //   Y2 the switch off: no (the fit waits for the quiet batch or the show, as before)
 //   Y3 no layer handle, a layer no row aimed, a layer only a decided typed name aims (its own rule): no
 //   Y4 a page whose press draws are over budget: no
+//   Y6 never with design B's `uct.press.headerInRender` on, whichever was asked for first (review of #6669, finding 9)
 //   Y5 ChartPane hands the ladder that answer for its own layer (the source as written)
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -14,9 +15,9 @@ const B = vi.hoisted(() => ({ over: false }))
 vi.mock('../boardVisibility', async (orig) => ({ ...(await orig()), pressRenderOverBudget: () => B.over }))
 
 const { earlyFitNow } = await import('./earlyFit')
-const { __setPressEarlyFitForTests } = await import('../pressSwitch')
+const { __setPressEarlyFitForTests, __setPressSwitchForTests } = await import('../pressSwitch')
 
-afterEach(() => { __setPressEarlyFitForTests(null); B.over = false })
+afterEach(() => { __setPressEarlyFitForTests(null); __setPressSwitchForTests('headerInRender', null); localStorage.clear(); B.over = false })
 
 describe('earlyFitNow', () => {
   it('Y1 a row-aimed layer with the switch on: yes, until the aim ends', () => {
@@ -48,6 +49,16 @@ describe('earlyFitNow', () => {
     expect(earlyFitNow({ rowAimUntil: 1500 }, 1000)).toBe(false)
     B.over = false
     expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'CONTROL').toBe(true)
+  })
+
+  it("Y6 never while the header is rendered with its chart (uct.press.headerInRender): the pair is held apart in code", () => {
+    localStorage.setItem('uct.press.earlyFit', '1')   // (both asked for by the browser, as a member or the rig would)
+    localStorage.setItem('uct.press.headerInRender', '1')
+    __setPressEarlyFitForTests(null); __setPressSwitchForTests('headerInRender', null)
+    expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'both on together: the layout read runs before the hidden chart draws').toBe(false)
+    localStorage.setItem('uct.press.headerInRender', '0')
+    __setPressSwitchForTests('headerInRender', null)
+    expect(earlyFitNow({ rowAimUntil: 1500 }, 1000), 'CONTROL: earlyFit alone').toBe(true)
   })
 
   it('Y5 ChartPane hands the ladder that answer for its own layer', () => {
