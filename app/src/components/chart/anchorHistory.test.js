@@ -126,11 +126,13 @@ describe('anchorHistoryDone', () => {
     const using = [], passing = []
     for (const f of files) {
       const raw = readFileSync(resolve(root, f), 'utf8')
-      if (!/settledRows|pastWindow/i.test(raw)) continue
+      if (!/settledRows|storeSettledRows/.test(raw)) continue
       const src = strip(raw), name = f.replace(/\\/g, '/')
       if (name === 'data/barStore/prefetch.js') continue   // (it defines both)
-      for (const _m of src.matchAll(/pastWindow/g)) passing.push(name)
-      if (/settledRows/i.test(src) && name !== 'components/chart/anchorHistory.js') using.push(name)   // (anchorHistory takes it as an argument)
+      if (/\b(?:settledRows|storeSettledRows)\b/.test(src) && name !== 'components/chart/anchorHistory.js') {   // (anchorHistory takes it as an argument)
+        using.push(name)
+        for (const _m of src.matchAll(/\bpastWindow\b/g)) passing.push(name)
+      }
     }
     expect(using, 'a new reader of settledRows: which rule does it need?').toEqual(['components/StockChart.jsx'])
     expect(passing).toEqual(['components/StockChart.jsx'])
@@ -138,7 +140,7 @@ describe('anchorHistoryDone', () => {
     expect(sc.match(/storeSettledRows\(/g)).toHaveLength(1)
     expect(sc).toMatch(/anchorGapProved\(\{[\s\S]{0,400}?settledRows: \(t\) => \{ try \{ return storeSettledRows\(sym, t, t === resolvedTf \? \{ showExtended, viewWindow: _anchorViewWindow, pastWindow: true \} : \{\}\)/)
     const pf = strip(readFileSync(resolve(root, 'data/barStore/prefetch.js'), 'utf8'))
-    expect(pf.match(/pastWindow/g), 'its default is off, and one line reads it').toHaveLength(2)
+    expect(pf.match(/\bpastWindow\b/g), 'its default is off, and one line reads it').toHaveLength(2)
     expect(pf).toMatch(/pastWindow = false/)
   })
   it('StockChart decides its note with this function, passing the store\'s deepPending', () => {

@@ -232,8 +232,11 @@ describe('Origin moves the render window to the first bar', () => {
   // the way back a phone and a tablet have, then a full set of the candles
   const backToLatest = async () => {
     await wait(900)
-    await act(async () => { screen.getByLabelText('Back to latest bar').click() })
-    await wait(900)
+    // (tapped until it is there: the library's animated return stops up to a frame's distance short from far away)
+    for (let k = 0; k < 6 && screen.queryByLabelText('Back to latest bar'); k++) {
+      await act(async () => { screen.getByLabelText('Back to latest bar').click() })
+      await wait(900)
+    }
     const s = screenRows()
     expect(s.t1, 'NON-VACUITY: back at the newest bar').toBe(candles().data().at(-1).time)
     return s

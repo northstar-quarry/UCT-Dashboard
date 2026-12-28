@@ -225,13 +225,15 @@ describe('a view clear of the render window re-places it', () => {
     expect(b.ts.getVisibleRange(), `${name}: the view, older rows joined`).toEqual(seen)
     expect(b.candles.dataByIndex(N - 1 + 2500).time).toBe(T(N - 1))
   }
-  const back = () => new Promise((r) => setTimeout(r, 700))   // (scrollToRealTime runs for 400 ms)
+  // (the library's 400 ms return never sets its last step, so from far away it stops up to a frame's distance short, some hundreds of
+  // bars here: tapped until the newest bar is on screen, as a member would)
+  const back = async (b) => { for (let k = 0; k < 6 && b.ts.getVisibleRange().to !== T(N - 1); k++) { b.ts.scrollToRealTime(); await new Promise((r) => setTimeout(r, 600)) } }
   it('J10 Origin, back by scrollToRealTime, the candles set again: the newest bar stays in the library', async () => {
     const b = board(); await open(b)
     anchorFrame(b, ORIGIN); await frame()
-    b.ts.scrollToRealTime(); await back()
+    await back(b)
     await again(b, 'the arrow')
-  })
+  }, 30_000)
   it('J11 Origin, back by a pan, the candles set again: the newest bar stays in the library', async () => {
     const b = board(); await open(b)
     anchorFrame(b, ORIGIN); await frame()
@@ -247,9 +249,9 @@ describe('a view clear of the render window re-places it', () => {
     const b = board(); await open(b, { from: -20, to: SPAN - 20 })
     expect(b.chart.window.windowStart(), 'NON-VACUITY: it starts at the first bar').toBe(0)
     expect(b.chart.window.windowEnd(), 'NON-VACUITY: cut on the right').not.toBeNull()
-    b.ts.scrollToRealTime(); await back()
+    await back(b)
     await again(b, 'a dated load')
-  })
+  }, 30_000)
 
   it('J6 a range set without the anchor frame\'s ask still extends: the window end stays', async () => {
     const b = board(); await open(b)
