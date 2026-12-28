@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import { render as renderBare, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -27,7 +28,9 @@ vi.mock('../../hooks/useJ2Trades', () => ({
 
 import SyncTrustCenter from './SyncTrustCenter'
 
-const RECENT = new Date(Date.now() - 5 * 60_000).toISOString()
+standAt('2026-12-28T15:00:00Z')
+
+const RECENT = '2026-12-28T14:55:00Z'
 const okAccount = (over = {}) => ({
   brokerAccountId: 'ba1', j2AccountId: 'a1', brokerageName: 'Robinhood', accountNumberMasked: '••1234', status: 'active',
   lastSyncAt: RECENT, lastSyncStatus: 'ok', lastError: null, syncEnabled: true, warming: false,

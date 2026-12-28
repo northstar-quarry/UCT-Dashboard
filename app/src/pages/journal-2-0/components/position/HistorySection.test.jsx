@@ -1,7 +1,10 @@
 import { render as draw, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import HistorySection from './HistorySection'
+
+standAt('2026-12-28T15:00:00Z')
 
 // Seam 11 (Position <-> Related Trades, 2026-09-06): the list is this member's trades in the symbol, in this account, for
 // every trade source (manual/broker/CSV): it matches on an already account-scoped `trades` list and never reads

@@ -5,10 +5,13 @@
 //   * A chart with no run yet says so (matched tonight) -- the page never asks for a scan.
 //   * DARK: with the gate off it renders nothing and fetches nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import { render, screen } from '@testing-library/react'
 import SimilarNames, { reasonText, topReasons, setupLabel, similarUrl } from './SimilarNames'
 import { Providers } from '../../a11y/fixtures'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
+
+standAt('2026-12-28T15:00:00Z')
 
 const F = (field, label, unit, template, candidate, d, same = null) =>
   ({ field, label, unit, template, candidate, delta: same === null && typeof candidate === 'number' ? candidate - template : null, same, d })

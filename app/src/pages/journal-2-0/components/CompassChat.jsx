@@ -21,7 +21,7 @@ import ConfirmModal from './ConfirmModal'
 import VoiceInputButton from './VoiceInputButton'
 import CoachCall from './compass/CoachCall'
 import CompassOff from './compass/CompassOff'
-import useInCall from './compass/useInCall'
+import useInCall, { useCallShownHere } from './compass/useInCall'
 import Textarea from '../../../components/ui/Textarea'
 import { useHasNoHover } from '../../../hooks/useBreakpoint'
 import useHardwareKeyboard from '../../../hooks/useHardwareKeyboard'
@@ -62,8 +62,19 @@ export default function CompassChat({ accountId, ref = null }) {
     isOnboarding, needsOnboarding,
     startOnboarding, skipOnboarding, redoOnboarding,
   } = useJ2CoachChat(accountId)
-  // A call writes what was said into this same conversation (api/routers/voice.py::_bridge_session_to_compass_thread).
+  // What is said in a call stands here while it runs. Afterwards the server writes a short note of it into this conversation
+  // (api/routers/voice.py::_bridge_session_to_compass_thread), a moment after the call has ended.
   const call = useInCall()
+  const callLine = useRef(null)
+  useCallShownHere(callLine, call.on)
+  const talked = useRef(false)
+  useEffect(() => {
+    if (call.on) { talked.current = true; return undefined }
+    if (!talked.current) return undefined
+    talked.current = false
+    const looks = [1200, 4000].map((ms) => setTimeout(() => refresh(), ms))
+    return () => looks.forEach(clearTimeout)
+  }, [call.on, refresh])
   const [line, setLine] = useState(null)
   const free = call.on ? null : line
   const [input, setInput] = useState('')
@@ -81,10 +92,11 @@ export default function CompassChat({ accountId, ref = null }) {
   const scrollerRef = useRef(null)
   const atEnd = useRef(true)
   const onScroll = (e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }
+  const said = call.words.length ? `${call.words.length} ${call.words[call.words.length - 1].text.length}` : ''
   useEffect(() => {
     const el = scrollerRef.current
-    if (el && (pendingAction || (atEnd.current && (messages.length || streamingTokens || sent)))) el.scrollTop = el.scrollHeight
-  }, [messages.length, streamingTokens, pendingAction, sent])
+    if (el && (pendingAction || (atEnd.current && (messages.length || streamingTokens || sent || said)))) el.scrollTop = el.scrollHeight
+  }, [messages.length, streamingTokens, pendingAction, sent, said])
 
   useEffect(() => keep('compassTtsEnabled', ttsEnabled), [ttsEnabled])
   useEffect(() => keep('compassVoiceAutoSubmit', autoSubmitVoice), [autoSubmitVoice])
@@ -157,7 +169,7 @@ export default function CompassChat({ accountId, ref = null }) {
   const tried = async (work, sentence) => { setUndone(null); if (await work?.() === false) setUndone(sentence) }
 
   const shown = messages.filter((m) => m.content !== '[BEGIN_ONBOARDING_INTERVIEW]' && !isEmptyOldCard(m))
-  const empty = !hasMessages && !isStreaming && !loadError
+  const empty = !hasMessages && !isStreaming && !loadError && !call.words.length
   const unread = <LoadFailed compact what="your earlier messages" error={loadError} onRetry={refresh} stale={hasMessages} />
   return (
     <section aria-label="Compass chat" className={styles.chat}>
@@ -192,6 +204,7 @@ export default function CompassChat({ accountId, ref = null }) {
         )}
 
         {shown.map((m) => <ChatMessage key={m.id} message={m} toolResults={toolResults} />)}
+        {call.words.map((t, i) => <ChatMessage key={`call-${i}`} message={{ id: `call-${i}`, role: t.role, content: t.text }} />)}
         {isStreaming && sent && <ChatMessage message={{ id: '_sent', role: 'user', content: sent }} />}
         {isStreaming && streamingTokens && <ChatMessage message={{ id: '_streaming', role: 'assistant', content: streamingTokens }} />}
         {isStreaming && <p className={styles.busy} role="status">{streamingTokens ? 'Compass is writing…' : 'Compass is thinking…'}</p>}
@@ -209,8 +222,8 @@ export default function CompassChat({ accountId, ref = null }) {
       {hasMessages && unread}
       {(undone || error) && <SaveFailed message={undone || String(error)} />}
       {call.on && (
-        <div className={styles.call} role="status">
-          <UIcon name="mic" size={14} gold={false} />{call.opening ? 'Calling Compass…' : 'You are talking with Compass.'}
+        <div ref={callLine} className={styles.call} role="status">
+          <UIcon name="mic" size={14} gold={false} />{call.opening ? 'Calling Compass…' : call.speaking ? 'Compass is speaking…' : 'Compass is listening…'}
           <button type="button" className={w.act} onClick={() => line?.end()}>End the call</button>
         </div>
       )}

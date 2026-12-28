@@ -2,8 +2,11 @@
 // rendered from its params alone. Synthetic only.
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import NewsHeadlineEmbed from './NewsHeadlineEmbed'
 import { normalizeParams, paramsPlainText, isReconstructable } from '../../../../widgets/registry'
+
+standAt('2026-12-28T15:00:00Z')
 
 const PARAMS = {
   eventId: '01JSYNTHETIC0000000000000A', content: 'SYNTHETIC: ALFA Corp raises full-year guidance <b>x</b>',

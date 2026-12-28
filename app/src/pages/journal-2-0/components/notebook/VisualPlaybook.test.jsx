@@ -9,6 +9,7 @@
 // current by tests/test_notebook_contract_fixtures.py). Nothing types a card, a facet or a
 // slice by hand.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import VisualPlaybook, { VisualPlaybookBody, buildPlaybookQuery } from './VisualPlaybook'
@@ -16,6 +17,8 @@ import { tagsInFamily } from '../../lib/setupTagMap'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { contract, contractBody, contractResponse } from '../../__fixtures__/contract'
 import { choicesOf, choose, chosen } from '../../tabs/__tests__/menuDoors'
+
+standAt('2026-12-28T15:00:00Z')
 
 const BASE = '/api/j2/notebook-visual-playbook/cards'
 const serve = (name) => { global.fetch = vi.fn(async () => contractResponse(name)) }

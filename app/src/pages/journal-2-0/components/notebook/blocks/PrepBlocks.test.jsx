@@ -7,6 +7,7 @@
 // retyped literal). The levels cards are the setups board's real cards. ⛔ Copy is asserted as
 // RENDERED DOM text, never as state.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { standAt } from '../../../../../testing/clock'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import BlockNodeView from './BlockNodeView'
 import PrepWireBlock from './PrepWireBlock'
@@ -17,6 +18,8 @@ import PrepLevelsBlock from './PrepLevelsBlock'
 import { contractBody } from '../../../__fixtures__/contract'
 import { FINAL_WORDS } from './PrepCapture'
 import { CardHost, pressRow } from '../../../lib/testing/card.testkit'
+
+standAt('2026-12-28T15:00:00Z')
 
 vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
 

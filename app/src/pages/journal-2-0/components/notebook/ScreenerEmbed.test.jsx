@@ -5,6 +5,7 @@
 // answer that disagrees with the capture on every field; the embed must show the
 // captured values, none of the live ones, and must not ask at all.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import { render, screen, act } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import ScreenerEmbed, { screenerRunHref } from './ScreenerEmbed'
@@ -12,6 +13,8 @@ import { buildWidgetEmbedAttrs, resolveEmbedRender } from '../../lib/widgetEmbed
 import { decodeSpec } from '../../../screener/shell/specUrl'
 import { sendCaptureToJournal } from '../../lib/sendToJournal'
 import { CardHost, pressRow } from '../../lib/testing/card.testkit'
+
+standAt('2026-12-28T15:00:00Z')
 
 const CAPTURE = {
   name: 'Screener — UCT Universe',

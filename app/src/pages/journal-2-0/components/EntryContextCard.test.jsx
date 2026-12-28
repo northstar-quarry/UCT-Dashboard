@@ -6,11 +6,14 @@
 // written by tools/notebook_contract_fixtures.py and held current by
 // tests/test_notebook_contract_fixtures.py), the meta included. Nothing types a context by hand.
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EntryContextCard from './EntryContextCard'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 import { contract, contractBody, contractResponse } from '../__fixtures__/contract'
+
+standAt('2026-12-28T15:00:00Z')
 
 function mockFetch(answer) {
   global.fetch = vi.fn(async (url) => {

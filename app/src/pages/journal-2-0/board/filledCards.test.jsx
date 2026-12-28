@@ -1,6 +1,7 @@
 // Cards that were only ever looked at empty. With something in them, each of these was wrong: a review squeezed to one
 // word a line, a list drawn as one long heading, raw "# Trader Profile" markup, a folded "Notices · 1", a dead switch.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import process from 'node:process'
@@ -23,6 +24,8 @@ import KnowsYou from '../components/compass/KnowsYou'
 import NoticesBox from '../components/notebook/NoticesBox'
 import MyRulesBlock from '../components/notebook/blocks/MyRulesBlock'
 import MyRulesPanel from '../surfaces/today/panels/MyRulesPanel'
+
+standAt('2026-12-28T15:00:00Z')
 
 const css = (f) => readFileSync(resolve(process.cwd(), 'src/pages/journal-2-0/board', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const page = (el, onBoard = true) => render(

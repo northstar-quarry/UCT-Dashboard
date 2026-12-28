@@ -1,6 +1,7 @@
 // What was closed, as a table and on a phone as a list: what each row says, how it sorts, what a press opens, and the setup that can be
 // changed where it stands. The figures themselves are lib/tradeLog.test.js, the table BookTable.test.jsx.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -14,6 +15,8 @@ import { BoardChartContext, createPickStore } from '../lib/boardChart'
 import { __resetNotebookFlags, latchNotebookFlags } from '../lib/offline/notebookFlags'
 import { TRADE_COLUMNS } from '../lib/tradeLog'
 import { contractBody, contractResponse } from '../__fixtures__/contract'
+
+standAt('2026-12-28T15:00:00Z')
 
 const YSS = { id: 't1', symbol: 'YSS', side: 'Long', shares: 100, entryPrice: 29.57, entryDate: '2026-04-09T00:00:00Z', exitPrice: 34.5, exitDate: '2026-04-10T00:00:00Z', originalStop: 27.9, setup: 'VCP', pnlDollar: 493, pnlDollarNet: 491.5, fees: 1.5, pnlPercent: 0.166723, rMultiple: 2.9521, holdDays: 1, result: 'Win' }
 const CALL = { id: 't1', isOption: true, symbol: 'NVDA Jan 15 $140C', underlying: 'NVDA', side: 'Long call', shares: 2, entryPrice: 5, exitPrice: 8, entryDate: '2026-04-01', exitDate: '2026-04-07', pnlDollar: 596, pnlDollarNet: 596, fees: 4, pnlPercent: 0.596, rMultiple: null, holdDays: 6, result: 'Win', setup: null, strategy: { id: 't1' } }

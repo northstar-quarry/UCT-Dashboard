@@ -4,12 +4,15 @@ import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import BreadthWidget from './BreadthWidget'
 import IndexesWidget from './IndexesWidget'
 import MarketContextWidget from './MarketContextWidget'
 import TickListMenu from './TickListMenu'
 import { CARD_CELLS } from './breadthWidgetSettings'
 import { CardMenuContext } from '../../journal-2-0/lib/cardMenu'
+
+standAt('2026-12-28T15:00:00Z')
 
 const answer = vi.fn()
 vi.mock('../../../hooks/useMobileSWR', () => ({ default: function useMobileSWR() { return { data: answer(), mutate: vi.fn(), isValidating: false } } }))

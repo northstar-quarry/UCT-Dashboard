@@ -14,12 +14,15 @@
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import MarketContextWidget from './MarketContextWidget'
 import { readingsFrom } from './marketContextModel'
 import MarketContextEmbed from '../../journal-2-0/components/notebook/MarketContextEmbed'
 import { contractBody } from '../../journal-2-0/__fixtures__/contract'
+
+standAt('2026-12-28T15:00:00Z')
 
 const mockData = vi.fn()
 // Every key the widget asks the data hook for. A frozen stamp must ask for NONE

@@ -1,9 +1,12 @@
 // The trade log's figures: what a row shows and sorts by, what the trades come to together, and which finished options a filter adds.
 import { describe, expect, it } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import {
   FORMER_TRADE_DEFAULTS, PRIVATE_TRADE_COLUMNS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, TRADES_SORT, everyMatch, netOf, optionInScope, tradeDays, tradeFigures, tradeTotals,
 } from './tradeLog'
 import { optionClosedToRow } from './optionCalcs'
+
+standAt('2026-12-28T15:00:00Z')
 
 const KEYS = TRADE_COLUMNS.map((c) => c.key)
 

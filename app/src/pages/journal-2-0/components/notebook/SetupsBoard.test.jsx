@@ -15,6 +15,7 @@
 // GET /api/j2/setups-board), and so are the similar-names matches: the generator runs the real
 // nightly job over a fixed universe and the route reads the rows it stored.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { useLocation } from 'react-router-dom'
 
@@ -43,6 +44,8 @@ import { Providers } from '../../a11y/fixtures'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
 import { contract, contractBody } from '../../__fixtures__/contract'
 import { FROM_DAILY_BRIEF } from '../../lib/setupsBoardLink'
+
+standAt('2026-12-28T15:00:00Z')
 
 const BOARD = contractBody('setups-board.forty')
 const CARDS = BOARD.cards

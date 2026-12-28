@@ -10,6 +10,7 @@
 // Every snapshot is the server's REAL answer (`__fixtures__/contract`).
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { vi, expect, afterEach } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { axeSurface } from './surface'
 
 vi.mock('@tiptap/react', () => ({ NodeViewWrapper: ({ children, ...p }) => <div {...p}>{children}</div> }))
@@ -20,6 +21,8 @@ import PrepMoversBlock from '../components/notebook/blocks/PrepMoversBlock'
 import PrepLevelsBlock from '../components/notebook/blocks/PrepLevelsBlock'
 import { contractBody } from '../__fixtures__/contract'
 import { closeMenu, rowNames } from '../lib/testing/card.testkit'
+
+standAt('2026-12-28T15:00:00Z')
 
 afterEach(() => vi.unstubAllGlobals())
 

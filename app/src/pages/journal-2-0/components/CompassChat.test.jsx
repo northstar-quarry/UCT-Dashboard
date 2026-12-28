@@ -1,4 +1,5 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
+import { useEffect } from 'react'
 import { fireEvent, render, screen, act, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import CompassChat, { CHAT_AWAY } from './CompassChat'
@@ -11,7 +12,11 @@ vi.mock('../hooks/useJ2Playbook', () => ({ default: () => ({ stats: playbook }) 
 let turned
 vi.mock('../hooks/useCompassOff', () => ({ default: (id) => (id === 'acc1' ? turned : { off: false, openSettings: null }) }))
 
+const talk = {}
+vi.mock('../../../hooks/useRealtimeSession', () => ({ default: () => talk }))
+
 import useJ2CoachChat from '../hooks/useJ2CoachChat'
+import { VoiceProvider, useVoice } from '../../../context/VoiceContext'
 
 function _hookReturn(overrides = {}) {
   return {
@@ -421,6 +426,60 @@ describe('answers read aloud', () => {
     await user.click(screen.getByRole('menuitemcheckbox', { name: 'Speak replies aloud' }))
     expect(said()).toEqual([])
     expect(localStorage.getItem('compassTtsEnabled')).toBe('true')
+  })
+})
+
+describe('CompassChat during a call', () => {
+  let voice, looks
+  function Reach({ take }) { const now = useVoice(); useEffect(() => { take(now) }); return null }
+  const start = () => {
+    const refresh = vi.fn()
+    useJ2CoachChat.mockReturnValue(_hookReturn({ refresh }))
+    render(<VoiceProvider><Reach take={(now) => { voice = now }} /><CompassChat accountId="acc1" /></VoiceProvider>)
+    act(() => voice.beginRealtime('compass'))
+    return refresh
+  }
+  const onPage = () => document.documentElement.hasAttribute('data-call-on-page')
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.assign(talk, { connect: vi.fn(), disconnect: vi.fn(async () => {}) })
+    looks = []
+    vi.stubGlobal('IntersectionObserver', class { constructor(fn) { looks.push(fn) } observe() {} disconnect() {} })
+  })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); document.documentElement.removeAttribute('data-call-on-page') })
+
+  it('says how it stands, shows what is said, and ends there', () => {
+    start()
+    const line = () => screen.getByRole('button', { name: 'End the call' }).parentElement
+    expect(line()).toHaveTextContent('Calling Compass…')
+    act(() => voice.realtimeConnected({ sessionId: 's1' }))
+    expect(line()).toHaveTextContent('Compass is listening…')
+    act(() => voice.realtimeUserTurn('How did my breakouts do?'))
+    act(() => voice.realtimeAssistantPartial('You closed 9'))
+    expect(line()).toHaveTextContent('Compass is speaking…')
+    expect(screen.getByText('How did my breakouts do?')).toBeInTheDocument()
+    expect(screen.getByText('You closed 9')).toBeInTheDocument()
+    expect(screen.queryByText('Compass is here.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'End the call' }))
+    expect(talk.disconnect).toHaveBeenCalledTimes(1)
+  })
+  it('the floating box stays away while this line is on screen, and comes back when it is not', () => {
+    start()
+    act(() => looks[0]([{ isIntersecting: true }]))
+    expect(onPage()).toBe(true)
+    act(() => looks[0]([{ isIntersecting: false }]))
+    expect(onPage()).toBe(false)
+    act(() => looks[0]([{ isIntersecting: true }]))
+    act(() => voice.realtimeDisconnect())
+    expect(onPage()).toBe(false)
+  })
+  it('after it has ended the conversation is read again, for the note the server writes of it', () => {
+    const refresh = start()
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(refresh).not.toHaveBeenCalled()
+    act(() => voice.realtimeDisconnect())
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(refresh).toHaveBeenCalledTimes(2)
   })
 })
 

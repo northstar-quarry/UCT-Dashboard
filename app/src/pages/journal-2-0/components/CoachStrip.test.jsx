@@ -11,6 +11,7 @@
  *   - no emoji
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 
 // ── controllable mock state ──────────────────────────────────────────────────
@@ -60,6 +61,8 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => navSpy }))
 
 import CoachStrip from './CoachStrip'
 import { BoardPartContext } from '../lib/tabHotkey'
+
+standAt('2026-12-28T15:00:00Z')
 
 beforeEach(() => {
   accountId = 'a1'

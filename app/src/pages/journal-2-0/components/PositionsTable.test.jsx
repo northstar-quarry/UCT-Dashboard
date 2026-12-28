@@ -1,6 +1,7 @@
 // What is open, as a table: the plan's reference position (§14.7), what stands where there is no figure, how it sorts, and what a press
 // does with a chart beside it and without one. The table itself (one Tab stop, all rows sorted, more rows on demand) is BookTable.test.jsx.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -13,6 +14,8 @@ import PositionsTable from './PositionsTable'
 import { BoardChartContext, createPickStore } from '../lib/boardChart'
 import { positionChoices } from '../lib/positionChoices'
 import { POSITIONS_COLUMNS } from '../lib/positionColumns'
+
+standAt('2026-12-28T15:00:00Z')
 
 const YSS = { id: 'yss-1', symbol: 'YSS', side: 'Long', entryDate: '2026-04-09T00:00:00Z', shares: 250, originalShares: 250, entryPrice: 29.57, stopPrice: 27.9, breakevenStop: null, raiseToBreakeven: false, source: 'manual' }
 const PRICES = { YSS: { price: 35.53 } }

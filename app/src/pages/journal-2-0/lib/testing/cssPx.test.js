@@ -10,6 +10,8 @@ describe('cssPx', () => {
     expect(cssPx('calc(var(--space-2xl) + var(--space-sm))')).toBe(40)
     expect(cssPx('calc(2 * var(--space-3xl) + 4px)')).toBe(100)
     expect(cssPx('calc(var(--text-3xl) * 1.25)')).toBe(30)
+    expect(cssPx('max(16px, var(--text-3xl))')).toBe(24)
+    expect(cssPx('var(--text-typed)')).toBe(16)
   })
   it('is not a number for what it cannot work out, never 0', () => {
     for (const v of ['', 'auto', '50%', 'var(--no-such-size)', 'calc(100% - 8px)', undefined]) expect(cssPx(v), String(v)).toBeNaN()

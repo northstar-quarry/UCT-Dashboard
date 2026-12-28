@@ -16,6 +16,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { cssPx } from '../lib/testing/cssPx'
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 
@@ -516,7 +517,7 @@ describe('D-7 -- the phone rule (structural)', () => {
 
   it('the collapsed main column keeps clear of the FLOATING toggle, by its size: 12 + 28 on desktop, 8 + 44 on a tablet', () => {
     expect(declaresProp(base, '.sidebarToggle', 'left', /^12px$/)).toBe(true)
-    expect(declaresProp(base, '.wrap.collapsed .main', 'padding-left', /^52px$/)).toBe(true)
+    expect(declaresProp(base, '.wrap.collapsed .main', 'padding-left', { test: (v) => cssPx(v) === 52 })).toBe(true)
     const tablet = mediaBodiesAt(CSS, 820).join('\n')
     expect(declaresProp(tablet, '.sidebarToggle', 'left', /^8px$/)).toBe(true)
     expect(declaresProp(tablet, '.wrap.collapsed .main', 'padding-left', /^60px$/)).toBe(true)

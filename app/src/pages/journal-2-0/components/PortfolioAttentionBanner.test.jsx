@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
@@ -13,6 +14,8 @@ vi.mock('../hooks/useJ2PositionsAttention', () => ({
 }))
 
 import PortfolioAttentionBanner from './PortfolioAttentionBanner'
+
+standAt('2026-12-28T15:00:00Z')
 
 // Cards are react-router Links (Attention Signal Propagation V1 click-through)
 // — every render needs a Router ancestor, matching the HoldingsList.test.jsx

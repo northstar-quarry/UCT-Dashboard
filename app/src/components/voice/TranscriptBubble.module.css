@@ -31,6 +31,8 @@
 
 /* A live talk: how it stands and the way to end it stay in sight, the words scroll under them. */
 .talk { display: flex; flex-direction: column; overflow: hidden; }
+/* The Compass chat says all of this itself while it is on screen (pages/journal-2-0/components/compass/useInCall.js). */
+:global(html[data-call-on-page]) .talk { display: none; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-width: 190px; }
 .end { flex: none; min-height: 26px; margin-right: -4px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--set-soft-top); color: var(--set-bright); font: 600 12.5px var(--font-sans); cursor: pointer; }
 .end:hover { background: var(--set-soft-top-hi); }

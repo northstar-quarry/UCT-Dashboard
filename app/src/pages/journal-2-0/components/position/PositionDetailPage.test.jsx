@@ -2,9 +2,12 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Routes, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { standAt } from '../../../../testing/clock'
 import PositionDetailPage, { combinePositions, idsBySide } from './PositionDetailPage'
 import { MQ } from '../../../../styles/breakpoints'
 import { preloadLazyChunks } from '../../../../testing/lazyChunks'
+
+standAt('2026-12-28T15:00:00Z')
 
 // The chart both pages load lazily, loaded before the first wait on it (src/testing/lazyChunks.js).
 preloadLazyChunks('tradeChartPane')
