@@ -424,6 +424,10 @@ export function createNetwork({
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
+  // (sym) => the symbol's listing as this browser holds it (index.js: the kept FINAL /api/ticker-ipo answer,
+  // hooks/useTickerIpo `keptTickerIpo`), or null: a date window short of its rows that starts on the first trade day is the
+  // whole series before the date (`_listingWhole`)
+  listingOf = null,
   // the most rows one staged window asks (STAGE_DEEP_MAX_BARS; tests pass a smaller one to rail the pager on a small entry)
   stageDeepMaxBars = STAGE_DEEP_MAX_BARS,
 } = {}) {
@@ -1154,6 +1158,26 @@ export function createNetwork({
     windowSources.set(key, src)
     if (windowSources.size > 500) windowSources.delete(windowSources.keys().next().value)
   }
+  /**
+   * ⭐ (2026-12-26, THE DATES SWEEPS' #1 MISS, 7 nights running: "date-window(lake/rows-back-short)", 131 of the 208 late
+   * lake-answered jumps of 12-20..12-26 came back SHORT of the rows asked, p50 662 ms against 37 ms for a whole one) A
+   * WINDOW OF A YOUNG LISTING IS SHORT BY RIGHT. Asked 4,000 60m rows back from 2024-08-26, FTBD (first trade 2023-01-26)
+   * has 1,164: every one of them was on the page in tens of ms, and the read then waited 1.4 s on the origin's cold `to=`
+   * for the same 1,164 (`lakeWhole` asked >= `bars`). Rows that begin ON the symbol's first trade day are every row an
+   * intraday series of it can hold before the date, whoever answers: nothing older exists. The day is the server's own
+   * statement (`/api/ticker-ipo`: `first_trade_date`, FINAL, and `history_from_first_trade`: the deep daily history itself
+   * starts that day; useBarSnapshotBars `wholeFromListing`'s proof for D / W / M), never the vendor's raw `list_date`.
+   * ⛔ A first row on any OTHER day proves nothing (a lake that starts later than the listing, a floor, a prior holder):
+   * false, and the read waits for the origin as before. Pure on `listingOf`; never throws.
+   */
+  function _listingWhole(sym, firstT) {
+    if (!listingOf || !finite(firstT)) return false
+    let ipo = null
+    try { ipo = listingOf(sym) } catch { ipo = null }
+    if (!ipo || ipo.first_trade_final !== true || ipo.history_from_first_trade !== true) return false
+    const day = typeof ipo.first_trade_date === 'string' ? ipo.first_trade_date.trim() : ''
+    return !!day && etDateOf(firstT) === day
+  }
   function _windowFromLake(r, p) {
     return !!history?.windowBars && !!p?.window && isIntradayTf(p.tf) && !r.windowLakeOff
   }
@@ -1197,7 +1221,8 @@ export function createNetwork({
     // of a young listing answers every row from that start to the date, fewer than asked, and so would the origin. Such a
     // copy is not refused for being short of `need` (the 12-14/12-15 sweeps: SPYQ 60m at 2025-01-19 waited 2.1 s on the
     // origin for rows the page held); every other rule stands.
-    const whole = finite(s.wholeFrom) && s.bars.length > 0 && s.bars[0].t <= s.wholeFrom
+    // (2026-12-26) ...or the held rows begin on the symbol's first trade day (`_listingWhole`): no row older exists
+    const whole = s.bars.length > 0 && ((finite(s.wholeFrom) && s.bars[0].t <= s.wholeFrom) || _listingWhole(p.sym, s.bars[0].t))
     if (s.bars.length < need && !whole) return { gate: 'plain-short' }
     const t1 = now()
     const answeredAt = plainAnsweredAt.get(plain)
@@ -1300,11 +1325,21 @@ export function createNetwork({
     // background places beside the primes of the rows around it, each a first read at the edge (100-640 ms): ECC 1m at
     // 2016-06-11 sent 8 of its pieces 75-180 ms before Enter and the rest one by one as a place came free, 1.8 s in all,
     // and Go waited on every one of them. They are the pieces the chart waits on ~200 ms later: asked at once.
+    // the lake windows short of `bars` that are the WHOLE series before the date (`_listingWhole`): whole as any full one
+    const shortWhole = new WeakSet()
     const lake = Promise.resolve().then(() => history.windowBars(r.key, { bars, signal, newest: plainHeld, wanted: () => !warm || !!rec?.wantPlain || !!r.wantedWarm || _onScreen(r.key), rank: () => _lakeRank(r.key) })).then(
       (got) => {
         if (got && got.newestUnknown && plainHeld) transient = true
-        return got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got)
-          ? { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake', ..._lakeMark(got) } : null
+        if (!(got && Array.isArray(got.bars) && got.bars.length && _windowSeamOk(r.key, got))) return null
+        const out = { ticker: p.sym, tf: p.tf, bars: got.bars, source: 'lake', ..._lakeMark(got) }
+        // ⭐ (2026-12-26) every piece before the date read (`complete`), no calendar period between them skipped
+        // (`contiguous`, review of #6552 item 4: no interior hole the index could hide), and its first row on the first
+        // trade day
+        if (got.bars.length < bars && got.complete === true && got.contiguous === true && _listingWhole(p.sym, got.bars[0].t)) {
+          shortWhole.add(out)
+          if (dg) dg.whole = 'listing'
+        }
+        return out
       },
     ).catch((e) => { if (signal?.aborted) throw e; return null })   // the caller's abort; any other failure falls back
     lake.catch(() => {})
@@ -1334,7 +1369,7 @@ export function createNetwork({
     // UNFLAGGED (a read >= 0.9 x asked counts as covered and is cached an hour; a cold fetch with no slot, or a failed
     // fetch thread, re-reads what is stored; nothing stored serves recent bars, an EMPTY window after the cutoff), and the
     // lake can be short too (its 2003-09 floor, the deficit passes' cap). Only a whole answer wins outright.
-    const lakeWhole = (x) => !!x && x.bars.length >= bars
+    const lakeWhole = (x) => !!x && (x.bars.length >= bars || shortWhole.has(x))
     const originWhole = (o) => !!o && o.filling !== true && Array.isArray(o.bars) && o.bars.length >= bars
     // ⭐ (measured 2026-11-28, 12 cold tickers at random dates, production) A COLD LAKE IS SLOWER THAN THE ORIGIN: the
     // index and a piece from R2 took 380-650 ms, the origin's `to=` 138-214 ms. A WARM lake (the date warm, a neighbour's
