@@ -401,13 +401,17 @@ def _unpack(packed: tuple) -> tuple:
     return ({k: [None if math.isnan(v) else v for v in col] for k, col in cols.items()}, dict(skipped))
 
 
-def _skip_refusal(why: str) -> dict:
+def _skip_refusal(why: str, data_reads: bool = False) -> dict:
     import re
     other = re.search(r"reads another symbol \(([^)]*)\)", why)
     if other:
         return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a scan computes each row on "
                                          "its own symbol only")
     if "cannot pin to last night's window" in why or "reads UCT data" in why:
+        if data_reads:
+            # (2026-12-28) UCT data was computed for this run, so what is named is a higher timeframe or another symbol
+            return refused(R_NOT_COMPUTABLE, "it reads another series (a higher timeframe or another symbol) a scan "
+                                             "does not hold bar for bar yet: " + why.split(", whose")[0])
         return refused(R_NOT_COMPUTABLE, "it reads another series (a higher timeframe, another symbol or UCT data) "
                                          "a scan does not hold bar for bar yet: " + why.split(", whose")[0])
     return refused(R_NOT_COMPUTABLE, why)
@@ -423,8 +427,11 @@ def bars_wanted(row: Mapping[str, Any], output: str, sym: str, tf: str = TF) -> 
 
 def judge_symbol(row: Mapping[str, Any], output: str, test: Mapping[str, Any], sym: str, *, now: float,
                  reader: Callable, params: Optional[Mapping[str, Any]] = None, want: Optional[int] = None,
-                 tf: str = TF) -> dict:
-    """One symbol's answer on its newest CLOSED bar (``indicator_columns.closed_bars``, H10's late rule)."""
+                 tf: str = TF, data_reads: bool = False) -> dict:
+    """One symbol's answer on its newest CLOSED bar (``indicator_columns.closed_bars``, H10's late rule).
+
+    ``data_reads`` (2026-12-28): judge an output that reads UCT data (``columns_on``); a run over at most
+    ``indicator_columns.DATA_READ_SYMBOLS`` symbols and a small table's condition column ask for it."""
     from api.services import definition_recheck as dr
     from api.services import indicator_columns as ic
     from api.services import alert_user_series as aus
@@ -443,12 +450,13 @@ def judge_symbol(row: Mapping[str, Any], output: str, test: Mapping[str, Any], s
             return refused(R_DATA_LATE, late, t=day)
     reads = outputs_read(output, test)
     try:
-        cols, skipped = columns_on(row, reads, sym, closed, params=params, tf=tf)
+        more = {"data_reads": True, "now": now} if data_reads else {}
+        cols, skipped = columns_on(row, reads, sym, closed, params=params, tf=tf, **more)
     except dr.NotComputable as exc:
-        return dict(_skip_refusal(exc.sentence), t=day)
+        return dict(_skip_refusal(exc.sentence, data_reads), t=day)
     for o in reads:
         if o not in cols:
-            return dict(_skip_refusal(skipped.get(o) or "the server lane did not compute it"), t=day)
+            return dict(_skip_refusal(skipped.get(o) or "the server lane did not compute it", data_reads), t=day)
     drawn = aus.drawn_signal(row.get("definition") or {}, output)
     out = judge_at(test, cols, output, drawn, len(closed) - 1)
     out["t"] = day
@@ -496,6 +504,9 @@ def run(row: Mapping[str, Any], output: str, test: Any, symbols: Sequence[str], 
     now = time.time() if now is None else now
     reader = reader or ic._read_bars
     syms = list(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
+    # (2026-12-28) a run over a small list judges an output that reads UCT data, as a small table's column computes it
+    # (`indicator_columns`, same bound, same reason); a larger universe still names it on every symbol
+    data_reads = len(syms) <= ic.DATA_READ_SYMBOLS
     started = clock()
     want = bars_wanted(row, output, syms[0], tf) if syms else 0
     results: Dict[str, dict] = {}
@@ -505,7 +516,7 @@ def run(row: Mapping[str, Any], output: str, test: Any, symbols: Sequence[str], 
             break
         try:
             results[sym] = judge_symbol(row, output, parsed, sym, now=now, reader=reader, params=params, want=want,
-                                        tf=tf)
+                                        tf=tf, data_reads=data_reads)
         except Exception as exc:  # noqa: BLE001 -- one symbol's failure is named on that symbol, never a quiet "no"
             results[sym] = refused(R_NOT_COMPUTABLE, f"{type(exc).__name__}: {exc}"[:300])
         reached += 1

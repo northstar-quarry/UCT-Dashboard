@@ -556,7 +556,7 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
             if spec["kind"] == "house" and "refused" not in out.get(key, {}):
                 out[key]["cells"][sym] = house_column(spec["address"], sym, now=now, reader=reader)
         for key, (row, c) in conds.items():
-            out[key]["cells"][sym] = condition_cell(row, c, sym, now=now, reader=reader)
+            out[key]["cells"][sym] = condition_cell(row, c, sym, now=now, reader=reader, data_reads=data_reads)
     for sym in syms_over:
         for key in out:
             if "refused" not in out[key]:
@@ -606,10 +606,12 @@ def _condition_columns(conditions: Optional[Sequence[Mapping[str, Any]]], rows: 
 
 
 def condition_cell(row: Mapping[str, Any], c: Mapping[str, Any], sym: str, *, now: float,
-                   reader: BarsReader) -> dict:
-    """One condition column's cell: the scan's own answer on ``sym`` (``indicator_scan.judge_symbol``)."""
+                   reader: BarsReader, data_reads: bool = False) -> dict:
+    """One condition column's cell: the scan's own answer on ``sym`` (``indicator_scan.judge_symbol``).
+    ``data_reads``: as a value column's (``user_columns``): a small table judges an output that reads UCT data."""
     from api.services import indicator_scan as isc
-    got = isc.judge_symbol(row, c["output"], c["test"], sym, now=now, reader=reader, params=c.get("params"))
+    got = isc.judge_symbol(row, c["output"], c["test"], sym, now=now, reader=reader, params=c.get("params"),
+                           data_reads=data_reads)
     if got["state"] in (isc.HIT, isc.MISS):
         return {"state": STATE_SIGNAL, "fired": got["state"] == isc.HIT, "t": got.get("t"),
                 **({"value": got["value"]} if _finite(got.get("value")) else {})}
