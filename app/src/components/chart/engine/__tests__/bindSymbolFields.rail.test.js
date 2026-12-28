@@ -18,7 +18,7 @@ const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\
 
 describe('L3 — the symbol fields, one list', () => {
   it('the list names the classification fields beside ticker / exchange', () => {
-    expect([...BIND_SYMBOL_FIELDS]).toEqual(['ticker', 'exchange', 'industry', 'sector', 'securityType'])
+    expect([...BIND_SYMBOL_FIELDS]).toEqual(['ticker', 'exchange', 'industry', 'sector', 'securityType', 'description'])
   })
   it('bindSymbolOf copies every listed field and nothing else', () => {
     const s = { ticker: 'SPY', exchange: 'NYSE Arca', industry: 'A', sector: 'B', securityType: 'ETF', name: 'x' }

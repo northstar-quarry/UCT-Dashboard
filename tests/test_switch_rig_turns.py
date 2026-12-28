@@ -1104,7 +1104,7 @@ def test_the_typed_gap_prints_the_matched_share_so_a_re_split_shows():
 def test_an_aa_whose_typed_gap_failed_refuses_its_noise_and_reads_the_waits():
     """(review F1, F2) run_aa reads THE TYPED GAP at design 6: failed = NOISE-REFUSED (exit 2) and main writes nothing"""
     src = (RIG / "verdict.py").read_text(encoding="utf-8").replace("\r\n", "\n")
-    assert 'and out.get("noise") and not out.get("noiseRefused"):' in src, "--write-noise never writes a refused entry"
+    assert 'and out.get("noise") and not out.get("noiseRefused") and "--device" in a:' in src, "--write-noise never writes a refused entry"
     i = src.index("def run_aa(")
     aa = src[i:src.index("\ndef tolerance_table(", i)]
     assert "typed_gap_reading(good)" in aa and "return (2 if refused else 0), lines, out" in aa

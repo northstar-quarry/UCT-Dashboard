@@ -222,7 +222,8 @@ export const minContractTable = (raw) => Object.freeze(Object.fromEntries(
 ))
 export const SYMBOL_MIN_CONTRACT = minContractTable(SYMBOL_SCOPE && SYMBOL_SCOPE.min_contract)
 
-/** ⭐⭐ RS RATING L3 — `syminfo.industry` / `syminfo.sector`, the CLASSIFICATION fields.
+/** ⭐⭐ RS RATING L3 — `syminfo.industry` / `syminfo.sector`, the CLASSIFICATION fields (and `syminfo.description`, the
+ *  company name, since 2026-12-27: no witnessed row can exist for a name, so it is always our own text, tagged).
  *
  *  TradingView's strings are its own classification, not ours (our store mixes yfinance, FMP and
  *  Finnhub). `symbolScope.json::classification` holds, per field, the rows a capture witnessed:
@@ -230,7 +231,7 @@ export const SYMBOL_MIN_CONTRACT = minContractTable(SYMBOL_SCOPE && SYMBOL_SCOPE
  *  symbol's `securityType`) and `by_ours` keyed by our own string. A row needs `value`,
  *  `witnesses`, `captures`, `captured` AND `how`, the `min_contract` discipline. Mirrors
  *  `ast_bind.py::classification_table`. */
-export const CLASSIFICATION_FIELD_NAMES = Object.freeze(['industry', 'sector'])
+export const CLASSIFICATION_FIELD_NAMES = Object.freeze(['industry', 'sector', 'description'])
 /** Where a substituted classification comes from: our ticker metadata (`api/services/ticker_meta.py`). */
 export const CLASSIFICATION_SOURCE = 'uct:ticker_meta'
 const nonEmptyText = (v) => typeof v === 'string' && v !== ''
@@ -296,7 +297,7 @@ export function classificationWith(table, symbol) {
  *  a field added to the fold reaches every lane or none: before L3 both copied only
  *  `{ticker, exchange}`, and the runtime lane refused `syminfo.industry` on a chart whose host
  *  lane settled it. */
-export const BIND_SYMBOL_FIELDS = Object.freeze(['ticker', 'exchange', 'industry', 'sector', 'securityType'])
+export const BIND_SYMBOL_FIELDS = Object.freeze(['ticker', 'exchange', 'industry', 'sector', 'securityType', 'description'])
 export function bindSymbolOf(symbol) {
   if (!symbol || typeof symbol !== 'object') return undefined
   const out = {}

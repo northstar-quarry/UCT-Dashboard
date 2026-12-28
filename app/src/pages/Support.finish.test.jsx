@@ -13,6 +13,9 @@ import { AuthContext } from '../context/AuthContext'
 import { __resetNotebookFlags } from './journal-2-0/lib/offline/notebookFlags'
 import { SIGNED_OUT_SEND } from '../lib/supportWords'
 import { formDraft, replyDraft } from './support/supportDrafts'
+import {
+  PICTURE_DELETE, PICTURE_DELETED, PICTURE_DELETE_ASK, PICTURE_DELETE_FAILED, PICTURE_DELETE_NO, PICTURE_DELETE_YES, PICTURE_DONE,
+} from './support/PictureSheet'
 
 const HERE = fileURLToPath(import.meta.url)
 const SOURCE = fs.readFileSync(HERE.replace(/Support\.finish\.test\.jsx$/, 'Support.jsx'), 'utf8')
@@ -33,11 +36,15 @@ let refuse          // { match(u), answer() }: a POST answered some other way
 let hold            // a POST whose address ends with this waits for letGo()
 let letGo
 let status
+let deletes         // addresses asked to DELETE
+let deleteFails     // the server refuses a delete
 
 beforeEach(() => {
   __resetNotebookFlags()
   window.localStorage.clear()
   posts = []
+  deletes = []
+  deleteFails = false
   failing = new Set()
   refuse = null
   hold = ''
@@ -61,6 +68,13 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn()
   globalThis.fetch = vi.fn(async (url, init) => {
     const u = String(url)
+    if (init?.method === 'DELETE') {
+      deletes.push(u)
+      if (deleteFails) return { ok: false, status: 500, json: async () => ({}) }
+      const gone = /attachments\/([^/]+)$/.exec(u)[1]
+      for (const id of Object.keys(attachments)) attachments[id] = attachments[id].filter((a) => a.id !== gone)
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    }
     if (init?.method === 'POST') {
       const upload = /\/attachments$/.test(u)
       const body = upload ? { file: init.body.get('file').name } : (typeof init.body === 'string' ? JSON.parse(init.body) : null)
@@ -167,7 +181,94 @@ describe('a picture in a conversation, full size', () => {
   it('the old in-page box is gone from the page and its stylesheet', () => {
     expect(SOURCE).not.toMatch(/Lightbox|lightbox/)
     expect(CSS).not.toMatch(/lightbox/i)
-    expect(SOURCE).toMatch(/import PictureSheet from '\.\/support\/PictureSheet'/)
+    expect(SOURCE).toMatch(/import PictureSheet, \{ PICTURE_DELETED \} from '\.\/support\/PictureSheet'/)
+  })
+})
+
+// 2026-12-27: a member can take back a picture they sent. The server already had the door (DELETE
+// /api/auth/attachments/{id}, the sender only); the page had no way to reach it.
+describe('the member deletes a picture they sent', () => {
+  const thumb = () => screen.findByRole('button', { name: 'Open picture chart.png' })
+  const openSheet = async () => {
+    const button = await thumb()
+    button.focus()
+    fireEvent.click(button)
+    return screen.getByRole('dialog', { name: 'Picture' })
+  }
+
+  it('their own picture has "Delete picture"; one of ours does not', async () => {
+    attachments.t1 = [...attachments.t1, { id: 'a2', message_id: 'm2', url: '/api/auth/tickets/t1/attachments/a2', filename: 'fix.png' }]
+    open()
+    const mine = await openSheet()
+    expect(within(mine).getByRole('button', { name: PICTURE_DELETE })).toBeInTheDocument()
+    fireEvent.click(within(mine).getByRole('button', { name: PICTURE_DONE }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Open picture fix.png' }))
+    const ours = screen.getByRole('dialog', { name: 'Picture' })
+    expect(within(ours).queryByRole('button', { name: PICTURE_DELETE })).toBeNull()
+    expect(within(ours).getByRole('button', { name: PICTURE_DONE })).toBeInTheDocument()
+  })
+
+  it('⛔ it asks first, with "Keep it" in focus; keeping it deletes nothing and gives the button back', async () => {
+    open()
+    const dialog = await openSheet()
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE }))
+    expect(within(dialog).getByText(PICTURE_DELETE_ASK)).toBeInTheDocument()
+    const keep = within(dialog).getByRole('button', { name: PICTURE_DELETE_NO })
+    await waitFor(() => expect(document.activeElement).toBe(keep))
+    expect(deletes).toEqual([])
+    fireEvent.click(keep)
+    const again = within(dialog).getByRole('button', { name: PICTURE_DELETE })
+    await waitFor(() => expect(document.activeElement).toBe(again))
+    expect(within(dialog).queryByText(PICTURE_DELETE_ASK)).toBeNull()
+    expect(deletes).toEqual([])
+  })
+
+  it('"Delete it" takes it off the server and the page, says so under the message, and focus lands on that message', async () => {
+    open()
+    const dialog = await openSheet()
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE }))
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE_YES }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(deletes).toEqual(['/api/auth/attachments/a1'])
+    expect(screen.queryByRole('button', { name: 'Open picture chart.png' })).toBeNull()
+    const message = messagesList().querySelector('[data-message-id="m1"]')
+    const said = message.querySelector('[data-picture-deleted]')
+    expect(said.textContent).toBe(PICTURE_DELETED)
+    expect(said.getAttribute('role')).toBe('status')
+    await waitFor(() => expect(document.activeElement).toBe(message))
+    // the words of the message are untouched
+    expect(within(message).getByText('It froze')).toBeInTheDocument()
+  })
+
+  it('a delete the server refuses says so, keeps the picture, and can be tried again', async () => {
+    deleteFails = true
+    open()
+    const dialog = await openSheet()
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE }))
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE_YES }))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toBe(PICTURE_DELETE_FAILED)
+    expect(screen.getByRole('button', { name: 'Open picture chart.png' })).toBeInTheDocument()
+    expect(document.querySelector('[data-picture-deleted]')).toBeNull()
+    deleteFails = false
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE_YES }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(deletes).toEqual(['/api/auth/attachments/a1', '/api/auth/attachments/a1'])
+  })
+
+  it('one that was already gone (a second tab) reads as deleted, not as a failure', async () => {
+    open()
+    const dialog = await openSheet()
+    attachments.t1 = []
+    const real = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => (init?.method === 'DELETE'
+      ? { ok: false, status: 404, json: async () => ({}) }
+      : real(url, init)))
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE }))
+    fireEvent.click(within(dialog).getByRole('button', { name: PICTURE_DELETE_YES }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Open picture chart.png' })).toBeNull()
   })
 })
 

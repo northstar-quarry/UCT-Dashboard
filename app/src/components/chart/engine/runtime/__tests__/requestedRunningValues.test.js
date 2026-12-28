@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDoor, openDoor, paste, walk } from './memberDoorRun.js'
 import { fixtureLibrary } from '../../ast/__tests__/libraryFixture.js'
+import { computeRuntimeColumns } from '../runtimeColumns.js'
 import { clearPineLibraries, registerPineLibrary } from '../../ast/pineLibraryStore.js'
 import { buildRuntimeIr } from '../../ast/pineRuntimeFrontend.js'
 
@@ -343,6 +344,121 @@ describe('helpers and names a request goes through', () => {
     const src = '//@version=6\nindicator("a")\ns = syminfo.type == "futures" ? close > open and na(close)[1] : open > close\nplot(s ? 1 : 0)'
     const r = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
     expect(r.ok, r.refusal && r.refusal.message).toBe(true)
+  })
+  // ENGINE 160 — a built-in kept under a name, its past asked of another timeframe: versions 1 to 3 step it as version 4 does
+  it.each([['cci', 'close, 5'], ['tsi', 'close, 5, 10'], ['cmo', 'close, 5'], ['swma', 'close'], ['mfi', 'hlc3, 5'], ['cog', 'close, 5'],
+    ['bbw', 'close, 5, 2'], ['percentrank', 'close, 5']])('an old study asks the past of a named `%s`', (name, args) => {
+    const body = (id, ahead, k) => `t = ${name}(${args})\nplot(security(${id}, "W", t${k}${ahead}))`
+    const of = (version, text) => {
+      const src = `${version > 1 ? `//@version=${version}\n` : ''}study("a")\n${text}\n`
+      // (the build itself: the page's own road answers some of these too)
+      const ir = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+      expect(ir.ok, `version ${version}: ${ir.refusal && ir.refusal.message}`).toBe(true)
+      const cols = computeRuntimeColumns({ id: 'old', compute: { fn: 'old', source: src, outputs: { v: 0 } } }, BARS,
+        { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: { ticker: 'AAPL', exchange: 'NASDAQ', tickerid: 'NASDAQ:AAPL' } }, { now: () => 0 })
+      return Array.from(cols.v)
+    }
+    for (const k of ['[1]', '']) {
+      for (const way of ['on', 'off']) {
+        const ahead = `, lookahead=barmerge.lookahead_${way}`
+        const want = of(4, body('syminfo.tickerid', ahead, k))
+        expect(new Set(want.filter(Number.isFinite)).size, 'a plot that moves').toBeGreaterThan(5)
+        // (the page's own arithmetic, another implementation of the same line)
+        const page = paste(`//@version=4\nstudy("a")\n${body('syminfo.tickerid', ahead, k)}\n`, { bars: BARS })
+        expect(page.ok, page.reason).toBe(true)
+        close(want, Array.from(page.plots[0]))
+        for (const v of [2, 3]) close(of(v, body('tickerid', ahead, k)), want)
+        if (way === 'on') close(of(1, body('tickerid', '', k)), want)
+      }
+    }
+  })
+  // ENGINE 160 — a function whose request reads a line built from what the call handed in: the same as the function written out
+  const engineOf = (src, n = 1) => {
+    const ir = buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+    expect(ir.ok, ir.refusal && ir.refusal.message).toBe(true)
+    const outputs = Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, i]))
+    const cols = computeRuntimeColumns({ id: 'own', compute: { fn: 'own', source: src, outputs } }, BARS,
+      { tf: 'D', newestBarIsForming: false, historyFromListing: true, symbol: { ticker: 'AAPL', exchange: 'NASDAQ', tickerid: 'NASDAQ:AAPL' } }, { now: () => 0 })
+    return Object.keys(outputs).map((k) => Array.from(cols[k]))
+  }
+  const HANDED = [
+    ['a source setting', 's = input(high)', 's'],
+    ['a choice made on each bar', 's = close > open ? high : close', 's'],
+    ['a sum', 's = 0', 'high + low'],
+    ['an average', 's = ta.sma(close, 3)', 's'],
+    ['a value the script changes', 's = close\ns := close > open ? high : nz(s[1])', 's'],
+    ['a value kept in a `var`, written in a block', 'var s = 0.0\nif close > open\n    s := high', 's + 1'],
+  ]
+  it.each(HANDED)('a helper\'s requested value built from %s', (_, lines, arg) => {
+    const ask = (h, ahead) => `request.security(syminfo.tickerid, "W", ${h}[1]${ahead})`
+    for (const ahead of ['', ', lookahead=barmerge.lookahead_on']) {
+      const head = `//@version=5\nindicator("a")\n${lines}\n`
+      const got = engineOf(`${head}f(x, n) =>\n    h = ta.highest(x, n)\n    ${ask('h', ahead)}\nplot(f(${arg}, 5))\nplot(f(close, 3))\n`, 2)
+      const out = `${head}a = ta.highest(${arg}, 5)\nb = ta.highest(close, 3)\nplot(${ask('a', ahead)})\nplot(${ask('b', ahead)})\n`
+      const want = engineOf(out, 2)
+      got.forEach((g, i) => close(g, want[i]))
+      expect(new Set(want[0].filter(Number.isFinite)).size, 'a plot that moves').toBeGreaterThan(10)
+      const page = paste(out, { bars: BARS })
+      if (page.ok) page.plots.forEach((q, i) => close(got[i], q))
+    }
+  })
+  it('⛔ a name of the script\'s and of the function\'s, and one the function reads by itself, stay refused', () => {
+    const S = '//@version=5\nindicator("a")\nh = close\nh := close > open ? high : nz(h[1])\n'
+    const refused = (src) => buildRuntimeIr(src, { symbolAtBind: true, pane: true, bars: [] })
+    for (const src of [`${S}f(x, n) =>\n    h = ta.highest(x, n)\n    request.security(syminfo.tickerid, "W", h[1])\nplot(f(h, 5))`,
+      `${S}f(n) =>\n    k = ta.highest(h, n)\n    request.security(syminfo.tickerid, "W", k[1])\nplot(f(5))`]) {
+      const r = refused(src)
+      expect(r.ok).toBe(false)
+      expect(r.refusal.message).toMatch(/data request whose argument is a mutable value/)
+    }
+  })
+  // ENGINE 160 — a helper that asks another timeframe for a list the script built, and changes others beside it
+  const KEPT = `type B
+    float h
+    int t
+type R
+    float p
+    int at
+var L = array.new<B>()
+var K = array.new<R>()
+var M = array.new<R>()
+L.unshift(B.new(high, bar_index))
+if close > open
+    K.unshift(R.new(L.get(0).h, L.get(0).t))
+look(B[] l, v) =>
+    int t = na
+    for b in l
+        if b.h >= v
+            t := b.t
+            break
+    t
+`
+  it('a helper asks for the script\'s list, and only looks up in another it was handed', () => {
+    const asks = (tf) => `request.security(syminfo.tickerid, ${tf}, K)`
+    const src = (body) => `//@version=6\nindicator("a")\n${KEPT}${body}\nplot(M.size() > 0 ? M.get(0).p : na)\nplot(M.size() > 0 ? M.get(0).at : na)\n`
+    const steps = (pad) => ['if not na(x) and x.size() > 0', '    n = R.new(x.get(0).p, 0)', '    g(n)', '    M.unshift(n)'].map((l) => pad + l).join('\n')
+    const g = 'g(R r) =>\n    r.at := look(L, r.p)\n    true\n'
+    const got = engineOf(src(`${g}f(tf) =>\n    x = ${asks('tf')}\n${steps('    ')}\n    true\nf("W")`), 2)
+    const want = engineOf(src(`${g}x = ${asks('"W"')}\n${steps('')}`), 2)
+    got.forEach((v, i) => close(v, want[i]))
+    expect(new Set(got[0].filter(Number.isFinite)).size, 'a plot that moves').toBeGreaterThan(10)
+    // the newest record of the week's own run: the high of the last week that rose, once it had begun
+    const plain = engineOf('//@version=6\nindicator("a")\nw = request.security(syminfo.tickerid, "W", ta.valuewhen(close > open, high, 0))\nplot(w)\n')
+    close(got[0], plain[0])
+  })
+  it('a helper that looks back at nothing may be called in a loop that builds the value', () => {
+    const body = (m) => `//@version=6\nindicator("a")\n${m}s = 0.0\nfor i = 0 to 2\n    s += ${m ? 'mid(close, i)' : '(close + i) / 2'}\nplot(request.security(syminfo.tickerid, "W", s))\n`
+    close(engineOf(body('mid(a, b) => (a + b) / 2\n'))[0], engineOf(body(''))[0])
+    const r = buildRuntimeIr(body('mid(a, b) => ta.sma(a, 3) + b\n'), { symbolAtBind: true, pane: true, bars: [] })
+    expect(r.ok).toBe(false)
+    expect(r.refusal.message).toMatch(/looks back inside a loop/)
+  })
+  it('⛔ a function that changes the list, or hands one of its records out, keeps the refusal', () => {
+    const ask = 'f(tf) =>\n    x = request.security(syminfo.tickerid, tf, L)\n    x\ny = f("W")\nplot(y.size() > 0 ? y.get(0).h : na)\n'
+    for (const lines of ['g(v) =>\n    L.unshift(B.new(v, 0))\n    true\ng(high)\n', 'pick(B[] l) =>\n    b = l.get(0)\n    b\ng(v) =>\n    b = pick(L)\n    b.h := v\n    true\ng(1)\n']) {
+      const r = buildRuntimeIr(`//@version=6\nindicator("a")\n${KEPT}${lines}${ask}`, { symbolAtBind: true, pane: true, bars: [] })
+      expect(r.ok).toBe(false)
+    }
   })
   it('and one of them that may be a yes or no keeps the refusal', () => {
     const r = run('g(simple string t) =>\n    [c, d] = request.security(syminfo.tickerid, t, [close, close > open])\n    [c, d]\nw(b) =>\n    if b\n        g("W")\n[c, d] = w(close > open)\nplot(c)\nplot(d == false ? 1 : 0)')

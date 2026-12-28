@@ -95,7 +95,7 @@ export function chartBarsWindows(keys, tf, barCount, chartSymbol = null, heldSes
     // filed under the formula's own ticker; with no chart symbol it is never asked for
     const symbol = ownDataFetchSymbol(k, chartSymbol)
     if (!symbol) continue
-    out.push({ key: k, symbol, tf, bars: barCount, opts: { extended: plainKeyExtended(k, tf, extended) }, ordinary: true })
+    out.push({ key: k, symbol, tf, bars: coinBarsAsk(symbol, tf, barCount), opts: { extended: plainKeyExtended(k, tf, extended) }, ordinary: true })
   }
   for (const k of list) {
     if (isBreadthKey(k) || k === EVENTS_KEY || k === FINANCIAL_KEY) continue
@@ -107,7 +107,7 @@ export function chartBarsWindows(keys, tf, barCount, chartSymbol = null, heldSes
     }
     const held = heldKeyParts(k)
     if (!held) continue
-    out.push({ key: k, symbol: held.symbol, tf: held.tf, bars: heldDepthOf(barCount, tf, heldSessions), opts: {} })
+    out.push({ key: k, symbol: held.symbol, tf: held.tf, bars: coinBarsAsk(held.symbol, held.tf, heldDepthOf(barCount, tf, heldSessions)), opts: {} })
   }
   return out
 }
@@ -173,6 +173,7 @@ export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = nu
   }
   return out
 }
+import { coinBarsAsk } from './pineCrypto.js'
 import { lowerTfWindowsNeeded, lowerTfKeyOf } from './lowerTf'
 import { isAppVisible } from '../../../lib/deskVisibility'
 
@@ -199,7 +200,7 @@ export function liveTailTick(keys, tf, barCount, fetcher, chartForming, chartSym
     const held = k === OWN_DAILY_KEY ? { symbol: String(chartSymbol).trim().toUpperCase(), tf: 'D' } : heldKeyParts(k)
     const symbol = held ? held.symbol : k
     const at = held ? held.tf : tf
-    const depth = held ? heldDepthOf(barCount, tf, heldSessions) : barCount
+    const depth = coinBarsAsk(symbol, at, held ? heldDepthOf(barCount, tf, heldSessions) : barCount)
     // ⭐ e98 — the session its entry was fetched on (`plainKeyExtended`), so the tail re-reads THAT entry
     const ext = held ? extended : plainKeyExtended(k, tf, extended)
     const e = cachedBars(symbol, at, depth, { extended: ext })

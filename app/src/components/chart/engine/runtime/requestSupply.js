@@ -27,7 +27,9 @@
 import { isoDay, requestAlignment, tfBucket, barDays, TF_RESAMPLABLE, TF_LADDER, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal } from '../ast/interpret.js'
 import { resolveOtherSymbols, otherSymbolPending, periodSampleOf, belowChartSeriesOf, withChartNewestDay,
   OWN_DAILY_KEY, SERIES_NEWEST_FORMING, etSessionDayOf, sessionCloseOf, sessionKeyedRowsOf, WITNESS_PERIOD_READS,
-  SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel } from '../otherSymbols.js'
+  SERIES_PAGE_FILLED, BARS_ASK_MAX, otherSymbolLabel, SERIES_COIN } from '../otherSymbols.js'
+import { coinRequest, chartBarSpan } from './coinRequest.js'
+import { coinBarsAsk } from '../pineCrypto.js'
 import { newestBarIsFormingFrom, newestBarUnconfirmedFrom } from '../ast/pineRuntimeClock.js'
 import { isRequestLongPeriod, longPeriodPlaces } from '../requestPeriods.js'
 import { isTradingDay, covers } from '../../../../lib/marketClock/sessionCalendar.js'
@@ -642,6 +644,7 @@ export function requestTargetsUnservable(targets, count) {
         + 'so which bars it needs is unknown'
     }
     if (target.unread === true) return unreadOwnSentence(target, null)
+    if (target.unheld) continue   // (a symbol setting with no bars behind it: blank, and said)
     if (target.list === true) continue   // (a list of intraday bars was admitted when it was built: `lowerTfListRefusal`)
     // ⭐ RS RATING L11 — a daily read of another symbol below a weekly chart is the supply's, per chart
     if (target.below === true && ladderCode(target.code) === 'D' && target.ticker) continue
@@ -793,6 +796,37 @@ export function runtimeRequestSupply(requests, rows, ctx = {}) {
 }
 
 /** The bars of `rows` before `since` are only lined up with: nothing the run reads (above). */
+/** ⭐⭐⭐ (2026-12-27) A READ OF A COIN (`pineCrypto.js`), placed by when the coin's bars and the chart's open and close (`coinRequest.js`).
+ *  `{runBars, index, moments}`, or `{pending}`, `{refusal, knownFrom?}` (`@` where the line goes), `{tail}` (the run is cut at the first bar whose
+ *  coin bar has not arrived: `cutAt`). */
+function coinRead(target, rows, ctx, chartCode) {
+  if (ctx && ctx.otherSymbolSupply === false) {
+    return { refusal: `This indicator reads \`${target.ticker}\`@, and this run is not handed another `
+      + 'symbol\'s bars (a server run holds only the chart symbol\'s own), so nothing is drawn rather than a blank line' }
+  }
+  const { ticker, decision } = decideOther(target, ctx)
+  const hit = (decision.refused || [])[0]
+  if (hit) return otherSymbolPending(hit) ? { pending: true } : { refusal: `This indicator reads ${otherSymbolLabel(hit.ticker)}: ${hit.code} — ${hit.reason}` }
+  if (target.gapsOn === true) {
+    return { refusal: `a \`request.security\`@ reads the coin \`${ticker}\` with gaps, which is not measured, so nothing is drawn rather than a guess` }
+  }
+  const bars = decision.symbols[ticker]
+  const { asked, coinChart } = bars[SERIES_COIN]
+  const code = target.code === null ? chartCode : String(target.code)
+  const n = rows.length
+  const forming = newestBarIsFormingFrom(ctx) === true
+  const read = coinRequest(bars, rows.map((b) => chartBarSpan(b.t, chartCode, coinChart)), { code, ahead: target.live === true || target.ahead === true, forming })
+  // (a page that filled its ask: the coin's older bars are not held. One that did not begins with the coin's first, and before it there is no price)
+  if (asked !== null && read.early > 0) {
+    if (coinBarsAsk(ticker.replace(/USD[TC]$/, 'USD'), chartCode, n) > asked && asked < BARS_ASK_MAX) return { pending: true }
+    return { refusal: `a \`request.security\`@ cannot be read on every bar — the \`${ticker}\` bars we hold begin after this chart does, so what `
+      + `the request reads before them is not known (a shorter chart history draws it).${CARRIES}`, knownFrom: read.early }
+  }
+  if (read.stale >= 0) {
+    return { tail: { guard: REQUEST_GUARD, message: tailCutSentence([ticker]), cutAt: read.stale, series: [ticker], tailWait: true, tailPending: true } }
+  }
+  return read
+}
 function supplyOver(requests, rows, ctx, since) {
   ctx = withChartNewestDay(ctx, rows)   // ⭐ RS RATING L11 PR 2: the bind reads no bars
   const out = { supply: null, refusal: null, pending: false, newestWithheld: false, newestWithheldSites: [], codes: [],
@@ -844,6 +878,23 @@ function supplyOver(requests, rows, ctx, since) {
         opts: { tf: ctx && ctx.tf } }).moments : null
       if (target.moments && !own) return refuse(momentsUnknown(site))
       supply.push({ ...read.supply, ...(own ? { moments: own } : {}), ...(target.barState ? { state: stateOf(true) } : {}) })
+      continue
+    }
+    // ⭐⭐⭐ (2026-12-27) a symbol setting that names a symbol we hold no bars of: a series with none, `na` on every bar
+    if (target.unheld) {
+      const none = { t: 0, o: NaN, h: NaN, l: NaN, c: NaN, v: NaN }
+      supply.push({ runBars: [none], index: new Int32Array(rows.length).fill(-1), ...(target.moments ? { moments: { open: [0], close: [0] } } : {}),
+        ...(target.barState ? { state: stateOf(false) || { realtime: false, unconfirmed: false } } : {}) })
+      continue
+    }
+    if (target.coin === true) {
+      const read = coinRead(target, rows, ctx, chartCode)
+      if (read.pending) { out.pending = true; return out }
+      if (read.tail) { out.refusal = read.tail; return out }
+      if (read.refusal) return refuse(`${read.refusal.replace('@', at(site))}`, read.knownFrom)
+      if (target.barState && stateOf(false) === null) return refuse(stateUnknown(site))
+      supply.push({ runBars: read.runBars, index: read.index, ...(target.moments ? { moments: read.moments } : {}),
+        ...(target.barState ? { state: stateOf(false) } : {}) })
       continue
     }
     // ⭐⭐ RS RATING L11 (Q-RS7) — a daily read of ANOTHER symbol below a weekly chart (`pine.js::

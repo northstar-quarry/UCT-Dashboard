@@ -185,7 +185,7 @@ describe('the refusal names what stops the request', () => {
     ['a timeframe there are no bars for', `plot(${req('"8M"')})`, '`"8M"` is a timeframe this engine has no bars for'],
     ['bars worked out from the candles', `plot(request.security(ticker.renko(syminfo.tickerid, "ATR", 14), "W", close, ${OFF}))`, 'Renko'],
     ['a count of bars', `plot(request.security(syminfo.tickerid, "D", close, ${OFF}, calc_bars_count = 100))`, '`calc_bars_count =`'],
-    ['a symbol put together by the script', `plot(request.security("BINANCE" + ":" + "BTCUSDT", "D", close, ${OFF}))`, 'its symbol is put together by the script (`BINANCE:BTCUSDT`)'],
+    ['a symbol put together by the script', `plot(request.security("HTX" + ":" + "BTCUSDT", "D", close, ${OFF}))`, 'its symbol is put together by the script (`HTX:BTCUSDT`)'],
   ]
   for (const [what, line, why] of cases) {
     it(what, () => {

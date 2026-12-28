@@ -69,8 +69,8 @@
    "id": "FS8",
    "mutant": "the Pine lane is not told that no lane reads an unlisted FRED id (T298)",
    "file": "api/services/script_conversation.py",
-   "from": "\"day ALFRED shows it published; ⛔ ONLY these FRED ids: any other FRED id, CPIAUCSL or VIXCLS among them, is \"",
-   "to": "\"day ALFRED shows it published; any other FRED id, CPIAUCSL or VIXCLS among them, is \"",
+   "from": "\"day ALFRED shows it published; ⛔ ONLY these FRED ids: any other FRED id, CPILFESL or VIXCLS among them, is \"",
+   "to": "\"day ALFRED shows it published; any other FRED id, CPILFESL or VIXCLS among them, is \"",
    "rail": "python -m pytest tests/test_door_final_sweep_dec2.py -q -p no:cacheprovider",
    "expectRed": "T298"
   },

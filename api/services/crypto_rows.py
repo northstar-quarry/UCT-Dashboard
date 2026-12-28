@@ -61,6 +61,7 @@ def pair_row(q: dict) -> dict | None:
     hi, lo = q.get("day_high"), q.get("day_low")
     pct = q.get("change_pct")
     return {
+        **({"old": True} if q.get("old") else {}),       # not traded for an hour or more: `observed_at` says when it did
         "price": px(price),
         "change_pct": round(float(pct), 4) if pct is not None else None,
         "change": px(q.get("change")),

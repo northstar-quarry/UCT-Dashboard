@@ -102,10 +102,12 @@ import { yieldsOf, compileRules, SENTENCE_RULES, didYouMean } from './sentence.j
 // 4 that would drift the day the interpreter moves. A translated body that
 // looked back further would build a tree that translates and then refuses at
 // evaluation time, which is a refusal at the wrong door.
-import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, requestBaseOf, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
+import { FN, MAX_SELF_LAG, SEED_RESIDUAL_TOLERANCE, TF_RESAMPLABLE, TF_LADDER, BASE_TF, isIntradayTf, isPineIntradayHtfCode as isIntradayHtfCode, intradayHtfRefusal, sessionAnchoredIn, ambiguousVarSeed, switchedVarSeed, heldFalseSeed, naConditionIsFalse, periodFirstCondition, readingSeed, periodCloseNode, PERIOD_CLOSE_CODES, periodAnchorNode, dayAnchorNode, minuteBarOpenNode, dayClockGateNode, minuteBarCloseNode, dayCloseNode, lastBarNode, halfDayNode, PERIOD_ANCHOR_WITNESSED_TF, PERIOD_CLOSE_WITNESSED_TF, requestBaseNode, requestBaseOf, treeReadsLowerTf, listingSeedIsUnpinned, isBarPriceTree, chartOwnTimeNode, OWN_TIME_WITNESSED_TF, chartSixtyTimeNode, sessionDayGateNode, sessionDayWindowNode, SIXTY_WITNESSED_TF } from './interpret.js'
 import { lowerTfSeriesUnproven } from '../lowerTfProven.js'
 import { isLowerTfRequest, lowerTfRefusal, LOWER_TF_REFUSAL, LOWER_TF_VOLUME_DEFINITION } from '../lowerTf.js'
 import { lowerTfServingEnabled, lowerTfVolumeUnproven } from '../lowerTfServing.js'
+import { coinNamed } from '../pineCrypto.js'
+import { breadthNamed } from '../pineBreadth.js'
 import { staticallyUnservable, spellingUnservable, staticOtherSymbolMessage, US_EQUITY_VENUES, witnessRowOf, SEED_SPELLING } from '../otherSymbols.js'
 // ⭐⭐ T4 E2 — `request.earnings` / `request.dividends` / `request.splits` (`eventAsSecurity`, `otherSymbolOf`)
 import { eventCallParts, eventOtherSymbolTicker, eventReadOf, EVENT_VENUE } from '../pineEvents.js'
@@ -2179,7 +2181,7 @@ export const BUILTIN_TIMEFRAME_ALIAS = Object.freeze({
  *  when that bar opens later in a regular session, `regularfirst` is blank (the window was cut
  *  mid-session and nothing before it can show whether it is the first), where TradingView, which
  *  holds the whole history, answers false. Every other bar is the tape's own answer.
- *  ⛔ `session.isfirstbar` / `islastbar` / `ispremarket` / `ispostmarket` are NOT here: each needs
+ *  ⛔ `session.isfirstbar` / `ispremarket` / `ispostmarket` are NOT here: each needs
  *  the chart's own session setting (extended hours shown or not), which a translation does not
  *  hold, and they stay refused by name.
  *
@@ -2191,8 +2193,8 @@ export const BUILTIN_SESSION_ALIAS = Object.freeze({
   // ⭐⭐ ENGINE NUMBER PENDING (session-isfirstbar) — `session.isfirstbar` is the first bar of each New York trading
   // day IN THE BARS THE CHART HOLDS: the `sessionfirst` column. Captures Q-BI-SFB (`vw-bi-session-isfirstbar-spy-5`,
   // extended hours ON: the 04:00 bar, not the 09:30 one; `-spy-1d`: every bar), graded in `sessionIsFirstBar.test.js`.
-  // The oldest bar is blank (no previous day to differ from). ⛔ `session.islastbar` stays refused: it is decided by
-  // the session's END, which no bar before it shows.
+  // The oldest bar is blank (no previous day to differ from). `session.islastbar` is decided by
+  // the session's END: `interpret.js::lastBarNode`.
   'session.isfirstbar': 'sessionfirst',
 })
 
@@ -2392,6 +2394,8 @@ export const BUILTIN_SYMBOL_SCOPED = Object.freeze({
   // by name from the fold.
   'syminfo.industry': 'industry',
   'syminfo.sector': 'sector',
+  // ⭐⭐ (2026-12-27) the company name: always our own ticker metadata's, disclosed (`classificationWith`)
+  'syminfo.description': 'description',
   // ⭐⭐ ENGINE NUMBER PENDING (syminfo-type) — by the symbol's instrument class, from a witnessed row only
   // (`symbolScope.json::instrument_type`, `bind.js::symbolConstantsWith`), else refused by name from the fold.
   'syminfo.type': 'type',
@@ -6048,7 +6052,9 @@ function smaOfBareObv(node) {
  *  keeps its `!` and fails `TICKER_SHAPE` at the caller, which is the right answer:
  *  a continuous futures contract is not a ticker this store holds.
  */
-const VENUE_QUALIFIED = /^([A-Z][A-Z0-9_.]{0,15}):([A-Z][A-Z0-9.-]{0,9})$/
+/** Is this a name longer than any listing's that a coin or a series of ours answers? The page lane's `sym` holds none: `securityAsNode`. */
+const longName = (venue, ticker) => ticker.length > 10 && (coinNamed(venue, ticker) !== null || breadthNamed(venue, ticker) !== null)
+const VENUE_QUALIFIED = /^([A-Z][A-Z0-9_.]{0,15}):([A-Z][A-Z0-9.-]{0,13})$/
 
 function tickerWithoutVenue(raw) {
   const found = VENUE_QUALIFIED.exec(raw)
@@ -6109,10 +6115,15 @@ export function pineSymbolSpelling(value) {
   // longer than any exchange spelling): its symbol is the ticker, its source the venue
   const seed = SEED_SPELLING.exec(raw)
   if (seed && witnessRowOf(seed[1], seed[2]) && TICKER_SHAPE.test(seed[2])) return { ticker: seed[2], venue: seed[1] }
+  // ⭐ (2026-12-27) a name no ticker is shaped like (`QUANDL:URC/NYSE_52W_HI`) is the series of ours that stands in for it
+  const cut = raw.indexOf(':')
+  const stand = cut > 0 && !VENUE_QUALIFIED.test(raw) ? breadthNamed(raw.slice(0, cut), raw.slice(cut + 1)) : null
+  if (stand && TICKER_SHAPE.test(stand)) return { ticker: stand, venue: 'USI' }
   const ticker = tickerWithoutVenue(raw)
   // ⭐ READ, NEVER RE-TYPED — `parse.js` owns what a ticker may look like.
-  if (ticker === null || !TICKER_SHAPE.test(ticker)) return null
+  // ⭐ (2026-12-27) a coin's pair or an economic series may be longer than a listing (`BTCUSDTPERP`, `FRED:BAMLH0A0HYM2`): the run reads it
   const found = VENUE_QUALIFIED.exec(raw)
+  if (ticker === null || !(TICKER_SHAPE.test(ticker) || longName(found ? found[1] : '', ticker))) return null
   return { ticker, venue: found ? found[1] : '' }
 }
 
@@ -14633,7 +14644,16 @@ export class Resolver {
           && this.chartConsts().isdaily === 1) return cNum(0)
       // ⭐ 2026-11-17 — and the regular session's two (`BUILTIN_SESSION_ALIAS`), the same way
       if (own(BUILTIN_SESSION_ALIAS, name)) {
+        // ⭐ (2026-12-27) every bar of a daily chart or longer, and of a request of one, opens its day: the oldest too, which the column
+        // leaves blank (`hist-check-917` `first`, 1 on 694 of 694 days; `vw-bi-session-isfirstbar-spy-1d` F1, 8,511 of 8,511)
+        const days = this.requestPeriod ? ['D', 'W', 'M'].includes(this.requestPeriod) : !!this.chartConsts && this.chartConsts().isintraday === 0
+        if (name === 'session.isfirstbar' && days) return cNum(1)
         return { type: 'series', name: BUILTIN_SESSION_ALIAS[name] }
+      }
+      // ⭐⭐ (2026-12-27) the last bar of a session, by its clock (`interpret.js::lastBarNode`, `hist-check-917`). In a request of a day, a week or
+      // a month every bar is one, as the plain one is on such a chart.
+      if (name === 'session.islastbar' || name === 'session.islastbar_regular') {
+        return ['D', 'W', 'M'].includes(this.requestPeriod) ? cNum(1) : lastBarNode(name.endsWith('_regular'))
       }
       // ⭐⭐ KIND 5 — SETTLED BY THE BARS THIS TRANSLATION IS FOR. A number, so it
       // folds here; see `BUILTIN_TIMEFRAME_SCALAR` for why `this.basePeriod` is
@@ -17226,7 +17246,7 @@ export class Resolver {
     if (!venue || venue.type !== 'string' || !name) return false
     const t = this.otherSymbolOf(name)
     const row = t ? witnessRowOf(venue.value, t.ticker) : null
-    return !!row && row.kind === 'breadth'
+    return !!row && (row.kind === 'breadth' || row.kind === 'crypto')
   }
 
   tickerCallArg(node) {
@@ -17842,6 +17862,9 @@ export class Resolver {
     // ⛔ HA-OWN — a transformed series of the chart's own bars is the run's alone: the host holds no such series
     if (target.chartType) return null
     const { other, code, live } = target
+    // ⭐⭐ (2026-12-27) a coin is the run's to read: its bars are placed by when they open and close, not by this chart's dates (`coinRequest.js`)
+    // ⛔ the run's own reader keeps the tree: whatever holds it is lowered bar by bar there (`columnOfTree`), a window over it too
+    if (!this.requestPeriodReads && (target.coin || (target.other && !TICKER_SHAPE.test(target.other)))) return null
     const positional = target.positional
     // ⭐⭐⭐ ENGINE 155 — INSIDE ANOTHER REQUEST'S VALUE the same period is the same bars, and any other one is lined up with the bars of the
     // request around it (`hist-check-642`), which the run does and this lane has no column for. ⚰️ A day inside a week drew nothing, unsaid.
@@ -18025,8 +18048,27 @@ export class Resolver {
       return prefix === '?' || String(prefix).startsWith('@') ? null : `${prefix}:${inner}`
     }
     const dv = this.symbolInputDefaultOf(node)
-    if (dv) return this.rawSymbolSpellingOf(dv, depth + 1)
+    if (dv) {
+      const ia = node.args || []
+      const named = ia.find((a) => a && a.name === 'title') || ia.filter((a) => a && !a.name)[1]
+      // (one the member chose is theirs: refused by name, never left blank)
+      this.symbolSetting = dv.chosen ? null : { title: named && named.value && named.value.type === 'string' ? String(named.value.value).trim() : '' }
+      return this.rawSymbolSpellingOf(dv, depth + 1)
+    }
     return null
+  }
+
+  /** ⭐⭐⭐ (2026-12-27) THE SETTING a request's symbol comes from, for a symbol no binding can serve: `{symbol, title}`, or null where the script
+   *  writes the symbol itself. A member can choose another in the settings, so such a request reads a series with no bars instead of stopping
+   *  the script (`pineRuntimeFrontend.js::admitRequest`). */
+  symbolSettingOf(node) {
+    const placed = positionaliseSecurityArgs(node.args || [])
+    if (!placed || placed[0] === undefined) return null
+    this.symbolSetting = null
+    const symbol = this.rawSymbolSpellingOf(placed[0])
+    const set = this.symbolSetting
+    this.symbolSetting = null
+    return symbol && set ? { symbol: symbol.trim().toUpperCase(), title: set.title } : null
   }
 
   /** ⭐⭐ C23 — WHAT A `request.security(…)` ASKS FOR, without resolving its value:
@@ -18091,7 +18133,9 @@ export class Resolver {
     const lineBreakOwn = own === null && !extendedOwn && !heikinAshi && this.runtimeRenkoOwnDaily && this.basePeriod === 'D'
       ? this.lineBreakOwnTickerOf(positional[0]) : null
     if (lineBreakOwn) own = 'syminfo.tickerid'
-    const otherSym = own === null ? this.otherSymbolOf(heikinAshiOther || positional[0]) : null
+    const named = own === null ? this.otherSymbolOf(heikinAshiOther || positional[0]) : null
+    // ⭐⭐⭐ (2026-12-27) a setting that starts on a symbol we hold no bars of is read by a stock's rules, on the run's readers alone
+    const otherSym = named || own !== null || !this.requestPeriodReads || !this.symbolSettingOf(node) ? named : UNHELD_STAND_IN
     const other = otherSym ? otherSym.ticker : null
     const venue = otherSym ? otherSym.venue : null
     if (own === null && other === null) return null
@@ -18176,6 +18220,7 @@ export class Resolver {
       // The identity has no step-back: it emits the child unwrapped. `D` stays out
       // of `TF_RESAMPLABLE`; what changed is that a literal naming the base is
       // recognised as the base instead of as a resample of it.
+      if (other && coinNamed(venue || '', other)) return this.coinTargetOf(args, placed, { own, other, venue, code, positional })
       if (code === this.basePeriod) {
         // ⛔ THE GUARD THE RULING ASKS FOR, AND IT CAN FIRE. On an INTRADAY base a
         // literal `'D'` is genuinely the last completed SESSION, not the bars in
@@ -18245,6 +18290,7 @@ export class Resolver {
       }
     }
 
+    if (other && coinNamed(venue || '', other)) return this.coinTargetOf(args, placed, { own, other, venue, code: null, positional })
     // 3. `lookahead`, wherever it appears.
     //
     // ⭐⭐ `lookahead_on` NOW TRANSLATES — TO `tf_live`, WHICH IS A DIFFERENT NODE
@@ -18279,6 +18325,22 @@ export class Resolver {
     // ⭐⭐⭐ ENGINE 138 — `gaps = barmerge.gaps_on` on another period: read by the run's reader alone (`requestArgsDecline`)
     const gapsOn = code !== null && this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
     return { own, other, venue, code, live, positional, folded, ...(heikinAshi ? { chartType: 'heikinashi' } : {}), ...(gapsOn ? { gapsOn: true } : {}), ...(gapsOn || long || this.asksPeriodOver(positional[2], code, live) ? { runOnly: true } : {}) }
+  }
+
+  /** ⭐⭐ (2026-12-27) A READ OF A COIN (`pineCrypto.js`): its own timeframe or a longer one (the day, week and month on any chart; on a weekly or
+   *  monthly chart its days too), look-ahead off or on. Which of its bars each chart bar reads is the run's (`runtime/coinRequest.js`). ⛔ A timeframe
+   *  below a daily chart's, or one the chart's minutes do not divide, is declined as another symbol's is. */
+  coinTargetOf(args, placed, read) {
+    const { code } = read
+    const base = this.basePeriod || 'D'
+    if (code !== null && !['D', 'W', 'M'].includes(code)) {
+      if (!isIntradayHtfCode(code) && code !== base) return null
+      if (code !== base && !(isIntradayTf(base) && Number(code) % Number(base) === 0)) return null
+    }
+    const ahead = this.requestLookaheadOf(args, placed)
+    if (ahead === null) return null
+    const gapsOn = this.requestGapsOf(placed[REQUEST_SECURITY_ARGS.indexOf('gaps')]) === 'on'
+    return { ...read, code: code === base ? null : code, live: false, folded: null, coin: true, ...(ahead ? { ahead: true } : {}), ...(gapsOn ? { gapsOn: true } : {}) }
   }
 
   /** ⭐⭐ E105 — is this request, on a resolver not told the chart, an intraday HIGHER-timeframe read rather than a
@@ -20446,6 +20508,8 @@ function refuseUnmeasuredNamedArgs(pineName, args, tok, signature) {
  *  DISCARDED as long as three positional ones were present — reading a request
  *  while ignoring a parameter we cannot name is precisely the silent
  *  mistranslation this door exists against. */
+/** The listing a request of a symbol we hold no bars of stands as (`requestTargetOf`): it is never asked for (`admitRequest`, `unheld`). */
+const UNHELD_STAND_IN = Object.freeze({ ticker: 'ZZZZZ', venue: 'NYSE' })
 export function positionaliseSecurityArgs(args) {
   const slots = new Array(REQUEST_SECURITY_ARGS.length).fill(undefined)
   let positionals = 0

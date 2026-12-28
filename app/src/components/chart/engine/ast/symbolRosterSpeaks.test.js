@@ -42,7 +42,8 @@ const RETIRED = [
 // rostered; the tests below now pin that they are served, not rostered.
 // ⚰️ syminfo-type (ENGINE NUMBER PENDING): `type` left the roster, served by witnessed instrument class and
 // refused from the FOLD (`pending_measurement.type`) for a class no capture witnesses.
-const ALREADY = ['description']
+// ⚰️ 2026-12-27: `description` left it too (our own name for the symbol, disclosed); `isin` is the field nobody holds.
+const ALREADY = ['isin']
 
 const useOf = (field) => `indicator("x")\nplot(close)\nplot(str.length(syminfo.${field}))\n`
 const refusalsOf = (src) => (translatePine(src, { strict: true }).refusals || [])
@@ -108,7 +109,7 @@ describe('(h) — three syminfo fields retire by name, from the roster', () => {
       // ⭐ RS Rating L3 (2026-11-15): `industry` / `sector` joined, refused here when a symbol
       // carries no classification at all (`classification` serves a witnessed or substituted one)
       // ⭐ engine 152: the four of hist-check-462
-      .toEqual(['basecurrency', 'country', 'currency', 'industry', 'mincontract', 'minmove', 'mintick', 'pointvalue', 'prefix', 'pricescale', 'root',
+      .toEqual(['basecurrency', 'country', 'currency', 'description', 'industry', 'mincontract', 'minmove', 'mintick', 'pointvalue', 'prefix', 'pricescale', 'root',
         'sector', 'session', 'tickerid', 'timezone', 'type', 'volumetype'])
     expect(Object.keys(BUILTIN_SYMBOL_UNSERVED)).not.toContain('syminfo.mintick')
   })

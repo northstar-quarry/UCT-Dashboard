@@ -175,6 +175,7 @@
       "api/services/crypto_board.py",
       "api/services/crypto_days.py",
       "api/services/crypto_fmp_live.py",
+      "api/services/crypto_gecko.py",
       "api/services/crypto_live.py",
       "api/services/crypto_markets.py",
       "api/services/crypto_mirror.py",

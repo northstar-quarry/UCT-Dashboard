@@ -13,6 +13,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 import functools
 import threading
+from time import monotonic as _monotonic
 from typing import Annotated, Any, Literal, Optional, Union
 import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, Depends, UploadFile
@@ -3255,6 +3256,10 @@ _REPORT_PICTURE_FIRST_ONLY = "A report’s picture goes with its first message"
 # What ?report=1 answers while SUPPORT_PICTURE_MODE is off. The switch is the owner's way to stop pictures at once,
 # so the server holds it too: a panel opened before the switch was thrown still offers one, and its words still go.
 _REPORT_PICTURES_OFF = "Pictures are turned off for now"
+# What the team is answered for a picture under an internal note. A member lists and loads every picture of
+# their conversation, so one under a note would show them part of a note. The owner's screen offers pictures
+# for a reply only; this is the server holding the same line.
+_NO_PICTURE_UNDER_A_NOTE = "A picture goes with a reply, not with an internal note"
 
 
 def _attachment_answer(ticket_id: str, row: dict, created: bool) -> dict:
@@ -3287,7 +3292,16 @@ async def upload_ticket_attachment(
     user: dict = Depends(get_current_user),
     file: UploadFile = Depends(_TICKET_UPLOAD),
 ):
-    """Attach an image to a ticket message. Owner-only.
+    """Attach an image to a ticket message: the member, under a message they wrote in their own conversation;
+    and the team, under a reply of theirs in any conversation.
+
+    The team's picture (2026-12-27): an admin who is a person (_sees_every_picture: never the synthetic smoke
+    account) may attach one under a REPLY THEY wrote, in a conversation that is not their own. Never under
+    another admin's reply, never under an internal note (400), never with report=1 (a report's picture is the
+    reporter's: that asks for the caller's own report, and answers 404 as it always did). The same types, sizes,
+    five to a message and rate limit. The row keeps the admin as its uploader, so the member cannot delete it,
+    and the file is named for the member whose conversation it is (support_attachments.save_attachment). The
+    member sees it where they see their own: the list and the file routes below go by whose conversation it is.
 
     Release 3, `?report=1`: this image is the REPORT'S PICTURE (the page the member sent the report from, or one
     they chose). Three query parameters, not form fields: the capped upload reads the one file field while it
@@ -3307,10 +3321,21 @@ async def upload_ticket_attachment(
     # Ownership + membership check: the ticket must belong to the caller, and the message must be one the caller
     # wrote in it (a member's picture never hangs under the team's reply).
     thread = await run_in_threadpool(get_ticket_thread, ticket_id, user_id=user["id"])
+    as_team = False
+    if not thread and not as_report and _sees_every_picture(user):
+        # Not the caller's conversation, and the caller is the team: the whole thread, notes included.
+        thread = await run_in_threadpool(get_ticket_thread, ticket_id)
+        as_team = thread is not None
     if not thread:
         raise HTTPException(404, _REPORT_NOT_FOUND)
-    if not any(m["id"] == message_id and m.get("sender_id") == user["id"] for m in thread["messages"]):
+    under = next((m for m in thread["messages"] if m["id"] == message_id and m.get("sender_id") == user["id"]), None)
+    if not under:
         raise HTTPException(404, "Message not found")
+    if as_team and under.get("sender_role") != "admin":
+        raise HTTPException(400, _NO_PICTURE_UNDER_A_NOTE)
+    # The team's file is named for the member whose conversation it is (save_attachment says why). A member's
+    # own upload is saved with the call it always was.
+    named = {"filed_under": thread["ticket"].get("user_id")} if as_team else {}
 
     if file.content_type not in att.ALLOWED_TYPES:
         raise HTTPException(400, "Only JPEG, PNG, WebP, and GIF images are allowed")
@@ -3328,7 +3353,7 @@ async def upload_ticket_attachment(
 
     raw = await file.read()
     try:
-        row = await run_in_threadpool(att.save_attachment, user["id"], ticket_id, message_id, raw)
+        row = await run_in_threadpool(att.save_attachment, user["id"], ticket_id, message_id, raw, **named)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -3357,6 +3382,10 @@ def list_ticket_attachments(ticket_id: str, user: dict = Depends(get_current_use
     rows = att.get_attachments_for_ticket(ticket_id, user_id=None if is_admin else user["id"])
     for r in rows:
         r["url"] = f"/api/auth/tickets/{ticket_id}/attachments/{r['filename']}"
+        # The team's picture under one of its replies: which account on the team uploaded it is not the member's
+        # to read. (Their own rows say what they always said.)
+        if not is_admin and r.get("user_id") != user["id"]:
+            r.pop("user_id", None)
     return {"attachments": rows}
 
 
@@ -3974,9 +4003,17 @@ def _should_email_reply(messages: list[dict], now: datetime | None = None) -> bo
 # could still arrive, and "Send the email again" then sent a second copy. A send whose wait ran out is now
 # "pending": the reply counts as sending (_REPLY_EMAILS_SENDING) until the send ends, and what really happened
 # is written then (_late_reply_email). While it counts as sending, sending it again is refused.
+# 2026-12-27: a reply is "pending" from the moment it is stored (_reply_email_on_its_way), not only once the
+# wait has run out: between the two the reply said nothing, and the owner's screen, which reads the
+# conversation as soon as the reply is stored, showed no line about its email at all.
 # The set is one process's memory, which is what the web service is. After a restart nothing is sending: a
 # reply left "pending" by a send that died with the old process can be sent again.
 _REPLY_EMAILS_SENDING: set[str] = set()
+# When _reply_email_on_its_way marked a reply, until its background task starts (_reply_email_is_sending).
+_REPLY_EMAIL_MARKED_AT: dict[str, float] = {}
+# The owner's screen offers "Send the email again" on a reply that has said "on its way" this long
+# (ReplyEmailLine.jsx, PENDING_IS_LOST_MS): the same three minutes.
+REPLY_EMAIL_MARK_LOST_S = 180
 _REPLY_EMAIL_SENDING_LOCK = threading.Lock()     # the set and the stored state change together, under this
 
 def _note_reply_email(message_id: str | None, state: str | None) -> None:
@@ -3987,6 +4024,57 @@ def _note_reply_email(message_id: str | None, state: str | None) -> None:
         set_message_email_state(message_id, state)
     except Exception as e:  # noqa: BLE001
         print(f"[support] email state of message {str(message_id)[:8]} was not stored: {type(e).__name__}", file=sys.stderr)
+
+
+def _reply_email_on_its_way(message_id: str | None) -> None:
+    """A reply was stored and its email goes out next, after the answer has left (a background task). From this
+    moment the reply says "pending" and counts as sending: the owner's screen reads the conversation the instant
+    the reply is stored, and says the email is on its way from that first read, and "Send the email again"
+    cannot start a second copy while the first is going. _send_reply_email_owed writes how it ended.
+    Until 2026-12-27 the reply said nothing until the send had ended. On the live site the line under a
+    reply was missing three seconds after it was sent and there a minute later, with the email long gone."""
+    if not message_id:
+        return
+    with _REPLY_EMAIL_SENDING_LOCK:
+        _REPLY_EMAILS_SENDING.add(message_id)
+        _REPLY_EMAIL_MARKED_AT[message_id] = _monotonic()
+        _note_reply_email(message_id, "pending")
+
+
+def _reply_email_is_sending(message_id: str) -> bool:
+    """Whether a send of this reply's email is going. Call it under _REPLY_EMAIL_SENDING_LOCK.
+    A reply marked by _reply_email_on_its_way whose background task never STARTED (the route failed after the
+    mark, so the task was dropped with the answer) stops counting after REPLY_EMAIL_MARK_LOST_S: nothing is
+    going, and without this "Send the email again" would answer "still sending" until the next restart. Once
+    the task starts it takes the stamp away, and the send itself ends the mark as before."""
+    if message_id not in _REPLY_EMAILS_SENDING:
+        return False
+    marked = _REPLY_EMAIL_MARKED_AT.get(message_id)
+    if marked is not None and _monotonic() - marked > REPLY_EMAIL_MARK_LOST_S:
+        _REPLY_EMAILS_SENDING.discard(message_id)
+        _REPLY_EMAIL_MARKED_AT.pop(message_id, None)
+        return False
+    return True
+
+
+def _send_reply_email_owed(email: str | None, display_name: str | None, subject: str | None, text: str,
+                           ticket_id: str, label: str = "", fixed: bool = False,
+                           message_id: str | None = None) -> None:
+    """The background task of a reply that owes an email: _email_support_reply, for a reply that
+    _reply_email_on_its_way marked. However the send ends, the reply stops counting as sending, unless the send
+    outlived its wait ("pending"): then _late_reply_email ends it, when the send does. A send that never
+    reports back (the server restarted under it) leaves the reply "pending" with nothing going, which is the
+    case "Send the email again" already allows."""
+    state = None
+    if message_id:
+        with _REPLY_EMAIL_SENDING_LOCK:
+            _REPLY_EMAIL_MARKED_AT.pop(message_id, None)      # the task started: the send ends the mark from here
+    try:
+        state = _email_support_reply(email, display_name, subject, text, ticket_id, label, fixed, message_id)
+    finally:
+        if message_id and state != "pending":
+            with _REPLY_EMAIL_SENDING_LOCK:
+                _REPLY_EMAILS_SENDING.discard(message_id)
 
 
 def _email_support_reply(email: str | None, display_name: str | None, subject: str | None, text: str, ticket_id: str,
@@ -4236,7 +4324,13 @@ def _store_admin_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
         raise HTTPException(404, "Ticket not found")
     t = thread["ticket"]
     messages = thread.get("messages") or []
-    again = _same_reply_again(messages, user["id"], text, "note" if req.note else "admin") if text else None
+    # A reply that is only pictures says the same words every time and has pictures of its own, so two in a row
+    # are two replies (the member's side has the same rule: _may_be_a_double_press). Until 2026-12-27 the second
+    # one inside REPLY_REPEAT_S was answered with the first: its pictures landed under the first reply, and a
+    # "Close as" sent with it closed nothing.
+    can_be_a_repeat = bool(text) and (req.note or support_notices.clean_typed(text) != PICTURE_ONLY_WORDS)
+    again = (_same_reply_again(messages, user["id"], text, "note" if req.note else "admin")
+             if can_be_a_repeat else None)
     if again:
         return again            # the same words from the same admin a moment ago: nothing is stored or sent
     if req.note:
@@ -4284,7 +4378,9 @@ def _store_admin_reply(ticket_id: str, req: AdminReplyRequest, background: Backg
     _note_handoff_reply(ticket_id, outcome, had_words=True)
     fixed = outcome == "fixed"
     if fixed or _should_email_reply(thread.get("messages") or []):
-        background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
+        if t.get("email"):
+            _reply_email_on_its_way(result["id"])     # said at once: the owner's screen reads the reply now
+        background.add_task(_send_reply_email_owed, t.get("email"), t.get("user_display_name"), t.get("subject"),
                             text, ticket_id, member_label(t.get("kind"), t.get("public_no")), fixed, result["id"])
     elif t.get("email"):
         _note_reply_email(result["id"], "quiet")      # held back by the quiet window: the owner's screen says so
@@ -4329,7 +4425,7 @@ def admin_send_reply_email_again(request: Request, ticket_id: str, message_id: s
         # still going, and the conversation as stored. Read apart, a send ending in between could leave this
         # press with "not sending" beside a stored "pending", and it would send a second copy.
         with _REPLY_EMAIL_SENDING_LOCK:
-            sending = message_id in _REPLY_EMAILS_SENDING
+            sending = _reply_email_is_sending(message_id)
             thread = get_ticket_thread(ticket_id)
         if not thread:
             raise HTTPException(404, "Ticket not found")
@@ -4534,7 +4630,9 @@ def admin_reply_to_feedback(feedback_id: str, req: FeedbackReplyRequest, backgro
     log_activity(user["id"], "feedback_replied", details=f"{feedback_id[:8]} -> ticket {ticket_id[:8]}")
     t = thread["ticket"]
     if _should_email_reply(thread.get("messages") or []):
-        background.add_task(_email_support_reply, t.get("email"), t.get("user_display_name"), t.get("subject"),
+        if t.get("email"):
+            _reply_email_on_its_way(result["id"])     # the inbox opens this conversation as soon as it is answered
+        background.add_task(_send_reply_email_owed, t.get("email"), t.get("user_display_name"), t.get("subject"),
                             text, ticket_id, member_label(t.get("kind"), t.get("public_no")), False, result["id"])
     elif t.get("email"):
         _note_reply_email(result["id"], "quiet")

@@ -35,6 +35,20 @@ test("CoinGecko's price carries the credit its plan requires", async () => {
   await waitFor(() => expect(container.textContent).toContain('Data provided by CoinGecko'))
 })
 
+test('a coin that stopped trading: its last price and how long ago, never a day change', async () => {
+  quote = { ...quote, state: 'stale', old: true, as_of: Math.floor(Date.now() / 1000) - 38 * 86400 - 60, change: null, change_pct: null, prev_close: null }
+  strip('XRPUSD')
+  await waitFor(() => expect(screen.getByTestId('last-traded').textContent).toBe('Last traded 38 days ago'))
+  expect(screen.getByText('2.1436')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/%/)
+})
+
+test('CONTROL: a coin that trades has no such line', async () => {
+  const { container } = strip('XRPUSD')
+  await waitFor(() => expect(container.textContent).toContain('2.1436'))
+  expect(screen.queryByTestId('last-traded')).toBeNull()
+})
+
 test('CONTROL: a stock reads the stock feed and asks nothing about pairs', () => {
   const { container } = strip('NVDA')
   expect(container.textContent).toContain('NVIDIA Corp')
