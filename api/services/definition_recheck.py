@@ -160,14 +160,21 @@ class NotComputable(Exception):
 
 def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: str, tf: str,
                     params: Optional[Mapping[str, Any]] = None,
-                    outputs: Optional[Sequence[str]] = None) -> tuple:
+                    outputs: Optional[Sequence[str]] = None, data_reads: bool = False) -> tuple:
     """``({output: column}, {output: why not computed})`` over ``bars`` on the server lane.
     RAISES ``NotComputable`` when no output can be computed.
 
     ``params`` (2026-12-12, plan item 4): the member's settings, as an alert row stores them (``params_json``), handed
     to every value function exactly as the alert lane hands them (``call_series``): the chart's settings, not the
     author's defaults. ``None`` is the defaults (what H8's re-check fingerprints). ``outputs``: compute only these
-    (a scan or a column names the outputs it reads; the rest are not run)."""
+    (a scan or a column names the outputs it reads; the rest are not run).
+
+    ``data_reads`` (2026-12-28): compute an output that reads UCT data (a script's ``bar.data``, a formula's data
+    read). The value functions always could: the alert lane calls the same ones, and each read is placed point in time
+    on these bars by the server's own supply. The NIGHTLY RE-CHECK leaves it off, for its own reason: a late feed fills
+    in and a series revises, so a value that moved overnight is not a change it can attribute. A table column asks
+    "what is it now" and turns it on (``indicator_columns.columns_for``). Another symbol and a higher timeframe are
+    named either way."""
     from api.services import alert_user_series as aus
     from api.services import user_definitions
     definition = row.get("definition") or {}
@@ -191,12 +198,16 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
         syms, tfs = _ssl.script_reads(definition)
         # ⭐⭐ (2026-12-01) and its UCT data reads (`bar.data`), each placed point in time from its own feed
         data = [str(d) for d in (definition.get("compute") or {}).get("data") or []]
-        if syms or tfs or data:
+        named = syms + [f"the {t} timeframe" for t in tfs] + ([] if data_reads else data)
+        if named:
             for k in plot_keys:
-                skipped[k] = ("it reads " + ", ".join(syms + [f"the {t} timeframe" for t in tfs] + data) + ", whose "
+                skipped[k] = ("it reads " + ", ".join(named) + ", whose "
                               "values this check cannot pin to last night's window")
             plot_keys = []
-        fns = [(k, aus._make_script_value_fn(def_id, k, definition)) for k in plot_keys]
+        try:
+            fns = [(k, aus._make_script_value_fn(def_id, k, definition)) for k in plot_keys]
+        except aus.AdmissionRefused as exc:       # a data family the server does not supply: named, never a 500
+            raise NotComputable(str(exc)) from exc
     elif kind == "runtime":
         fns = [(k, aus._make_runtime_value_fn(row, def_id, k, definition))
                for k in aus.runtime_output_keys(definition) if k != aus.ALERT_CALLS_KEY]
@@ -220,7 +231,7 @@ def compute_columns(row: Mapping[str, Any], bars: List[Mapping[str, Any]], sym: 
             # the server lane now, but its series is not the bar store's: a late feed fills in and a series revises,
             # so tonight's value moving is not a change this check can attribute. Named, never "unchanged".
             data = tuple(getattr(fn, "reads_data", ()) or ())
-            if data:
+            if data and not data_reads:
                 skipped[key] = ("it reads UCT data (" + ", ".join(data) + "), whose values this check cannot pin to "
                                 "last night's window (a late feed fills in, a series revises)")
                 continue

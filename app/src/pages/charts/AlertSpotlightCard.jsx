@@ -6,6 +6,11 @@
 // and the three things a member does next — change the level, set it again, or delete it. The chart draws the
 // level as a gold line that pulses for 2 s (StockChart, `mountSpotlightLine`).
 //
+// ⭐ Alerts v2 (2026-12-28, v1 removed): the alert itself opens in the centered alert window
+// (alerts2/EditAlertWindow, via openCreateAlert({ edit: row })) — save, set again, renew, delete, pause, note.
+// What is left here is the hand-off and the one state that window cannot show: the alert is still loading, or it is
+// gone (deleted, or on another account). `describeAlert` stays: the plain words for a row.
+//
 // ⛔ ONE WRITER PER VERB: `createPriceAlert` / `editPriceAlert` / `deletePriceAlert` (hooks/useWatchlistAlerts.js)
 // — this card never posts by itself. ⛔ A triggered alert is a record (the server refuses to rewrite it), so
 // "Set again" CREATES a new alert at the typed level and the spotlight moves onto it.
@@ -18,20 +23,14 @@
 // Lane R1 #2: an alert whose expiry passed before it went off says EXPIRED (an expiry's bell notice opens it here),
 // and Renew sets it again with a fresh expiry (the same length of life it had) and clears the expired row.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import useSWR from 'swr'
-import { useAlertSpotlight, setAlertSpotlight, updateAlertSpotlight } from '../../lib/alertSpotlight'
-import { createPriceAlert } from '../../hooks/useWatchlistAlerts'
-import { editPriceAlert, deletePriceAlert } from '../../hooks/priceAlertEdits'
-import { alertRefusal } from '../../lib/priceAlert'
+import { useAlertSpotlight, setAlertSpotlight } from '../../lib/alertSpotlight'
 import { alertPriceText } from '../../lib/alertPrice'
-import {
-  ALL_ALERTS_KEY, PCT_MOVE, alertState, expiredOn, expiryFor, fmtDay, fmtPct, isMoveAlert, levelOk as levelIsOk,
-  newAlertBody, optionTags, renewExpiry,
-} from '../../lib/alertKinds'
-import AlertOptionSelects from './AlertOptionSelects'
+import { ALL_ALERTS_KEY, alertState, expiredOn, fmtPct, isMoveAlert, optionTags } from '../../lib/alertKinds'
 import styles from './AlertSpotlightCard.module.css'
+import { openCreateAlert } from '../../alerts2/popBus'
 
 /** The same key the Alerts widget and /alerts read (SWR shares the request): every alert, fired and % move ones included. */
 export const SPOTLIGHT_ALERTS_KEY = ALL_ALERTS_KEY
@@ -99,150 +98,34 @@ export default function AlertSpotlightCard({ setGroupSym = null }) {
     () => (spot && Array.isArray(data) ? data.find((a) => String(a?.id) === spot.id) || null : null),
     [spot, data],
   )
-  const info = useMemo(() => describeAlert(row), [row])
-  const [price, setPrice] = useState('')
-  const [side, setSide] = useState('above')
-  const [repeat, setRepeat] = useState(false)
-  const [expiry, setExpiry] = useState('never')    // an EXPIRY_CHOICES key, or 'keep' (the alert's own expiry)
-  const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState(null)
-  const seededFor = useRef(null)
-  const pushedLevel = useRef(null)
-  const cardRef = useRef(null)
 
-  // Seed the inputs from the row once per alert, and hand its level to the chart line.
+  // The alert is found: the chart goes to its symbol (a link without one names none), the centered window opens on
+  // it, and the spotlight is done.
   useEffect(() => {
-    if (!spot || !row || !info) return
-    // ⛔ Keyed on the ROW (id + level + side), never on the spotlight: a Save re-pulses the spotlight before the list
-    // revalidates, and re-seeding then would put the OLD level back in the field and on the chart.
-    const rowKey = `${spot.id}:${info.level}:${info.side}:${info.repeat}:${info.expiresAt}`
-    if (seededFor.current !== rowKey) {
-      seededFor.current = rowKey
-      setPrice(Number.isFinite(info.level) ? String(info.level) : '')
-      setSide(info.side)
-      setRepeat(info.repeat)
-      // An expired alert's Renew offers the length of life it had; a fired one's Set again, none.
-      setExpiry(info.armed && info.expiresAt ? 'keep' : info.expired ? renewExpiry(row).choice : 'never')
-    }
-    // A sloped line's level moves with time: its drawing already shows it, a flat line would mislead. A % move
-    // alert's number is a percent, never a price on this chart.
-    const flat = !info.sloped && !info.move
-    if (pushedLevel.current !== rowKey || (spot.price == null && flat)) {
-      pushedLevel.current = rowKey
-      updateAlertSpotlight(spot.id, { sym: info.sym, price: flat ? info.level : null })
-    }
-    // A link with no symbol (`/charts?alert=<id>`): the alert names it.
-    if (!spot.sym && info.sym && typeof setGroupSym === 'function') setGroupSym('A', info.sym)
-  }, [spot, row, info, setGroupSym])
+    if (!spot || !row) return
+    const sym = String(row.sym || '').toUpperCase()
+    if (!spot.sym && sym && typeof setGroupSym === 'function') setGroupSym('A', sym)
+    openCreateAlert({ edit: row })
+    setAlertSpotlight(null)
+  }, [spot, row, setGroupSym])
 
-  // A different alert in the spotlight: its own card, not the last one's message.
-  useEffect(() => { setNote(null) }, [spot?.id])
-
-  // Focus the card once it has something to say, so a screen reader announces it and Esc reaches it.
-  useEffect(() => { if (row) cardRef.current?.focus?.({ preventScroll: true }) }, [row])
-
-  if (!spot || typeof document === 'undefined') return null
+  if (!spot || row || typeof document === 'undefined') return null
   const close = () => setAlertSpotlight(null)
-  const level = Number(price)
-  const levelOk = !!info && levelIsOk(info.move ? PCT_MOVE : 'price', price, side)
-  // What an armed alert's Save sends besides its level and side: only what the member changed, so an untouched
-  // option is never rewritten (and the card's plain edit stays `{target_price, direction}`).
-  const optionChanges = {}
-  if (info && repeat !== info.repeat) optionChanges.repeat = repeat
-  if (info && expiry !== 'keep' && !(expiry === 'never' && !info.expiresAt)) optionChanges.expires_at = expiryFor(expiry)
-  const changed = info && (level !== info.level || side !== info.side || Object.keys(optionChanges).length > 0)
-
-  async function save() {
-    if (!info || !levelOk || busy) return
-    setBusy(true)
-    setNote(null)
-    try {
-      const flatPrice = info.move ? null : level
-      if (info.armed) {
-        const r = await editPriceAlert(spot.id, { target_price: level, direction: side, ...optionChanges })
-        if (!r.ok) { setNote({ bad: true, text: r.error }); return }
-        setAlertSpotlight({ id: spot.id, sym: info.sym, price: flatPrice })   // re-pulse at the new level
-        setNote({ bad: false, text: 'Saved.' })
-      } else {
-        // A fired alert is a record: a NEW alert of the same kind, with the options as they stand in the card.
-        const r = await createPriceAlert(newAlertBody({
-          sym: info.sym, kind: info.move ? PCT_MOVE : 'price', value: level, direction: side, repeat, expiry,
-        }))
-        const refusal = alertRefusal(r)
-        if (refusal) { setNote({ bad: true, text: refusal }); return }
-        // Renew: the expired row has done its job once the new one is set (a fired row stays: it is a record).
-        if (info.expired) await deletePriceAlert(spot.id)
-        if (r.alert?.id) setAlertSpotlight({ id: r.alert.id, sym: info.sym, price: flatPrice })
-        setNote({ bad: false, text: info.expired ? 'Renewed.' : 'Alert set.' })
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function remove() {
-    if (busy) return
-    setBusy(true)
-    const ok = await deletePriceAlert(spot.id)
-    setBusy(false)
-    if (ok) close()
-    else setNote({ bad: true, text: 'Could not delete it. Check your connection and try again.' })
-  }
-
-  const title = info ? `${info.sym} alert` : 'Alert'
   return createPortal(
     <section
-      ref={cardRef}
       tabIndex={-1}
       className={styles.card}
-      aria-label={title}
+      aria-label="Alert"
       data-testid="alert-spotlight-card"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}
     >
       <header className={styles.head}>
-        <span className={styles.title}>{title}</span>
-        {info && <span className={info.armed ? styles.chipArmed : styles.chipOff}>{info.status}</span>}
+        <span className={styles.title}>Alert</span>
         <button type="button" className={styles.close} onClick={close} aria-label="Close the alert card">×</button>
       </header>
-      {!info && (
-        <p className={styles.line} role="status">
-          {isLoading || !Array.isArray(data) ? 'Loading your alert…' : 'This alert was deleted, or it is on another account.'}
-        </p>
-      )}
-      {info && <p className={styles.line}>{info.line}</p>}
-      {info && info.tags && <p className={styles.hint} data-testid="alert-card-tags">{info.tags}</p>}
-      {info && info.bound && info.armed && (
-        <p className={styles.hint}>This alert follows a line on your chart. Move the line to change it.</p>
-      )}
-      {info && !(info.bound && info.armed) && (
-        <form className={styles.edit} onSubmit={(e) => { e.preventDefault(); save() }}>
-          <div className={styles.sides} role="group" aria-label="When to alert">
-            {['above', 'below'].map((s) => (
-              <button key={s} type="button" aria-pressed={side === s}
-                className={side === s ? styles.sideOn : styles.side} onClick={() => setSide(s)}>
-                {s === 'above' ? (info.move ? 'Up' : 'Above') : (info.move ? 'Down' : 'Below')}
-              </button>
-            ))}
-          </div>
-          <label className={`${styles.priceWrap}${info.move ? ` ${styles.pct}` : ''}`}>
-            <span className={styles.srOnly}>{info.move ? 'Move in percent' : 'Alert price'}</span>
-            <input className={styles.price} inputMode="decimal" type="number" step="any" min="0"
-              value={price} onChange={(e) => setPrice(e.target.value)} aria-invalid={!levelOk} />
-          </label>
-          <button type="submit" className={styles.primary} disabled={busy || !levelOk || (info.armed && !changed)}>
-            {info.armed ? 'Save' : info.expired ? 'Renew' : 'Set again'}
-          </button>
-          <AlertOptionSelects className={styles.options} repeat={repeat} onRepeat={setRepeat}
-            expiry={expiry} onExpiry={setExpiry}
-            keepLabel={info.armed && info.expiresAt ? `Until ${fmtDay(info.expiresAt)}` : null} />
-        </form>
-      )}
-      {info && (
-        <div className={styles.foot}>
-          <button type="button" className={styles.danger} onClick={remove} disabled={busy}>Delete</button>
-          {note && <span className={note.bad ? styles.noteBad : styles.noteOk} role="status">{note.text}</span>}
-        </div>
-      )}
+      <p className={styles.line} role="status">
+        {isLoading || !Array.isArray(data) ? 'Loading your alert…' : 'This alert was deleted, or it is on another account.'}
+      </p>
     </section>,
     document.body,
   )

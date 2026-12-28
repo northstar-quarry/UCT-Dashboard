@@ -84,11 +84,12 @@
   background: transparent;
   border: 0;
   border-radius: 4px;
+  /* full strength: dimming it with opacity put the glyph under the contrast bar on a hovered row in the light themes
+     (terminalReachableContrast: uct:sand on --bg-hover 2.18) */
   color: var(--text-muted);
   cursor: pointer;
-  opacity: 0.55;
 }
-.remove:hover, .remove:focus-visible { opacity: 1; background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+.remove:hover, .remove:focus-visible { color: var(--text-primary); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
 
 .hint {
   padding: 12px 10px;

@@ -387,13 +387,13 @@
       "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane | a fixed literal ink (tracked as literal debt by themeColours.rail) under AA on some theme"
     },
     "pages/charts/widgets/AlertsWidget.module.css": {
-      "count": 8,
+      "count": 4,
       "inks": [
         "--alerts-below",
         "--alerts-chrome",
         "--alerts-gold-strong"
       ],
-      "why": "widget chart-theme inks (--dock-*, --wl-*, --fw-*, ...) are painted at runtime from components/chart/chartThemes.js (owner-blocked lane); the rail can only read the CSS fallback | raised 6 -> 8 on 2026-12-05: the UCT Signature restyle's palette inks (same debt as the files added that day)"
+      "why": "widget chart-theme inks (--dock-*, --wl-*, --fw-*, ...) are painted at runtime from components/chart/chartThemes.js (owner-blocked lane); the rail can only read the CSS fallback | raised 6 -> 8 on 2026-12-05: the UCT Signature restyle's palette inks (same debt as the files added that day) | lowered 8 -> 4 on 2026-12-28: Alerts v2 removed the v1 rules and reads the theme's text tokens"
     },
     "pages/charts/widgets/AsOfPicker.module.css": {
       "count": 3,

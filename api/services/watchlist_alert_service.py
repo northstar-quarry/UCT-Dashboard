@@ -149,7 +149,7 @@ def utc_iso(value) -> str | None:
 def create_alert(user_id: str, sym: str, target_price: float, direction: str,
                  alert_type: str = "price", anchors: tuple | None = None,
                  drawing_id: str | None = None, *, expires_at: str | None = None,
-                 repeat: bool = False) -> dict:
+                 repeat: bool = False, note: str | None = None, template_id: str | None = None) -> dict:
     """Create a price/line/trendline alert.
 
     anchors (trendline only) = (t1, p1, t2, p2) — two chart-line anchor points as
@@ -164,6 +164,9 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
     and thereafter independent: that is what every seeded price-context alert is,
     and it stays the honest expression of "alert me at this number".
 
+    `note` / `template_id` (Alerts v2, 2026-12-28): the member's own words and the alert template it was set with.
+    Neither changes how the alert is checked.
+
     `expires_at` (UTC ISO, see `utc_iso`): after it the alert is switched off unfired. `repeat`: "every time" -- when
     it goes off, a NEW armed row takes its place (`_trigger_alert`), so the fired row stays a record and this lane's
     one-shot rows (and the S7 fire key, `watchlist_price_alerts.fire_key_for`) keep meaning what they say.
@@ -177,10 +180,12 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
         now = datetime.now(timezone.utc).isoformat()
         conn.execute(
             "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
-            "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+            "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset, "
+            "note, template_id, paused) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,0)",
             (alert_id, user_id, sym.upper(), target_price, direction, 1, now,
-             alert_type, at1, ap1, at2, ap2, drawing_id or None, expires_at, 1 if repeat else 0),
+             alert_type, at1, ap1, at2, ap2, drawing_id or None, expires_at, 1 if repeat else 0,
+             note or None, template_id or None),
         )
         conn.commit()
         return {"id": alert_id, "user_id": user_id, "sym": sym.upper(),
@@ -188,7 +193,8 @@ def create_alert(user_id: str, sym: str, target_price: float, direction: str,
                 "is_active": 1, "created_at": now, "alert_type": alert_type,
                 "anchor_t1": at1, "anchor_p1": ap1, "anchor_t2": at2, "anchor_p2": ap2,
                 "drawing_id": drawing_id or None, "expires_at": expires_at,
-                "repeat": 1 if repeat else 0, "wait_reset": 0}
+                "repeat": 1 if repeat else 0, "wait_reset": 0,
+                "note": note or None, "template_id": template_id or None, "paused": 0}
     finally:
         conn.close()
 
@@ -258,7 +264,7 @@ _UNSET = object()
 
 
 def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: str,
-               expires_at=_UNSET, repeat: bool | None = None):
+               expires_at=_UNSET, repeat: bool | None = None, note=_UNSET, template_id=_UNSET):
     """X1 (2026-12-20): change an ARMED alert's level and side in place -- the chart's alert card
     and the bell edit through here.
 
@@ -292,6 +298,12 @@ def edit_alert(user_id: str, alert_id: str, *, target_price: float, direction: s
         if repeat is not None:
             sets.append("repeat = ?")
             args.append(1 if repeat else 0)
+        if note is not _UNSET:
+            sets.append("note = ?")
+            args.append(note or None)
+        if template_id is not _UNSET:
+            sets.append("template_id = ?")
+            args.append(template_id or None)
         if (float(target_price), direction) != (float(row["target_price"]), row["direction"]):
             sets.append("wait_reset = 0")       # a new level is a new question: it may go off at once
         cur = conn.execute(
@@ -381,15 +393,40 @@ def _trigger_alert(alert_id: str) -> dict | None:
             nxt = str(uuid.uuid4())[:12]
             conn.execute(
                 "INSERT INTO watchlist_alerts (id, user_id, sym, target_price, direction, is_active, created_at, "
-                "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset) "
-                "VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,1,1)",
+                "alert_type, anchor_t1, anchor_p1, anchor_t2, anchor_p2, drawing_id, expires_at, repeat, wait_reset, "
+                "note, template_id, paused) "
+                "VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,1,1,?,?,0)",
                 (nxt, row["user_id"], row["sym"], row["target_price"], row["direction"], now,
                  row.get("alert_type") or "price", row.get("anchor_t1"), row.get("anchor_p1"),
-                 row.get("anchor_t2"), row.get("anchor_p2"), row.get("drawing_id"), row.get("expires_at")),
+                 row.get("anchor_t2"), row.get("anchor_p2"), row.get("drawing_id"), row.get("expires_at"),
+                 row.get("note"), row.get("template_id")),
             )
             row["next_id"] = nxt
         conn.commit()
         return row
+    finally:
+        conn.close()
+
+
+def set_paused(user_id: str, alert_id: str, paused: bool):
+    """Alerts v2 (2026-12-28): pause or resume one of the member's WAITING alerts. A paused alert is kept as it is
+    (level, options, expiry) and is simply not checked (`check_alerts_against_prices` and the S7 projection skip
+    `paused = 1`); its expiry still runs. Resuming does not go off for a crossing that happened while paused unless
+    the price is still past the level at the next check -- the same question the alert always asks.
+
+    Returns the updated row, None when the member has no such alert, or ``EDIT_REFUSED_OFF`` when it already went off
+    (a record is never paused)."""
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE watchlist_alerts SET paused = ? WHERE id = ? AND user_id = ? AND is_active = 1",
+            (1 if paused else 0, alert_id, user_id))
+        conn.commit()
+        if cur.rowcount != 1:
+            exists = conn.execute("SELECT 1 FROM watchlist_alerts WHERE id = ? AND user_id = ?",
+                                  (alert_id, user_id)).fetchone()
+            return EDIT_REFUSED_OFF if exists else None
+        return dict(conn.execute("SELECT * FROM watchlist_alerts WHERE id = ?", (alert_id,)).fetchone())
     finally:
         conn.close()
 
@@ -562,7 +599,7 @@ def check_alerts_against_prices(price_data: dict,
     conn = get_connection()
     try:
         active = conn.execute(
-            "SELECT * FROM watchlist_alerts WHERE is_active = 1 "
+            "SELECT * FROM watchlist_alerts WHERE is_active = 1 AND COALESCE(paused, 0) = 0 "
             "AND (expires_at IS NULL OR expires_at > ?)", (datetime.now(timezone.utc).isoformat(),)
         ).fetchall()
     finally:
@@ -873,6 +910,10 @@ def _deliver_alert(alert: dict, current_price: float, *,
         what = f"{'crossed above' if direction == 'above' else 'dropped below'} {price_text(sym, target)}"
         msg = f"{sym} {what} (now {price_text(sym, current_price)})"
         subject = f"UCT Alert: {sym} hit {price_text(sym, target)}"
+    # Alerts v2 (2026-12-28): the member's own note rides with every channel ("breakout level from the base").
+    note = (alert.get("note") or "").strip()
+    if note:
+        msg = f"{msg} · {note}"
     after = ("This alert stays on: it will tell you the next time too." if alert.get("repeat")
              else "This alert is now off. Open it on the chart to set it again.")
 
@@ -898,6 +939,9 @@ def _deliver_alert(alert: dict, current_price: float, *,
                 "symbol": sym, "target_price": target, "current_price": current_price,
                 "direction": direction,
                 **({"alert_type": PCT_MOVE, "move_pct": target} if is_move else {}),
+                # Alerts v2: the center alert shows the note and plays the alert's template sound on every device.
+                **({"note": note} if note else {}),
+                **({"template_id": alert["template_id"]} if alert.get("template_id") else {}),
                 # ⭐ D3 (owner, 2026-12-20): the click-through opens the CHART with this
                 # alert's line highlighted and the alert editable there
                 # (`/charts?sym=SYM&alert=<id>`, view_urls.py), never /research/SYM.

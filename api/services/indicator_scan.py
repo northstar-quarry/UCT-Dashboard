@@ -92,6 +92,9 @@ ON_DEMAND_BUDGET_S = 45.0
 #: screener table's symbols (``indicator_columns.MAX_SYMBOLS``) at a few settings, not for a universe: the nightly
 #: run reads each symbol once a night and gains nothing from holding them.
 CACHE_MAX = 2_000
+#: (2026-12-28) how long a column that reads UCT data is held: the bars do not change when a feed fills in or a series
+#: revises, so the bars alone cannot be its key. A table re-reads it this often; the chart reads it live.
+DATA_READ_TTL_S = 900
 
 
 def enabled() -> bool:
@@ -334,15 +337,38 @@ def cache_stats() -> dict:
         return {"entries": len(_CACHE), **_STATS}
 
 
+def may_read_data(definition: Mapping[str, Any]) -> bool:
+    """Could an output of this definition read something that is not its own bars? A script that declares data; a
+    formula with a ``sym`` node (a data id or another symbol: this errs towards yes, which only shortens a hold)."""
+    compute = (definition or {}).get("compute") or {}
+    if compute.get("kind") == "script":
+        return bool(compute.get("data"))
+
+    def walk(node: Any) -> bool:
+        if isinstance(node, Mapping):
+            return node.get("type") == "sym" or any(walk(v) for v in node.values())
+        return isinstance(node, (list, tuple)) and any(walk(v) for v in node)
+    return walk(compute.get("ast"))
+
+
 def columns_on(row: Mapping[str, Any], outputs: Sequence[str], sym: str, bars: List[Mapping[str, Any]], *,
-               params: Optional[Mapping[str, Any]] = None, tf: str = TF) -> tuple:
+               params: Optional[Mapping[str, Any]] = None, tf: str = TF, data_reads: bool = False,
+               now: Optional[float] = None) -> tuple:
     """``({output: column}, {output: why not})`` on ``bars``, through the cache. ``NotComputable`` propagates.
 
     The cache holds the whole computed column only while the key holds: the definition's version, the settings, the
-    symbol and the bars (their count, first time and the newest bar's every field: a revised bar is a new key)."""
+    symbol and the bars (their count, first time and the newest bar's every field: a revised bar is a new key).
+
+    ``data_reads`` (2026-12-28): compute the outputs that read UCT data (``definition_recheck.compute_columns``). Such
+    a column is held for ``DATA_READ_TTL_S`` at most, and never shares an entry with a caller that left it off (that
+    caller's answer for the same output is a refusal)."""
     from api.services import definition_recheck as dr
     key = (str(row.get("user_id")), str(row.get("def_id")), row.get("version"), tuple(sorted(outputs)),
            settings_signature(params), sym, tf, _bars_key(bars))
+    if data_reads:
+        held = int((time.time() if now is None else now) // DATA_READ_TTL_S) \
+            if may_read_data(row.get("definition") or {}) else 0
+        key = key + ("data", held)
     with _CACHE_LOCK:
         packed = _CACHE.get(key)
         if packed is not None:
@@ -352,10 +378,11 @@ def columns_on(row: Mapping[str, Any], outputs: Sequence[str], sym: str, bars: L
         return _unpack(packed)
     with _CACHE_LOCK:
         _STATS["misses"] += 1
+    more = {"data_reads": True} if data_reads else {}
     if params:
-        got = dr.compute_columns(row, bars, sym, tf, params=params, outputs=list(outputs))
+        got = dr.compute_columns(row, bars, sym, tf, params=params, outputs=list(outputs), **more)
     else:
-        got = dr.compute_columns(row, bars, sym, tf, outputs=list(outputs))
+        got = dr.compute_columns(row, bars, sym, tf, outputs=list(outputs), **more)
     with _CACHE_LOCK:
         _CACHE[key] = _pack(got)
         while len(_CACHE) > CACHE_MAX:
