@@ -50,7 +50,7 @@
 // mean that deploy silently strips the sentences off drawings that keep drawing.
 // So the rule is: the flag decides whether a member can ATTACH one; nothing
 // decides whether an attached one discloses.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { anyPaneScaled, onPaneScaleChange } from '../engine/paneFitNotice'
 import { runtimeErrorNoticeFor, onRuntimeErrorNoticeChange } from '../engine/runtimeErrorNotice'
 import { runtimeBudgetStoppedFor, retryRuntimeBudgetStops, onRuntimeBudgetStopsChange } from '../engine/runtimeBudgetStops'
@@ -68,6 +68,7 @@ import { memberNote } from '../engine/ast/memberNoteText'
 import { isHouseCopyMeta } from '../house/houseNames'
 import { chartNotesOf, lossCountOf } from './chartNoteList'
 import ChartNoteStrip from './ChartNoteStrip'
+import { NO_CHANNEL } from '../chartMetaStore'
 
 /** The definitions this chart is actually DRAWING, resolved through the registry.
  *
@@ -277,6 +278,9 @@ export function attachedDisclosures(settings, registry = defaultRegistry, barsLo
  * @param {object} props
  * @param {object|null} props.settings   the pane's resolved chart settings
  * @param {number|null} props.barsLoaded the count the chart reported drawing
+ * @param {object|null} [props.barsStore] the same count as a channel (`chartMetaStore.createValueChannel`), read instead of
+ *   `barsLoaded` and only while something drawn names it (`attachedNeedsBarCount`): a count that moves renders this strip,
+ *   never its host, and nothing at all on a chart whose scripts say no count (2026-12-28, press design B item 2)
  * @param {object} [props.registry]
  * @param {string} [props.noticeScope] the scope THIS pane's binder publishes its
  *   bind-time notes under (`createBinder({scope})`, given by `StockChart`'s
@@ -285,7 +289,7 @@ export function attachedDisclosures(settings, registry = defaultRegistry, barsLo
  *   alone put chart A's notes in chart B's strip. `''` is the unscoped binder.
  */
 export default function AttachedPineDisclosures({
-  settings = null, barsLoaded = null, registry = defaultRegistry, noticeScope = '',
+  settings = null, barsLoaded: hostBars = null, barsStore = null, registry = defaultRegistry, noticeScope = '',
 }) {
   // ⭐ THE GENERATION IS IN THE DEPENDENCY LIST BECAUSE THE ROWS ARRIVE LATE.
   // `useInstalledUserDefinitions` installs from SWR, after the first paint, so
@@ -305,6 +309,14 @@ export default function AttachedPineDisclosures({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [settings, registry, generation],
   )
+  const counting = useMemo(
+    () => !!barsStore && attachedNeedsBarCount(noted, registry),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [barsStore, noted, registry, generation],
+  )
+  const channel = counting ? barsStore : NO_CHANNEL
+  const counted = useSyncExternalStore(channel.subscribe, channel.get, channel.get)
+  const barsLoaded = barsStore ? (counted ?? null) : hostBars
   // one instance at a time, so that each note knows which indicator said it
   const drawn = useMemo(
     () => drawnOneByOne(noted, registry),

@@ -78,6 +78,8 @@ import { warmTypedSymbol as legacyWarmTypedSymbol } from '../../../utils/prefetc
 import { warmOvernight } from '../useOvernightBars'
 import { warmTypedSymbol as storeWarmTypedSymbol, warmTypedCandidates as storeWarmTypedCandidates, lakeJoined as storeLakeJoined, heldRows as storeHeldRows, deepJoinedFor as storeDeepJoined, deepPending as storeDeepPending, prepareTypedDaily as storePrepareTypedDaily } from '../../../data/barStore/prefetch'
 import { PaintMemberContext, viewNeed } from '../paintLog'
+import { createValueChannel } from '../chartMetaStore'
+import { pressOn } from '../pressSwitches'
 import { shadowWhole } from '../shadowWhole'
 import { memberViewDate } from '../viewDate'
 import { viewWindowOfMemberDate } from '../viewWindow'
@@ -279,6 +281,8 @@ const SHIFT_F = chordById('SHIFT_F')
  */
 /** How long the header may keep the last DRAWN symbol after a new one is committed and not yet drawn (ChartPane). */
 export const SHOWN_FALLBACK_MS = 1500
+const _plainTicker = (x) => /^[A-Z0-9.^-]{1,12}$/i.test(String(x || ''))
+const _sameTicker = (a, b) => String(a || '').toUpperCase() === String(b || '').toUpperCase()
 
 // ⭐⭐ (owner 2026-12-19) A chart pane off /charts draws its header in the board chart's own header scope: the
 // `.widgetIntegrated` rules (ChartsWorkspace.module.css) for the inks, sizes and zoom, without the board widget's frame
@@ -356,19 +360,56 @@ function ChartPane({
   // The chart itself, its search and every action read `chartSym`, the symbol committed to it. A plain ticker only: a
   // series that never paints through a pass (economic, pair, theme index) shows `chartSym` at once; and a chart that has
   // not drawn the committed symbol within SHOWN_FALLBACK_MS (an error, an empty answer) shows it anyway, with its own state.
-  const [paintedSym, setPaintedSym] = useState(chartSym)
+  // ⚡ (2026-12-28, press design B item 2, switch `uct.press.headerInRender`) ...AND IT IS RENDERED WITH THEM, NOT AFTER THEM. The
+  // header took the new symbol from the state write the paint pass made (`onSymbolPainted` -> `setPaintedSym`), a second
+  // commit of this whole pane in every press that React renders (press-profile 2026-12-28: 104 of its 226 component renders).
+  // On a host whose symbol moves only when its chart can draw it (useSymbolHandoff: the pane sits under a PaintMemberContext)
+  // the render that hands the chart the new symbol shows it in the header too. ⛔ AND THE LAYOUT PHASE OF THAT SAME COMMIT CHECKS
+  // IT: the chart's own layout effect has run by then (a child's runs first) and says which symbol it DREW; if that is not the
+  // new one, the header goes back to the one drawn (`heldHead`) before the browser paints, and follows the candles as above.
+  // So a painted frame never holds a header of one symbol over candles of another. Any other host: as before.
+  const headNow = useContext(PaintMemberContext) != null && pressOn('headerInRender')
+  const drawnSymRef = useRef(chartSym)         // the symbol the chart's last pass drew
+  const [heldHead, setHeldHead] = useState(null)   // { sym, forSym }: `sym` stays in the header while the chart has not drawn `forSym`
+  const heldHeadRef = useRef(null)             // ...as last written
+  const holdHead = useCallback((h) => { if (heldHeadRef.current === h) return; heldHeadRef.current = h; setHeldHead(h) }, [])
+  const [paintedSym, setPaintedSym] = useState(chartSym)   // (the switch off, or another host)
   const onSymbolPainted = useCallback((s) => {
     const u = String(s || '')
-    setPaintedSym((prev) => (String(prev || '').toUpperCase() === u.toUpperCase() ? prev : u))
-  }, [])
-  const _plain = (x) => /^[A-Z0-9.^-]{1,12}$/i.test(String(x || ''))
-  const _sameSym = String(paintedSym || '').toUpperCase() === String(chartSym || '').toUpperCase()
+    drawnSymRef.current = u
+    if (headNow) { if (heldHeadRef.current && _sameTicker(heldHeadRef.current.forSym, u)) holdHead(null); return }
+    setPaintedSym((prev) => (_sameTicker(prev, u) ? prev : u))
+  }, [headNow, holdHead])
+  const _sameSym = _sameTicker(paintedSym, chartSym)
+  const sym = headNow
+    ? (heldHead && heldHead.forSym === chartSym ? heldHead.sym : chartSym)
+    : ((_sameSym || !_plainTicker(chartSym) || !_plainTicker(paintedSym)) ? chartSym : paintedSym)
+  // ⛔ A HIDDEN LAYER'S HEADER IS CHECKED AT ITS SHOW, in the show's own task, not at each new row: nobody sees it meanwhile, and
+  // putting it back would be one more render of the hidden pane before its chart reports the row (the double buffer flips to it
+  // only after that report: a later one is a refused arrow).
+  const headLayer = useLayerBoard()
+  useLayoutEffect(() => {
+    if (!headNow) return undefined
+    const check = () => {
+      if (boardHiddenNow(headLayer)) return
+      // (a series that never paints through a pass is on screen as it is asked for)
+      if (!_plainTicker(chartSym)) drawnSymRef.current = chartSym
+      const drawn = drawnSymRef.current
+      holdHead(_sameTicker(drawn, chartSym) || !_plainTicker(drawn) ? null : { sym: drawn, forSym: chartSym })
+    }
+    check()
+    return headLayer ? headLayer.subscribe(check) : undefined
+  }, [headNow, chartSym, holdHead, headLayer])
+  const _headBehind = headNow ? sym !== chartSym : !_sameSym
   useEffect(() => {
-    if (_sameSym) return undefined
-    const t = setTimeout(() => setPaintedSym(chartSym), SHOWN_FALLBACK_MS)
+    if (!_headBehind) return undefined
+    const t = setTimeout(() => {
+      if (!headNow) { setPaintedSym(chartSym); return }
+      drawnSymRef.current = chartSym
+      holdHead(null)
+    }, SHOWN_FALLBACK_MS)
     return () => clearTimeout(t)
-  }, [_sameSym, chartSym])
-  const sym = (_sameSym || !_plain(chartSym) || !_plain(paintedSym)) ? chartSym : paintedSym
+  }, [_headBehind, chartSym, headNow, holdHead])
 
   const { isFlagged, toggle: toggleFlag } = useFlagged()
   // ⭐ ECONOMIC SERIES (`ECON:USCPI`) — a registry-backed NON-INSTRUMENT identity:
@@ -547,9 +588,14 @@ function ChartPane({
   // widget on another symbol or timeframe) never puts that chart's notes here.
   // `useId` is stable for the pane's life: no render ever sees a new scope.
   const noticeScope = useId()
+  // ⚡ (press design B item 2) ...AND NOT EVEN A RENDER OF THIS PANE WHEN IT MOVES: a switch changes the count, so the write was
+  // one more commit of the whole pane in every press. The strip reads the count itself, from this channel, and only while a
+  // script it draws names it in a sentence (AttachedPineDisclosures `barsStore`). Every count is still kept (above).
+  const [barsStore] = useState(() => createValueChannel(null))
   const noteDrawnBars = useCallback((n) => {
+    if (headNow) { if (Number.isFinite(n)) { barsStore.stage(n); barsStore.publish() } return }
     setDrawnBars((prev) => (Number.isFinite(n) && n !== prev ? n : prev))
-  }, [])
+  }, [headNow, barsStore])
 
   // D/W/M "Include pre/post-market" view. Local state for an instant toggle, SEEDED
   // and re-hydrated from the persisted chart setting, and persisted on change — so it
@@ -2201,7 +2247,7 @@ function ChartPane({
           gated INSIDE the component (one authority, the one the rails measure),
           and `null` when nothing attached raises anything, which is every chart
           in the app today. */}
-      <AttachedPineDisclosures settings={chartCs} barsLoaded={drawnBars} noticeScope={noticeScope} />
+      <AttachedPineDisclosures settings={chartCs} barsLoaded={drawnBars} barsStore={headNow ? barsStore : null} noticeScope={noticeScope} />
       {/* ⭐ W9-T13b — a drawn strategy's report. null unless the broker gate is on AND a run
           published a record; the gate is read INSIDE (one reader, strategyBrokerGate.js). */}
       <AttachedStrategyReports settings={chartCs} noticeScope={noticeScope} />
