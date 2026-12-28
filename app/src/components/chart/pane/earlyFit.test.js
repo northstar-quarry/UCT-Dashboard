@@ -7,7 +7,7 @@
 //   Y4 a page whose press draws are over budget: no
 //   Y6 never with design B's `uct.press.headerInRender` on, whichever was asked for first (review of #6669, finding 9)
 //   Y5 ChartPane hands the ladder that answer for its own layer (the source as written)
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -17,6 +17,7 @@ vi.mock('../boardVisibility', async (orig) => ({ ...(await orig()), pressRenderO
 const { earlyFitNow } = await import('./earlyFit')
 const { __setPressEarlyFitForTests, __setPressSwitchForTests } = await import('../pressSwitch')
 
+beforeEach(() => { __setPressSwitchForTests('headerInRender', false) })   // (with it on nothing here fits early: Y6)
 afterEach(() => { __setPressEarlyFitForTests(null); __setPressSwitchForTests('headerInRender', null); localStorage.clear(); B.over = false })
 
 describe('earlyFitNow', () => {

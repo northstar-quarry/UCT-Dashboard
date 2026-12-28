@@ -85,7 +85,7 @@ import ChartPane from './ChartPane'
 import { act } from '@testing-library/react'
 import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
 import { owedFitsPending, __notePressForTests, owedFitStats, __resetOwedFitsForTests } from './useRowLadder'
-import { __setPressEarlyFitForTests } from '../pressSwitch'
+import { __setPressEarlyFitForTests, __setPressSwitchForTests } from '../pressSwitch'
 
 // count layout reads of the two properties the fit checks use
 const READS = { n: 0, on: false }
@@ -218,6 +218,7 @@ test('(red first) the show of a typed-aimed layer pane reads no layout in its ow
 for (const on of [true, false]) {
   test(`(red first) a row-aimed hidden layer pane ${on ? 'is fitted in the task of its switch; the show reads no layout' : 'with the switch off waits, and the show fits it, as before'}`, async () => {
     __setPressEarlyFitForTests(on)
+    __setPressSwitchForTests('headerInRender', false)   // (with it on the early fit stands down: earlyFit.test Y6)
     __resetOwedFitsForTests()
     const slots = { identityDragClass: 'drag' }
     const vis = createBoardVisibility({ layer: true })
@@ -263,6 +264,6 @@ for (const on of [true, false]) {
         expect(owedFitStats().onShow).toBe(1)
         expect(owedFitStats().early).toBe(0)
       }
-    } finally { raf.mockRestore(); __setPressEarlyFitForTests(null) }
+    } finally { raf.mockRestore(); __setPressEarlyFitForTests(null); __setPressSwitchForTests('headerInRender', null) }
   })
 }

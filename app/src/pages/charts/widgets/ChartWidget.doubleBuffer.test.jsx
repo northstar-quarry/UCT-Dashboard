@@ -120,6 +120,7 @@ vi.mock('../../../components/StockChart', async () => {
         const bars = renders.storeBars[`${sym}@${tf}`] ?? renders.storeBars[sym]
         renders.reports.push({ sym, bars })
         drawn.current = bars
+        props.onSymbolPainted?.(sym)   // (StockChart tells its host which symbol the pass drew, then reports the pass)
         report?.({ sym, tf, ext: false, bars, cutoff: replayCutoff || null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null })
       })
       useLayoutEffect(() => { renders.mounts += 1; return () => { renders.unmounts += 1 } }, [])
