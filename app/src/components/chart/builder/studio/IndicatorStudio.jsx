@@ -1078,7 +1078,14 @@ function StudioBody({
     }
   }, [conv, state.working, hasCode])
   // the note is about the opening it was said at: the next step in the conversation (an applied edit, a message) ends it
-  useEffect(() => { setCodeStartNote(null) }, [transcript.length])
+  // (cleared on a CHANGE of length only, never on the effect merely running: a development build runs each effect twice at
+  // mount, and the second pass wiped the note the opening had just said)
+  const noteAtLength = useRef(transcript.length)
+  useEffect(() => {
+    if (noteAtLength.current === transcript.length) return
+    noteAtLength.current = transcript.length
+    setCodeStartNote(null)
+  }, [transcript.length])
   const openOnCodeAsked = useRef(false)
   useEffect(() => {
     if (!openOnCode || openOnCodeAsked.current) return
@@ -1521,7 +1528,7 @@ function StudioBody({
           <Suspense fallback={<p className={styles.replyNote} role="status">Opening the code…</p>}>
             <ScriptCodeView source={jsCode.source} name={jsCode.name} runs={!!(conv.scriptCarrier && conv.scriptCarrier.runs)}
               check={conv.checkScript} apply={conv.applyScript} busy={busy || saving} draft={jsDraft} onDraft={setJsDraft}
-              onShowChat={() => setView('chat')} look={conv.lookScript} tf={tf} />
+              onShowChat={() => setView('chat')} look={conv.lookScript} readNotes={conv.scriptReadNotes} tf={tf} />
           </Suspense>
         </div>
       ) : inCode ? (

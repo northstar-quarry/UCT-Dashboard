@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: an empty data read says why, and a data name that does not exist is refused by name. The bars route's own reason for an empty series (`history`) reaches the chart's strip, the formula lane's refusal, the builder's words and the Code tab (engine/emptyWhy.js, secondaryBars._read, scriptColumns.missingReadSentence, inspect/jsInspection.readNotesOf, studio/ScriptCodeView); a name in `data: [ ]` the vocabulary does not hold is refused by the check with the nearest names (engine/jsLane/scriptDataNames.js, authoring/jsScriptAnswer.checkJs). Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "ERW-1",
+      "mutant": "the bars route's reason for an empty series is dropped again",
+      "file": "app/src/components/chart/engine/secondaryBars.js",
+      "from": "  const why = !note && payload && typeof payload.history === 'string' ? payload.history.trim().slice(0, 400) : ''",
+      "to": "  const why = ''",
+      "rail": "cd app && npx vitest run src/components/chart/engine/emptyWhy.test.js --maxWorkers=2",
+      "expectRed": "an empty answer with `history` is NO_DATA and keeps the sentence"
+    },
+    {
+      "id": "ERW-2",
+      "mutant": "a refusal's note is no longer what stops a why being kept",
+      "file": "app/src/components/chart/engine/secondaryBars.js",
+      "from": "  const why = !note && payload && typeof payload.history === 'string' ? payload.history.trim().slice(0, 400) : ''",
+      "to": "  const why = payload && typeof payload.history === 'string' ? payload.history.trim().slice(0, 400) : ''",
+      "rail": "cd app && npx vitest run src/components/chart/engine/emptyWhy.test.js --maxWorkers=2",
+      "expectRed": "a refusal (`note`) stays a refusal"
+    },
+    {
+      "id": "ERW-3",
+      "mutant": "an entry that holds rows is given a why",
+      "file": "app/src/components/chart/engine/emptyWhy.js",
+      "from": "  if (!entry || (Array.isArray(entry.bars) && entry.bars.length) || typeof entry.why !== 'string') return ''",
+      "to": "  if (!entry || typeof entry.why !== 'string') return ''",
+      "rail": "cd app && npx vitest run src/components/chart/engine/emptyWhy.test.js --maxWorkers=2",
+      "expectRed": "an entry that holds rows has no why"
+    },
+    {
+      "id": "ERW-4",
+      "mutant": "the chart's strip no longer says the server's reason",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })) })",
+      "to": "reason: missingReadSentence(t) })) })",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "the chart's own strip says the same reason"
+    },
+    {
+      "id": "ERW-5",
+      "mutant": "Look inside a bar no longer says the server's reason",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "    const told = none.filter((t) => noDataWhyOf(t, at))",
+      "to": "    const told = none.filter(() => false)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "says WHY in the server's own words"
+    },
+    {
+      "id": "ERW-6",
+      "mutant": "a read still loading is refused with a reason it has not settled",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "      const why = pending ? '' : emptyWhyOf(entry)",
+      "to": "      const why = emptyWhyOf(entry)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/emptyWhy.test.js --maxWorkers=2",
+      "expectRed": "while still loading, the sentence is the one it always was"
+    },
+    {
+      "id": "ERW-7",
+      "mutant": "a data name the vocabulary does not hold passes the check again",
+      "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+      "from": "    if (unknown.length) return { ok: false, error: `${UNKNOWN_DATA_GUARD}: ${unknownDataSentence(unknown)}` }",
+      "to": "    if (unknown.length > 99) return { ok: false, error: `${UNKNOWN_DATA_GUARD}: ${unknownDataSentence(unknown)}` }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/handEdit.test.js --maxWorkers=2",
+      "expectRed": "typing it is told by name"
+    },
+    {
+      "id": "ERW-8",
+      "mutant": "a typed family is answered with another family's names",
+      "file": "app/src/components/chart/engine/jsLane/scriptDataNames.js",
+      "from": "    if (family && !sameFamily && !begins) continue        // a typed family is never answered with another family's names",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptDataNames.test.js --maxWorkers=2",
+      "expectRed": "a typed family is never answered with another family"
+    },
+    {
+      "id": "ERW-9",
+      "mutant": "the chart's rule and the check's rule for a data name part ways",
+      "file": "app/src/components/chart/engine/jsLane/scriptDataNames.js",
+      "from": "  return formulaDataReadOf(t) !== null || OWN_DATA_READ_TICKER.test(t)",
+      "to": "  return formulaDataReadOf(t) !== null || OWN_DATA_READ_TICKER.test(t) || t.startsWith('NOPE:')",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLane/scriptDataNames.test.js --maxWorkers=2",
+      "expectRed": "is the chart's own rule"
+    },
+    {
+      "id": "ERW-10",
+      "mutant": "the Code tab's read notes stay up over text they are not about",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "  const unreadNotes = !edited && unread.source === source ? unread.notes : []",
+      "to": "  const unreadNotes = unread.notes",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "hidden while the text is edited"
+    },
+    {
+      "id": "ERW-11",
+      "mutant": "the Code tab never stops asking for a read that never settles",
+      "file": "app/src/components/chart/builder/studio/ScriptCodeView.jsx",
+      "from": "      if (r && r.pending && tries < READ_NOTES_TRIES) { id = setTimeout(ask, READ_NOTES_MS); return }",
+      "to": "      if (r && r.pending) { id = setTimeout(ask, READ_NOTES_MS); return }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/ScriptCodeView.test.jsx --maxWorkers=2",
+      "expectRed": "it stops asking"
+    },
+    {
+      "id": "ERW-12",
+      "mutant": "with no run on the chart the reader answers settled, so the Code tab stops asking before the chart has drawn",
+      "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+      "from": "    if (!run) return { pending: true, notes: [] }",
+      "to": "    if (!run) return { pending: false, notes: [] }",
+      "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js --maxWorkers=2",
+      "expectRed": "still on its way: pending"
+    },
+    {
+      "id": "ERW-13",
+      "mutant": "the builder's own words go back to \"prices are not available\" for a data series with a reason",
+      "file": "app/src/components/chart/builder/authoring/memberWords.js",
+      "from": "    if (why) return `${why}.`",
+      "to": "    if (why === null) return `${why}.`",
+      "rail": "cd app && npx vitest run src/components/chart/builder/authoring/chartRefusalWords.test.js --maxWorkers=2",
+      "expectRed": "says the server's reason"
+    }
+  ]
+}

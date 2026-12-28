@@ -40,7 +40,7 @@ import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName
 import { withWhatChanged, priorProgram } from './whatChanged'
 import { HAND_EDIT_MEMBER_LINE, applyHandEdit, carrierOf, quickCheckJs } from '../authoring/handEdit'
 import { START_CODE_MEMBER_LINE, START_CODE_SAID, START_CODE_TAKEN } from './starterScript'
-import { lookInside } from '../inspect/jsInspection'
+import { lookInside, readNotesOf } from '../inspect/jsInspection'
 import { noteGivenUp, withStillFinishing } from './stoppedTurn'
 import { drawsEarly, earlyDefinition } from './earlyDraw'
 import { stageWords } from './turnStages'
@@ -381,6 +381,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
    *  (`inspect/jsInspection.js`; the Code tab's "Look inside a bar"). No model call, nothing applied. */
   const lookScript = useCallback((source) => lookInside(source, typeof chartOf === 'function' ? chartOf() : null,
     { defId: open && open.defId ? open.defId : null }), [chartOf, open])
+  /** (2026-12-28) ...and what the chart could not hand the program it draws (a read with no data, and why): `readNotesOf`. */
+  const scriptReadNotes = useCallback((source) => readNotesOf(source, typeof chartOf === 'function' ? chartOf() : null,
+    { defId: open && open.defId ? open.defId : null }), [chartOf, open])
   const applyingScript = useRef(false)
   const applyScript = useCallback(async (source) => {
     if (busy || saving || applyingScript.current) return { ok: false, notRun: true, error: 'Wait for the current step to finish, then apply again.' }
@@ -585,7 +588,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     // (2026-12-25) the stage the door says it is in, and the program drawn ahead of its words (`earlyDraw.js`), or null
     turnStage, provisional,
     previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, makeSeparate, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
-    setStyle, setLooks, checkCode, applyCode, checkScript, applyScript, lookScript, startScript,
+    setStyle, setLooks, checkCode, applyCode, checkScript, applyScript, lookScript, scriptReadNotes, startScript,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),
     // (2026-12-27) where that script stands: the definition it was drawn from, and whether it ran (`handEdit.carrierOf`)

@@ -21,7 +21,7 @@ import { declareData } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
 import { unknownCallHint } from '../editor/jsErrorHint'
 import { DISCARD_EDITS } from './studioWords'
-import { CODE_WORDS, JS_CHECK_MS, fileNameOf } from './scriptCodeWords'
+import { CODE_WORDS, JS_CHECK_MS, READ_NOTES_MS, READ_NOTES_TRIES, fileNameOf } from './scriptCodeWords'
 import styles from './IndicatorStudio.module.css'
 
 const notesOf = (r) => (r && Array.isArray(r.notes) ? r.notes.filter((n) => typeof n === 'string' && n) : [])
@@ -43,7 +43,7 @@ async function download(name, text) {
 }
 
 export default function ScriptCodeView({ source, name = '', runs = true, check, apply, busy = false, draft = null, onDraft,
-  onShowChat = null, loadEditor = loadCodeEditor, look = null, tf = 'D' }) {
+  onShowChat = null, loadEditor = loadCodeEditor, look = null, readNotes = null, tf = 'D' }) {
   const text = typeof draft === 'string' ? draft : source
   const edited = text !== source
   const [Editor, setEditor] = useState(null)
@@ -71,6 +71,28 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     }, JS_CHECK_MS)
     return () => clearTimeout(id)
   }, [text, edited, check])
+
+  // ⭐ (2026-12-28) WHAT THE CHART COULD NOT HAND THE PROGRAM IT DRAWS (a read with no data, and the server's reason): said
+  // under the status while the text IS the program on the chart, so an empty pane is explained without opening anything.
+  // A read still on its way is asked again; the answer is kept with the source it is about and shown for that source only.
+  const [unread, setUnread] = useState({ source: null, notes: [] })
+  useEffect(() => {
+    if (edited || typeof readNotes !== 'function') return undefined
+    let live = true
+    let tries = 0
+    let id = null
+    const ask = async () => {
+      let r = null
+      try { r = await readNotes(source) } catch { r = null }
+      if (!live) return
+      tries += 1
+      if (r && r.pending && tries < READ_NOTES_TRIES) { id = setTimeout(ask, READ_NOTES_MS); return }
+      setUnread({ source, notes: r && !r.pending ? notesOf(r) : [] })
+    }
+    id = setTimeout(ask, READ_NOTES_MS)
+    return () => { live = false; clearTimeout(id) }
+  }, [source, edited, readNotes])
+  const unreadNotes = !edited && unread.source === source ? unread.notes : []
 
   const said = seen && seen.text === text ? seen : null
   // unedited: only "applied" is still worth saying; edited: what was said of this text, else it is being looked at
@@ -149,6 +171,11 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
       {shown && Array.isArray(shown.notes) && shown.notes.length > 0 && (
         <ul className={styles.codeNotes} data-testid="create-indicator-js-notes" aria-label="It runs, but check these">
           {shown.notes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      )}
+      {unreadNotes.length > 0 && (
+        <ul className={styles.codeNotes} role="status" data-testid="create-indicator-js-read-notes" aria-label="What this chart could not give the program">
+          {unreadNotes.map((n) => <li key={n}>{n}</li>)}
         </ul>
       )}
       {Editor ? (
