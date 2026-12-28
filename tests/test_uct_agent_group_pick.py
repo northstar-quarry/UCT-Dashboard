@@ -96,6 +96,49 @@ def test_an_open_group_nothing_was_read_from_gets_one_more_try(pick, first):
     assert run(m, "how shorted is GME")["envelope"]["reply"] == "UCT holds no report for it."
 
 
+@pytest.mark.parametrize("named", [["data"], []])
+def test_asking_for_a_group_it_already_has_is_not_an_answer(pick, named):
+    """(live) "how shorted is GME": short interest was open, the planner asked to open it, and the member was told the reply
+    was unreadable. Its one more try can only read, ask back, or say why not."""
+    pick.answer = named
+    seen = []
+
+    class Seen(ScriptedModel):
+        def __call__(self, **kw):
+            seen.append((kw["messages"][-1]["content"], json.loads(json.dumps(kw["output_config"]))))
+            return super().__call__(**kw)
+    m = Seen()
+    m.queue = [{**env("answer"), "need_groups": ["data", "made.up"]}, env("apply", [PROFILE_OP])]
+    out = run(m, "how shorted is GME")
+    assert out["envelope"]["ops"] and out["usage"]["model_calls"] == 2 and not out["envelope"].get("need_groups")
+    assert "UCT's own data answers this message, in: data (" in seen[1][0]
+    first, second = (o["format"]["schema"]["properties"] for _m, o in seen)
+    assert "answer" in first["disposition"]["enum"] and second["disposition"]["enum"] == list(turn.READ_DISPOSITIONS)
+    assert "need_groups" not in second or second["need_groups"] == {"type": "null"}
+
+
+def test_a_page_the_agent_cannot_read_is_named_never_denied(monkeypatch):
+    """(live) "what did congress buy lately": "That data lives outside UCT's scope", with the CONG page in the same window."""
+    from api.services.uct_agent.marketdata import gateway
+    seen = []
+
+    class Seen(ScriptedModel):
+        def __call__(self, **kw):
+            seen.append(kw["messages"][-1]["content"])
+            return super().__call__(**kw)
+    m = Seen()
+    m.queue = [env("apply", [PROFILE_OP])] * 2
+    monkeypatch.setattr(gateway, "served_kinds", lambda: frozenset())
+    run(m)
+    assert "trades by members of Congress: CONG" in seen[0]
+    monkeypatch.setattr(gateway, "served_kinds", lambda: frozenset(k for k, _w, _c in gp.ON_A_PAGE))
+    run(m)
+    assert "<on_a_page>" not in seen[1]
+    pages = open("app/src/pages/terminal/functions.js", encoding="utf-8").read()
+    assert all(f"code: '{code}'" in pages for _k, _w, code in gp.ON_A_PAGE)
+    assert {k for k, _w, _c in gp.ON_A_PAGE} <= set(gateway.registry().names())
+
+
 def test_the_reroute_says_what_it_opened():
     seen = []
 

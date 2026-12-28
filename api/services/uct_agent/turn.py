@@ -2637,6 +2637,18 @@ def says_nothing(env: Any) -> bool:
     return env.get("disposition") in ("answer", *MUTATING) and not (isinstance(req, dict) and str(req.get("query") or "").strip())
 
 
+def only_closed_groups(env: Any, unselected_ids: set[str] | None) -> tuple[Any, list[str]]:
+    """`need_groups` holding only groups this request was NOT given, and the ones it already has. The constant schema lets the
+    model name any group, and an open one counted as a request for more: nothing was retried and the member was told the Agent
+    "returned something unreadable" (live 2026-12-28, "how shorted is GME", twice, with short interest open)."""
+    named = env.get("need_groups") if isinstance(env, dict) else None
+    if not isinstance(named, list) or not named:
+        return env, []
+    named = [g for g in dict.fromkeys(named) if isinstance(g, str)]
+    closed = [g for g in named if g in (unselected_ids or ())]
+    return {**env, "need_groups": closed or None}, [g for g in named if g not in closed]
+
+
 def read_nothing(env: Any) -> bool:
     """Words or a question back, with nothing planned, asked for or researched, and no settled refusal."""
     if not isinstance(env, dict) or env.get("disposition") not in ("answer", "unsupported", "clarify") or env.get("ops") \
@@ -2815,7 +2827,8 @@ def sanitize_envelope(env: dict, valid_refs: set[str], cap_names: set[str] | Non
         disp = "answer"               # a plan with nothing in it is just a reply
     if disp == "answer" and not bad_targets and not str(env.get("reply") or "").strip():
         # An answer with nothing in it would show the member a blank reply.
-        _unreadable("empty_answer", ops=len(ops))
+        _unreadable("empty_answer", ops=len(ops), said=str(env.get("disposition"))[:12], planned=len(env.get("ops") or []),
+                    research=isinstance(env.get("research"), dict), groups=len(env.get("need_groups") or []))
     if bad_targets:
         # A target the browser never offered: ask, don't guess.
         return {"disposition": "clarify", "reply": "",
@@ -3428,6 +3441,11 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
         blocks.append(opened_words)
     if must_read:
         schema["properties"]["disposition"]["enum"] = list(READ_DISPOSITIONS)
+    if not (nl1 or answer_only or coach_turn or repair_in):
+        from api.services.uct_agent import group_pick
+        pages = group_pick.on_a_page()
+        if pages:
+            blocks.append(_block("on_a_page", pages))
     if ((context or {}).get("conversation_memory") or {}).get("question_set_aside") is True:
         history = without_set_aside(history or [])
     blocks.append(_block("member_request", msg))
@@ -3517,6 +3535,7 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                         output_tokens=int(getattr(u, "output_tokens", 0) or 0))
         if nl1:
             env = nl1_coerce_ops(env, caps)
+        env, had_groups = only_closed_groups(env, unselected_ids)
         # a request for more action groups plans nothing (sanitize_envelope drops its ops): the browser's reroute
         # takes this request's second call, so it is never repaired first
         asks_groups = bool(unselected_ids and isinstance(env, dict) and isinstance(env.get("need_groups"), list)
@@ -3534,6 +3553,8 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                 asks_groups = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
+            elif not open_picks and had_groups:       # it asked for a group it has: that is where the answer is
+                open_picks = [g["id"] for g in group_pick.data_groups(routing) if g["id"] in had_groups]
         # ⛔ W1.1 R-05 (live LT-8): the member's own words name a HIDDEN screener field ("rs rank", "uct composite",
         # "dark pool"…) and the model planned a screen anyway (re-mapped to a public look-alike), or the request is
         # screen-shaped: the F-16 sentence + the public alternative is the whole answer. No research, no repair, no
@@ -3588,6 +3609,11 @@ def run_turn(*, message: str, context: dict, history: list[dict], capabilities: 
                       else "unused_group"] = True
                 if streaming and rs is not None and rs.streamed:
                     on_event({"t": "retract"})
+                if unused and says_nothing(env):
+                    # it said nothing at all with the right group open: the last call reads, asks back or says why not
+                    schema["properties"]["disposition"]["enum"] = list(READ_DISPOSITIONS)
+                    if "need_groups" in schema["properties"]:
+                        schema["properties"]["need_groups"] = {"type": "null"}
                 messages = messages + extra
                 continue
         # ⛔ 2026-12-03 (live: "... since 2015?" reported 2007 and 2008 events): the member's words name a time bound and
