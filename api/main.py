@@ -1614,11 +1614,13 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
             distribution.refresh()
 
         def _options_sizzle():
-            # FT-075 Sizzle (terminal OSCR/STRS, /api/options-screener/sizzle): one in-memory
-            # ranking per set of logged sessions (research/options_screener.cached), reset on
-            # every deploy. Measured 2026-10-09: 42.6 s cold after a web deploy, 1.3 s warm --
-            # past the terminal panel's 30 s read deadline, so the first member after each
-            # deploy saw an error. Skipped while the route's own switch is off.
+            # FT-075 Sizzle (terminal OSCR/STRS, /api/options-screener/sizzle): one ranking per
+            # set of logged sessions (research/options_screener.cached). Since 2026-12-28 it is
+            # kept on the volume (research/options_log_kept) and this only reads it; with none of
+            # this build's making kept it is worked out here. Measured 2026-10-09: 42.6 s cold
+            # after a web deploy, 1.3 s warm -- past the terminal panel's 30 s read deadline, so
+            # the first member after each deploy saw an error. Skipped while the route's own
+            # switch is off.
             from api.services.options_analytics import flags as oa_flags
             if oa_flags.is_on("OPTIONS_SIZZLE_ENABLED"):
                 from api.services.options_analytics import sizzle
@@ -7756,6 +7758,16 @@ async def lifespan(app: FastAPI):
             _split_read_scale.start_in_jobs()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] split read scale start failed (non-fatal): {e}")
+    # The options log's files and rankings, kept on the volume for the Screener's Options lists (options_log_kept): the
+    # jobs process keeps them; the leader only without one, or after a hand-back.
+    try:
+        from api.services import jobs_split as _js_olk
+        from api.services.research import options_log_kept as _options_log_kept
+        _js_olk.on_handback(_options_log_kept.JOB, _options_log_kept.start)
+        if _js_olk.leader_runs(_options_log_kept.JOB):
+            _options_log_kept.start()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] options log keeper start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":

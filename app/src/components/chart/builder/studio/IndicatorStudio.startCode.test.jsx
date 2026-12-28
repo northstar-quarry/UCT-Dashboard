@@ -144,20 +144,87 @@ describe('"Write the code myself" in the dock', () => {
     expect(taken).not.toHaveBeenCalled()
   })
 
-  it('⛔ a saved indicator being changed is never replaced by a starting program: no link, and the flag does nothing', async () => {
+  // (2026-12-28) the same flag on a SAVED JavaScript indicator is its "Edit code" door: its own program, on the Code tab
+  const savedRow = async () => {
     const src = STARTER_SCRIPT.replace("name: 'My indicator'", "name: 'Saved one'")
     const check = await checkJs(src, CHART)
     const def = definitionFromScript({ source: src, name: 'Saved one' }, check.meta, { id: 'u_00000000j001' })
+    return { src, editRow: { def_id: 'u_00000000j001', version: 1, definition: { ...def, id: 'u_00000000j001', version: 1 } } }
+  }
+
+  it('⛔ a saved indicator being changed is never replaced by a starting program: its OWN code opens, with no link and no note', async () => {
+    const { src, editRow } = await savedRow()
     const taken = vi.fn()
-    mount({ editRow: { def_id: 'u_00000000j001', version: 1, definition: { ...def, id: 'u_00000000j001', version: 1 } }, openOnCode: true, onOpenOnCodeTaken: taken })
-    await act(async () => {})
+    const { converse } = mount({ editRow, openOnCode: true, onOpenOnCodeTaken: taken })
+    await waitFor(() => expect(screen.getByTestId('create-indicator-tab-code').getAttribute('aria-selected')).toBe('true'))
+    expect((await codeBox()).value).toBe(src)                        // its own program, untouched
     expect(screen.queryByTestId('create-indicator-start-code')).toBeNull()
     expect(taken).toHaveBeenCalledTimes(1)                           // the flag is still handed back
-    // nothing was opened or said on its account: the dock is where an edit always opens, on Chat, with no note
-    expect(screen.getByTestId('create-indicator-tab-chat').getAttribute('aria-selected')).toBe('true')
+    // nothing was started or said on its account: no starting program, no note, no call to the Agent
     expect(screen.queryByTestId('create-indicator-code-start-note')).toBeNull()
+    expect(document.body.textContent).not.toContain(START_CODE_MEMBER_LINE)
+    expect(converse).not.toHaveBeenCalled()
+    // and the strip names what is being changed, never the formula's hints
+    const strip = screen.getByTestId('create-indicator-rule').textContent
+    expect(strip).toContain('Changing')
+    expect(strip).toContain('Saved one')
+    expect(strip).not.toContain('gold-dot')
+    expect(strip).not.toContain('Your rule shows up here')
+  })
+
+  it('⛔ CONTROL: the same saved indicator opened the ordinary way (Modify) opens on Chat, as an edit always did', async () => {
+    const { src, editRow } = await savedRow()
+    mount({ editRow })
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    expect(screen.getByTestId('create-indicator-tab-chat').getAttribute('aria-selected')).toBe('true')
     await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-tab-code')) })
-    expect((await codeBox()).value).toBe(src)                        // its own program, untouched
+    expect((await codeBox()).value).toBe(src)
+  })
+
+  it('⛔ CONTROL: with the build’s Code tab off, the flag on a saved indicator opens nothing but the conversation', async () => {
+    vi.stubEnv('VITE_JS_CODE_TAB', '0')
+    const { editRow } = await savedRow()
+    mount({ editRow, openOnCode: true })
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    expect(screen.queryByTestId('create-indicator-view-tabs')).toBeNull()
+    expect(screen.queryByTestId('create-indicator-js-code')).toBeNull()
+  })
+
+  // ⛔ The flag can arrive at a dock that is ALREADY OPEN (same definition: its `key` does not change, so it is not
+  // mounted again). It is taken then; a flag nobody took would start a program at the next opening instead.
+  it('⭐ the flag arriving at a dock already open on that saved indicator (on Chat) switches it to its code, and is handed back', async () => {
+    const { src, editRow } = await savedRow()
+    const taken = vi.fn()
+    const props = { settings: mergeChartSettings({}), onChange: () => {}, sym: 'AAPL', tf: 'D', onPreview: () => {}, onClose: () => {},
+      converse: vi.fn(), engineChart: CHART, editRow, onOpenOnCodeTaken: taken }
+    const view = render(<IndicatorStudio {...props} />)
+    await waitFor(() => expect(screen.queryByTestId('create-indicator-view-tabs')).toBeTruthy())
+    expect(screen.getByTestId('create-indicator-tab-chat').getAttribute('aria-selected')).toBe('true')
+    expect(taken).not.toHaveBeenCalled()
+    await act(async () => { view.rerender(<IndicatorStudio {...props} openOnCode />) })
+    await waitFor(() => expect(screen.getByTestId('create-indicator-tab-code').getAttribute('aria-selected')).toBe('true'))
+    expect((await codeBox()).value).toBe(src)
+    expect(taken).toHaveBeenCalledTimes(1)
+    // handed back, then asked again later (the member went to Chat and pressed "Edit code" a second time): taken again
+    await act(async () => { view.rerender(<IndicatorStudio {...props} />) })
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-tab-chat')) })
+    await act(async () => { view.rerender(<IndicatorStudio {...props} openOnCode />) })
+    await waitFor(() => expect(screen.getByTestId('create-indicator-tab-code').getAttribute('aria-selected')).toBe('true'))
+    expect(taken).toHaveBeenCalledTimes(2)
+  })
+
+  it('⭐ the flag arriving at a dock already open on a NEW indicator starts the program there, once', async () => {
+    const taken = vi.fn()
+    const converse = vi.fn()
+    const props = { settings: mergeChartSettings({}), onChange: () => {}, sym: 'AAPL', tf: 'D', onPreview: () => {}, onClose: () => {},
+      converse, engineChart: CHART, onOpenOnCodeTaken: taken }
+    const view = render(<IndicatorStudio {...props} />)
+    await act(async () => {})
+    expect(screen.queryByTestId('create-indicator-view-tabs')).toBeNull()
+    await act(async () => { view.rerender(<IndicatorStudio {...props} openOnCode />) })
+    expect((await codeBox()).value).toBe(STARTER_SCRIPT)
+    expect(taken).toHaveBeenCalledTimes(1)
+    expect(converse).not.toHaveBeenCalled()
   })
 
   it('⛔ with the Code tab switched off in the build, there is no such start', async () => {

@@ -5,10 +5,11 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { lookInside, readJsBar, chartRunOf } from './jsInspection'
+import { lookInside, readJsBar, chartRunOf, readNotesOf } from './jsInspection'
 import { computeFor } from '../../engine/nativeRegistry'
 import { storeTickerOf } from '../../engine/otherSymbols'
-import { resetScriptColumns, warmScriptLane, scriptColumnsFor } from '../../engine/scriptColumns'
+import { resetScriptColumns, warmScriptLane, scriptColumnsFor, missingReadSentence, noDataWhyOf } from '../../engine/scriptColumns'
+import { otherSymbolReport } from '../../engine/astColumns'
 import { loadSandbox, runScript } from '../../engine/jsLane/jsSandbox.js'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
 import { STUDIO_PREVIEW_DEF_ID } from '../studio/chartPreview'
@@ -98,6 +99,57 @@ describe('a look fed by the chart', () => {
     expect(at(look, 12).spy.text).toBe(String(SPY[12].c))
     expect(at(look, 12).vvix.text).toBe('')
     expect(look.notes.join(' ')).toContain('CBOE:VVIX')
+  })
+
+  // ⭐ (2026-12-28) the server's own reason for an empty series is what the member reads, wherever it is said
+  const WHY = 'CBOE:VVIX holds no values yet: UCT is still gathering this series, so no bar is drawn.'
+  const emptyWith = (why) => { const s2 = SECONDARY(); s2.set(storeTickerOf('CBOE:VVIX'), { status: 'no_data', bars: [], ...(why ? { why } : {}) }); return s2 }
+
+  it('⭐ ...and says WHY in the server\'s own words when the server gave a reason', async () => {
+    const look = await lookInside(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(emptyWith(WHY)) })]))
+    expect(look.ok).toBe(true)
+    expect(look.notes).toEqual([`${WHY.slice(0, -1)}. It reads empty here.`])
+    expect(at(look, 12).spy.text).toBe(String(SPY[12].c))
+  })
+
+  it('⛔ CONTROL: with no reason from the server the note is the plain one, unchanged', async () => {
+    const look = await lookInside(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(emptyWith(null)) })]))
+    expect(look.notes).toEqual(['UCT holds no data for CBOE:VVIX on this chart, so it reads empty.'])
+  })
+
+  it('the chart\'s own strip says the same reason, and the rest of the indicator still draws', async () => {
+    const Q = await loadSandbox()
+    const meta = runScript(Q, PROGRAM, { bars: BARS.slice(-1), data: {} }).meta
+    const def = definitionFromScript({ source: PROGRAM, data: ['CBOE:VVIX'] }, meta, { id: 'u_fed00000001' })
+    const ctx = ctxOf(emptyWith(WHY))
+    expect(noDataWhyOf('CBOE:VVIX', ctx)).toBe(WHY.slice(0, -1))
+    const cols = scriptColumnsFor(def, BARS, {}, ctx, computeFor)
+    const said = (otherSymbolReport(cols).refused || []).map((r) => r.reason)
+    expect(said).toEqual([missingReadSentence('CBOE:VVIX', WHY.slice(0, -1))])
+    expect(said[0]).toBe(`${WHY.slice(0, -1)}. It is left blank; the rest of this indicator still draws`)
+    expect(Array.from(cols.spy).some((v) => Number.isFinite(v))).toBe(true)
+    // ⛔ CONTROL: no reason, the sentence it always was (a new run: the last one's answer is kept by its key)
+    resetScriptColumns()
+    const plain = scriptColumnsFor(def, BARS, {}, ctxOf(emptyWith(null)), computeFor)
+    expect(otherSymbolReport(plain).refused[0].reason).toContain('has no data here, so it is left blank')
+  })
+
+  describe('readNotesOf: what the chart could not hand the program it draws', () => {
+    it('nothing to say for a program the chart supplies in full', async () => {
+      expect(await readNotesOf(PROGRAM, chartWith([runOf()]))).toEqual({ pending: false, notes: [] })
+    })
+    it('⭐ an empty read, with the server\'s reason', async () => {
+      const got = await readNotesOf(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(emptyWith(WHY)) })]))
+      expect(got).toEqual({ pending: false, notes: [`${WHY.slice(0, -1)}. It reads empty here.`] })
+    })
+    it('still on its way: pending, and no sentence yet (a read the chart has not fetched; no run on the chart)', async () => {
+      const waiting = SECONDARY(); waiting.delete(storeTickerOf('CBOE:VVIX'))
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(waiting) })]))).toEqual({ pending: true, notes: [] })
+      expect(await readNotesOf(PROGRAM, { bars: BARS, ctx: { sym: 'AAPL', tf: 'D' } })).toEqual({ pending: true, notes: [] })
+    })
+    it('never throws: a program that does not declare cleanly has nothing to say here', async () => {
+      expect(await readNotesOf('not a program', chartWith([runOf()]))).toEqual({ pending: false, notes: [] })
+    })
   })
 
   it('picks the studio\'s preview, else the saved indicator being edited, else nothing', () => {

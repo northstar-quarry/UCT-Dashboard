@@ -789,6 +789,13 @@ REACHED_FROM_FREE_PAGE = {
         "(8b8944f0fe, the rest gate moved to the chart's own call sites): the chart "
         "header's leverage control; paid, refused 402 to a free member, and no free "
         "member renders the page.",
+    # 2026-12-28: red on master since aeb69f1715 (the agent asks for what its panels open with
+    # while the member still reads its answer), found by the Screener's own run of this file.
+    "/api/research/expected-move/":
+        "The same Layout -> ChartsDeskHost -> ChartsWorkspace -> AgentPanel -> useAgent edge, "
+        "then agent/marketdata/client.js -> openFirst.js: asked only when the agent shows its "
+        "expected-move panel; paid, refused 402 to a free member, and no free member renders "
+        "the shell.",
 }
 
 
