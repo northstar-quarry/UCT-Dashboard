@@ -1036,3 +1036,39 @@ def test_C7_the_step_never_costs_a_build_its_pack(monkeypatch, caplog):
     def cannot(asof, build, by_tf):
         raise RuntimeError("no run")
     assert _build(table, served=cannot)["packs"] == plain["packs"]
+
+
+# ---- O: the one writer stands down for a pack published here (review H1 of #6670) --------------------------------
+
+def test_O1_the_manifest_says_which_packs_carry_the_servers_rows_and_the_one_writer_reads_it_there():
+    from api.services import one_writer
+    table, door = _world()
+    door.rows[("BBB", "5")] = _five()                           # BBB: the server's rows ARE the worker's
+    e = _build(table, served=_factory(door, "on"))["manifest"]["tfs"]["5"]
+    assert e["served"] == {"records": 3, "replaced": 2, "of": 3} and one_writer.stood_down(e)
+    # dry, a refused pack, a pack whose every record equals the server's, and no step at all: the worker's own pack
+    plain = _build(table)["manifest"]["tfs"]["5"]
+    assert "served" not in plain and not one_writer.stood_down(plain)
+    assert _build(table, served=_factory(door, "dry"))["manifest"]["tfs"]["5"] == plain
+    same = Door()
+    for s in ("AAA", "BBB", "CCC"):
+        same.rows[(s, "5")] = _five()
+    assert _build(table, served=_factory(same, "on"))["manifest"]["tfs"]["5"] == plain
+    refused = Door()
+    for s in ("AAA", "BBB", "CCC"):
+        refused.rows[(s, "5")] = _five(vol=4321)
+    refused.script[("BBB", "5")] = [_ok(refused.rows[("BBB", "5")], rev=7), _ok(_five(vol=9999), rev=7)]
+    f = _factory(refused, "on")
+    assert _build(table, served=f)["manifest"]["tfs"]["5"] == plain and f.runs[0].report["5"]["result"].startswith("REFUSED")
+
+
+def test_O2_the_version_1_copy_of_a_served_daily_pack_says_so_too():
+    """DUAL-PUBLISH: the entry devices and the one writer read at the main key is the version 1 copy."""
+    from api.services import one_writer
+    worker = _daily(700, end=date(1971, 6, 30)) + _daily(900)   # a series from before 1970: the pack names a `t_base`
+    plain, built, rep, _ = _d_world(worker, [dict(b, v=2222) for b in worker[-600:]])
+    m = built["manifest"]
+    assert rep["t_base_replaced"] == 1 and "v2/D" in built["packs"]
+    for e in (m["tfs"]["D"], m["v2"]["tfs"]["D"]):
+        assert e["served"] == {"records": 2, "replaced": 2, "of": 2} and one_writer.stood_down(e)
+    assert "served" not in plain["manifest"]["tfs"]["D"] and "served" not in plain["manifest"]["v2"]["tfs"]["D"]

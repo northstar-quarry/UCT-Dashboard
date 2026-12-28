@@ -42,6 +42,11 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
      an ERROR is logged. A symbol whose `history_rev` moved is counted (`moved`: the server rewrote it between the two
      reads); more than half the sample moved, or more than a quarter unreadable, refuses the pack too.
   5. Nothing is written to either bar store, and nothing to disk.
+  6. THE ONE WRITER STANDS DOWN FOR A PACK PUBLISHED HERE (review H1). The manifest entry of a pack with replaced
+     records carries `served: {records, replaced, of}`; `one_writer` then publishes none of the worker's rows for that
+     pack's symbols and carries no changed day from a difference with it (the build before, or the undo build after):
+     bars-api, with ONE_WRITER_INSTALL=1, would write them over its own rows. In code, on the build's own record: it
+     holds through a restart and whatever a variable says.
 
 CONTAINMENT (the design's table "What can go wrong with (b1)", each a rule here and a test in tests/test_ffseed_served.py):
   * retry with back-off: a 429, a 5xx, a network error, or a 401 / 403 (the edge asked WEB, which refuses a read with no
@@ -865,6 +870,10 @@ class Run:
         st = copy.deepcopy(stats)
         for sym in taken:
             ffseed.move_counts(st, moved[sym], 1)
+        # THE MANIFEST SAYS IT (`ffseed.manifest_entry`: the entry's `served`). The one writer reads it there
+        # (`one_writer.stood_down`): it publishes none of the worker's rows for this pack's symbols and carries no day
+        # because this pack differs from the build before or after it (bars-api would install them over its own)
+        st["served"] = {"records": served_n, "replaced": len(taken), "of": len(tr["symbols"])}
         self._moved[tf] = moved
         rep["result"] = "published"
         log.warning("[ffseed-served] %s tf=%s build=%s: %s", self.how, tf, self.build, json.dumps(rep, sort_keys=True))

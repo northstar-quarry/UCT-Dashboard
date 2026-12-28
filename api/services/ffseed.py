@@ -1767,6 +1767,11 @@ def manifest_entry(tf: str, build: str, data: bytes, stats: dict) -> dict:
     if stats.get("quiet"):
         # symbols packed with no bar of the as-of session: proven quiet that day (build_tf), complete through it
         entry["quiet"] = stats["quiet"]
+    if stats.get("served"):
+        # (2026-12-28, FFSEED_SERVED=1) this pack's records that are the rows bars-api serves (`records`), those of them
+        # that differed from the worker's (`replaced`), of how many (`of`). Set by `ffseed_served.Run.apply` alone; the
+        # one writer reads it (`one_writer.stood_down`): none of the worker's rows is published for such a pack
+        entry["served"] = dict(stats["served"])
     if "partial" in stats:
         # the full-depth daily pack: every symbol's whole series but `partial` of them (devices read the trailer)
         entry["whole"] = {"partial": stats["partial"]}
