@@ -27,10 +27,11 @@ describe('the menus over the board, on the light theme', () => {
     expect(dark?.get('--ut-gold')).toBe('#dcbb5e')
     expect(light.length).toBeGreaterThan(0)
   })
-  it('every colour the rows take from the theme has its dark value there', () => {
+  it('every colour the rows take from the theme is one there that no theme changes', () => {
     const themed = used.filter(v => dark.has(v) && light.some(([, vars]) => vars.get(v) !== dark.get(v)))
     expect(themed).toEqual(expect.arrayContaining(['--ut-gold', '--ut-green-bright', '--text-bright']))
-    expect(themed.filter(v => pins.get(v) !== dark.get(v))).toEqual([])
+    const same = v => pins.has(v) && light.every(([, vars]) => resolveVars(pins.get(v), vars) === resolveVars(pins.get(v), dark))
+    expect(themed.filter(v => !same(v))).toEqual([])
   })
   it('so the open board\'s check mark and a pointed-at icon are clear on the panel', () => {
     for (const [name, vars] of light) {
@@ -40,6 +41,8 @@ describe('the menus over the board, on the light theme', () => {
           const on = v => parseColor(resolveVars(v, all)).rgb
           expect(contrast(on(`var(${ink})`), on(panel)), `${ink} on ${panel}, ${name}`).toBeGreaterThan(4.5)
         }
+      const on = v => parseColor(resolveVars(v, all)).rgb
+      expect(contrast(on('var(--bg)'), on('var(--loss)')), `Delete, asked twice, ${name}`).toBeGreaterThan(4.5)
     }
   })
 })
