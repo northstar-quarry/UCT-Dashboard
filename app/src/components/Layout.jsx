@@ -38,7 +38,7 @@ import usePreferences from '../hooks/usePreferences'
 // every save of any preference (the board saves its layout and linked tickers while the member works)
 // `theme_choice` is not stored: usePreferences derives it from `theme` for a member on System (lib/theme/systemTheme.js).
 const PREF_KEYS = ['theme', 'theme_choice']
-import { ethSwitchOn } from '../data/deviceStore/ethSwitch'
+import AccountHoursGate from './AccountHoursGate'
 import { APP_THEME_BY_ID, isUctTheme, uctThemeId, applyAppTheme, clearAppThemeVars, writeThemeCache } from '../styles/appThemes'
 import { titleForPath } from '../surfaces/pageTitle.js'
 import { SkipLinkSlotContext, MAIN_CONTENT_ID } from './skipLinks'
@@ -54,7 +54,6 @@ const ContinuityHost = lazy(() => import('./ContinuityHost'))
 
 // Off first load, so it costs the Notebook's byte budget nothing. Plain lazy with a null fallback:
 // the toast must never reload the page or reach an error screen.
-const AccountHours = lazy(() => import('./AccountHours').catch(() => ({ default: () => null })))
 const UpdateReadyToast = lazy(() => import('./UpdateReadyToast').catch(() => ({ default: () => null })))
 // The phone app's home-screen quick actions and in-place links (lib/quickActions.js). Off first load like the two above:
 // it costs the Notebook's byte budget nothing, and it mounts only in a shell with the `quick-actions` capability.
@@ -326,7 +325,7 @@ export default function Layout({ children }) {
               <Suspense fallback={null}><AppToast /></Suspense>
               {/* "A new version is ready." position: fixed like the first-run cards, so it moves
                   nothing; all of its state lives in the leaf (components/UpdateReadyToast.jsx). */}
-              <Suspense fallback={null}><UpdateReadyToast />{ethSwitchOn() && <AccountHours />}</Suspense>
+              <Suspense fallback={null}><UpdateReadyToast /><AccountHoursGate /></Suspense>
               {/* The Charts workspace, kept mounted while a board is popped out so changing page does
                   not close the windows on the other monitors. Before the Suspense below on purpose:
                   a page that suspends must not take the board with it. A Layout rendering explicit

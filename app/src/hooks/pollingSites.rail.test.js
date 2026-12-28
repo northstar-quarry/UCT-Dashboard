@@ -342,6 +342,12 @@ const BARE_POLL_SITES = {
   // curve itself moves once a night. `useMobileSWR`'s focus revalidate would cost more than
   // halving a 10-minute tick saves, so it stays bare on purpose.
   'app/src/hooks/useVolumeCurve.js': 1,
+  // A POST-CENSUS ROW (2026-12-28, Alerts v2): the center-alert host, mounted by App on every page, polls the feed
+  // (`['/api/alerts?limit=20', userId]`) once a minute. The /charts workspace bell reads that same key PASSIVELY (no
+  // interval of its own, so an away workspace runs nothing: ChartsWorkspace.routeLayer RL2). A fired price alert
+  // revalidates it at once through POP_EVENT, so the minute tick is only the backstop. Bare, so the app-global
+  // `revalidateOnFocus: false` keeps applying.
+  'app/src/alerts2/AlertPopHost.jsx': 1,
   // ⭐ A POST-CENSUS ROW, and the decision goes the opposite way to most: this tick
   // must NOT be slowed on a touch client. `useBulkQuotes` is the whole-list SORT
   // VECTOR behind a virtualized watchlist — what lets "sort Russell 2000 by %

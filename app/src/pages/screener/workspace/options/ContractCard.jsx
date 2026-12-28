@@ -56,7 +56,7 @@ function Card({ row: r, rank }) {
         <CompanyLogo sym={r.underlying} size={26} round loading="lazy" />
         <div>
           <h3><b>{r.underlying}</b> {expiryLabel(r.expiration)} {strikeLabel(r.strike)} <em data-type={r.type}>{typeLabel(r.type)}</em></h3>
-          <p title={QUOTES_AT}><Facts text={[r.dte === 0 ? 'Expires that day' : `${count(r.dte)} ${r.dte === 1 ? 'day' : 'days'} left`, r.underlying_price != null && `stock at ${cash(r.underlying_price)}`, r.otm_pct != null && `${pctNum(Math.abs(r.otm_pct), 1)} ${r.otm_pct < 0 ? 'in' : 'out of'} the money`].filter(Boolean).join(' · ')} /></p>
+          <p title={QUOTES_AT}><Facts wrap text={[r.dte === 0 ? 'Expires that day' : `${count(r.dte)} ${r.dte === 1 ? 'day' : 'days'} left`, r.underlying_price != null && `stock at ${cash(r.underlying_price)}`, r.otm_pct != null && `${pctNum(Math.abs(r.otm_pct), 1)} ${r.otm_pct < 0 ? 'in' : 'out of'} the money`].filter(Boolean).join(' · ')} /></p>
         </div>
       </div>
       <div className={own.cardBody}>

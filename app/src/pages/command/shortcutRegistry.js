@@ -252,6 +252,14 @@ export const SHORTCUTS = Object.freeze([
       + 'or theme gallery inside it closes first (it acts only when none is open); in a text field it only blurs.',
   }),
   decl({
+    id: 'workspace.toolbarMenuEscape',
+    chord: { keys: ['Escape'] },
+    target: 'window', capture: true, inEditable: true, repeat: true,
+    why: 'Escape closes the open Charts toolbar menu (Add widget, the layouts menu, Tools, Sync), as it does the '
+      + 'screener layout menu. Bound only while one of them is open, and it acts only with no modal layer open above '
+      + 'the page. Window capture, stops propagation when it acts. Before it, a menu closed only when the pointer left it.',
+  }),
+  decl({
     // c705ca4fe3 (breadth line style editor) added this raw on document; migrated here (master-red5 follow-up)
     id: 'breadth.lineStyleEscape',
     chord: { keys: ['Escape'] },
@@ -687,7 +695,7 @@ const ack = (ids, kind, why) => Object.freeze({ ids, kind, why })
 
 /** The three surface Escape bindings, and what each one closes (for the overlap reasons). */
 const SURFACE_ESCAPES = ['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape', 'breadth.chartsMeasureKeys',
-  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape']
+  'chartIq.panelEscape', 'chartIq.markCardEscape', 'widgetSettings.windowEscape', 'workspace.toolbarMenuEscape']
 /** The Notebook sheet Escapes (window capture, each acting only when its own sheet panel is the topmost one). */
 const SHEET_ESCAPES = ['myTools.tabEscape', 'notebook.toolEditorEscape', 'notebook.builderEscape']
 const SHEET_WHAT = {
@@ -704,6 +712,7 @@ const SURFACE_WHAT = {
   'chartIq.panelEscape': 'The open Chart IQ panel closes on it.',
   'chartIq.markCardEscape': 'The pinned Chart IQ mark card closes on it.',
   'widgetSettings.windowEscape': 'The Charts Widget settings window closes on it (or a text field in it blurs).',
+  'workspace.toolbarMenuEscape': 'The open Charts toolbar menu (Add widget, layouts, Tools, Sync) closes on it.',
 }
 
 export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
@@ -827,6 +836,17 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
     'Escape matches both. The other is a surface Escape in the window capture phase that stops propagation when it acts; '
       + 'the Widget settings window listens on document in the bubble phase, so one press closes one of them and the next '
       + 'press the other.')),
+  // The Charts toolbar menus (Add widget, layouts, Tools, Sync; 2026-12-28): a surface Escape like the ones above.
+  ...['archive.lightboxClose', 'screener.gridMenuClose', 'studyReview.card', 'breadth.popoverEscape',
+    'breadth.chartsMeasureKeys', 'chartIq.panelEscape', 'chartIq.markCardEscape'].map((other) => ack([other, 'workspace.toolbarMenuEscape'], 'layer',
+    'Escape matches both. Each is a surface Escape in the window capture phase that stops propagation when it acts, so '
+      + 'one press is answered by one of them (the one bound first) and the next press by the other. The toolbar menu is '
+      + 'bound only while a Charts toolbar menu is open, and a press anywhere outside that menu closes it, so the two '
+      + 'are open together only when the second was opened from the keyboard.')),
+  ack(['widgetSettings.windowEscape', 'workspace.toolbarMenuEscape'], 'propagation',
+    'Escape matches both. The toolbar menu is a surface Escape in the window capture phase that stops propagation when '
+      + 'it acts; the Widget settings window listens on document in the bubble phase, so one press closes one of them '
+      + 'and the next press the other.'),
   ack(['breadth.chartsMeasureKeys', 'breadth.popoverEscape'], 'layer', 'Escape matches both on the Charts tab, and '
     + 'with a toolbar menu open both answer one press: the measure selection clears and the menu closes. Two dismissals '
     + 'of the same gesture, exactly what the two raw listeners did before the migration; neither undoes the other.'),
@@ -853,7 +873,7 @@ export const ACKNOWLEDGED_OVERLAPS = Object.freeze([
       + 'on the admin pattern review; they are never mounted on the same page.'),
   // The breadth line style editor (c705ca4fe3) bound Escape raw on document in the bubble phase; migrated as is. A
   // bubble listener on document hears a press only after every window-capture Escape that stopped it did not.
-  ...['agent.guideEscape', 'agent.guideEscapeBoard', 'archive.lightboxClose', 'breadth.chartsMeasureKeys', 'breadth.popoverEscape', 'chartIq.markCardEscape', 'chartIq.panelEscape', 'myTools.tabEscape', 'notebook.builderEscape', 'notebook.toolEditorEscape', 'notebook.tourEscape', 'palette.close', 'screener.gridMenuClose', 'studyReview.card', 'video.escape', 'widgetSettings.windowEscape'].map((other) => ack(['breadth.lineStyleEscape', other], 'layer',
+  ...['agent.guideEscape', 'agent.guideEscapeBoard', 'archive.lightboxClose', 'breadth.chartsMeasureKeys', 'breadth.popoverEscape', 'chartIq.markCardEscape', 'chartIq.panelEscape', 'myTools.tabEscape', 'notebook.builderEscape', 'notebook.toolEditorEscape', 'notebook.tourEscape', 'palette.close', 'screener.gridMenuClose', 'studyReview.card', 'video.escape', 'widgetSettings.windowEscape', 'workspace.toolbarMenuEscape'].map((other) => ack(['breadth.lineStyleEscape', other], 'layer',
     'Escape matches both. The breadth line style editor closes on it from a document bubble listener, bound only while '
       + 'the editor is open, exactly as its raw listener did before the migration; a capture-phase Escape that acts and '
       + 'stops propagation answers first, and otherwise both dismiss on the same press.')),

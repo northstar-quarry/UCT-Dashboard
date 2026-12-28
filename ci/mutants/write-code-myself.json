@@ -42,8 +42,8 @@
    "id": "WCM-5",
    "mutant": "the opening flag is never handed back, so every later opening of the dock starts on code",
    "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
-   "from": "    onOpenOnCodeTaken?.()                            // asked once",
-   "to": "    void 0                                           // asked once",
+   "from": "    onOpenOnCodeTaken?.()                            // handed back",
+   "to": "    void 0                                           // handed back",
    "rail": "cd app && npx vitest run src/components/chart/builder/studio/IndicatorStudio.startCode.test.jsx --maxWorkers=2",
    "expectRed": "starts there by itself, once, and hands the flag back"
   },

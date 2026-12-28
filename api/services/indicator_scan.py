@@ -92,6 +92,9 @@ ON_DEMAND_BUDGET_S = 45.0
 #: screener table's symbols (``indicator_columns.MAX_SYMBOLS``) at a few settings, not for a universe: the nightly
 #: run reads each symbol once a night and gains nothing from holding them.
 CACHE_MAX = 2_000
+#: (2026-12-28) how long a column that reads UCT data is held: the bars do not change when a feed fills in or a series
+#: revises, so the bars alone cannot be its key. A table re-reads it this often; the chart reads it live.
+DATA_READ_TTL_S = 900
 
 
 def enabled() -> bool:
@@ -334,15 +337,41 @@ def cache_stats() -> dict:
         return {"entries": len(_CACHE), **_STATS}
 
 
+def may_read_data(definition: Mapping[str, Any]) -> bool:
+    """Could an output of this definition read something that is not its own bars? A script that declares data; a
+    formula with a ``sym`` node (a data id or another symbol: this errs towards yes, which only shortens a hold)."""
+    compute = (definition or {}).get("compute") or {}
+    if compute.get("kind") == "script":
+        # (2026-12-28) and another symbol or a higher timeframe, declared or chosen by a setting
+        return bool(compute.get("data") or compute.get("symbols") or compute.get("timeframes")
+                    or any(isinstance(x, Mapping) and x.get("scriptRead") for x in (definition or {}).get("inputs") or []))
+
+    def walk(node: Any) -> bool:
+        if isinstance(node, Mapping):
+            return node.get("type") == "sym" or any(walk(v) for v in node.values())
+        return isinstance(node, (list, tuple)) and any(walk(v) for v in node)
+    return walk(compute.get("ast"))
+
+
 def columns_on(row: Mapping[str, Any], outputs: Sequence[str], sym: str, bars: List[Mapping[str, Any]], *,
-               params: Optional[Mapping[str, Any]] = None, tf: str = TF) -> tuple:
+               params: Optional[Mapping[str, Any]] = None, tf: str = TF, data_reads: bool = False,
+               now: Optional[float] = None) -> tuple:
     """``({output: column}, {output: why not})`` on ``bars``, through the cache. ``NotComputable`` propagates.
 
     The cache holds the whole computed column only while the key holds: the definition's version, the settings, the
-    symbol and the bars (their count, first time and the newest bar's every field: a revised bar is a new key)."""
+    symbol and the bars (their count, first time and the newest bar's every field: a revised bar is a new key).
+
+    ``data_reads`` (2026-12-28): compute the outputs that read UCT data, another symbol or a higher timeframe
+    (``definition_recheck.compute_columns``: its ``data_reads`` and ``other_reads``, one switch here). Such
+    a column is held for ``DATA_READ_TTL_S`` at most, and never shares an entry with a caller that left it off (that
+    caller's answer for the same output is a refusal)."""
     from api.services import definition_recheck as dr
     key = (str(row.get("user_id")), str(row.get("def_id")), row.get("version"), tuple(sorted(outputs)),
            settings_signature(params), sym, tf, _bars_key(bars))
+    if data_reads:
+        held = int((time.time() if now is None else now) // DATA_READ_TTL_S) \
+            if may_read_data(row.get("definition") or {}) else 0
+        key = key + ("data", held)
     with _CACHE_LOCK:
         packed = _CACHE.get(key)
         if packed is not None:
@@ -352,10 +381,15 @@ def columns_on(row: Mapping[str, Any], outputs: Sequence[str], sym: str, bars: L
         return _unpack(packed)
     with _CACHE_LOCK:
         _STATS["misses"] += 1
+    more = {"data_reads": True, "other_reads": True} if data_reads else {}
     if params:
-        got = dr.compute_columns(row, bars, sym, tf, params=params, outputs=list(outputs))
+        got = dr.compute_columns(row, bars, sym, tf, params=params, outputs=list(outputs), **more)
     else:
-        got = dr.compute_columns(row, bars, sym, tf, outputs=list(outputs))
+        got = dr.compute_columns(row, bars, sym, tf, outputs=list(outputs), **more)
+    # ⭐⭐ (2026-12-28, seen on production) an answer that says its figures are still being gathered is not held: the
+    # next ask may have them, and holding it showed a blank for the whole of the hold
+    if dr.passing(got[1]):
+        return got
     with _CACHE_LOCK:
         _CACHE[key] = _pack(got)
         while len(_CACHE) > CACHE_MAX:
@@ -375,11 +409,15 @@ def _unpack(packed: tuple) -> tuple:
 
 
 def _skip_refusal(why: str) -> dict:
+    """The lane's reason, in a scan's words. A read outside the row's own bars is named only where the run did not
+    compute it: a run over more than ``indicator_columns.DATA_READ_SYMBOLS`` symbols (2026-12-28: a smaller run
+    computes UCT data, another symbol and a higher timeframe, so none of these sentences is reached there)."""
     import re
+    from api.services import indicator_columns as ic
     other = re.search(r"reads another symbol \(([^)]*)\)", why)
     if other:
-        return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a scan computes each row on "
-                                         "its own symbol only")
+        return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a scan over more than "
+                                         f"{ic.DATA_READ_SYMBOLS} symbols computes each row on its own bars only")
     if "cannot pin to last night's window" in why or "reads UCT data" in why:
         return refused(R_NOT_COMPUTABLE, "it reads another series (a higher timeframe, another symbol or UCT data) "
                                          "a scan does not hold bar for bar yet: " + why.split(", whose")[0])
@@ -396,8 +434,11 @@ def bars_wanted(row: Mapping[str, Any], output: str, sym: str, tf: str = TF) -> 
 
 def judge_symbol(row: Mapping[str, Any], output: str, test: Mapping[str, Any], sym: str, *, now: float,
                  reader: Callable, params: Optional[Mapping[str, Any]] = None, want: Optional[int] = None,
-                 tf: str = TF) -> dict:
-    """One symbol's answer on its newest CLOSED bar (``indicator_columns.closed_bars``, H10's late rule)."""
+                 tf: str = TF, data_reads: bool = False) -> dict:
+    """One symbol's answer on its newest CLOSED bar (``indicator_columns.closed_bars``, H10's late rule).
+
+    ``data_reads`` (2026-12-28): judge an output that reads UCT data (``columns_on``); a run over at most
+    ``indicator_columns.DATA_READ_SYMBOLS`` symbols and a small table's condition column ask for it."""
     from api.services import definition_recheck as dr
     from api.services import indicator_columns as ic
     from api.services import alert_user_series as aus
@@ -416,7 +457,8 @@ def judge_symbol(row: Mapping[str, Any], output: str, test: Mapping[str, Any], s
             return refused(R_DATA_LATE, late, t=day)
     reads = outputs_read(output, test)
     try:
-        cols, skipped = columns_on(row, reads, sym, closed, params=params, tf=tf)
+        more = {"data_reads": True, "now": now} if data_reads else {}
+        cols, skipped = columns_on(row, reads, sym, closed, params=params, tf=tf, **more)
     except dr.NotComputable as exc:
         return dict(_skip_refusal(exc.sentence), t=day)
     for o in reads:
@@ -469,6 +511,9 @@ def run(row: Mapping[str, Any], output: str, test: Any, symbols: Sequence[str], 
     now = time.time() if now is None else now
     reader = reader or ic._read_bars
     syms = list(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
+    # (2026-12-28) a run over a small list judges an output that reads UCT data, as a small table's column computes it
+    # (`indicator_columns`, same bound, same reason); a larger universe still names it on every symbol
+    data_reads = len(syms) <= ic.DATA_READ_SYMBOLS
     started = clock()
     want = bars_wanted(row, output, syms[0], tf) if syms else 0
     results: Dict[str, dict] = {}
@@ -478,7 +523,7 @@ def run(row: Mapping[str, Any], output: str, test: Any, symbols: Sequence[str], 
             break
         try:
             results[sym] = judge_symbol(row, output, parsed, sym, now=now, reader=reader, params=params, want=want,
-                                        tf=tf)
+                                        tf=tf, data_reads=data_reads)
         except Exception as exc:  # noqa: BLE001 -- one symbol's failure is named on that symbol, never a quiet "no"
             results[sym] = refused(R_NOT_COMPUTABLE, f"{type(exc).__name__}: {exc}"[:300])
         reached += 1

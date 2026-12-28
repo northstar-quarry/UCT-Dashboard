@@ -25,7 +25,7 @@ export default function ContribTable({ title, rows, start, n = null, sym, onLoad
           {rows.map((r, i) => (
             <tr key={r.sym} data-testid={`terminal-imov-row-${r.sym}`} className={r.sym === sym ? styles.mine : undefined}>
               <td>
-                <button type="button" className={styles.rowBtn} onClick={() => onLoad(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
+                <button type="button" className={styles.rowBtn} data-loads={r.sym} onClick={() => onLoad(r.sym)} aria-current={linked === r.sym ? 'true' : undefined}
                   title={`Load ${r.sym} into the linked panels`}>
                   <span className={styles.rowNum}>{start + i + 1}</span>
                   <span className={styles.sym}>{r.sym}</span>

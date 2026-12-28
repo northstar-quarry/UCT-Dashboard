@@ -167,13 +167,17 @@ def test_warm_up_past_the_history_is_no_value(store):
 
 
 def test_another_symbol_is_refused_by_name(store):
+    # (2026-12-28) in a table of more than DATA_READ_SYMBOLS symbols; a smaller one computes it
+    # (tests/test_indicator_columns_other_reads.py)
     spy = {"type": "sym", "value": "SPY", "args": [CLOSE]}
     row = _save(_doc({"type": "op", "name": "-", "args": [CLOSE, spy]}))
     key = f"ind:{row['def_id']}.value"
-    reader = Store({"AAPL": _bars(DAYS[:100]), "SPY": _bars(DAYS[:100])})
-    c = ic.columns_for(USER, [key], ["AAPL"], now=NIGHT, reader=reader)[key]["cells"]["AAPL"]
-    assert c == ic.refused(ic.R_ANOTHER_SYMBOL, "it reads another symbol (SPY); a column is computed on its row's "
-                                                "symbol only")
+    syms = ["AAPL"] + [f"S{i:02d}" for i in range(ic.DATA_READ_SYMBOLS)]
+    reader = Store({s: _bars(DAYS[:100]) for s in syms + ["SPY"]})
+    c = ic.columns_for(USER, [key], syms, now=NIGHT, reader=reader)[key]["cells"]["AAPL"]
+    assert c == ic.refused(ic.R_ANOTHER_SYMBOL, f"it reads another symbol (SPY); a table of more than "
+                                                f"{ic.DATA_READ_SYMBOLS} symbols computes each row on its own daily "
+                                                f"bars only")
 
 
 def test_a_deleted_indicator_no_bars_and_the_flag_are_refused_by_name(store, monkeypatch):

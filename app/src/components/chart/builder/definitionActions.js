@@ -10,7 +10,7 @@
 // disagree about what they mean:
 //
 //   kindOf(def)            what the definition is — 'user' (editable) | 'builtin' | 'other'
-//   editDoorOf(def)        where a 'user' definition is edited by hand — 'formula' | 'script' | null
+//   editDoorOf(def)        where a 'user' definition is edited by hand — 'formula' | 'script' | 'code' | null
 //   createCustomCopy(...)  DUPLICATE AS A NEW INDICATOR: a new, independent, user-owned
 //                          definition (a user definition is forked by the server; a
 //                          parity-approved built-in is copied as a formula). The source
@@ -26,6 +26,7 @@ import { withStoredSemantics } from '../engine/definitionSemantics'
 import { withLocalLineIdentities, servedLineIdentities } from '../engine/lineIdentity'
 import { addedInstanceId } from './infoValueDoor'
 import { customizability } from './builtinForks'
+import { jsCodeTabEnabled } from './studio/jsCodeTabGate'
 
 const USER_ID_RE = /^u_[0-9a-f]{12}$/
 
@@ -56,14 +57,18 @@ export function kindOf(def) {
  * WHERE THE MEMBER'S OWN INDICATOR IS EDITED BY HAND, for the "Edit" door of each surface:
  *   'formula' — the formula builder (a formula);
  *   'script'  — the builder's script tab, on its stored script (a Pine script);
- *   null      — nowhere by hand: a JavaScript build is changed by asking (the Modify door opens the conversation
- *               on it), so a second door to the same place is not drawn.
+ *   'code'    — the Code tab of Create indicator, on its program (a JavaScript indicator). ⭐ (2026-12-28) It was
+ *               null ("changed by asking only") from before that tab existed: a member's own program had no door to
+ *               its code from the chart, the Indicators window or the list. Null again where the build switches the
+ *               tab off (`studio/jsCodeTabGate.js`).
  */
 export function editDoorOf(def) {
   if (kindOf(def) !== 'user') return null
   if (def.compute.kind === 'ast') return 'formula'
-  return def.compute.kind === 'runtime' ? 'script' : null
+  if (def.compute.kind === 'runtime') return 'script'
+  return def.compute.kind === 'script' && jsCodeTabEnabled() ? 'code' : null
 }
+
 
 /** Can this definition get a custom copy? `{ok}` or `{ok: false, reason}` (member words). */
 export function copyVerdict(def, inputs = {}) {

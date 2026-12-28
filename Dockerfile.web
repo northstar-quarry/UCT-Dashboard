@@ -132,6 +132,14 @@ ARG VITE_DOOR_TURN_STREAM
 # Both web and web-front build this file, each from its OWN variables; members load web-front's bundle.
 # Reach is the runtime pane's (PINE_RUNTIME_STAGE) and its admission's: docs/pine/evidence/2026-11-17-serve-witnessed-strategies.
 ARG VITE_PINE_STRATEGY_BROKER_ENABLED=1
+# (2026-12-28, the chart-speed sprint, press design A) unset = OFF; "1" = a press brings a drawn, stale hidden chart
+# current and swaps to it (app/src/components/chart/pressSwitch.js; docs/feature_flags.json)
+ARG VITE_PRESS_FRESHEN
+# ...and "1" = a swap whose shown chart is behind the store only in the stamps a server answer leaves catches it up after
+# the paint (the same file)
+ARG VITE_PRESS_LATE_CATCHUP
+# ...and "1" = a hidden chart a list row aimed fits its header when it draws the row, not at the click (the same file)
+ARG VITE_PRESS_EARLY_FIT
 ARG VITE_REACT_PROFILING
 ARG VITE_REALTIME_BARS
 ARG VITE_RS_SPLIT_ENABLED
@@ -167,6 +175,9 @@ ENV VITE_BARSTORE=$VITE_BARSTORE \
     VITE_SAVED_SCRIPT_UPGRADE=$VITE_SAVED_SCRIPT_UPGRADE \
     VITE_DOOR_TURN_STREAM=$VITE_DOOR_TURN_STREAM \
     VITE_PINE_STRATEGY_BROKER_ENABLED=$VITE_PINE_STRATEGY_BROKER_ENABLED \
+    VITE_PRESS_EARLY_FIT=$VITE_PRESS_EARLY_FIT \
+    VITE_PRESS_FRESHEN=$VITE_PRESS_FRESHEN \
+    VITE_PRESS_LATE_CATCHUP=$VITE_PRESS_LATE_CATCHUP \
     VITE_REACT_PROFILING=$VITE_REACT_PROFILING \
     VITE_REALTIME_BARS=$VITE_REALTIME_BARS \
     VITE_RS_SPLIT_ENABLED=$VITE_RS_SPLIT_ENABLED \

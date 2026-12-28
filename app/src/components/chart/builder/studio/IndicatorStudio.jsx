@@ -51,7 +51,7 @@ import useIndicatorConversation from './useIndicatorConversation'
 import { claimPreview, releasePreview, installPreview, removePreview } from './previewChannel'
 import { withPendingInputs } from './editPreview'
 import { hasSomethingToSend } from './sendConversation'
-import { GO_BACK, STEPS_NAME, VERSIONS_NAME, GO_BACK_RULE, historyLabel, placeWords, READING_TITLES, PREVIEW_CHIP, PREVIEW_NAME, takenToMean, EDIT_FORMULA } from './studioWords'
+import { GO_BACK, STEPS_NAME, VERSIONS_NAME, GO_BACK_RULE, historyLabel, placeWords, READING_TITLES, PREVIEW_CHIP, PREVIEW_CHIP_EDIT, SCRIPT_CHIP, PREVIEW_NAME, takenToMean, EDIT_FORMULA } from './studioWords'
 import { escapeLeaves, replyAnnouncement, returnFocusTo, chipName } from './dockKeys'
 import { menuKeyDown, focusFirstRow } from '../../menuKeys'
 import ReportIssueButton from './ReportIssueButton'
@@ -102,6 +102,7 @@ import { STARTER_SCRIPT, START_CODE_LABEL, START_CODE_KEPT, START_CODE_TAKEN } f
 import { readError } from '../authoring/handEdit'
 import StartRange from './StartRange'
 import { PASTE_SCRIPT_HINT } from './rangeExamples'
+import ScriptReadNotes from './ScriptReadNotes'
 import styles from './IndicatorStudio.module.css'
 
 const SendConversationDialog = lazy(() => import('./SendConversationDialog'))
@@ -262,7 +263,7 @@ function ReadingRows({ groups, press = null, openChipId = null, busy = false }) 
 }
 
 /** The rule as chips (above the chart, or at the top of the column where there is no pane). */
-function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, primary, busy, compact, standInName = null }) {
+function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, primary, busy, compact, standInName = null, scriptName = null, editing = false }) {
   // the popover hangs from the ROW (never inside the chips, which scroll sideways on a phone), under the chip pressed
   const stripRef = useRef(null)
   const [popLeft, setPopLeft] = useState(14)
@@ -282,7 +283,13 @@ function RuleStrip({ rule, built, onChip, openChipId, popover, canUndo, onUndo, 
           <>
             <span className={styles.lead}>Showing</span>
             <span className={styles.chip} data-testid="create-indicator-chip" data-kind="standin">{standInName}</span>
-            <span className={`${styles.chip} ${styles.chipGhost}`}>{PREVIEW_CHIP}</span>
+            <span className={`${styles.chip} ${styles.chipGhost}`}>{editing ? PREVIEW_CHIP_EDIT : PREVIEW_CHIP}</span>
+          </>
+        ) : !built && scriptName ? (
+          <>
+            <span className={styles.lead}>{editing ? 'Changing' : 'Working on'}</span>
+            <span className={styles.chip} data-testid="create-indicator-chip" data-kind="script">{scriptName}</span>
+            {!compact && <span className={`${styles.chip} ${styles.chipGhost}`}>{SCRIPT_CHIP}</span>}
           </>
         ) : !built ? (
           <>
@@ -1086,14 +1093,23 @@ function StudioBody({
     noteAtLength.current = transcript.length
     setCodeStartNote(null)
   }, [transcript.length])
+  // ⛔ The flag is taken WHEN IT ARRIVES, not only at the opening: the dock already open on this definition (its `key`
+  // does not change) is not mounted again, and a flag nobody took would start a program at the NEXT opening instead.
+  // Taken once per arrival (the ref: a development build runs an effect twice before the parent has taken it back).
   const openOnCodeAsked = useRef(false)
+  const codeInHand = !!jsCode
   useEffect(() => {
-    if (!openOnCode || openOnCodeAsked.current) return
+    if (!openOnCode) { openOnCodeAsked.current = false; return }
+    if (openOnCodeAsked.current) return
     openOnCodeAsked.current = true
-    onOpenOnCodeTaken?.()                            // asked once: the next opening of the dock is an ordinary one
+    onOpenOnCodeTaken?.()                            // handed back: the next opening of the dock is an ordinary one
     if (canStartCode) beginCode()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the opening that carried it
-  }, [])
+    // (2026-12-28) a saved JavaScript indicator opened by its "Edit code" door: its Code tab. Its program is in hand
+    // from the first render (the transcript is built from the saved row), so there is nothing to wait for; a formula
+    // or a Pine script has no such tab and stays where it is.
+    else if (editMode && codeInHand) setView('code')
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per arrival of the flag
+  }, [openOnCode])
   useEffect(() => { if (!jsCode) setJsDraft(null) }, [jsCode])
   const [codeOpen, setCodeOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -1220,6 +1236,7 @@ function StudioBody({
             ? 'It is drawn on your chart now. Nothing is saved until you save it.'
             : tookBench ? TOOK_PLACE_NOTE
               : 'It is drawn on your chart now. Nothing is added until you say so.') : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>
+          {live && typeof js.source === 'string' && <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} />}
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
@@ -1422,6 +1439,7 @@ function StudioBody({
     <div ref={stripRef} className={styles.stripHost} data-studio-part="strip-host">
       <RuleStrip rule={rule} built={!!state.working} onChip={setOpenChip} openChipId={openChip} busy={busy || saving}
         compact={floating} standInName={standIn ? plainText((standIn.meta && standIn.meta.name) || PREVIEW_NAME) : null}
+        scriptName={!standIn && jsCode && jsCode.name ? plainText(jsCode.name) : null} editing={editMode}
         popover={chipNow ? <ChipPopover chip={chipNow} rows={flipRows} onPick={pickFlip} busy={busy || saving}
           onSet={(s, v) => conv.setNumber(s, v)} onClose={() => setOpenChip(null)} memberWords={memberWordsOf(buildEntry)} problem={readProblem}
           remember={chipNow.reading && chipNow.reading.choices.some((c) => c.memory) ? { on: rememberPick, set: setRememberPick } : null} /> : null}

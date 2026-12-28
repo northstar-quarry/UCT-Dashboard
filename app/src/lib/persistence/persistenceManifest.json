@@ -31,6 +31,18 @@
       ]
     },
     {
+      "key": "alert_center_settings",
+      "store": "server-preference",
+      "scope": "cross-device",
+      "surface": "Charts",
+      "kind": "setting",
+      "label": "Alert settings: templates, sounds, center alert and quiet hours",
+      "serverAllowlisted": true,
+      "files": [
+        "app/src/alerts2/alertSettings.js"
+      ]
+    },
+    {
       "key": "alert_sound",
       "store": "server-preference",
       "scope": "cross-device",
@@ -3393,6 +3405,17 @@
       ]
     },
     {
+      "key": "uct.deviceStore.ethBucket",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Platform",
+      "kind": "internal",
+      "label": "Chart data store: extended hours rollout share",
+      "files": [
+        "app/src/lib/persistence/rolloutBucket.js"
+      ]
+    },
+    {
       "key": "uct.deviceStore.ethFirst",
       "store": "localStorage",
       "scope": "device-local",
@@ -4177,6 +4200,50 @@
       ]
     },
     {
+      "key": "uct.listPress.darkpool",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Dark Pool",
+      "kind": "internal",
+      "label": "Dark Pool rows: chart asked for ahead of the click, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.listPress.screener",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "internal",
+      "label": "Results list: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.listPress.terminal",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "UCT Terminal",
+      "kind": "internal",
+      "label": "Terminal lists: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.listPress.themes",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Themes widget: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.listprewarm.off",
       "store": "localStorage",
       "scope": "device-local",
@@ -4495,6 +4562,39 @@
       "label": "Chart loading rollout switch",
       "files": [
         "app/src/components/chart/engine/plotWindow.js"
+      ]
+    },
+    {
+      "key": "uct.press.earlyFit",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.freshen",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.lateCatchUp",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
       ]
     },
     {
