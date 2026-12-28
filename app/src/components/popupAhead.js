@@ -11,7 +11,9 @@
 //   hoverRow      the pointer came onto a ROW that shows a ticker (a mover, a catalyst), not yet onto the ticker: its days after the same wait, and never
 //                 the chart's code. From the store once a chart has loaded it, until then from the older module, as before (utils/barsWarm.js).
 //                 ⚰️ They always went through the older module: saved in this browser, but not in the store, so the click sent the same read again.
-//                 leaveTicker ends either wait.
+//                 leaveRow ends it.
+// ⛔ A ROW AND THE TICKER INSIDE IT ARE ONE WAIT for one ticker (review of #6692, F4): the pointer coming onto the ticker does not start the row's wait
+// again, and leaving the ticker for the rest of its row does not end it. Each used to: a click soon after found nothing asked ahead.
 //   popupOpened   its popup opened: the other timeframes, the same way.
 //
 //   askPopupChartAhead   a ticker is on screen: the chart's code, once a page load, POPUP_AHEAD_AFTER_MS after the page has loaded and then when the
@@ -28,7 +30,7 @@
 import { chartSpeedKilled } from '../lib/chartSpeed'
 import * as direct from '../utils/prefetchBars'
 import { prefetchAllTimeframes, prefetchBarOnIntent } from '../utils/barsWarm'
-import { loadChartPane, prepareChartPane } from './chart/pane/ReadyChartPane'
+import { chartPaneHere, loadChartPane, prepareChartPane } from './chart/pane/ReadyChartPane'
 
 export const POPUP_WARM_KEY = 'uct.tickerPopup.warm'
 export const POPUP_CODE_KEY = 'uct.tickerPopup.code'
@@ -69,26 +71,37 @@ export function askPopupChartAhead() {
   else window.addEventListener('load', loaded, { once: true })
 }
 
-let resting = 0
-let wanted = null   // the ticker the mouse is on
+let rest = null   // the wait for the ticker the mouse is on, or in the row of: { sym, code, timer, done, stored }
+let row = null    // the ticker of the row the mouse is in
+function endRest() { clearTimeout(rest?.timer); rest = null }
+function restOn(sym, code) {
+  if (rest?.sym === sym && !rest.done) { rest.code ||= code; return }        // (its wait goes on; a ticker brings the chart's code to its row's)
+  if (rest?.sym === sym && (rest.stored || !code)) return                    // (asked for already)
+  endRest()
+  const mine = rest = { sym, code, timer: 0, done: false, stored: false }
+  mine.timer = setTimeout(() => {
+    mine.done = true
+    mine.stored = !!mine.code || chartPaneHere()   // (else the older module took it: a ticker rested on after that asks the store)
+    const ask = () => { if (rest === mine) prefetchBarOnIntent(sym, 'D', { delay: 0 }) }
+    if (mine.code) mine.code.then(ask).catch(quiet); else ask()
+  }, POPUP_REST_MS)
+}
 export function hoverTicker(sym) {
   const code = loadChartPane()
   code.catch(quiet)   // (a fetch that fails here says nothing: the popup does, when it opens)
   if (!warmOn()) { direct.prefetchBar(sym, 'D'); return }
-  clearTimeout(resting)
-  wanted = sym
-  resting = setTimeout(() => { code.then(() => { if (wanted === sym) prefetchBarOnIntent(sym, 'D', { delay: 0 }) }).catch(quiet) }, POPUP_REST_MS)
+  restOn(sym, code)
 }
 export function hoverRow(sym) {
   if (!warmOn()) { direct.prefetchBarOnIntent(sym, 'D'); return }
-  clearTimeout(resting)
-  wanted = sym
-  resting = setTimeout(() => prefetchBarOnIntent(sym, 'D', { delay: 0 }), POPUP_REST_MS)
+  row = sym
+  restOn(sym, null)
 }
-export function leaveTicker() { clearTimeout(resting); wanted = null }
+export function leaveTicker() { if (!rest || rest.sym !== row) endRest() }
+export function leaveRow() { row = null; endRest() }
 
 export function popupOpened(sym) {
   if (!warmOn()) { direct.prefetchAllTimeframes(sym); return }
-  leaveTicker()   // (the popup's chart asks for its own days)
+  endRest()   // (the popup's chart asks for its own days)
   loadChartPane().then(() => prefetchAllTimeframes(sym)).catch(quiet)
 }

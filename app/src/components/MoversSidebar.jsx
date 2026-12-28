@@ -11,7 +11,7 @@ import ErrorState from './ErrorState'
 import UIcon from './ui/UIcon'
 import { SkeletonTable } from './Skeleton'
 import styles from './MoversSidebar.module.css'
-import { hoverRow, leaveTicker } from './popupAhead'
+import { hoverRow, leaveRow } from './popupAhead'
 
 const fetcher = (url) => fetch(url).then((r) => r.json())
 
@@ -97,7 +97,7 @@ function MoverSection({ label, items, positive, tweetCounts }) {
               <div
                 className={styles.row}
                 onPointerEnter={() => hoverRow(item.sym)}
-                onPointerLeave={leaveTicker}
+                onPointerLeave={leaveRow}
                 onFocus={() => hoverRow(item.sym)}
               >
                 <span className={styles.symWrap}>

@@ -6,8 +6,12 @@
  *   R2 a row it crosses, or leaves before the wait is over: nothing
  *   R3 the chart's code not here yet: the older module's read, by the same rule, and that code (2.3 MB) is not fetched for a row
  *   R4 the popup's switch off: the older module's read, as it was
+ *   R5 the row and the REAL ticker in it: coming onto the ticker does not start the row's wait again, and leaving it for the rest of the row does not end it;
+ *      leaving the row ends both
+ *   R6 a row whose days went to the older module before the chart's code was here: the ticker in it, rested on, asks the store
  * Mutation proof, in each list: the row's handler off -> R1 red; onPointerLeave off -> R2 red; the row's days asked for as a
- * ticker's are (hoverTicker) -> R3 red; hoverRow without its switch -> R4 red.
+ * ticker's are (hoverTicker) -> R3 red; hoverRow without its switch -> R4 red; the ticker's wait
+ * started anew -> R5 red; a ticker's leave ending its row's wait -> R5 red; the older module's answer taken for the store's -> R6 red.
  */
 import { act, cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -16,7 +20,7 @@ const st = vi.hoisted(() => ({ store: [], direct: [], code: 0 }))
 vi.mock('../utils/prefetchBars', async orig => ({ ...(await orig()), prefetchBarOnIntent: (s, tf) => { st.direct.push(`${s} ${tf}`) } }))
 vi.mock('./voice/ReadAloudButton', () => ({ default: () => null }))
 vi.mock('../hooks/useTweetFeed', () => ({ default: () => ({ data: [] }) }))
-vi.mock('./TickerPopup', () => ({ default: ({ sym }) => <span data-testid={`ticker-${sym}`}>{sym}</span> }))
+vi.mock('../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false, watchState: () => 'NOT_WATCHING', getWatch: () => null, createOrReactivate: () => {}, suspend: () => {} }) }))
 
 const wait = ms => act(() => new Promise(r => setTimeout(r, ms)))
 const SYMS = ['AMD', 'ARM', 'NVDA']
@@ -86,5 +90,34 @@ describe.each(Object.entries(LISTS))('a row of %s under the mouse', (_name, { fr
     onto('AMD'); await wait(20); off('AMD')
     await wait(REST + 60)
     expect([st.store, st.direct], 'at once, a row only crossed too').toEqual([[], ['AMD D']])
+  })
+
+  // (the pointer as the browser tells it: pointer events to the row, mouse events to the ticker inside it)
+  const ontoTicker = s => fireEvent.mouseEnter(at(s))
+  const offTicker = s => fireEvent.mouseLeave(at(s))
+  test('R5 a row and its ticker are one wait', async () => {
+    await open()
+    onto('AMD'); await wait(REST - 50); ontoTicker('AMD')
+    await wait(80)
+    expect(st.store, 'by the time the row alone would have asked').toEqual(['AMD D'])
+    await wait(REST + 40)
+    expect(st.store, 'and once').toEqual(['AMD D'])
+    offTicker('AMD'); off('AMD')
+    st.store.length = 0
+    onto('ARM'); ontoTicker('ARM'); await wait(20); offTicker('ARM')
+    await wait(REST + 40)
+    expect(st.store, 'crossed its ticker, and stayed on the row').toEqual(['ARM D'])
+    off('ARM'); st.store.length = 0
+    onto('NVDA'); ontoTicker('NVDA'); await wait(20); off('NVDA'); offTicker('NVDA')
+    await wait(REST + 40)
+    expect(st.store, 'left both').toEqual([])
+  })
+  test('R6 a ticker in a row that asked before the chart was here', async () => {
+    await open({ here: false })
+    onto('AMD'); await wait(REST + 40)
+    expect([st.store, st.direct]).toEqual([[], ['AMD D']])
+    ontoTicker('AMD')
+    await wait(REST + 60)
+    expect([st.store, st.direct]).toEqual([['AMD D'], ['AMD D']])
   })
 })
