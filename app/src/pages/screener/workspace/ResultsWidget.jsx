@@ -156,12 +156,14 @@ function OpenScreen({ id, color, opts, setOpts }) {
   const rulesOwn = useMemo(() => (inRules ? rulesIn(listFilters, ...parts.map(p => p.filters)) : NO_ROWS), [inRules, listFilters, parts])
   const checked = useOwnList(rulesOwn, x.listed?.scan_joins, setRetryNonce)
 
-  // `drives`: it leads a colour with a chart on it. The rows of a screen being left (`pending`) are never named.
+  // Only the list whose stock is on the chart names any, for the arrows and for the mouse alike (`drives`: it leads a colour with
+  // a chart on it), and not while a watchlist of Charts' own has the arrow keys: the chart draws one stock ahead, and that one is
+  // the watchlist's next. The rows of a screen being left (`pending`) are never named.
   const order = useMemo(() => listRows.map(r => r.ticker), [listRows])
-  useNameNextRows({ sym: selected?.ticker || null, order, index: sel.index, on: names && drives && !pending && !past,
-    mayName: () => { const last = activeWatchlistRef?.current; return last == null || !!bus.get(last) } }) // not while a watchlist of Charts' own has the keys (boardKeys.js)
+  const hasKeys = () => { const last = activeWatchlistRef?.current; return last == null || !!bus.get(last) } // (boardKeys.js stepFrom)
+  useNameNextRows({ sym: selected?.ticker || null, order, index: sel.index, on: names && drives && !pending && !past, mayName: hasKeys })
   const rowPointer = useListPointer(names ? rowPress : null, el => {
-    const row = pending || !bus.charted(color) ? null : el.closest?.('[data-index]')
+    const row = pending || !bus.drives(id) || !hasKeys() ? null : el.closest?.('[data-index]')
     return (row && order[row.dataset.index]) || null
   })
 
