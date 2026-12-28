@@ -5,7 +5,14 @@
 // stay the authority for "sounds on" and "the default sound": the bell, Settings and the phone already read them,
 // so this file never keeps a second copy of either.
 import { useCallback, useMemo } from 'react'
-import usePreferences, { parsePref } from '../hooks/usePreferences'
+import usePreferences from '../hooks/usePreferences'
+
+// (the same reading as usePreferences' parsePref, kept here so a test that fakes usePreferences need not fake it too)
+function readBlob(raw) {
+  if (raw == null) return null
+  if (typeof raw !== 'string') return raw
+  try { return JSON.parse(raw) } catch { return null }
+}
 
 export const SETTINGS_KEY = 'alert_center_settings'
 const KEYS = [SETTINGS_KEY, 'alert_sound', 'alert_sound_type']
@@ -119,7 +126,7 @@ export function soundFor(settings, { template, direction } = {}, defaultSound = 
 export default function useAlertSettings() {
   const { prefs, setPref } = usePreferences(true, { keys: KEYS })
   const raw = prefs[SETTINGS_KEY]
-  const settings = useMemo(() => normalizeSettings(parsePref(raw, null)), [raw])
+  const settings = useMemo(() => normalizeSettings(readBlob(raw)), [raw])
   const soundOn = prefs.alert_sound !== 'off'
   const defaultSound = prefs.alert_sound_type || 'chime'
   const save = useCallback((patch) => {

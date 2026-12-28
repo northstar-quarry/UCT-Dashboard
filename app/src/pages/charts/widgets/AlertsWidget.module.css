@@ -309,46 +309,152 @@
 .renewBtn:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 1024px) { .renewBtn { min-height: var(--tap-min, 44px); } }
 
-/* ── Alerts v2 (build flag, 2026-12-27): tabs, one quiet row per alert, a footer. The widget's own colors
-      (--widget-* in the UCT frame, --alerts-* from its ⚙) carry through; no gold here. ── */
-.v2Tabs { display: flex; gap: 14px; padding: 0 10px; height: 32px; align-items: stretch; flex: 0 0 auto;
-  border-bottom: 1px solid var(--alerts-divider, var(--divider, color-mix(in srgb, var(--text) 8%, transparent))); }
-.v2Tab, .v2TabOn { border: 0; background: none; padding: 0 1px; font: inherit; font-size: 0.86em; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
-.v2Tab { color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); }
-.v2Tab:hover { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); }
-.v2TabOn { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); font-weight: 600;
-  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--widget-text-strong, var(--alerts-text, #e0dac8)) 70%, transparent); }
-.v2TabN { font-size: 0.85em; font-weight: 500; opacity: 0.65; font-variant-numeric: tabular-nums; }
-.v2Row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer;
-  border-bottom: 1px solid var(--alerts-row-divider, color-mix(in srgb, var(--text) 5%, transparent)); }
-.v2Row:hover { background: var(--widget-row-hover, var(--alerts-row-hover, color-mix(in srgb, var(--text) 3%, transparent))); }
-.v2Sym { width: 4.6em; flex: none; font-weight: 700; font-size: 0.9em; color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); }
-.v2Main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.v2What { font-size: 0.86em; color: var(--alerts-text, var(--text-bright, #e0dac8)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.v2Sub { font-size: 0.74em; color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v2Dist { display: inline-flex; align-items: center; gap: 7px; flex: none; }
-.v2Meter { width: 36px; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--alerts-text, #e0dac8) 12%, transparent); }
-.v2Meter > span { display: block; height: 3px; background: color-mix(in srgb, var(--alerts-text, #e0dac8) 45%, transparent); }
-.v2DistText, .v2DistNear { font-size: 0.78em; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 5.6em; text-align: right; }
-.v2DistText { color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); }
-.v2DistNear { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); font-weight: 600; }
-.v2Foot { display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; flex: 0 0 auto;
-  border-top: 1px solid var(--alerts-divider, var(--divider, color-mix(in srgb, var(--text) 8%, transparent))); }
-.v2FootText { font-size: 0.76em; color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); white-space: nowrap; }
-.v2Grow { flex: 1; }
-.v2FootBtn { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 0.8em; cursor: pointer;
-  color: var(--widget-text, var(--alerts-chrome, var(--text-muted, #8b8674))); white-space: nowrap; }
-.v2FootBtn:hover { color: var(--widget-text-strong, var(--alerts-text, var(--text-bright, #e0dac8))); background: var(--widget-row-hover, color-mix(in srgb, var(--text) 6%, transparent)); }
-.v2Tab:focus-visible, .v2TabOn:focus-visible, .v2FootBtn:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
-/* Narrow: the distance drops its bar, then folds under the condition; the footer keeps only its buttons. */
-@container (max-width: 380px) {
-  .v2Meter { display: none; }
-  .v2FootText { display: none; }
+/* ── Alerts v2 (build flag; owner 12-28: "match the other widgets perfectly"). Every value below is copied from a
+      widget already on the board, so nothing here is new styling:
+      · add row      = the UCT News search row (36px, 26px controls, 7px corners, 8% fill, no border)
+      · Above/Below and the tabs = the Watchlist's RTH / EXT toggle (700 11px, 2px underline in the widget accent)
+      · column heads + rows = the Watchlist table (Symbol 12.5px 700 with a logo, 11px heads with 8% gridlines,
+        rows 6px padding with a 4% line, 4% hover)
+      No gold of our own: the only accent is the same underline the Watchlist's RTH / EXT already carries. ── */
+.v2Add {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  height: 36px; padding: 0 12px; box-sizing: border-box;
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 8%, transparent);
 }
-@container (max-width: 300px) {
-  .v2Row { flex-wrap: wrap; row-gap: 2px; }
-  .v2Sym { width: auto; }
-  .v2Main { flex-basis: calc(100% - 5em); }
-  .v2Dist { order: 5; margin-left: 0; }
-  .v2DistText, .v2DistNear { min-width: 0; text-align: left; }
+.v2Input {
+  height: 26px; min-width: 0; box-sizing: border-box; padding: 0 10px;
+  border: 1px solid transparent; border-radius: 7px; outline: none;
+  background: color-mix(in srgb, var(--widget-text, #cfcac0) 8%, transparent);
+  color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
+  font: 500 12px var(--font-sans);
+}
+.v2Input::placeholder { color: var(--widget-text, #cfcac0); }
+.v2Input:focus { border-color: color-mix(in srgb, var(--widget-accent, var(--accent, #dcbb5e)) 32%, transparent); }
+.v2Ticker { flex: 0 1 84px; font-weight: 700; text-transform: uppercase; }
+.v2Price { flex: 1 1 70px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+.v2Price::-webkit-outer-spin-button, .v2Price::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.v2Side { display: inline-flex; gap: 2px; flex: 0 0 auto; }
+.v2SideBtn, .v2SideOn, .v2Tab, .v2TabOn {
+  position: relative; height: 22px; padding: 0 5px; border: none; border-radius: 5px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px;
+  font: 700 11px var(--font-sans); letter-spacing: 0.02em;
+  color: var(--widget-text, var(--text-muted, #cfcac0)); opacity: 0.8;
+}
+.v2SideBtn:hover, .v2Tab:hover { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+.v2SideOn, .v2TabOn { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
+.v2SideOn::after, .v2TabOn::after {
+  content: ''; position: absolute; left: 5px; right: 5px; bottom: 1px; height: 2px; border-radius: 2px;
+  background: var(--widget-accent, var(--accent, #dcbb5e));
+}
+/* "Set": the News widget's list button (neutral fill, white text) */
+.v2SetBtn {
+  flex: 0 0 auto; height: 26px; padding: 0 12px; border: none; border-radius: 7px; cursor: pointer;
+  background: color-mix(in srgb, var(--widget-text, #cfcac0) 8%, transparent);
+  color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
+  font: 600 12px var(--font-sans);
+}
+.v2SetBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--widget-text, #cfcac0) 14%, transparent); }
+.v2SetBtn:disabled { opacity: 0.45; cursor: default; }
+.v2Refused {
+  flex: 0 0 auto; padding: 6px 12px; font-size: 11.5px; line-height: 1.35;
+  color: var(--signature-down, #e8665a);
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 8%, transparent);
+}
+
+/* Tabs row — the same height and line as the Watchlist's list header row */
+.v2Bar {
+  display: flex; align-items: center; gap: 4px; flex: 0 0 auto;
+  height: 32px; padding: 0 8px 0 7px; box-sizing: border-box;
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 8%, transparent);
+}
+.v2Tabs { display: inline-flex; gap: 6px; min-width: 0; }
+.v2TabN { font-weight: 500; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.v2Grow { flex: 1 1 auto; }
+.v2Sample { font-size: 10px; font-weight: 500; color: var(--widget-text, #a9a59b); opacity: 0.7; white-space: nowrap; margin-right: 4px; }
+.v2BarBtn, .v2BarIcon {
+  height: 22px; border: none; border-radius: 5px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--widget-text, var(--text-muted, #cfcac0));
+  font: 600 11px var(--font-sans);
+}
+.v2BarBtn { padding: 0 7px; }
+.v2BarIcon { width: 24px; }
+.v2BarIcon svg { color: inherit !important; filter: none !important; }
+.v2BarIcon svg * { stroke: currentColor !important; }
+.v2BarBtn:hover, .v2BarIcon:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }
+
+/* The table — the Watchlist's grid */
+.v2List { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; --v2-grid: 96px minmax(0, 1fr) 64px; }
+.v2Head {
+  display: grid; grid-template-columns: var(--v2-grid); align-items: stretch;
+  min-height: 30px; padding: 0 8px; box-sizing: border-box;
+  position: sticky; top: 0; z-index: 2;
+  background: var(--widget-canvas, var(--alerts-bg, var(--bg-elevated)));
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 8%, transparent);
+}
+.v2Head > span {
+  display: flex; align-items: center; padding: 0 7px; min-width: 0; white-space: nowrap; overflow: hidden;
+  border-right: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 8%, transparent);
+  font: 500 11px var(--font-sans);
+  color: color-mix(in srgb, var(--widget-text, #a9a59b) 78%, transparent);
+}
+.v2Head > .v2HeadAway { justify-content: flex-end; }
+.v2Row {
+  position: relative;
+  display: grid; grid-template-columns: var(--v2-grid); align-items: center;
+  padding: 6px 8px; box-sizing: border-box; cursor: pointer;
+  border-bottom: 1px solid color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 4%, transparent);
+  transition: background 0.1s;
+}
+.v2Row:hover { background: color-mix(in srgb, var(--widget-text-strong, #f8f7f3) 4%, transparent); }
+.v2SymCell { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 7px; }
+.v2Logo { flex: 0 0 auto; display: inline-flex; }
+.v2Sym {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; font-weight: 700; letter-spacing: 0.2px;
+  color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
+}
+.v2Main { display: flex; flex-direction: column; min-width: 0; padding: 0 7px; gap: 1px; }
+.v2What, .v2Sub, .v2Note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v2What { font-size: 12px; font-weight: 500; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); font-variant-numeric: tabular-nums; }
+.v2Sub { font-size: 10.5px; font-weight: 500; color: var(--widget-text, #a9a59b); }
+.v2Note { font-size: 10.5px; color: var(--signature-down, #e8665a); white-space: normal; }
+.v2Away, .v2AwayNear {
+  padding: 0 7px; text-align: right; white-space: nowrap;
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  color: var(--widget-text-strong, var(--text-bright, #f8f7f3));
+}
+.v2Away { font-weight: 500; }
+.v2AwayNear { font-weight: 700; }
+/* Row actions appear on hover, over the right edge (the Watchlist shows its row star the same way) */
+.v2Acts {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; gap: 2px; padding-left: 10px;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease;
+  background: linear-gradient(to right, transparent, var(--widget-canvas, var(--alerts-bg, #111214)) 10px);
+}
+.v2Row:hover .v2Acts, .v2Row:focus-within .v2Acts { opacity: 1; pointer-events: auto; }
+.v2Act, .v2ActText {
+  height: 22px; border: none; border-radius: 5px; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--widget-text, var(--text-muted, #a9a59b));
+}
+.v2Act { width: 22px; }
+.v2ActText { padding: 0 7px; font: 600 11px var(--font-sans); }
+.v2Act svg { color: inherit !important; filter: none !important; }
+.v2Act svg * { stroke: currentColor !important; }
+.v2Act:hover, .v2ActText:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.08)); }
+.v2Empty { margin: 18px auto 12px; padding: 0 16px; max-width: 280px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--widget-text, #a9a59b); }
+
+/* Narrow: the logo, then the Away column, then the Above/Below labels give way */
+@container (max-width: 360px) {
+  .v2List { --v2-grid: 74px minmax(0, 1fr) 52px; }
+  .v2Logo { display: none; }
+  .v2Sample { display: none; }
+}
+@container (max-width: 280px) {
+  .v2List { --v2-grid: 64px minmax(0, 1fr); }
+  .v2Away, .v2AwayNear, .v2HeadAway { display: none; }
+  .v2Add { gap: 6px; padding: 0 8px; }
+  .v2Ticker { flex-basis: 60px; }
 }
