@@ -8,9 +8,11 @@ rules, so an alert computes the value the member's chart draws on the same bars.
 
 THE TWO SUPPLIES, EACH A PORT OF THE CHART'S
   ``bars`` venue (UCT breadth / regime / sentiment, the Market Indicators library: COT, Cboe volatility, AAII / NAAIM,
-    exchange breadth, McClellan). The chart reads ``/api/bars/<ticker>`` (``secondaryBars.js::_read``), whose answer is
-    built by ``breadth_symbols.build_breadth_bars`` / ``market_indicators.series.build_bars``; this module calls those
-    same builders, so the rows are the rows. Each answer's ``freshness`` block (``data_freshness.block``) rides the
+    exchange breadth, McClellan; and since 2026-12-27 the Breadth Library, UCT's economic series and FRED). The chart
+    reads ``/api/bars/<ticker>`` (``secondaryBars.js::_read``); this module asks that route which family it serves the
+    ticker from (``bars.serve_family``) and reads that family's ONE producer (``bars.formula_read_payload``), so the
+    rows are the rows. ⛔ ONE EXCEPTION, named and measured (``UCT_BREADTH_AS_PUBLISHED``): a UCT breadth series is
+    still read as reconstructed, which is not the published series the chart draws. Each answer's ``freshness`` block (``data_freshness.block``) rides the
     series (``otherSymbols.js::dataFreshnessRecordOf`` / ``markDataFreshness``): a bar dated on or after ``lateFrom``
     is WITHHELD (``ast_interpret.sym_alignment_mask``, the port of ``interpret.js::symAlignmentMasks``' late arm), so a
     feed that stopped never fires an alert off its last value.
@@ -60,8 +62,25 @@ from datetime import date
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 #: The vocabulary families of the ``bars`` venue the server supplies (``formula_data_reads_uct.derive``'s families).
+#: ⭐⭐ (2026-12-27) and every other market-wide series the chart's own route answers from this pod's stores: the Breadth
+#: Library (another universe's breadth, point in time by membership), UCT's economic series (``ECON:*``) and the FRED
+#: identities (``FRED:*``). ⚰️ Until now a formula reading one drew on the chart and was refused in alerts, scans and
+#: backtests (``data-read:not-on-server``): 258 of the vocabulary's reads.
+ROUTE_SERIES_FAMILIES = frozenset(("breadth_library", "econ", "econ_fred", "fred"))
 SERVER_BARS_FAMILIES = frozenset(("uct_breadth", "mi_positioning", "mi_volatility", "mi_sentiment", "mi_breadth",
-                                  "mi_mcclellan"))
+                                  "mi_mcclellan")) | ROUTE_SERIES_FAMILIES
+#: The route families (``api.routers.bars.serve_family``) whose answer is such a series, each from ONE producer
+#: (``bars.formula_read_payload``).
+ROUTE_PRODUCED = ("breadth_published", "breadth", "market_indicator", "econ", "fred")
+#: ⛔⛔ (2026-12-27) THE ONE SERIES THIS LANE STILL READS DIFFERENTLY FROM THE CHART, ON PURPOSE AND BY NAME. A UCT breadth
+#: series (``uct_breadth``: UCTA50, UCTHS, ...) is drawn on the chart AS UCT PUBLISHED IT (``secondaryBars.js`` asks
+#: ``pit=1``), and read here as RECONSTRUCTED (``breadth_symbols.build_breadth_bars``). MEASURED on production that day:
+#: UCTA50 published 193 sessions (from 2026-03-20), reconstructed 4,776 (from 2008-01-02), and 139 of the 193 shared
+#: sessions differ (2026-12-23: 40.0 published, 40.9 reconstructed); UCTHS 174 of 193 differ. True reads the published
+#: series here too (the chart's number, and nine months of history, so a screen backtest over earlier years loses it);
+#: False keeps years of history on values the chart does not draw. An owner's call: one line, both ways tested
+#: (``tests/test_ast_data_supply.py``).
+UCT_BREADTH_AS_PUBLISHED = False
 #: ⭐⭐ (2026-11-30) UCT's evening record (``universe_pit.READS``): its volume breadth (``VOL:*``, one series for the
 #: whole market) and its sector / industry / theme reads (``SECTOR:ETF`` ..., read on the chart's OWN symbol, which the
 #: chart asks as ``SECTOR:ETF@<symbol>``). The route's own builder (``universe_pit.build_bars``) answers both lanes.
@@ -325,13 +344,17 @@ def bars_payload(ticker: str, symbol: Optional[str] = None) -> dict:
         return _cached(("bars", wire), build_universe)
 
     def build() -> dict:
-        from api.services import breadth_symbols
-        if breadth_symbols.is_breadth_symbol(t):
+        # ⭐⭐ (2026-12-27) THE ROUTE'S OWN ANSWER, by the route's own dispatch: the family ``/api/bars/<ticker>`` serves
+        # the chart from, and that family's one producer. ⚰️ This held a dispatch of its own, which read two families
+        # and refused the rest. The one read it still makes its own way is named above (``UCT_BREADTH_AS_PUBLISHED``).
+        if not UCT_BREADTH_AS_PUBLISHED and (read_of(t) or {}).get("family") == "uct_breadth":
+            from api.services import breadth_symbols
             return breadth_symbols.build_breadth_bars(t, "D", BARS_WANT) or {}
-        from api.services.market_indicators import registry, series
-        if registry.is_market_indicator(t):
-            return series.build_bars(t, "D", BARS_WANT) or {}
-        return {}
+        from api.routers import bars as bars_route
+        fam, name = bars_route.serve_family(t)
+        if fam not in ROUTE_PRODUCED:
+            return {}
+        return bars_route.formula_read_payload(fam, name, "D", BARS_WANT) or {}
     return _cached(("bars", t), build)
 
 

@@ -53,8 +53,19 @@ def served(monkeypatch):
         state["builds"].append(("mi", t, tf))
         return state["bars"].get(t, {"ticker": t, "tf": tf, "bars": []})
 
+    def route(kind):
+        def build(t, tf="D", n=0):
+            state["builds"].append((kind, t, tf))
+            return state["bars"].get(t, {"ticker": t, "tf": tf, "bars": []})
+        return build
+
     monkeypatch.setattr("api.services.breadth_symbols.build_breadth_bars", breadth)
+    monkeypatch.setattr("api.services.breadth_published.build_bars", route("published"))
     monkeypatch.setattr("api.services.market_indicators.series.build_bars", mi)
+    monkeypatch.setattr("api.services.econ.formula_bars.build_bars", route("econ"))
+    monkeypatch.setattr("api.services.fred_series.build_bars", route("fred"))
+    # a universe whose membership is not verified in this checkout is another test's subject (lane D1)
+    monkeypatch.setattr("api.services.formula_data_reads_uct.unserved_now", lambda t: None)
     monkeypatch.setattr("api.services.pine_financial.read", lambda s, now=None: state["financial"] or
                         {"symbol": s, "state": "pending"})
     monkeypatch.setattr("api.services.pine_financial.stage", lambda: "admins")
@@ -208,6 +219,52 @@ def test_a_document_still_gathering_answers_nothing_never_a_number(served, monke
 
 
 # ═══ 3. what stays refused, by name ═════════════════════════════════════════════════════════════════════════════════
+
+#: ⭐⭐ (2026-12-27) THE MARKET-WIDE FAMILIES THE SERVER LANES DO NOT READ YET, each with why. ⛔ IT MAY ONLY SHRINK. A family
+#: the vocabulary gains is read by alerts, scans and backtests (through the route's own producer) or is named here on
+#: purpose. ⚰️ Nothing forced that choice, and four families (258 reads) drew on the chart while alerts refused them.
+NOT_YET = {
+    "index": "an index's daily bars come from the index store (`index_bars`), which answers with no freshness block: "
+             "an alert could not tell a stopped feed from a quiet day",
+    "crypto": "the pair's bars are served only to a caller the crypto switch admits; a server lane has no caller",
+}
+
+
+def test_every_market_wide_family_is_read_by_the_server_or_named_as_not_yet():
+    reads = ast_interpret._formula_data_reads()
+    fams = {r["family"] for r in reads.values() if r.get("venue") == "bars"}
+    served = set(fds.SERVER_BARS_FAMILIES) | set(fds.SERVER_UNIVERSE_FAMILIES)
+    assert fams - served == set(NOT_YET), "a `bars` family nobody decided about: serve it, or name it in NOT_YET"
+    assert set(fds.ROUTE_SERIES_FAMILIES) <= fams                      # (non-vacuity: the names are the vocabulary's)
+    # the count a member is told: the reads an alert on a daily chart can make
+    assert sum(1 for t in reads if fds.is_server_read(t)) == 777
+    assert len(reads) == 871
+
+
+def test_a_series_is_asked_of_the_family_the_route_serves_it_from(served):
+    """ONE dispatch (`bars.serve_family`), ONE producer per family (`bars.formula_read_payload`): a UCT breadth series
+    is the lane's named exception (reconstructed, `UCT_BREADTH_AS_PUBLISHED`), a Breadth Library one the series AS
+    PUBLISHED, an economic one the econ door's, a FRED one the FRED door's."""
+    row = {"t": "2026-12-04", "o": 1, "h": 1, "l": 1, "c": 1, "v": 0}
+    for t in ("UCTA50", "NYSE:ADV", "ECON:UST10Y2Y", "FRED:DGS10", "FRED:AMTMNO", "CBOE:VVIX"):
+        served["bars"][t] = {"ticker": t, "tf": "D", "bars": [row]}
+        assert fds.bars_payload(t)["bars"] == [row], t
+    assert [b[:2] for b in served["builds"]] == [("breadth", "UCTA50"), ("published", "NYSE:ADV"), ("econ", "ECON:UST10Y2Y"),
+                                                 ("fred", "FRED:DGS10"), ("fred", "FRED:AMTMNO"), ("mi", "CBOE:VVIX")]
+    # a ticker that is no such series reads nothing here (a stock is the bar store's, never this door's)
+    assert fds.bars_payload("AAPL") == {}
+
+
+def test_the_owners_switch_reads_a_uct_breadth_series_as_published_like_the_chart(served, monkeypatch):
+    """`UCT_BREADTH_AS_PUBLISHED`: off (today), the reconstructed series; on, the route's own (`breadth_published`)."""
+    row = {"t": "2026-12-04", "o": 1, "h": 1, "l": 1, "c": 1, "v": 0}
+    served["bars"]["UCTA50"] = {"ticker": "UCTA50", "tf": "D", "bars": [row]}
+    assert fds.UCT_BREADTH_AS_PUBLISHED is False
+    assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("breadth", "UCTA50")
+    fds.clear_cache()
+    monkeypatch.setattr(fds, "UCT_BREADTH_AS_PUBLISHED", True)
+    assert fds.bars_payload("UCTA50")["bars"] == [row] and served["builds"][-1][:2] == ("published", "UCTA50")
+
 
 @pytest.mark.parametrize("ticker", ["EV-EA-00", "EV-DG-00", "EV-SN-00", "ADVN.NY"])
 def test_a_family_the_server_does_not_supply_is_refused_by_name(ticker):

@@ -149,7 +149,8 @@ def test_a_late_market_series_is_every_symbols_named_refusal_and_is_read_once(wo
 
 
 # --------------------------------------------------------------------------- the door
-@pytest.mark.parametrize("did", ["ECON:USCORECPINSA", "EV-FIV-D0"])
+# (2026-12-27) an economic series is read by a scan now (`ast_data_supply.ROUTE_SERIES_FAMILIES`); an index is not yet
+@pytest.mark.parametrize("did", ["INDEX:NDX", "EV-FIV-D0"])
 def test_a_read_no_scan_has_is_refused_at_save_in_the_formula_scans_own_reason(did):
     said = []
     for doc in (script(did), formula(did)):
@@ -202,7 +203,7 @@ def test_the_two_kinds_of_data_together_are_each_parts_own_column(world, monkeyp
 
 # --------------------------------------------------------------------------- the night
 def test_one_failing_document_never_stops_the_night(world, monkeypatch):
-    broken, refused, good = script("SCR:BETA"), script("ECON:USCORECPINSA"), script("SCR:IV_RANK")
+    broken, refused, good = script("SCR:BETA"), script("INDEX:NDX"), script("SCR:IV_RANK")
     real = aus._script_data_fns
 
     def boom(def_id, definition):
