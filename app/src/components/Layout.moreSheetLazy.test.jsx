@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { AuthContext } from '../context/AuthContext'
 
@@ -75,4 +75,39 @@ test('touch: the shell schedules no idle warm of its own; the More press warms t
   expect(screen.getByTestId('more-sheet')).toBeTruthy()
   act(() => { fireEvent.click(more) })
   expect(screen.queryByTestId('more-sheet')).toBeNull()
+})
+
+// (UX audit 2026-12-27, finding 4) A tap that beats the door's load used to draw NOTHING until the chunk arrived (and a
+// chunk a deploy deleted never arrived: More looked dead). Now the shell's instant menu draws the same rows at once,
+// for that whole opening; the next opening, with the door loaded, is the full menu.
+test('touch: a tap before the sheet has loaded draws the instant menu at once, and its rows work', async () => {
+  wide(390)
+  // a fresh module graph: the earlier test loaded the (module-level) door, and this one needs it NOT loaded
+  vi.resetModules()
+  const { default: FreshLayout } = await import('./Layout')
+  const { AuthContext: FreshAuth } = await import('../context/AuthContext')
+  function Where() { const { pathname } = useLocation(); return <div data-testid="where">{pathname}</div> }
+  render(
+    <FreshAuth.Provider value={{ user: { id: 'u', role: 'admin' }, isPaid: true }}><MemoryRouter initialEntries={['/today']}><Routes><Route element={<FreshLayout />}>
+      <Route path="*" element={<Where />} />
+    </Route></Routes></MemoryRouter></FreshAuth.Provider>)
+  const more = document.querySelector('[data-tab="more"]')
+  // no press first: the click itself is the first thing that asks for the sheet, so the door cannot be loaded yet
+  act(() => { fireEvent.click(more) })
+  expect(document.querySelector('[data-more-instant]')).toBeTruthy()
+  expect(screen.queryByTestId('more-sheet')).toBeNull()
+  const wire = screen.getByRole('button', { name: /Morning Wire/ })
+  expect(screen.getByRole('button', { name: /^Today/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Settings/ })).toBeTruthy()
+  // the door lands while the instant menu is open: the menu on screen is NOT swapped
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+  expect(document.querySelector('[data-more-instant]')).toBeTruthy()
+  expect(screen.queryByTestId('more-sheet')).toBeNull()
+  act(() => { fireEvent.click(wire) })
+  expect(screen.getByTestId('where').textContent).toBe('/morning-wire')
+  expect(document.querySelector('[data-more-instant]')).toBeNull()
+  // the next opening is the full menu
+  act(() => { fireEvent.click(document.querySelector('[data-tab="more"]')) })
+  expect(screen.getByTestId('more-sheet')).toBeTruthy()
+  expect(document.querySelector('[data-more-instant]')).toBeNull()
 })

@@ -28,6 +28,7 @@ import { HubProvider } from '../hub/HubContext'
 // tap finds it loaded and lazyDoor resolves it in the same frame (no fallback). Rail: components/Layout.moreSheetLazy.test.jsx.
 import { DoorBoundary, DoorBody } from './lazyDoor'
 import { moreDoor, warmMore } from './mobile/moreSheetDoor'
+import MoreSheetInstant from './mobile/MoreSheetInstant'
 import AppTabBar from './mobile/AppTabBar'
 import { useIsTouch } from '../hooks/useBreakpoint'
 import { MoreSheetContext } from './mobile/MoreSheetContext'
@@ -186,10 +187,18 @@ export default function Layout({ children }) {
   // mobile More sheet (a transient menu) closes on a change of page (adjusted in render)
   const [morePageKey, setMorePageKey] = useState(pageKey)
   if (morePageKey !== pageKey) { setMorePageKey(pageKey); if (moreOpen) setMoreOpen(false) }
-  const openMore = () => { warmMore(); setMoreOpen(true) }
+  // (UX audit 2026-12-27, finding 4) An opening that beats the door's load draws the shell's instant menu
+  // (MoreSheetInstant.jsx, the same rows) for that whole opening, never a blank tap; the next opening is the full menu.
+  // Picked once per opening, so one sheet is never swapped for another on screen.
+  const [moreInstant, setMoreInstant] = useState(false)
+  const openMore = () => { warmMore(); setMoreInstant(!moreDoor.loaded()); setMoreOpen(true) }
   // A chunk that failed to load (offline) is tried again on the next opening: closed and never loaded, the door is not
   // rendered at all, so each opening mounts a fresh boundary, and reset() gives it a fresh lazy.
-  const toggleMore = () => { warmMore(); moreDoor.reset(); setMoreOpen((v) => !v) }
+  const toggleMore = () => {
+    warmMore(); moreDoor.reset()
+    if (!moreOpen) setMoreInstant(!moreDoor.loaded())
+    setMoreOpen((v) => !v)
+  }
 
   // The visible NavBar/MobileNav search triggers (2026-09-03 discoverability
   // slice) open the SAME palette the Ctrl/Cmd+K hotkey does — CommandPalette
@@ -372,7 +381,8 @@ export default function Layout({ children }) {
           {/* The touch tab bar: an IN-FLOW last row of the column shell (AppTabBar.module.css), so <main> ends where it
               begins. Display none at >= 1025 px and on the full-screen phone chart. */}
           <AppTabBar onMore={toggleMore} onMoreIntent={warmMore} moreOpen={moreOpen} onSearch={openPalette} />
-          {(moreOpen || moreDoor.loaded()) && (
+          {moreInstant && <MoreSheetInstant open={moreOpen} onClose={() => setMoreOpen(false)} />}
+          {!moreInstant && (moreOpen || moreDoor.loaded()) && (
             <DoorBoundary door={moreDoor} fallback={() => null}>
               <Suspense fallback={null}><DoorBody door={moreDoor} open={moreOpen} onClose={() => setMoreOpen(false)} /></Suspense>
             </DoorBoundary>
