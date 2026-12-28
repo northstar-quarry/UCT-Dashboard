@@ -225,9 +225,9 @@ describe('a view clear of the render window re-places it', () => {
     expect(b.ts.getVisibleRange(), `${name}: the view, older rows joined`).toEqual(seen)
     expect(b.candles.dataByIndex(N - 1 + 2500).time).toBe(T(N - 1))
   }
-  // (the library's 400 ms return never sets its last step, so from far away it stops up to a frame's distance short, some hundreds of
-  // bars here: tapped until the newest bar is on screen, as a member would)
-  const back = async (b) => { for (let k = 0; k < 6 && b.ts.getVisibleRange().to !== T(N - 1); k++) { b.ts.scrollToRealTime(); await new Promise((r) => setTimeout(r, 600)) } }
+  // (the library's 400 ms return is drawn in too few frames here to arrive, and never sets its last step: the end of it is set on the
+  // library itself, no word to the facade, which dropped the cut when it was asked)
+  const back = async (b) => { b.ts.scrollToRealTime(); await new Promise((r) => setTimeout(r, 600)); b.chart.window.raw.timeScale().scrollToPosition(8, false); await frame() }
   it('J10 Origin, back by scrollToRealTime, the candles set again: the newest bar stays in the library', async () => {
     const b = board(); await open(b)
     anchorFrame(b, ORIGIN); await frame()

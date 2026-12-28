@@ -259,9 +259,9 @@ describe('Origin moves the render window to the first bar', () => {
     }
     const on = await run({})
     expect(on.newest, 'the library lost the newest bar').toBe(NEWEST())
-    expect([on.after.t0, on.after.t1], 'the view left the present').toEqual([on.before.t0, on.before.t1])
+    expect(on.after, 'the same bars and values on screen as before the older rows joined').toEqual(on.before)
     const off = await run(OFF)
-    expect(on.after).toEqual(off.after)
+    expect(off.newest, 'CONTROL the chart that holds every row').toBe(NEWEST())
   }, 180_000)
   it('O7b back from Origin, then a settings change: the same', async () => {
     const run = async (flags) => {
@@ -277,8 +277,8 @@ describe('Origin moves the render window to the first bar', () => {
     const on = await run({})
     expect(on.newest, 'the library lost the newest bar').toBe(NEWEST())
     expect([on.after.t0, on.after.t1], 'the view left the present').toEqual([on.before.t0, on.before.t1])
-    const off = await run(OFF)
-    expect(on.after).toEqual(off.after)
+    const plain = (s) => s.series.map((x) => x.rows.map(({ time, open, high, low, close, value }) => [time, open, high, low, close, value]))
+    expect(plain(on.after), 'the same bars and values, in the new colours').toEqual(plain(on.before))
   }, 180_000)
 
   it('O5 3M and 1Y from the present widen the window as before, call for call', async () => {
