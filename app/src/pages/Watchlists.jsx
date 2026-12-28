@@ -246,6 +246,7 @@ import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromID
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
+import { pressOn } from '../components/chart/pressSwitches'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors, publishTypedNext, typedNextFor } from '../components/chart/neighborFrames'
 import { lastPress, ensurePressClock, PRESS } from '../lib/pressClock'
@@ -2726,37 +2727,48 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const prevIdx = !rerun && prev.sym ? flat.indexOf(prev.sym) : -1
     const stride = rerun ? (prev.stride || 0) : jumpStride(flat, idx, prevIdx)
     _scanPrevRef.current = { sym: selectedSym, idx, dir, stride, list: listKey }
-    const tfs = warmTfs.length ? warmTfs : ['D']
-    const around = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 6 })
     // ⭐⭐ NEIGHBOR FRAMES (`uct.neighborframes`): the charts on this list's colour prepare the next rows
     // (±1, then ±2, the way the member is moving first) in idle time. A no-op with the switch off.
     // ⛔ (2026-12-03, the owner's board: Sunday Scans AND an S&P 500 list on one colour) ONLY THE ACTIVE LIST NAMES THE ROWS.
     // Every list holding the symbol follows it and ran this effect; the last to publish named ITS next row for the centre,
     // so the charts prepared the S&P list's neighbour while the member arrowed down Sunday Scans: 10 of 10 arrows on his PC
     // refused 'shadow-other-row' (66-693 ms). The active list is the one the arrows walk (isActiveWidget, as handleKeyDown).
+    // ⛔ (press design B) NAMED IN THE PRESS, never after the frame: the hidden layers' re-target reads these names, and a
+    // name that came a frame later would start it over a frame later (useDoubleBuffer `schedule`).
     if (isActiveWidget()) publishScanNeighbors(selectedSym, scanNeighbors(flat, idx, dir, { ahead: 2, behind: 0 }),
       scanNeighbors(flat, idx, -dir, { ahead: 2, behind: 0 }))
-    const next = scanNeighbors(flat, idx, dir, { ahead: SCAN_URGENT_NEXT, behind: 0 })
-    const ahead = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 2 })
-    const keep0 = scanNeighbors(flat, idx, dir, { ahead: SCAN_KEEP_AHEAD, behind: 0 })
-    // ⭐ (2026-11-25 wide sweep) A JUMP warms where the next jump lands (utils/scanNeighbors jumpTarget): jumps of 20
-    // rows outran the urgent next-row warm. The previous selection is looked up in THIS order (a re-sort moved it).
-    const jump = rerun ? strideTarget(flat, idx, stride) : (prevIdx >= 0 ? jumpTarget(flat, idx, prevIdx) : null)
-    // ⛔ (review of #2739) INSIDE BOTH CAPS. prefetchBars makes only the first URGENT_MAX_PER_CALL (2) symbols of a call
-    // urgent: a third leaves as a shed-able background warm that is never re-asked after a roll, so a jump asks for
-    // [the jump target, the next row] (a jumping member does not need row + 2 urgently). Never a SECOND urgent call: only
-    // the latest urgent call keeps its rows. And a hold pins `keep.slice(0, share)` (30 on a two-hold board, 20 on three):
-    // the target goes FIRST in keep, never after the 30 rows ahead.
-    // ⭐ (2026-11-26) THE TARGET FIRST: the lane starts a call's rows in order, and on the jump replay the target, second,
-    // started 0.4-0.5 s after landing, behind the next row (a jumping member presses the target next).
-    const urgentNext = jump && !next.includes(jump) ? [jump, next[0]].filter(Boolean) : next
-    const keep = jump ? [jump, ...keep0.filter((x) => x !== jump)] : keep0
-    // ⭐ (zero-network PR 1.3) the keys the colour's charts read, PER TIMEFRAME (groupViewDate warmVariantsFor): a chart at
-    // a past date on an intraday timeframe reads the WINDOW ending there, so that timeframe's next rows are pinned and warmed
-    // on it; a chart at the present (or a D/W/M or custom-tf chart, which read the plain key at a date) keeps the plain key;
-    // both kinds on one timeframe warm both (review of #3020, B1/B2)
-    const variants = tfs.flatMap((tf) => warmVariantsFor(hubGroupRef.current, tf).map((v) => ({ ...v, tf })))
+    // ⚡ (2026-12-28, press design B, switch `uct.press.afterPaint`) WHICH ROWS THE WARM SENDS IS WORKED OUT WITH THE SENDS, after
+    // the frame: the row orders, the jump's landing, each chart's key family (warmVariantsFor). It was worked out here, in the
+    // press's task, and only the sends waited (press-profile 2026-12-28: this effect 1.8 ms of a clicked swap at 3x CPU, 0.7
+    // of it the names above). What it is worked out FROM is this press's (the row order, the place in it, the direction).
+    const planWarm = () => {
+      const tfs = warmTfs.length ? warmTfs : ['D']
+      const around = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 6 })
+      const next = scanNeighbors(flat, idx, dir, { ahead: SCAN_URGENT_NEXT, behind: 0 })
+      const ahead = scanNeighbors(flat, idx, dir, { ahead: 6, behind: 2 })
+      const keep0 = scanNeighbors(flat, idx, dir, { ahead: SCAN_KEEP_AHEAD, behind: 0 })
+      // ⭐ (2026-11-25 wide sweep) A JUMP warms where the next jump lands (utils/scanNeighbors jumpTarget): jumps of 20
+      // rows outran the urgent next-row warm. The previous selection is looked up in THIS order (a re-sort moved it).
+      const jump = rerun ? strideTarget(flat, idx, stride) : (prevIdx >= 0 ? jumpTarget(flat, idx, prevIdx) : null)
+      // ⛔ (review of #2739) INSIDE BOTH CAPS. prefetchBars makes only the first URGENT_MAX_PER_CALL (2) symbols of a call
+      // urgent: a third leaves as a shed-able background warm that is never re-asked after a roll, so a jump asks for
+      // [the jump target, the next row] (a jumping member does not need row + 2 urgently). Never a SECOND urgent call: only
+      // the latest urgent call keeps its rows. And a hold pins `keep.slice(0, share)` (30 on a two-hold board, 20 on three):
+      // the target goes FIRST in keep, never after the 30 rows ahead.
+      // ⭐ (2026-11-26) THE TARGET FIRST: the lane starts a call's rows in order, and on the jump replay the target, second,
+      // started 0.4-0.5 s after landing, behind the next row (a jumping member presses the target next).
+      const urgentNext = jump && !next.includes(jump) ? [jump, next[0]].filter(Boolean) : next
+      const keep = jump ? [jump, ...keep0.filter((x) => x !== jump)] : keep0
+      // ⭐ (zero-network PR 1.3) the keys the colour's charts read, PER TIMEFRAME (groupViewDate warmVariantsFor): a chart at
+      // a past date on an intraday timeframe reads the WINDOW ending there, so that timeframe's next rows are pinned and warmed
+      // on it; a chart at the present (or a D/W/M or custom-tf chart, which read the plain key at a date) keeps the plain key;
+      // both kinds on one timeframe warm both (review of #3020, B1/B2)
+      const variants = tfs.flatMap((tf) => warmVariantsFor(hubGroupRef.current, tf).map((v) => ({ ...v, tf })))
+      return { tfs, around, next, ahead, jump, urgentNext, keep, variants }
+    }
+    const planned = pressOn('afterPaint') ? null : planWarm()
     const sendWarm = () => {
+      const { tfs, around, next, ahead, jump, urgentNext, keep, variants } = planned ?? planWarm()
       const holds = _holdsRef.current
       const ids = new Set(variants.map((v) => v.id))
       for (const [hid, h] of holds) if (!ids.has(hid)) { h.clear(); holds.delete(hid) }

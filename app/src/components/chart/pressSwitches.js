@@ -1,0 +1,39 @@
+// app/src/components/chart/pressSwitches.js
+//
+// ⭐ (2026-12-28, chart-speed sprint, press design B) A PRESS COMMITS ONCE, AND DOES ONLY WHAT ITS PAINT NEEDS. When a press
+// cannot swap to a prepared hidden layer, React renders the charts inside the click's own handler: three commits (the first
+// lands 12.8 ms after the handler starts, the third at 26.8 ms), and passive effects that draw nothing
+// (C:/uct-runs/builders/press-profile/REPORT.md, sections 4.2, 6 and 7). Each piece of that is taken out behind ONE switch here,
+// so each can be measured and turned off alone.
+//
+// THE SWITCHES. ON by build default (`BUILD`). Per browser: localStorage key = '0' turns one off, '1' on. The server's chart
+// speed kill (lib/chartSpeed) turns all of them off. Read once per page load, so two charts of a page never disagree.
+//   'afterPaint'  uct.press.afterPaint   the press's work that draws nothing runs after the frame: a list's warm of the next rows
+//                                        (Watchlists warmAroundSelection), the live-quote registrations (lib/liveQuote)
+import { chartSpeedKilled } from '../../lib/chartSpeed'
+
+export const PRESS_AFTER_PAINT_KEY = 'uct.press.afterPaint'
+
+const BUILD = Object.freeze({ afterPaint: true })
+// (each reads its own key by NAME: the settings census resolves a storage key from the call that names it)
+const READ = {
+  afterPaint: () => globalThis.localStorage?.getItem(PRESS_AFTER_PAINT_KEY),
+}
+
+let _on = {}
+/** Is this piece of the press's work on for this page load? */
+export function pressOn(name) {
+  if (name in _on) return _on[name]
+  let on = BUILD[name] === true
+  if (chartSpeedKilled()) on = false
+  else {
+    try {
+      const own = READ[name]?.()
+      if (own === '0') on = false
+      else if (own === '1') on = true
+    } catch { /* storage refused: the build's default */ }
+  }
+  return (_on[name] = on)
+}
+/** Tests: force one switch (null: read it again). */
+export function __setPressSwitchForTests(name, v) { if (v === null || v === undefined) delete _on[name]; else _on[name] = !!v }

@@ -17,6 +17,7 @@ import * as priceStreamManager from './priceStreamManager'
 import { registerTickers, subscribe as subscribeRest, getSnapshot as getRestSnapshot } from '../hooks/livePriceStore'
 import { mergeLiveQuote } from './liveQuoteMerge'
 import { ratioQuote } from './ratioQuote'
+import { afterPaint } from '../utils/afterPaint'
 
 const _memo = new Map()   // sym → { rest, streamed, quote }: the same entries give the same quote object
 const MEMO_CAP = 64
@@ -71,6 +72,64 @@ export function watchLiveQuotes(tickers, onChange) {
   const offRest = subscribeRest(onChange)
   const offStream = priceStreamManager.subscribe(list, onChange)
   return () => { offStream(); offRest(); unregister() }
+}
+
+/**
+ * ⚡ (2026-12-28, press design B) ONE READER'S WATCH, MOVED TO ITS NEW TICKERS AFTER THE PAINT. A press changes the ticker a
+ * chart (and its header) reads, and the move ran in the press's own passive effects, before the browser painted: each
+ * (un)registration rebuilds and sorts the page's whole union of tickers in both stores, four times a chart, and a ticker new to
+ * the page sends the quote poll too (press-profile 2026-12-28: 0.4 ms of a clicked switch at normal speed, 1 to 1.7 ms at 3x).
+ * None of it draws: the render reads the quote from the stores itself (`readLiveQuote`), and an answer cannot land before the
+ * frame. So the move waits for the frame (utils/afterPaint: at once on a hidden page), and:
+ *   - the reader's FIRST watch is taken at once, as before (nothing is watched yet: its quote must be asked for now);
+ *   - the new tickers are registered BEFORE the old ones go: the page's union never empties in between (the poll store forgets
+ *     every price when it does);
+ *   - while the move waits, a publish still reaches the reader's newest callback (the watch it holds hears every publish,
+ *     whatever the symbol), and one that landed in a store meanwhile is told once at the move.
+ * `subscribe(sorted, onChange)` -> the unsubscribe, as `watchLiveQuotes`; `stop()` at the reader's unmount: everything ends now.
+ */
+export function createQuoteWatch() {
+  let cb = null          // the reader's newest callback; null: it reads nothing now
+  let want = ''          // the tickers it reads now, comma-joined
+  let held = ''          // the tickers registered for it
+  let off = null         // ...and their release
+  let seen = null        // both stores as they were when the reader took `want`
+  let cancel = null      // the waiting move
+  const tell = () => { if (cb) cb() }
+  const stores = () => [getRestSnapshot(), priceStreamManager.getSnapshot()]
+  const move = () => {
+    cancel = null
+    if (want !== held) {
+      const was = off
+      held = want
+      off = held ? watchLiveQuotes(held.split(','), tell) : null
+      if (was) was()
+    }
+    const s = seen
+    seen = null
+    if (s && cb) { const now = stores(); if (now[0] !== s[0] || now[1] !== s[1]) tell() }
+  }
+  const later = () => {
+    if (cancel) return
+    // (a hidden page runs it inside this call: nothing is left waiting)
+    let ran = false
+    const c = afterPaint(() => { ran = true; move() })
+    if (!ran) cancel = c
+  }
+  return {
+    subscribe(sorted, onChange) {
+      cb = onChange
+      want = sorted
+      if (!held) { if (cancel) { cancel(); cancel = null } seen = null; move() }
+      else { seen = stores(); later() }
+      return () => { if (cb !== onChange) return; cb = null; want = ''; later() }
+    },
+    stop() {
+      if (cancel) { cancel(); cancel = null }
+      cb = null; want = ''; seen = null
+      move()
+    },
+  }
 }
 
 /** Test seam: forget the memo. */

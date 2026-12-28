@@ -29,6 +29,7 @@ import { contrast, composite } from '../../styles/__tests__/contrastMath'
 
 const QUOTE = { current: {} }
 vi.mock('../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: { CLS: QUOTE.current } }) }))
+vi.mock('../../hooks/useHeaderQuote', async () => { const { default: rt } = await import('../../hooks/useRealtimePrices'); return { default: (s) => rt([s])?.prices?.[s] || null } })
 vi.mock('../../hooks/useRealtimeBarPrices', async (orig) => ({ ...(await orig()), default: () => ({}) }))
 vi.mock('../../pages/charts/WorkspaceContext', () => ({ useWorkspace: () => ({ chartsTheme: 'dark' }) }))
 

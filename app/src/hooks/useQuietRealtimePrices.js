@@ -10,23 +10,29 @@
 // read it), and first-open bytes are a budget (CLAUDE.md rule 5). Only StockChart imports this.
 // Under the SSE pool kill-switch (`uct.ssePool.disabled`) it is the ordinary hook, as every reader is.
 
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import useRealtimePrices from './useRealtimePrices'
 import * as priceStreamManager from '../lib/priceStreamManager'
-import { readLiveQuotes, watchLiveQuotes } from '../lib/liveQuote'
+import { createQuoteWatch, readLiveQuotes, watchLiveQuotes } from '../lib/liveQuote'
+import { pressOn } from '../components/chart/pressSwitches'
 
 const EMPTY_SNAPSHOT = Object.freeze({ prices: Object.freeze({}), staleSymbols: new Set(), connected: false })
 
 function useQuiet(tickers = [], opts) {
   const sorted = [...new Set(tickers.filter(Boolean))].sort().join(',')
   const onTickRef = opts.onTickRef   // a ref: stable for the host's life
+  // ⚡ (2026-12-28, press design B, switch `uct.press.afterPaint`) a press's new ticker is registered after the frame
+  // (lib/liveQuote createQuoteWatch): this subscription runs in the press's own task, and the union it rebuilds draws nothing
+  const [watch] = useState(createQuoteWatch)
+  useEffect(() => () => watch.stop(), [watch])
   const subscribeStore = useCallback((onStoreChange) => {
     if (!sorted) return () => {}
-    return watchLiveQuotes(sorted.split(','), () => {
+    const onChange = () => {
       try { onTickRef?.current?.() } catch { /* the host's next render reads it */ }
       onStoreChange()
-    })
-  }, [sorted, onTickRef])
+    }
+    return pressOn('afterPaint') ? watch.subscribe(sorted, onChange) : watchLiveQuotes(sorted.split(','), onChange)
+  }, [sorted, onTickRef, watch])
   const getKey = () => (opts.renderKey ? opts.renderKey() : '')
   useSyncExternalStore(subscribeStore, getKey, getKey)
   const snap = sorted ? priceStreamManager.getSnapshot() : EMPTY_SNAPSHOT
