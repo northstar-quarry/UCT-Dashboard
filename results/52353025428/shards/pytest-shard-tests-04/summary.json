@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3458,
+  "passed": 3448,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 9,
+  "wall_s": 408.35,
+  "failed_files": [
+    "tests/test_ask_for_missing_data.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3448 passed, 9 skipped, 18 warnings in 408.35s (0:06:48)",
+  "ok": true
+}

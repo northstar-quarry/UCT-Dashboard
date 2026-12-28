@@ -1,0 +1,13 @@
+{
+  "suite": "pytest",
+  "collected": 2044,
+  "passed": 2043,
+  "failed": 0,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 502.25,
+  "failed_files": [],
+  "totals_line_found": true,
+  "runner_line": "2043 passed, 1 skipped, 4 warnings in 502.25s (0:08:22)",
+  "ok": true
+}
