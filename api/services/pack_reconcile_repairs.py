@@ -168,20 +168,20 @@ def mode() -> str:
     return m if m in ("dry", "1") else "0"
 
 
-def _num(name: str, default: int) -> int:
+def _num(raw: Optional[str], default: int) -> int:
     try:
-        return max(0, int(os.environ.get(name, default)))
-    except ValueError:
+        return max(0, int(raw))
+    except (TypeError, ValueError):                       # not set, or no number
         return default
 
 
 def caps() -> dict:
-    return {"tickers": _num("PACK_RECONCILE_REPAIRS_TICKERS", TICKERS_DEFAULT),
-            "calls": _num("PACK_RECONCILE_REPAIRS_CALLS", CALLS_DEFAULT),
-            "rows": _num("PACK_RECONCILE_REPAIRS_ROWS", ROWS_DEFAULT),
-            "deadline_s": _num("PACK_RECONCILE_REPAIRS_DEADLINE_S", DEADLINE_S_DEFAULT),
-            "d_tickers": _num("PACK_RECONCILE_REPAIRS_D_TICKERS", D_TICKERS_DEFAULT),
-            "apply_rows": _num("PACK_RECONCILE_REPAIRS_APPLY_ROWS", APPLY_ROWS_DEFAULT)}
+    return {"tickers": _num(os.environ.get("PACK_RECONCILE_REPAIRS_TICKERS"), TICKERS_DEFAULT),
+            "calls": _num(os.environ.get("PACK_RECONCILE_REPAIRS_CALLS"), CALLS_DEFAULT),
+            "rows": _num(os.environ.get("PACK_RECONCILE_REPAIRS_ROWS"), ROWS_DEFAULT),
+            "deadline_s": _num(os.environ.get("PACK_RECONCILE_REPAIRS_DEADLINE_S"), DEADLINE_S_DEFAULT),
+            "d_tickers": _num(os.environ.get("PACK_RECONCILE_REPAIRS_D_TICKERS"), D_TICKERS_DEFAULT),
+            "apply_rows": _num(os.environ.get("PACK_RECONCILE_REPAIRS_APPLY_ROWS"), APPLY_ROWS_DEFAULT)}
 
 
 # ── the rules (PURE): what a repair's correction is, judged against any store's row ────────────────────────────────────
