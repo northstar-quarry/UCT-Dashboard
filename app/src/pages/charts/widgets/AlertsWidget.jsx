@@ -554,8 +554,8 @@ export default function AlertsWidget({
                 <button type="button" className={styles.v2BarBtn} onClick={popSampleAlert} title="Show a sample alert" data-testid="widget-test-alert">Test</button>
                 <button type="button" className={styles.v2BarIcon} onClick={() => openAlertSettings('templates')}
                   title="Alert settings" aria-label="Alert settings"><UIcon name="sliders" size={13} gold={false} /></button>
-                <button type="button" className={styles.v2Create} onClick={() => openCreateAlert()} data-testid="widget-create-alert">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Create alert</button>
+                <button type="button" className={styles.v2Create} onClick={() => openCreateAlert()} data-testid="widget-create-alert" title="Create alert" aria-label="Create alert">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span className={styles.v2CreateLabel}>Create alert</span></button>
               </>
             )}
           </div>

@@ -503,3 +503,27 @@
 .v2DelConfirm:hover { background: color-mix(in srgb, var(--signature-down, #e8665a) 22%, transparent); }
 /* while asking, keep the row's buttons showing even when the pointer leaves */
 .v2Acts:has(.v2DelConfirm) { opacity: 1; visibility: visible; pointer-events: auto; }
+
+/* ── Narrow widget (owner 12-28): nothing overlaps. The tabs row sheds in order: the Sample label and Test, then the
+      words on Create alert (a + stays), then the tab counts. The table drops Last, then the logo, then Away, and the
+      header always drops the same columns as the rows (it needs the .v2Head > selector to win). ── */
+.v2Tab, .v2TabOn { flex: none; white-space: nowrap; }
+.v2Tabs { flex: 0 1 auto; overflow: hidden; }
+.v2Bar > * { flex-shrink: 0; }
+.v2Bar > .v2Tabs { flex-shrink: 1; }
+@container (max-width: 480px) {
+  .v2Sample, .v2BarBtn { display: none; }
+  .v2Create { width: 26px; padding: 0; justify-content: center; }
+  .v2CreateLabel { display: none; }
+  .v2List { --v2-grid: 96px minmax(0, 1fr) 58px; }
+  .v2Last, .v2Head > .v2HeadLast { display: none; }
+}
+@container (max-width: 360px) {
+  .v2TabN { display: none; }
+  .v2Tab, .v2TabOn { padding: 0 6px; }
+  .v2List { --v2-grid: 76px minmax(0, 1fr) 52px; }
+}
+@container (max-width: 280px) {
+  .v2List { --v2-grid: 70px minmax(0, 1fr); }
+  .v2Head > .v2HeadAway { display: none; }
+}
