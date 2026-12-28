@@ -502,6 +502,23 @@ def _exit(cal: list, idx: dict, entry: str, h: dict) -> Optional[str]:
     return T.first_on_or_after(cal, target.isoformat())
 
 
+def overlap_marks(entries: list, end_of, skip: bool = False) -> list:
+    """THE overlap rule (forward and event_study share it): for each entry (None = no entry, never marked), whether it
+    starts on or before the last session of an earlier-DATED kept event's longest window (`end_of(entry)`). Walked in
+    DATE order, never row order: an analog table arrives by distance (2026-12-05: 10 analogs 16 years apart were
+    reported as 5 overlapping). `skip` (non_overlapping): a marked event is dropped, so it opens no window of its own."""
+    marks, open_until = [False] * len(entries), None
+    for e, i in sorted((e, i) for i, e in enumerate(entries) if e is not None):
+        if open_until is not None and e <= open_until:
+            marks[i] = True
+            if skip:
+                continue
+        end = end_of(e)
+        if open_until is None or end > open_until:
+            open_until = end
+    return marks
+
+
 def _h_sessions(h: dict) -> float:
     """A horizon's rough length in sessions (only to pick the LONGEST one, event_study's rule)."""
     (k, v), = h.items()
@@ -569,26 +586,27 @@ def _forward(inputs: dict, a: dict, ctx: dict) -> Result:
     rows, firsts, incomplete, missing = [], [], 0, 0
     before_h = after_h = overlapping = skipped = 0
     longest = max(hs, key=_h_sessions)
-    open_until = None
-    for r in at.rows:
+
+    def entry_of(d):
+        return d if a.get("entry", "event_close") == "event_close" else (cal[idx[d] + 1] if d in idx and idx[d] + 1 < len(cal) else None)
+    entries = [entry_of(r.get("date")) for r in at.rows]
+    # OVERLAP (event_study's rule, overlap_marks): an event whose entry falls inside an earlier-dated kept event's
+    # longest window; counted in DATE order whatever the rows' order
+    marks = overlap_marks([e if e is not None and e in idx else None for e in entries],
+                          lambda e: _exit(cal, idx, e, longest) or cal[-1], bool(a.get("non_overlapping")))
+    for r, entry, marked in zip(at.rows, entries, marks):
         d = r.get("date")
-        entry = d if a.get("entry", "event_close") == "event_close" else (cal[idx[d] + 1] if d in idx and idx[d] + 1 < len(cal) else None)
         # why an event has no entry, counted apart (verifier 2026-12-03): before the measured series' history, after its
         # latest session (too recent), or a date with no stored session (missing)
         no_entry = None
         if entry is None or entry not in idx:
             no_entry = ("before" if isinstance(d, str) and cal and d < cal[0]
                         else "after" if isinstance(d, str) and cal and d >= cal[-1] else "missing")
-        else:
-            # OVERLAP (event_study's rule): an event whose entry falls inside an earlier kept event's longest window
-            window_end = _exit(cal, idx, entry, longest) or cal[-1]
-            if open_until is not None and entry <= open_until:
-                if a.get("non_overlapping"):
-                    skipped += 1
-                    continue
-                overlapping += 1
-            if open_until is None or window_end > open_until:
-                open_until = window_end
+        elif marked:
+            if a.get("non_overlapping"):
+                skipped += 1
+                continue
+            overlapping += 1
         row = {"date": d, "entry": entry}
         for f in fields:
             for hn, h in enumerate(hs):
