@@ -79,6 +79,7 @@ import {
 } from '../builder/memberPane/memberPaneDefinition'
 import { attachedDisclosures, attachedNeedsBarCount } from './AttachedPineDisclosures'
 import { PaintMemberContext } from '../paintLog'
+import { __setPressSwitchForTests } from '../pressSwitches'
 
 const REPO = path.resolve(process.cwd(), '..')
 const V2 = fs.readFileSync(
@@ -113,6 +114,7 @@ const setFlag = (v) => {
 
 afterEach(() => {
   cleanup()
+  __setPressSwitchForTests('headerInRender', null)
   while (installed.length) registry.uninstallUserDefinition(installed.pop())
   setFlag(undefined)
   stockChartSpy.mockClear()
@@ -256,6 +258,7 @@ describe('⭐⭐ the member route — indicatorInstances on ChartPane', () => {
   })
 
   it('(press design B item 2) on a linked chart the strip reads the count itself: before the member adds it, and at each new count', async () => {
+    __setPressSwitchForTests('headerInRender', true)
     const member = {}
     const on = (stored) => <PaintMemberContext.Provider value={member}><ChartPane sym="SPY" tf="D" stored={stored} onStore={() => {}} onTfChange={() => {}} /></PaintMemberContext.Provider>
     const { rerender } = render(on(mergeChartSettings({})))

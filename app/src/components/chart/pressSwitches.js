@@ -6,8 +6,10 @@
 // (C:/uct-runs/builders/press-profile/REPORT.md, sections 4.2, 6 and 7). Each piece of that is taken out behind ONE switch here,
 // so each can be measured and turned off alone.
 //
-// THE SWITCHES. ON by build default (`BUILD`). Per browser: localStorage key = '0' turns one off, '1' on. The server's chart
-// speed kill (lib/chartSpeed) turns all of them off. Read once per page load, so two charts of a page never disagree.
+// THE SWITCHES. Build default: `BUILD`, below. ⛔ THE LAST THREE ARE OFF until each has been measured against the hidden layers
+// (their time from re-target to report, and the share of arrows that swap): PR #5868 did the same kind of work and cost arrows
+// there. Per browser: localStorage key = '1' turns one on, '0' off, over the build. The server's chart speed kill (lib/chartSpeed)
+// turns all of them off, over a browser's '1'. Read once per page load, so two charts of a page never disagree.
 //   'afterPaint'  uct.press.afterPaint   the press's work that draws nothing runs after the frame: a list's warm of the next rows
 //                                        (Watchlists warmAroundSelection), the live-quote registrations (lib/liveQuote)
 //   'tfOnePass'   uct.press.tfOnePass    a timeframe press is one commit, and a flip renders neither pane (ChartWidget's stable
@@ -26,7 +28,8 @@ export const PRESS_HELD_SPAN_KEY = 'uct.press.heldSpan'
 export const PRESS_HEADER_IN_RENDER_KEY = 'uct.press.headerInRender'
 export const PRESS_QUIET_RESETS_KEY = 'uct.press.quietResets'
 
-const BUILD = Object.freeze({ afterPaint: true, tfOnePass: true, heldSpan: true, headerInRender: true, quietResets: true })
+/** What a browser that set nothing gets. */
+export const BUILD = Object.freeze({ afterPaint: true, tfOnePass: true, heldSpan: false, headerInRender: false, quietResets: false })
 // (each reads its own key by NAME: the settings census resolves a storage key from the call that names it)
 const READ = {
   afterPaint: () => globalThis.localStorage?.getItem(PRESS_AFTER_PAINT_KEY),

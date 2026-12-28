@@ -75,7 +75,7 @@ const press = (view, sym, o) => {
   return atFrame
 }
 
-beforeEach(() => { H.search.length = 0; H.canvas = null; H.draws = () => true; H.bars = null; commits = 0 })
+beforeEach(() => { H.search.length = 0; H.canvas = null; H.draws = () => true; H.bars = null; commits = 0; __setPressSwitchForTests('headerInRender', true) })
 afterEach(() => { cleanup(); vi.useRealTimers(); __setPressSwitchForTests('headerInRender', null) })
 
 test('H1 (red first) the chart draws the new symbol in its commit: one commit of the pane, header and candles together', () => {

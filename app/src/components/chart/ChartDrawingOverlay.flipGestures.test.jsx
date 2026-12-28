@@ -16,13 +16,14 @@ import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { createRef, Profiler, Suspense, startTransition } from 'react'
 
 const { default: ChartDrawingOverlay } = await import('./ChartDrawingOverlay')
+const { __setPressSwitchForTests } = await import('./pressSwitches')
 
 const observers = []
 beforeEach(() => {
   observers.length = 0
   vi.stubGlobal('ResizeObserver', class { constructor(cb) { this.cb = cb; observers.push(this) } observe(el) { this.el = el } disconnect() {} })
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); __setPressSwitchForTests('quietResets', null) })
 
 const bars = [{ t: '2026-01-02', o: 10, h: 12, l: 9, c: 11, v: 100 }, { t: '2026-01-05', o: 11, h: 14, l: 10, c: 13, v: 120 }]
 function props() {
@@ -142,6 +143,7 @@ describe('the mounted overlay resets its gestures at a flip', () => {
     expect(add).toHaveBeenCalledTimes(1)
   })
   it('G7 (red first) a flip with nothing in progress: one commit of the overlay', () => {
+    __setPressSwitchForTests('quietResets', true)
     const p = props()
     let commits = 0
     const at = (k) => <Profiler id="o" onRender={() => { commits += 1 }}><ChartDrawingOverlay {...p} gestureKey={`${k}|D`} selectionKey={k} /></Profiler>

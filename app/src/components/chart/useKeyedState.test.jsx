@@ -2,7 +2,7 @@
 // render), and whose writes behave as useState's do. useQuietState: useState whose setter does not call React for the
 // value already written. Both: a write that changes nothing never renders the host, even when the host has another
 // update pending (where React itself cannot drop it without rendering).
-import { afterEach, describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect } from 'vitest'
 import { useState } from 'react'
 import { renderHook, act } from '@testing-library/react'
 import { useKeyedState, useQuietState } from './useKeyedState'
@@ -12,6 +12,9 @@ import SECONDARY_SRC from './engine/useSecondarySources.js?raw'
 import FUNDAMENTAL_SRC from './engine/useFundamentalSources.js?raw'
 import MARKETCAP_SRC from './engine/useMarketCapAuthority.js?raw'
 import SESSIONEXT_SRC from '../../hooks/useSessionExtBars.js?raw'
+
+beforeEach(() => { __setPressSwitchForTests('quietResets', true) })
+afterEach(() => { __setPressSwitchForTests('quietResets', null) })
 
 function mount(initialKey = 'AAA|D') {
   const seen = []
@@ -201,7 +204,6 @@ describe('the chart body clears per-symbol state without writing it (the code)',
 
 // (2026-12-28, press design B item 4) the switch off: each is what it replaced
 describe('SWITCH uct.press.quietResets off', () => {
-  afterEach(() => { __setPressSwitchForTests('quietResets', null) })
   it('keyed state is cleared by an effect after the key changes, and an equal write goes to React again', () => {
     __setPressSwitchForTests('quietResets', false)
     const { view, seen } = mount()
