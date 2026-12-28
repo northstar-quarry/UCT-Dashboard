@@ -195,30 +195,8 @@
   letter-spacing: 0.5px;
 }
 
-.badgeWin {
-  background: var(--gain-bg);
-  color: var(--set-up);
-}
-
-.badgeLoss {
-  background: var(--loss-bg);
-  color: var(--set-down);
-}
-
-.badgeBe {
-  background: var(--warn-bg);
-  color: var(--warn);
-}
-
-.sideLong {
-  background: var(--gain-bg);
-  color: var(--set-up);
-}
-
-.sideShort {
-  background: var(--loss-bg);
-  color: var(--set-down);
-}
+/* A side and a result are words: the colours belong to the signed figures beside them. */
+.badgeWin, .badgeLoss, .badgeBe, .sideLong, .sideShort { background: var(--set-soft); color: var(--text); }
 
 .pos {
   color: var(--set-up);

@@ -181,7 +181,7 @@
   border-radius: var(--radius-pill);
   font-size: 10px;
   font-style: italic;
-  opacity: 0.85;
+  color: var(--text-muted);
 }
 
 /* ── Panel 2: Cost of Mistakes ─────────────────────────────────────────────── */

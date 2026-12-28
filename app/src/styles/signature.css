@@ -72,7 +72,7 @@
   --set-square-hover: rgba(0, 0, 0, .55);
   --set-square-on: rgba(0, 0, 0, .3);
   --set-selected: color-mix(in srgb, var(--border) 75%, var(--bg-surface));   /* the line colour itself took gains and gold under 4.5:1 on the sandy themes */
-  --set-good: var(--success-ink);
+  --set-good: #1a703f;              /* its own green: --success-ink follows the member's up/down pick, so with red for up "good" was the red of "bad" */
   --set-bad: var(--error-ink);
   --set-warn: var(--warn);          /* the dark amber read 1.5:1 on white */
   --set-blue: #1d5fc4;

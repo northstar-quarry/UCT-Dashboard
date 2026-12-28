@@ -244,12 +244,12 @@
   max-width: 100%;
 }
 .mini .pos {
-  fill: var(--gain);
-  stroke: var(--gain);
+  fill: var(--set-up);
+  stroke: var(--set-up);
 }
 .mini .neg {
-  fill: var(--loss);
-  stroke: var(--loss);
+  fill: var(--set-down);
+  stroke: var(--set-down);
 }
 .mini .flat {
   fill: var(--text-secondary);
@@ -281,10 +281,10 @@
   color: var(--text-bright);
 }
 .figureValue.pos {
-  color: var(--success-ink);
+  color: var(--set-up);
 }
 .figureValue.neg {
-  color: var(--danger-ink);
+  color: var(--set-down);
 }
 .figureHidden {
   font-size: var(--text-sm);

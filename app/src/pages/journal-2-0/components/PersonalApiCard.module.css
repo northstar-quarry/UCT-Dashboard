@@ -92,7 +92,7 @@
 
 .alert {
   margin-top: 8px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
   font-size: 13px;
 }
 

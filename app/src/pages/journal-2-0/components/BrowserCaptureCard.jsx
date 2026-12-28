@@ -72,8 +72,8 @@ export default function BrowserCaptureCard() {
 
   return (
     <TileCard icon="link" title="Browser Capture">
-      {isLoading && <div style={{ opacity: 0.7 }}>Loading…</div>}
-      {error && <div style={{ opacity: 0.7 }}>Could not load your connections.</div>}
+      {isLoading && <div style={{ color: 'var(--text-muted)' }}>Loading…</div>}
+      {error && <div style={{ color: 'var(--text-muted)' }}>Could not load your connections.</div>}
 
       {!isLoading && !error && connections.length === 0 && (
         <div style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>
@@ -104,11 +104,11 @@ export default function BrowserCaptureCard() {
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600 }}>
               {c.label}{' '}
-              <span style={{ fontWeight: 400, opacity: 0.7, fontSize: 12 }}>
+              <span style={{ fontWeight: 400, color: 'var(--text-muted)', fontSize: 12 }}>
                 {c.expired ? 'Expired' : 'Connected'}
               </span>
             </div>
-            <div style={{ fontSize: 12, opacity: 0.7 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               {/* Enough to tell two installations apart and revoke the right
                   one — a date the member recognises, never token material. */}
               Connected {when(c.createdAt) || '—'}
@@ -130,7 +130,7 @@ export default function BrowserCaptureCard() {
         </div>
       )}
 
-      <div style={{ marginTop: 12, fontSize: 12, opacity: 0.7, lineHeight: 1.6 }}>
+      <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
         A Browser Capture connection can save links and passages into your
         Notebook. It cannot read your notes, see your trades, or sign in as you.
         Disconnecting here revokes it everywhere.

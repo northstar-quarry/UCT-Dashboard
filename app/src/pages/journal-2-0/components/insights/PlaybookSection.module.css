@@ -146,13 +146,13 @@
 }
 
 .pipW {
-  background: color-mix(in srgb, var(--set-up) 10%, transparent);
-  color: var(--set-up);
+  background: color-mix(in srgb, var(--set-up) 24%, transparent);
+  color: var(--text-bright);
 }
 
 .pipL {
-  background: color-mix(in srgb, var(--set-down) 10%, transparent);
-  color: var(--set-down);
+  background: color-mix(in srgb, var(--set-down) 24%, transparent);
+  color: var(--text-bright);
 }
 
 .pipB {

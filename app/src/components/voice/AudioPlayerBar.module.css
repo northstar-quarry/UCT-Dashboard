@@ -7,11 +7,11 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: rgba(15, 17, 14, 0.95);
-  border: 1px solid rgba(220, 187, 94, 0.3);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-accent);
   border-radius: var(--radius-pill);
   padding: 8px 16px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-popover);
   font: 13px/1.2 var(--font-sans);
   color: var(--text-bright);
   max-width: min(760px, calc(100vw - 24px));
@@ -30,7 +30,7 @@
   align-items: center;
   justify-content: center;
 }
-.iconBtn:hover { background: rgba(220, 187, 94, 0.12); }
+.iconBtn:hover { background: var(--bg-hover); }
 .iconBtn:disabled { opacity: 0.5; cursor: default; }
 
 .label {
@@ -41,7 +41,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.errorTag { color: var(--error); }
+.errorTag { color: var(--error-ink); }
 .loadingTag { color: var(--text); font-style: italic; }
 
 .seek {
@@ -49,7 +49,7 @@
   min-width: 90px;
   max-width: 300px;
   height: 4px;
-  accent-color: #dcbb5e;
+  accent-color: var(--ut-gold);
   cursor: pointer;
 }
 .seek:disabled { cursor: default; opacity: 0.5; }
@@ -110,9 +110,9 @@
 }
 
 .speedSel {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--bg-surface);
   color: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--field-edge);
   border-radius: var(--radius-md);
   padding: 3px 6px;
   font-size: 12px;

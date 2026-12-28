@@ -214,7 +214,7 @@
 }
 .deleteBtn {
   background: transparent;
-  border: 1px solid var(--loss-border);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   color: var(--error-ink);
   padding: 5px 10px;
   border-radius: var(--radius-md);

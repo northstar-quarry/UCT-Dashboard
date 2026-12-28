@@ -37,8 +37,8 @@
 
 .toneNone .dot { background: var(--text-muted); }
 .tone_blue .dot { background: var(--info); }
-.tone_green .dot { background: var(--color-success); }
-.tone_red .dot { background: var(--color-danger); }
+.tone_green .dot { background: var(--set-good); }
+.tone_red .dot { background: var(--set-bad); }
 .tone_gray .dot { background: var(--text-muted); }
 
 /* M-9: the status word beside the distance (the dot's colour is never the only cue). */
@@ -109,8 +109,8 @@
   background: var(--bg-surface);
 }
 .popStatus.tone_blue { color: var(--info); }
-.popStatus.tone_green { color: var(--success-ink); }
-.popStatus.tone_red { color: var(--danger-ink); }
+.popStatus.tone_green { color: var(--set-good); }
+.popStatus.tone_red { color: var(--set-bad); }
 .popStatus.tone_gray { color: var(--text-muted); }
 
 .popLevels {

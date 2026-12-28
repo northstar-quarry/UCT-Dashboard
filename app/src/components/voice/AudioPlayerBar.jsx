@@ -291,7 +291,8 @@ export default function AudioPlayerBar() {
           <div className={styles.label}>
             {voice.trackLabel || 'Audio'}
             {isLoading && <span className={styles.loadingTag}> · preparing…</span>}
-            {isError && <span className={styles.errorTag}> · {voice.errorMessage || 'Error'}</span>}
+            {/* why, and what to do about it, is in the box above the Compass (VoiceErrorBanner): not said twice */}
+            {isError && <span className={styles.errorTag}> · not playing</span>}
           </div>
 
           {isReadAloud && (

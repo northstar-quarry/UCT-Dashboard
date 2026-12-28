@@ -172,13 +172,12 @@
   letter-spacing: 0.5px;
 }
 
-.badgeWin { background: var(--gain-bg); color: var(--set-good); }
-.badgeLoss { background: var(--loss-bg); color: var(--set-bad); }
-.badgeBe { background: var(--warn-bg); color: var(--warn); }
+/* A result is a word: the colours belong to the signed figures beside it. */
+.badgeWin, .badgeLoss, .badgeBe { background: var(--set-soft); color: var(--text); }
 
 .errorsDetails {
   background: var(--bg-surface);
-  border: 1px solid var(--loss-border);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   border-radius: var(--radius-lg);
   padding: 10px 14px;
 }

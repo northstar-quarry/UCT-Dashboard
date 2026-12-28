@@ -328,7 +328,6 @@
 .searchResultReason {
   font-size: 11px;
   color: var(--text-muted);
-  opacity: 0.85;
 }
 .searchHint, .searchEmpty {
   font-size: 12px;
@@ -470,7 +469,7 @@
   background: transparent;
   font: inherit;
 }
-.iconBtn:hover { color: var(--danger-ink); }
+.iconBtn:hover { color: var(--error-ink); }
 .iconBtnAdd:hover { color: var(--text-bright); }
 .addForm { display: flex; padding: 0 6px; }
 .tagFilterInput {
@@ -710,9 +709,9 @@
 .folderError {
   margin: 6px 8px;
   padding: 7px 10px;
-  border: 1px solid var(--loss-border);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   border-radius: 6px;
-  background: var(--loss-bg);
+  background: var(--set-bad-soft);
   font-size: 12px;
   line-height: 1.4;
 }

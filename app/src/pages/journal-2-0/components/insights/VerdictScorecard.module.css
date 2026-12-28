@@ -152,7 +152,6 @@
 .obeyed {
   font-style: italic;
   color: var(--text-muted);
-  opacity: 0.85;
 }
 
 /* ── Coverage footnote ─────────────────────────────────────────────────────── */

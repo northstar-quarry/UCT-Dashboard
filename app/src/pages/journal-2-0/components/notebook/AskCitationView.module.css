@@ -1,6 +1,6 @@
 /* G-064 — the chip itself is AskPanel.module.css's .citationChip. */
 .wrap { display: inline; }
-.stale { opacity: 0.75; }
+.stale { color: var(--text-muted); }
 
 /* G-064 final fix wave (I3) — a chip INSIDE A NOTE sits in a line of prose.
    AskPanel's touch rule gives .citationChip `min-height: var(--tap-min)` so

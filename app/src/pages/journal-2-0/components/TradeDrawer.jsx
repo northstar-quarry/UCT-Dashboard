@@ -24,7 +24,6 @@ import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { money, moneySigned, percent, rMultiple as fmtR, dateShort, dateWord, withResearchReturnParam } from '../../../lib/journal-2-0'
 import { useIsPaid } from '../../../context/AuthContext'
 import { useJournalToast, JournalToast } from '../lib/useJournalToast'
-import { tint } from '../lib/tint'
 
 // A trade has no live chart mounted here — frame the capture around the
 // holding period itself (±5 sessions) so "save this trade's chart" shows
@@ -220,19 +219,14 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
             </span>
             <span style={{
               fontSize: 11, fontWeight: 600,
-              color: trade.side === 'Long' ? 'var(--set-up)' : 'var(--set-down)',
+              color: 'var(--text)',
             }}>
               {trade.side?.toUpperCase()}
             </span>
             {trade.result && (
               <span style={{
                 fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4,
-                background: trade.result === 'Win' ? tint('set-up', 15)
-                  : trade.result === 'Loss' ? tint('set-down', 12)
-                    : 'var(--set-soft)',
-                color: trade.result === 'Win' ? 'var(--set-up)'
-                  : trade.result === 'Loss' ? 'var(--set-down)'
-                    : 'var(--text-muted)',
+                background: 'var(--set-soft)', color: 'var(--text)',
               }}>
                 {trade.result}
               </span>
@@ -319,7 +313,7 @@ export default function TradeDrawer({ trade, accountId, onClose }) {
                   ) : (
                     <span
                       title="P&L measured against the premium's actual worst drawdown — no stop required"
-                      style={{ color: optExcursion.trueR > 0 ? 'var(--gain)' : optExcursion.trueR < 0 ? 'var(--loss)' : 'inherit' }}
+                      style={{ color: optExcursion.trueR > 0 ? 'var(--set-up)' : optExcursion.trueR < 0 ? 'var(--set-down)' : 'inherit' }}
                     >
                       {`${optExcursion.trueR >= 0 ? '+' : ''}${optExcursion.trueR.toFixed(2)}R`}
                     </span>

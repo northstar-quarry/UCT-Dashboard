@@ -159,7 +159,7 @@
 }
 
 .rowExpired {
-  background: var(--loss-bg);
+  background: color-mix(in srgb, var(--set-warn) 7%, transparent);
 }
 
 .chevCell {
@@ -218,18 +218,6 @@
   white-space: nowrap;
 }
 
-.typeBadge.debit {
-  border-color: var(--loss-border);
-  color: var(--set-down);
-  background: var(--loss-bg);
-}
-
-.typeBadge.credit {
-  border-color: var(--gain-border);
-  color: var(--set-up);
-  background: var(--gain-bg);
-}
-
 .pos { color: var(--set-up); }
 .neg { color: var(--set-down); }
 .warn { color: var(--ut-gold); }
@@ -243,17 +231,8 @@
   font-weight: 600;
 }
 
-.statusOpen {
-  background: var(--gain-bg);
-  color: var(--set-up);
-  border: 1px solid var(--gain-border);
-}
-
-.statusExpired {
-  background: var(--loss-bg);
-  color: var(--set-down);
-  border: 1px solid var(--loss-border);
-}
+.statusOpen { background: var(--set-soft); color: var(--text); }
+.statusExpired { background: color-mix(in srgb, var(--set-warn) 10%, transparent); color: var(--set-warn); }
 
 .statusTag {
   font-size: 10px;
@@ -270,23 +249,8 @@
   font-weight: 600;
 }
 
-.resWin {
-  background: var(--gain-bg);
-  color: var(--set-up);
-  border: 1px solid var(--gain-border);
-}
-
-.resLoss {
-  background: var(--loss-bg);
-  color: var(--set-down);
-  border: 1px solid var(--loss-border);
-}
-
-.resBe {
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-}
+/* A result is a word: the colours belong to the signed figures beside it. */
+.resWin, .resLoss, .resBe { background: var(--set-soft); color: var(--text); }
 
 .actionsCell {
   white-space: nowrap;
@@ -325,11 +289,11 @@
 .miniBtnDanger {
   background: transparent;
   color: var(--error-ink);
-  border: 1px solid var(--loss-border);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
 }
 
 .miniBtnDanger:hover {
-  background: var(--loss-bg);
+  background: var(--set-bad-soft);
 }
 
 .legsRow td {

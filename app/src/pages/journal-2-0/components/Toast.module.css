@@ -1,14 +1,18 @@
+/* One place for the Journal's messages: the foot of the page, in the middle, clear of the Compass button and of the phone's
+   tab bar, and above the Journal's windows (8800), which cover the foot of a phone. */
 .toast {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
-  z-index: 1500;
+  bottom: calc(24px + var(--m-float-base, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9600;
   display: flex;
   align-items: center;
   gap: 14px;
   padding: 12px 14px 12px 16px;
-  min-width: 260px;
-  max-width: 440px;
+  width: max-content;
+  min-width: min(260px, calc(100vw - 24px));
+  max-width: min(440px, calc(100vw - 24px));
   background: var(--bg-elevated);
   border: 1px solid var(--border-accent);
   border-left: 3px solid var(--field-edge);
@@ -68,10 +72,10 @@
 @keyframes slideIn {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translate(-50%, 16px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate(-50%, 0);
   }
 }

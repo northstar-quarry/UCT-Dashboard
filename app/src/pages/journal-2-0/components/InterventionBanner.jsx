@@ -12,7 +12,7 @@ import { tint } from '../lib/tint'
 
 const STYLES = {
   info: { bg: tint('set-blue', 10), border: tint('set-blue', 50), icon: 'sparkle' },
-  warning: { bg: tint('set-warn', 12), border: tint('set-warn', 55), icon: 'warning' },
+  warning: { bg: tint('set-warn', 10), border: tint('set-warn', 55), icon: 'warning' },
   danger: { bg: tint('set-bad', 10), border: tint('set-bad', 55), icon: 'noEntry' },
 }
 

@@ -1,3 +1,5 @@
+/* The Compass's small controls and boxes stand over every page, so they are made of the page's own surfaces: until
+   2026-12-28 they were a fixed near-black under the theme's ink, 1.0 to 1.2:1 in every light theme. */
 .wrap {
   position: relative;
   display: inline-block;
@@ -7,26 +9,23 @@
   width: 28px;
   height: 28px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--border-accent);
+  background: var(--bg-elevated);
   color: var(--text);
   font-size: 18px;
   line-height: 24px;
   cursor: pointer;
-  opacity: 0.7;
-  transition: opacity 120ms, transform 120ms, border-color 120ms;
+  transition: transform 120ms, border-color 120ms;
   padding: 0;
 }
 .toggle:hover {
-  opacity: 1;
   transform: scale(1.08);
   border-color: var(--accent);
   color: var(--accent);
 }
 .toggle[aria-expanded="true"] {
-  border-color: #dcbb5e;
+  border-color: var(--ut-gold);
   color: var(--accent);
-  opacity: 1;
 }
 
 .popover {
@@ -34,10 +33,10 @@
   bottom: calc(100% + 8px);
   right: 0;
   width: 320px;
-  background: rgba(15, 15, 18, 0.96);
-  border: 1px solid rgba(220, 187, 94, 0.3);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-accent);
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-popover);
   z-index: 9000;
   padding: 8px;
   display: flex;
@@ -46,13 +45,10 @@
 }
 
 .header {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-muted);
-  padding: 4px 8px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  margin-bottom: 2px;
+  padding: 4px 10px 2px;
 }
 
 .loading, .empty {
@@ -67,30 +63,37 @@
   align-items: flex-start;
   gap: 10px;
   padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-left: 3px solid #888;
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
-  transition: background 120ms, transform 120ms;
+  transition: background 120ms;
   color: var(--text-bright);
 }
 .agentRow:hover {
-  background: rgba(255, 255, 255, 0.06);
-  transform: translateX(2px);
+  background: var(--bg-hover);
 }
 .agentRow:focus-visible {
-  outline: 2px solid #dcbb5e;
-  outline-offset: 2px;
+  outline: 2px solid var(--ut-gold);
+  outline-offset: -2px;
+}
+/* what belongs to the button itself, under a line of its own */
+.own {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
 }
 
-.emoji {
-  font-size: 20px;
-  line-height: 1;
+.icon {
   flex-shrink: 0;
-  width: 24px;
-  text-align: center;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-muted);
 }
 
 .body {
@@ -108,7 +111,7 @@
 }
 
 .desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   line-height: 1.35;
 }

@@ -115,11 +115,11 @@
 
 /* Text inks, not the fill colours: --loss is 4.31:1 on the dark card (notebookContrast.test.js). */
 .pos {
-  color: var(--success-ink);
+  color: var(--set-up);
 }
 
 .neg {
-  color: var(--danger-ink);
+  color: var(--set-down);
 }
 
 .range {

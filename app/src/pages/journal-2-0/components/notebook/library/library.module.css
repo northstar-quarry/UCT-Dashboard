@@ -85,7 +85,7 @@
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--danger-ink);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   color: var(--text-primary);
 }
 

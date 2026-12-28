@@ -61,7 +61,7 @@ export default function PerformancePanel({ accountId, account }) {
   const active = METRICS.find((m) => m.key === metric) || METRICS[0]
 
   if (error && !data) return <LoadFailed what="your account performance" error={error} onRetry={refresh} />
-  if (isLoading || !data) return <div style={{ opacity: 0.6, padding: 16 }}>Loading performance…</div>
+  if (isLoading || !data) return <div style={{ color: 'var(--text-muted)', padding: 16 }}>Loading performance…</div>
 
   const headVal = data[active.field]
   const headline = active.kind === 'money' ? /* privacy: headline renders in a data-private element */ moneySigned(headVal) : fmtPct(headVal)
@@ -163,7 +163,7 @@ export default function PerformancePanel({ accountId, account }) {
         {(data.flows || []).length === 0 ? (
           <>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Transactions</div>
-            <div style={{ fontSize: 12, opacity: 0.6 }}>No cash flows in this period.</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No cash flows in this period.</div>
           </>
         ) : (
           <>

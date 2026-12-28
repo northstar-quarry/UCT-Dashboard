@@ -111,7 +111,7 @@
   opacity: 1;
   background: var(--error);
   color: var(--on-loss);
-  outline: 2px solid var(--loss-border);
+  outline: 2px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
 }
 
 .addTile {

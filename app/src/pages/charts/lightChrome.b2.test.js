@@ -175,6 +175,10 @@ describe('B2: a /charts chart widget\'s chrome follows the light page', () => {
     const board = rules(WS).filter(([sels]) => sels.some((s) => s.startsWith(`${SCOPE} .chartWidget > `) && /\[data-|\.chartMetaVal|\.chartDayGainExt/.test(s.slice(SCOPE.length))))
     expect(board.length).toBeGreaterThan(8)
     for (const [sels] of board) expect(sels.some((s) => s.startsWith(`${LIGHT} .paneHeadScope `)), sels.join(', ')).toBe(true)
+    // the timeframes and the company's name, dimmed on a dark header, are the page's grey itself on both light ones
+    const quiet = rules(WS).filter(([sels, body]) => sels.some((s) => s.startsWith(LIGHT) && s.includes('.tfBtn:not(')) && /--text-muted/.test(decls(body).get('color') || ''))
+    expect(quiet.length).toBe(1)
+    expect(quiet[0][0].some((s) => s.startsWith(`${LIGHT} .widgetIntegrated.paneHeadScope `))).toBe(true)
     expect(read('components/chart/pane/ChartPane.jsx')).toMatch(/\$\{styles\.widgetIntegrated\} \$\{styles\.paneHeadScope\}/)
   })
 

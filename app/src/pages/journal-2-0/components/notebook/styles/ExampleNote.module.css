@@ -2,7 +2,7 @@
    1024. Every control reaches var(--tap-min) at <=1024 (styles/tapFloor.test.js: declared at the touch tier,
    which covers the phone too). Tokens only from tokens.css. */
 .door { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.status { margin: 0; font-size: 13px; color: var(--success-ink); }
+.status { margin: 0; font-size: 13px; color: var(--set-good); }
 /* review M-5: the live region stays in the accessibility tree while empty (never display: none), so the
    sentence is announced when it arrives */
 .srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

@@ -147,10 +147,10 @@
   overflow-wrap: anywhere;
 }
 .up {
-  color: var(--set-good);
+  color: var(--set-up);
 }
 .down {
-  color: var(--danger-ink);
+  color: var(--set-down);
 }
 .gap {
   font-size: 11.5px;

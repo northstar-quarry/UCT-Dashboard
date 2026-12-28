@@ -646,7 +646,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
                     marginTop: 4, maxHeight: 160, overflowY: 'auto',
                   }}>
                     {thesisSearching && (
-                      <div style={{ padding: '6px 10px', fontSize: 12, opacity: 0.7 }}>Searching…</div>
+                      <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--text-muted)' }}>Searching…</div>
                     )}
                     {thesisResults.map((n) => (
                       <button
@@ -703,7 +703,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
               your cap of <strong>{cap}%</strong>{' '}
               <DefaultSizeMarker settings={settings} />
               {isAPlus && multiplier != null && (
-                <span style={{ opacity: 0.85 }}>
+                <span>
                   {' '}(A+ elevated from {baseCap}% × {multiplier})
                 </span>
               )}.{' '}

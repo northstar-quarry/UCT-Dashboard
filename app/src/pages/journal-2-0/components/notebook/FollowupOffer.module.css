@@ -24,9 +24,9 @@
 .error {
   margin: 0 0 10px;
   padding: 8px 12px;
-  border: 1px solid var(--loss-border);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   border-radius: 6px;
-  background: var(--loss-bg);
+  background: var(--set-bad-soft);
   font-size: 13px;
   line-height: 1.45;
   color: var(--text-bright);

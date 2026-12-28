@@ -85,7 +85,7 @@
   flex: none;
 }
 .dot_green {
-  background: var(--color-success);
+  background: var(--set-good);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-good) 18%, transparent);
 }
 .dot_amber {
@@ -93,7 +93,7 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-warn) 18%, transparent);
 }
 .dot_red {
-  background: var(--color-danger);
+  background: var(--set-bad);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--set-bad) 18%, transparent);
 }
 

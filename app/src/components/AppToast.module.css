@@ -1,10 +1,11 @@
-/* The look of AppUpdateToast, one row higher again so all three bottom toasts can show at once. */
+/* The look of AppUpdateToast, one row higher again so all three bottom toasts can show at once. Above every window
+   (the Journal's stand at 8800): "Could not save the file" was said under the import window it was about. */
 .toast {
   position: fixed;
   left: 50%;
   bottom: calc(112px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 1000;
+  z-index: 9600;
   display: flex;
   align-items: center;
   gap: 12px;

@@ -12,7 +12,7 @@ import UIcon from '../../../components/ui/UIcon'
 import { tint } from '../lib/tint'
 
 const LABEL_STYLES = {
-  GO: { bg: tint('set-good', 12), border: tint('set-good', 50), text: 'var(--set-good)' },
+  GO: { bg: tint('set-good', 10), border: tint('set-good', 50), text: 'var(--set-good)' },
   HOLD: { bg: tint('set-warn', 10), border: tint('set-warn', 50), text: 'var(--set-warn)' },
   SKIP: { bg: tint('set-bad', 8), border: tint('set-bad', 50), text: 'var(--set-bad)' },
   ERROR: { bg: 'var(--set-soft)', border: 'var(--border)', text: 'var(--text-muted)' },

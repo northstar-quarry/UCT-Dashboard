@@ -80,7 +80,7 @@
 
 .card[data-trashed='true'] {
   cursor: default;
-  opacity: 0.8;
+  color: var(--text-muted);
 }
 .card[data-trashed='true']:hover {
   transform: none;

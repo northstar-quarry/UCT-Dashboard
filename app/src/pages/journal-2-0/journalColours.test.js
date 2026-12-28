@@ -99,6 +99,36 @@ describe('every colour in the Journal is the theme\'s', () => {
     expect([...new Set(left)]).toEqual([])
   })
 
+  // ── what a colour says ──
+  // --set-up and --set-down are money, in the member's own pair (Settings, Appearance: red can be up). --set-good and
+  // --set-bad are fixed: what went right, what went wrong. These older names follow the pair while their words say "success"
+  // and "danger": they turned an error green, and the "Red" a member picked for a word in a note orange.
+  const MIXED = /var\(--(?:success-ink|danger-ink|(?:gain|loss)-(?:bg|border)|color-(?:success|danger))\b/
+  it('good and bad never wear the up and down colours', () => {
+    const found = files.filter(f => !FIXED[f]).flatMap(f => code[f].split('\n').flatMap((l, i) => (MIXED.test(l) ? [`${f}:${i + 1} ${l.trim().slice(0, 90)}`] : [])))
+    expect(found).toEqual([])
+    expect(MIXED.test('.x { color: var(--danger-ink); }')).toBe(true)
+  })
+
+  // Words are made quieter by a quieter ink. The inks are already as quiet as can be read, so one that is also made
+  // see-through is under it (43 rules were, 2026-12-28). What may be see-through: a control that cannot be used, a thing
+  // being moved or saved, an icon, and the marks of a chart.
+  const SEE_THROUGH = /disabled|\.held$|busy|skeleton|^\d+%$|svg$|glyph|icon\b|\.sep$|\.caret$|selectBox$|\.tracker$|dot$|\.(?:bar|col|emoBar|dd)[A-Z]\w*|\bi(?:\[[^\]]*\])?$|^rect\[/i
+  const INLINE_SEE_THROUGH = {
+    'components/TradesTable.jsx': 'an icon', 'components/VoiceInputButton.jsx': 'a button this browser cannot use',
+    'components/PerformancePanel.jsx': 'the wash under a line', 'tabs/AnalyticsTab.jsx': 'the dots of a scatter chart',
+  }
+  const faded = src => [...src.matchAll(/([^{};]+)\{([^{}]*)\}/g)].flatMap(([, sel, body]) => {
+    const v = Number(/(?<![-\w])opacity:\s*([\d.]+)/.exec(body)?.[1])
+    return v > 0.03 && v < 0.99 ? sel.split(',').map(s => s.replace(/\s+/g, ' ').trim()).filter(s => !SEE_THROUGH.test(s)) : []
+  })
+  it('no words are faded', () => {
+    expect(css.flatMap(f => faded(code[f]).map(s => `${f} ${s}`))).toEqual([])
+    const inline = files.filter(f => /\.jsx?$/.test(f) && /(?<![-\w])opacity:\s*0?\.\d/.test(code[f]))
+    expect(inline.filter(f => !INLINE_SEE_THROUGH[f])).toEqual([])
+    expect(faded('.muted { font-size: 13px; opacity: 0.7; } .go:disabled { opacity: .5 } .icon { opacity: .7 }')).toEqual(['.muted'])
+  })
+
   // ── reading it ──
   // Rules that do not sit on the page, the one line that is only a card lifting under the pointer, and a choice in a
   // table's row, which is a word until the pointer or the keyboard is on it.

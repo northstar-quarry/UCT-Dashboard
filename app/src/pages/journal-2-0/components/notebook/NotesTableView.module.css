@@ -28,8 +28,7 @@
   font-size: 13px;
 }
 .emptyCell {
-  color: var(--text-muted);
-  opacity: 0.6;
+  color: var(--set-faint);
 }
 /* Positioning ONLY -- BlockedBadge.module.css now owns color/background/
    border/padding/font-size (UX #15, 2026-09-22), the same visual across all

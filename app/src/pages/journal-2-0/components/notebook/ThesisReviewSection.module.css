@@ -53,8 +53,8 @@
   border-radius: 999px;
   border: 1px solid var(--border);
 }
-.supports { color: var(--set-up); border-color: var(--gain-border); }
-.opposes { color: var(--danger-ink); border-color: var(--loss-border); }
+.supports { color: var(--set-good); border-color: color-mix(in srgb, var(--set-good) 35%, transparent); }
+.opposes { color: var(--error-ink); border-color: color-mix(in srgb, var(--set-bad) 35%, transparent); }
 
 /* ⛔ UCT's OBSERVATION, visually distinct from both the sources above it and
    the member's own writing below it — the three must never blur together. */

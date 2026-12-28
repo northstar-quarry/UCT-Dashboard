@@ -506,9 +506,9 @@
 .actionError {
   margin: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--loss-border);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   border-radius: 6px;
-  background: var(--loss-bg);
+  background: var(--set-bad-soft);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -555,8 +555,8 @@
   color: var(--text-bright);
 }
 .bulkNoticeError {
-  border-color: var(--loss-border);
-  background: var(--loss-bg);
+  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
+  background: color-mix(in srgb, var(--set-bad) 10%, var(--bg-elevated));
 }
 .bulkNoticeText { flex: 1; min-width: 0; }
 .bulkNoticeBtn {

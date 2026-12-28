@@ -3,15 +3,15 @@
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
+  background: color-mix(in srgb, var(--set-warn) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--set-warn) 35%, transparent);
   border-radius: 10px;
   margin: 14px 0 0;
 }
 
 .icon {
   font-size: 18px;
-  color: var(--set-down);
+  color: var(--set-warn);
   flex-shrink: 0;
 }
 
@@ -24,7 +24,7 @@
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 700;
-  color: var(--set-down);
+  color: var(--text-bright);
   letter-spacing: 0.2px;
   margin-bottom: 2px;
 }
@@ -45,8 +45,8 @@
 }
 
 .markAllBtn {
-  background: var(--loss);
-  color: var(--on-loss);
+  background: var(--set-soft-hi);
+  color: var(--text-bright);
   border: none;
   padding: 6px 14px;
   border-radius: var(--radius-md);
@@ -54,12 +54,9 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 0.15s;
 }
 
-.markAllBtn:hover {
-  filter: brightness(1.1);
-}
+.markAllBtn:hover { background: var(--set-soft-top-hi); }
 
 .dismissBtn {
   background: transparent;

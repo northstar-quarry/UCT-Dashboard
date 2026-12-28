@@ -40,8 +40,8 @@
 
 .errorBanner {
   padding: 10px 14px;
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
+  background: var(--set-bad-soft);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   color: var(--error-ink);
   border-radius: var(--radius-lg);
   font-size: 13px;
@@ -176,9 +176,9 @@
 }
 
 .danger:hover {
-  background: var(--loss-bg);
+  background: var(--set-bad-soft);
   color: var(--error-ink);
-  border-color: var(--error);
+  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
 }
 
 .helpSection {
@@ -233,8 +233,8 @@
   vertical-align: -1px;
 }
 .row:hover .renameBtn,
-.renameBtn:focus-visible { opacity: 0.85; }
-.renameBtn:hover { opacity: 1; }
+.renameBtn:focus-visible { opacity: 1; }
+.renameBtn:hover { color: var(--text-bright); }
 
 .renameInput {
   font-size: 14px;
@@ -249,7 +249,7 @@
 
 @media (max-width: 1024px) {
   /* Touch: no hover — keep the rename affordance visible. */
-  .renameBtn { opacity: 0.7; }
+  .renameBtn { opacity: 1; }
 }
 
 /* TOUCH TIER (<=1024px) -- generated ------------------------------------------

@@ -13,10 +13,10 @@
   border-radius: 6px;
   background: var(--set-raised);
 }
-.destLabel { font-size: 11px; opacity: 0.7; }
+.destLabel { font-size: 11px; color: var(--text-muted); }
 .destValue { font-size: 14px; font-weight: 600; }
 
-.label { display: block; font-size: 12px; margin: 10px 0 4px; opacity: 0.85; }
+.label { display: block; font-size: 12px; margin: 10px 0 4px; color: var(--text); }
 .input, .textarea {
   width: 100%; box-sizing: border-box;
   padding: 8px 10px;
@@ -49,15 +49,15 @@
 }
 .refusal { border: 1px solid color-mix(in srgb, var(--set-warn) 40%, transparent); background: color-mix(in srgb, var(--set-warn) 8%, transparent); }
 .refusalText { margin: 0 0 8px; }
-.error { border: 1px solid var(--loss-border); background: var(--loss-bg); }
+.error { border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent); background: var(--set-bad-soft); }
 .saved {
-  border: 1px solid var(--gain-border); background: var(--gain-bg);
+  border: 1px solid color-mix(in srgb, var(--set-good) 35%, transparent); background: color-mix(in srgb, var(--set-good) 10%, transparent);
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
 .link { background: none; border: none; cursor: pointer; color: inherit; text-decoration: underline; padding: 0; }
 
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
-.blockers { font-size: 12px; opacity: 0.7; }
+.blockers { font-size: 12px; color: var(--text-muted); }
 .actions { display: flex; gap: 8px; }
 
 /* ⛔ THE FINGER FLOOR IS A TOUCH-TIER RULE, NOT A PHONE RULE. This lived in the
@@ -79,14 +79,14 @@
 }
 .change {
   margin-left: auto; background: none; border: none; cursor: pointer;
-  color: inherit; opacity: 0.75; text-decoration: underline; font-size: 12px;
+  color: var(--text-muted); text-decoration: underline; font-size: 12px;
   min-height: var(--tap-min, 44px); padding: 0 4px;
 }
 /* The switch between kinds is a visible, deliberate act -- never automatic. */
 .modeSwitch {
   display: block; margin-top: 12px; padding: 0;
   background: none; border: none; cursor: pointer;
-  color: inherit; opacity: 0.75; font-size: 12px; text-decoration: underline;
+  color: var(--text-muted); font-size: 12px; text-decoration: underline;
 }
 .offer {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;

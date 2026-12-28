@@ -67,7 +67,7 @@
 
 .pnl { font-size: 17px; font-weight: 800; }
 .pos { color: var(--set-up); }
-.neg { color: var(--danger-ink); }
+.neg { color: var(--set-down); }
 
 .controls {
   display: flex;

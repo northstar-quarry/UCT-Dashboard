@@ -254,7 +254,7 @@ function StrategyRow({
           </div>
         </td>
         <td>
-          <span className={`${styles.typeBadge} ${isDebit ? styles.debit : ''} ${isCredit ? styles.credit : ''}`}>
+          <span className={styles.typeBadge}>
             {typeLabel}
           </span>
         </td>

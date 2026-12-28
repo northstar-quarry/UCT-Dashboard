@@ -92,7 +92,7 @@
 
 .rm:hover {
   background: var(--bg-hover);
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 
 .ctext {

@@ -91,7 +91,7 @@
 .select {
   appearance: none;
   padding-right: 30px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23a9a59b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-image: var(--set-chevron);
   background-repeat: no-repeat;
   background-position: right 12px center;
 }
@@ -161,8 +161,8 @@
 .error {
   margin: 0;
   padding: 8px 10px;
-  background: var(--loss-bg);
-  border: 1px solid var(--loss-border);
+  background: var(--set-bad-soft);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   color: var(--error-ink);
   font-size: 12px;
   border-radius: var(--radius-md);

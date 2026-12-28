@@ -171,7 +171,7 @@
   border-color: var(--border-accent);
 }
 .already {
-  opacity: 0.6;
+  color: var(--text-muted);
   cursor: default;
 }
 .avatar {

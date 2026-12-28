@@ -275,10 +275,10 @@ describe('Notebook colour contrast, all three themes', () => {
   })
 })
 
-// F-DEF-1 r1, review m-3: the note details toggle's quiet state (`.toggleQuiet`, no details yet) dims its
-// --text-muted label with opacity, which the pair audit above does not apply. At 0.85 it measured 4.48:1 on --bg and
-// 4.21:1 on --bg-surface in light (12 px text, under 4.5:1). The label's colour and the quiet opacity are read from
-// the stylesheet, and the composite must reach 4.5:1 on every surface in every theme.
+// F-DEF-1 r1, review m-3: the note details toggle's quiet state (`.toggleQuiet`, no details yet) used to dim its
+// --text-muted label with opacity: at 0.85 it measured 4.48:1 on --bg and 4.21:1 on --bg-surface in light (12 px text,
+// under 4.5:1). It is quieter by its ink now (no words in the Journal are faded: journalColours.test.js). The ink is read
+// from the stylesheet, and must reach 4.5:1 on every surface in every theme.
 describe('m-3: the quiet note details toggle stays at 4.5:1 (NoteDetailsLine.module.css)', () => {
   const css = readFileSync(join(J2_DIR, 'components', 'notebook', 'NoteDetailsLine.module.css'), 'utf8')
   const decl = (sel, prop) => {
@@ -294,16 +294,15 @@ describe('m-3: the quiet note details toggle stays at 4.5:1 (NoteDetailsLine.mod
     return contrast(opaque({ rgb: fg.rgb, alpha: alpha * fg.alpha }, surface), surface)
   }
 
-  it('the label at the quiet opacity reaches 4.5:1 on every surface, in every theme', () => {
-    const ink = decl('.toggle', 'color')
-    const alpha = Number(decl('.toggleQuiet', 'opacity') ?? 1)
-    expect(ink).toBe('var(--text-muted)')                                      // non-vacuity
+  it('the label, quiet or not, reaches 4.5:1 on every surface, in every theme', () => {
+    const inks = [decl('.toggle', 'color'), decl('.toggleQuiet', 'color')]
+    expect(inks).toEqual(['var(--text-muted)', 'var(--set-faint)'])            // non-vacuity
     const fails = []
-    for (const theme of THEMES) for (const s of SURFACES) {
-      const r = ratioAt(ink, alpha, theme, s)
-      if (r < 4.5) fails.push(`${theme} on ${s}: ${r.toFixed(2)}`)
+    for (const ink of inks) for (const theme of THEMES) for (const s of SURFACES) {
+      const r = ratioAt(ink, 1, theme, s)
+      if (r < 4.5) fails.push(`${ink} ${theme} on ${s}: ${r.toFixed(2)}`)
     }
-    expect(fails, `.toggleQuiet at opacity ${alpha}`).toEqual([])
+    expect(fails).toEqual([])
   })
 
   it('CONTROL: the measured 0.85 is under 4.5:1 in light', () => {
@@ -396,10 +395,10 @@ describe('Evernote offer links, rendered: 4.5:1 with every ancestor opacity appl
   })
 
   it('CONTROL: the walk multiplies the opacity of an ancestor', () => {
-    const p = document.createElement('p'); p.className = 'muted'
+    const p = document.createElement('p'); p.className = 'sep'                  // the dot between two facts, the one mark that is
     const a = document.createElement('a'); a.className = 'offerLink'; p.appendChild(a); document.body.appendChild(p)
-    expect(inkAndAlpha(a).alpha).toBeCloseTo(Number(ruleDecl('muted', 'opacity')), 5)
-    expect(Number(ruleDecl('muted', 'opacity'))).toBeLessThan(1)
+    expect(inkAndAlpha(a).alpha).toBeCloseTo(Number(ruleDecl('sep', 'opacity')), 5)
+    expect(Number(ruleDecl('sep', 'opacity'))).toBeLessThan(1)
     p.remove()
   })
 })

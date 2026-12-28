@@ -146,12 +146,12 @@ export default function VisionAttachButton() {
           {busy && (
             <div className={styles.busy}>
               <div className={styles.spinner} />
-              <div className={styles.busyLabel}>Analyzing chart...</div>
+              <div className={styles.busyLabel}>Reading the chart…</div>
             </div>
           )}
           {!busy && error && (
             <div className={styles.error}>
-              <div className={styles.errorTitle}>Vision failed</div>
+              <div className={styles.errorTitle}>The picture could not be read</div>
               <div className={styles.errorBody}>{error}</div>
             </div>
           )}
@@ -166,7 +166,7 @@ export default function VisionAttachButton() {
                 </div>
                 {result.confidence != null && (
                   <div className={styles.confidence}>
-                    {Math.round(Number(result.confidence) * 100)}% conf
+                    {Math.round(Number(result.confidence) * 100)}% sure
                   </div>
                 )}
               </div>

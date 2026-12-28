@@ -278,11 +278,11 @@ describe('the selected row: a token tint that hover does not paint over', () => 
   }
   const beats = (a, b) => a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]
 
-  it('the tint is on the text token (no raw colour), and a hovered or focused selected row has its own', () => {
-    expect(bg(tabCss, SELECTED)).toMatch(/var\(--text\)/)
-    expect(bg(tabCss, SELECTED)).not.toMatch(/rgba?\(|#[0-9a-f]{3,8}\b/i)
-    expect(bg(tabCss, `${SELECTED}:hover`)).toMatch(/var\(--text\)/)
-    expect(bg(tabCss, `${SELECTED}:has(:focus-visible)`)).toMatch(/var\(--text\)/)
+  it('the tint is the shared one for a chosen row (no raw colour), and a hovered or focused selected row has its own', () => {
+    const TOKEN = /^(?:var\(--set-soft[\w-]*\)|color-mix\(in srgb, var\(--text\) \d+%, transparent\))$/
+    expect(bg(tabCss, SELECTED)).toBe('var(--set-soft-hi)')
+    expect(bg(tabCss, `${SELECTED}:hover`)).toMatch(TOKEN)
+    expect(bg(tabCss, `${SELECTED}:has(:focus-visible)`)).toMatch(TOKEN)
     expect(bg(tabCss, `${SELECTED}:hover`)).not.toBe(bg(tabCss, SELECTED))
     expect(bg(tabCss, `${SELECTED}:hover`)).not.toBe(bg(tabCss, '.rows > [data-note-row]:hover'))
   })

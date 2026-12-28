@@ -6,13 +6,14 @@
  * lazy-imports a chunk, the browser fetches the OLD hash → 404 → import()
  * rejects. The user is stuck on a route that won't load until they hard-refresh.
  *
- * This wrapper: on the FIRST chunk-load error in a session, hard-reload the
- * page so the browser pulls fresh HTML pointing at the new chunks. If the
- * retry also fails, the error propagates to the error boundary instead of
- * looping forever.
+ * This wrapper: on a chunk-load error, hard-reload the page so the browser
+ * pulls fresh HTML pointing at the new chunks. If the retry also fails, the
+ * error propagates to the error boundary instead of looping forever.
  *
- * sessionStorage is used (not localStorage) so the flag clears when the
- * browser tab closes — each new session gets one free retry attempt.
+ * One such reload per RELOAD_AGAIN_MS and tab. The mark is the TIME of the last one, and only time clears it: until
+ * 2026-12-28 any part that loaded cleared it, so with ONE file that cannot be fetched (the server answers 500, a
+ * network that drops it) every reload loaded the other parts, cleared the mark and reloaded again: 109 page loads in
+ * 40 seconds. A later deploy's stale file still gets its own reload.
  *
  * Usage:
  *   import lazy from './utils/lazyWithRetry'
@@ -25,6 +26,17 @@ import { shouldDeferReload, announceUpdateRequired } from '../lib/reloadGuard'
 import { isStaleChunkError } from './staleChunk'
 
 const RELOAD_FLAG = 'uct.chunk-reload-attempted'
+const RELOAD_AGAIN_MS = 120_000
+
+/** Did this tab reload itself for a stale file a moment ago? With storage blocked: is this page load itself a reload? */
+function reloadedJustNow() {
+  try {
+    const at = Number(sessionStorage.getItem(RELOAD_FLAG))
+    return at > 0 && Math.abs(Date.now() - at) < RELOAD_AGAIN_MS
+  } catch {
+    return globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type === 'reload'
+  }
+}
 
 function isChunkLoadError(err) {
   if (!err) return false
@@ -48,12 +60,10 @@ export default function lazyWithRetry(importer, { loaded } = {}) {
   // ⭐ `loaded()` (optional): the module when it has ALREADY loaded in this page, else null. Then React
   // is handed a thenable that resolves synchronously, so React.lazy marks itself resolved on the first
   // render and never suspends: no fallback is committed, and no reveal throttle follows it (react-dom
-  // holds a Suspense retry's commit until 300 ms after the most recent fallback). The flag is cleared,
-  // as the async path's success does: this module loaded.
+  // holds a Suspense retry's commit until 300 ms after the most recent fallback).
   return lazy(() => {
     const mod = loaded()
     if (!mod) return retrying()
-    try { sessionStorage.removeItem(RELOAD_FLAG) } catch { /* storage blocked: nothing to clear */ }
     return { then: (resolve) => resolve(mod) }
   })
 }
@@ -61,14 +71,8 @@ export default function lazyWithRetry(importer, { loaded } = {}) {
 function retryingFactory(importer) {
   return async () => {
     try {
-      const mod = await importer()
-      // Clear the retry flag on success so a future stale-chunk can also retry.
-      try { sessionStorage.removeItem(RELOAD_FLAG) } catch {}
-      return mod
+      return await importer()
     } catch (err) {
-      let alreadyTried = false
-      try { alreadyTried = !!sessionStorage.getItem(RELOAD_FLAG) } catch {}
-
       // A reload would close the member's pop-out windows (or this IS one): resolve a stub so the
       // desk stays mounted, and let the toast ask. No flag is set, so the member's own reload works.
       // Deferred branch only: also the CSS-preload and MIME forms of a stale chunk (staleChunk.js).
@@ -77,7 +81,7 @@ function retryingFactory(importer) {
         return { default: UpdateRequiredNotice }
       }
 
-      if (isChunkLoadError(err) && !alreadyTried) {
+      if (isChunkLoadError(err) && !reloadedJustNow()) {
         try { sessionStorage.setItem(RELOAD_FLAG, String(Date.now())) } catch {}
         // Hard-reload to pick up new HTML with current asset hashes.
         window.location.reload()
@@ -111,4 +115,4 @@ export function lazyDeferrable(importer) {
 }
 
 // Exported for tests
-export { isChunkLoadError, RELOAD_FLAG }
+export { isChunkLoadError, RELOAD_FLAG, RELOAD_AGAIN_MS }

@@ -3318,6 +3318,7 @@
 .widgetIntegrated .sessionBtn { color: color-mix(in srgb, var(--widget-text, var(--text)) 76%, transparent); border-color: transparent; } /* 70% read 4.2:1 on the default canvas */
 /* On a light page this row is white, and that much of that theme's grey (80% for the company's name) was 3.3:1 and 4.0:1 on it:
    there the quieter words are the grey itself. */
+:global([data-theme='light']) .widgetIntegrated.paneHeadScope :is(.tfBtn:not(.tfBtnActive), .sessionBtn:not(.sessionBtnActive), [data-sym-name]:not([data-sym-custom])):not(:hover),
 :global([data-theme='light']) [data-charts-theme='default'] .widgetIntegrated :is(.tfBtn:not(.tfBtnActive), .sessionBtn:not(.sessionBtnActive), [data-sym-name]:not([data-sym-custom])):not(:hover) { color: var(--widget-text, var(--text-muted)); }
 .widgetIntegrated .sessionBtn + .sessionBtn { border-left-color: transparent; }
 .widgetIntegrated .tfBtn:hover,

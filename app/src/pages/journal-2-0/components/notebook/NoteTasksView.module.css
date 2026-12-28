@@ -80,7 +80,7 @@
   color: var(--text-muted);
 }
 .groupOverdue {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .count {
   font-weight: 400;

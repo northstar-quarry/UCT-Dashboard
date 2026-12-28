@@ -62,7 +62,7 @@ export default function DisciplineLockBanner({ state, overrideArmed, onArmOverri
             <li key={`${r.type}-${i}`} style={{ marginBottom: 2 }}>
               <UIcon name={ICON_BY_TYPE[r.type] || 'warning'} size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />{r.message}
               {countdown && (
-                <span style={{ opacity: 0.85 }}>{' '}— unlocks in {countdown}</span>
+                <span>{' '}— unlocks in {countdown}</span>
               )}
             </li>
           )

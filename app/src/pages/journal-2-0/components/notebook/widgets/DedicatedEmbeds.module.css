@@ -110,7 +110,7 @@
   background: repeating-linear-gradient(45deg, var(--ind-warn) 0 2px, transparent 2px 5px);
 }
 .pastText {
-  color: var(--danger-ink);
+  color: var(--error-ink);
   font-weight: 600;
 }
 .badge {

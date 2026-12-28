@@ -431,7 +431,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
               Implied risk <strong>{impliedRiskPct.toFixed(2)}%</strong> exceeds
               your cap of <strong>{cap}%</strong>
               {isAPlus && multiplier != null && (
-                <span style={{ opacity: 0.85 }}>
+                <span>
                   {' '}(A+ elevated from {baseCap}% × {multiplier})
                 </span>
               )}.{' '}

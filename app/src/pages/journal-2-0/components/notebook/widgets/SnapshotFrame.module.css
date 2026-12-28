@@ -171,10 +171,10 @@
   text-align: left;
 }
 .up {
-  color: var(--success-ink);
+  color: var(--set-up);
 }
 .dn {
-  color: var(--danger-ink);
+  color: var(--set-down);
 }
 .tableWrap {
   overflow-x: auto;
@@ -353,11 +353,11 @@
   vector-effect: non-scaling-stroke;
 }
 .recapEntry {
-  stroke: var(--success-ink);
+  stroke: var(--set-up);
   stroke-dasharray: 3 2;
 }
 .recapExit {
-  stroke: var(--danger-ink);
+  stroke: var(--set-down);
 }
 /* My P&L calendar: one cell per day. The day number and a +/− mark are visible text, and each cell's
    value is read out (srOnly) and in its tooltip: colour is never the only signal. */
@@ -378,10 +378,10 @@
   font-variant-numeric: tabular-nums;
 }
 .heatCell.up {
-  background: color-mix(in srgb, var(--success-ink) 18%, transparent);
+  background: color-mix(in srgb, var(--set-up) 18%, transparent);
 }
 .heatCell.dn {
-  background: color-mix(in srgb, var(--danger-ink) 18%, transparent);
+  background: color-mix(in srgb, var(--set-down) 18%, transparent);
 }
 .heatIdle {
   color: var(--text-dim);

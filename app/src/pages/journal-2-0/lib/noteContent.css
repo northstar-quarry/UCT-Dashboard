@@ -166,12 +166,13 @@
    render through these same classes (TextColorMenu.jsx), so they are not
    scoped to `.ProseMirror`; the `uct-tc-` / `uct-hl` prefixes are the scope.
    Every token here already carries a [data-theme="light"] value, which is what
-   keeps a colour picked on one theme readable on the other. */
+   keeps a colour picked on one theme readable on the other. None of them follows the
+   member's up/down pair: "Red" is red whatever they picked for a loss. */
 .uct-tc-gray { color: var(--text-muted); }
-.uct-tc-red { color: var(--set-down); }
+.uct-tc-red { color: var(--set-bad); }
 .uct-tc-orange { color: var(--set-orange); }
 .uct-tc-yellow { color: var(--ut-gold); }
-.uct-tc-green { color: var(--set-up); }
+.uct-tc-green { color: var(--set-good); }
 .uct-tc-blue { color: var(--info); }
 mark.uct-hl {
   color: inherit;
@@ -187,10 +188,10 @@ mark.uct-hl-gray {
   background-color: var(--bg-hover);
   background-color: color-mix(in srgb, var(--text-muted) 22%, transparent);
 }
-mark.uct-hl-red { background-color: var(--loss-border); }
-mark.uct-hl-orange { background-color: var(--ind-warn-border); }
+mark.uct-hl-red { background-color: color-mix(in srgb, var(--set-bad) 24%, transparent); }
+mark.uct-hl-orange { background-color: color-mix(in srgb, var(--set-orange) 24%, transparent); }
 mark.uct-hl-yellow { background-color: var(--warn-border); }
-mark.uct-hl-green { background-color: var(--gain-border); }
+mark.uct-hl-green { background-color: color-mix(in srgb, var(--set-good) 24%, transparent); }
 mark.uct-hl-blue { background-color: var(--info-border); }
 
 /* ── Wave 6: callout styles (calloutNode.js) ──────────────────────────────────
@@ -199,12 +200,12 @@ mark.uct-hl-blue { background-color: var(--info-border); }
    pair is an existing semantic token with a light-theme value. */
 .ProseMirror [data-type="callout"][data-variant="note"] { border-left: 3px solid var(--ut-gold); }
 .ProseMirror [data-type="callout"][data-variant="info"] { background: var(--info-bg); border-color: var(--info-border); }
-.ProseMirror [data-type="callout"][data-variant="success"] { background: var(--gain-bg); border-color: var(--gain-border); }
+.ProseMirror [data-type="callout"][data-variant="success"] { background: color-mix(in srgb, var(--set-good) 10%, transparent); border-color: color-mix(in srgb, var(--set-good) 35%, transparent); }
 .ProseMirror [data-type="callout"][data-variant="warning"] { background: var(--warn-bg); border-color: var(--warn-border); }
-.ProseMirror [data-type="callout"][data-variant="danger"] { background: var(--loss-bg); border-color: var(--loss-border); }
+.ProseMirror [data-type="callout"][data-variant="danger"] { background: var(--set-bad-soft); border-color: color-mix(in srgb, var(--set-bad) 35%, transparent); }
 .ProseMirror [data-type="callout"][data-variant="note"] .uctCalloutPick { color: var(--ut-gold); }
 .ProseMirror [data-type="callout"][data-variant="info"] .uctCalloutPick { color: var(--info); }
-.ProseMirror [data-type="callout"][data-variant="success"] .uctCalloutPick { color: var(--set-up); }
+.ProseMirror [data-type="callout"][data-variant="success"] .uctCalloutPick { color: var(--set-good); }
 .ProseMirror [data-type="callout"][data-variant="warning"] .uctCalloutPick { color: var(--warn); }
 .ProseMirror [data-type="callout"][data-variant="danger"] .uctCalloutPick { color: var(--error-ink); }
 .ProseMirror .uctCalloutIcon { position: relative; }
@@ -285,8 +286,7 @@ mark.uct-hl-blue { background-color: var(--info-border); }
    reaches top-level blocks). */
 .ProseMirror[contenteditable="true"] .uctImageCaption:has(> br:only-child)::before {
   content: 'Write a caption';
-  color: var(--text-muted);
-  opacity: 0.7;
+  color: var(--set-faint);
   pointer-events: none;
 }
 

@@ -16,7 +16,6 @@
 import UIcon from '../../../components/ui/UIcon'
 import { renderInlineMarkdown } from '../../../lib/inlineMarkdown'
 import { dateWord } from '../../../lib/journal-2-0'
-import { tint } from '../lib/tint'
 
 // A result in dollars: its sign first, its thousands grouped, coloured only when there is one ("+$5,010", "-$748", "$0").
 function Net({ value }) {
@@ -159,9 +158,7 @@ export default function CompassOverview({ overview, onScrollToProfile, quiet = f
             {recent_trade_reviews.map((r) => (
               <span key={r.id} style={{
                 fontSize: 11, padding: '2px 8px',
-                background: r.result === 'Win' ? tint('set-up', 10) :
-                           r.result === 'Loss' ? tint('set-down', 10) :
-                           'var(--set-soft)',
+                background: 'var(--set-soft)',
                 border: '1px solid var(--border)', borderRadius: 999,
               }}>
                 <strong>{r.symbol || '?'}</strong>

@@ -1,7 +1,7 @@
 .form { display: flex; flex-direction: column; gap: 10px; }
 
-.lead { font-size: 13px; line-height: 1.55; margin: 0; opacity: 0.9; }
-.helpText { font-size: 12px; line-height: 1.5; opacity: 0.75; margin: 0; }
+.lead { font-size: 13px; line-height: 1.55; margin: 0; color: var(--text); }
+.helpText { font-size: 12px; line-height: 1.5; color: var(--text-muted); margin: 0; }
 
 .consentCheck {
   display: flex;
@@ -102,5 +102,5 @@
   text-decoration: underline;
 }
 .link:hover {
-  opacity: 0.85;
+  color: var(--text-bright);
 }

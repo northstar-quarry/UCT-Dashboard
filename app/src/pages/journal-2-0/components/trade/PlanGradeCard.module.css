@@ -57,8 +57,8 @@
 .checkName { color: var(--text-muted); font-weight: 600; }
 .verdict { font-weight: 600; }
 .checkDetail { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.tone_good { color: var(--set-up); }
-.tone_bad { color: var(--danger-ink); }
+.tone_good { color: var(--set-good); }
+.tone_bad { color: var(--set-bad); }
 .tone_warn { color: var(--warn); }
 .tone_muted { color: var(--text-muted); }
 

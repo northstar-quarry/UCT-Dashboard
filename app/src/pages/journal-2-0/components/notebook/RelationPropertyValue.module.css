@@ -73,7 +73,7 @@
 }
 .hint {
   font-size: 11px;
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 /* Wave 10 F6 (fix round 2): the row Enter takes, shown as such. */
 .resultEnter {

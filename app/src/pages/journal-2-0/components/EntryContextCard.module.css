@@ -80,10 +80,11 @@
   border-radius: 50%;
   background: var(--text-muted);
 }
-.dotGreen { background: var(--gain); }
-.dotAmber { background: var(--warn); }
-.dotOrange { background: color-mix(in srgb, var(--warn) 50%, var(--loss)); }
-.dotRed { background: var(--loss); }
+/* the regime's own colours: "Green" is green whatever pair the member picked for up and down */
+.dotGreen { background: var(--set-good); }
+.dotAmber { background: var(--set-warn); }
+.dotOrange { background: var(--set-orange); }
+.dotRed { background: var(--set-bad); }
 
 /* Touch tier (phone AND tablet): every control a finger can hit is at least --tap-min. */
 @media (max-width: 1024px) {

@@ -110,11 +110,11 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
           {isBlocked ? (
             <>
               <p style={{ margin: 0, fontSize: 13 }}>
-                <strong style={{ color: 'var(--loss)' }}>
+                <strong style={{ color: 'var(--error-ink)' }}>
                   {conflict.tradeCount} trades
                 </strong>
                 {' and '}
-                <strong style={{ color: 'var(--loss)' }}>
+                <strong style={{ color: 'var(--error-ink)' }}>
                   {conflict.openPositionCount} open positions
                 </strong>
                 {' are in this account.'}
@@ -145,7 +145,7 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
                     style={{ marginTop: 2 }}
                   />
                   <span>
-                    <strong style={{ color: 'var(--loss)' }}>Delete the account and all its trades</strong>
+                    <strong style={{ color: 'var(--error-ink)' }}>Delete the account and all its trades</strong>
                     <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>
                       Permanently remove this account along with its {conflict.tradeCount} trades and {conflict.openPositionCount} positions.
                     </span>
@@ -170,7 +170,7 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
                   </select>
                 </label>
               ) : (
-                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: 12, color: 'var(--loss)' }}>
+                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: 12, color: 'var(--error-ink)' }}>
                   <input
                     type="checkbox"
                     checked={purgeConfirmed}

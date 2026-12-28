@@ -243,7 +243,6 @@
    teaser with a lock glyph. Clicking it should not route anywhere. */
 .navItemLocked {
   color: var(--text-muted);
-  opacity: 0.7;
   cursor: not-allowed;
 }
 

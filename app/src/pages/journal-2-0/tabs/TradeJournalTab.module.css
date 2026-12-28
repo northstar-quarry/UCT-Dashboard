@@ -187,7 +187,7 @@
 
 .dangerBtn {
   background: transparent;
-  border: 1px solid var(--loss-border);
+  border: 1px solid color-mix(in srgb, var(--set-bad) 35%, transparent);
   color: var(--error-ink);
   border-radius: var(--radius-lg);
   padding: 8px 14px;
@@ -198,9 +198,9 @@
 }
 
 .dangerBtn:hover:not(:disabled) {
-  background: var(--loss-bg);
+  background: var(--set-bad-soft);
   color: var(--error-ink);
-  border-color: var(--error);
+  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
 }
 
 .dangerBtn:disabled {

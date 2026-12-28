@@ -28,10 +28,11 @@
   border-radius: var(--radius-pill);
   background: var(--text-muted);
 }
-.regimeWord[data-regime='green'] .regimeDot { background: var(--gain); }
-.regimeWord[data-regime='amber'] .regimeDot { background: var(--warn); }
-.regimeWord[data-regime='orange'] .regimeDot { background: color-mix(in srgb, var(--warn) 55%, var(--loss)); }
-.regimeWord[data-regime='red'] .regimeDot { background: var(--loss); }
+/* the regime's own colours: "Green" is green whatever pair the member picked for up and down */
+.regimeWord[data-regime='green'] .regimeDot { background: var(--set-good); }
+.regimeWord[data-regime='amber'] .regimeDot { background: var(--set-warn); }
+.regimeWord[data-regime='orange'] .regimeDot { background: var(--set-orange); }
+.regimeWord[data-regime='red'] .regimeDot { background: var(--set-bad); }
 
 .regimeLine {
   margin: 0;

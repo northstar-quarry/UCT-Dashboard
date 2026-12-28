@@ -105,7 +105,7 @@ export default function NotesTableView({
   }
 
   const sortIcon = (active, dir) => (
-    <UIcon name={dir === 'asc' ? 'chevronUp' : 'chevronDown'} size={10} style={{ marginLeft: 4, opacity: active ? 1 : 0.3 }} />
+    <UIcon name={dir === 'asc' ? 'chevronUp' : 'chevronDown'} size={10} style={{ marginLeft: 4, visibility: active ? undefined : 'hidden' }} />
   )
 
   // FX2 (wave 10, proof-walk item 2): which column is the CURRENT sort, and

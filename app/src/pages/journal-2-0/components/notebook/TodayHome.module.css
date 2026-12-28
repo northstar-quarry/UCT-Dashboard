@@ -91,7 +91,7 @@
 
 .quiet { margin: 0; font-size: 13px; color: var(--text-muted); line-height: 1.45; }
 .quietInline { color: var(--text-muted); }
-.notice { margin: 0; font-size: 12px; color: var(--success-ink); }
+.notice { margin: 0; font-size: 12px; color: var(--set-good); }
 .error { margin: 0; font-size: 13px; color: var(--error-ink); }
 .snippet { margin: 0; font-size: 14px; line-height: 1.45; }
 
@@ -132,8 +132,8 @@ button.row:hover { background: var(--bg-hover); border-color: var(--border-accen
 .rowMain { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowNum { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rowEnd { color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.up { color: var(--success-ink); }
-.dn { color: var(--danger-ink); }
+.up { color: var(--set-up); }
+.dn { color: var(--set-down); }
 
 .memory {
   display: flex;

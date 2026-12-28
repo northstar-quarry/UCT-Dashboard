@@ -101,15 +101,9 @@
   text-transform: capitalize;
 }
 
-.badgeLong {
-  background: var(--gain-bg);
-  color: var(--set-up);
-}
-
-.badgeShort {
-  background: var(--loss-bg);
-  color: var(--set-down);
-}
+/* Which way it is held is a word, as in the trade log: a green "Long" beside a red loss said two things at once. */
+.badgeLong { background: var(--set-soft); color: var(--text-muted); }
+.badgeShort { background: var(--set-soft); color: var(--text-bright); }
 
 .pos {
   color: var(--set-up);
@@ -156,11 +150,11 @@
 
 .actionBtnDanger {
   color: var(--error-ink);
-  border-color: var(--loss-border);
+  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
 }
 
 .actionBtnDanger:hover:not(:disabled) {
-  background: var(--loss-bg);
+  background: var(--set-bad-soft);
   color: var(--error-ink);
 }
 
@@ -351,7 +345,6 @@
 }
 :global([data-jboard-part]) .row[data-on-chart] :is(td:first-child, td:last-child) { background: var(--bg-hover); }
 :global([data-jboard-part]) .row[data-on-chart] td:first-child { box-shadow: inset 2px 0 0 var(--ut-gold); }
-/* Which way it is held is a word, as in the trade log: a green "Long" beside a red loss said two things at once. */
 :global([data-jboard-part]) .sideBadge { padding: 0; background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 500; }
 :global([data-jboard-part]) .badgeShort { color: var(--text-bright); font-weight: 700; }
 /* A sorted column's arrow stands in the cell's own padding: it used to push every heading 12 px off its figures. */
@@ -376,7 +369,7 @@
 :global([data-jboard-part]) .actionsCell { gap: 0; }
 :global([data-jboard-part]) .actionBtn { padding: 3px 7px; border-color: transparent; background: transparent; color: var(--text-muted); }
 :global([data-jboard-part]) .actionBtn:hover:not(:disabled) { background: var(--set-soft-top); color: var(--text-bright); }
-:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--loss-bg); color: var(--error-ink); }
+:global([data-jboard-part]) .actionBtnDanger:hover:not(:disabled) { background: var(--set-bad-soft); color: var(--error-ink); }
 @keyframes ptEdge {
   from, 94% { opacity: 1; }
   to { opacity: 0; }

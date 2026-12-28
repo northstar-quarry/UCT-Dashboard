@@ -97,12 +97,12 @@
   color: var(--text-muted);
 }
 .stateChip[data-state='triggered'] {
-  color: var(--success-ink);
-  border-color: var(--gain-border);
+  color: var(--set-good);
+  border-color: color-mix(in srgb, var(--set-good) 35%, transparent);
 }
 .stateChip[data-state='invalidated'] {
   color: var(--error-ink);
-  border-color: var(--loss-border);
+  border-color: color-mix(in srgb, var(--set-bad) 35%, transparent);
 }
 .days {
   margin-left: auto;

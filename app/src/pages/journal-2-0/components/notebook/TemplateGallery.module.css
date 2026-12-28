@@ -259,11 +259,11 @@
   color: var(--text-muted);
 }
 .status_approved {
-  color: var(--success-ink);
+  color: var(--set-good);
 }
 .status_rejected,
 .status_hidden {
-  color: var(--danger-ink);
+  color: var(--error-ink);
 }
 .reportForm,
 .publishForm {

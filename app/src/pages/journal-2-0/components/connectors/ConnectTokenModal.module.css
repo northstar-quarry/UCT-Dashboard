@@ -19,7 +19,7 @@
 }
 .textInput:focus { outline: none; border-color: var(--accent); }
 
-.helpText { font-size: 12px; line-height: 1.5; opacity: 0.75; margin: 0; }
+.helpText { font-size: 12px; line-height: 1.5; color: var(--text-muted); margin: 0; }
 .warnText {
   font-size: 12px;
   line-height: 1.5;
