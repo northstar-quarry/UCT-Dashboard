@@ -52,6 +52,40 @@ export function flipSwapApply(member, sym) {
   try { return api.apply(sym) === true } catch { return false }
 }
 
+// ⚡⚡ (2026-12-28, the press profile, design A: at normal speed 22 of the 33 charts that refused a swap were refused 'stale',
+// a re-render of the layer waiting in every one; that press threw the layer's draw away and rendered both widgets through
+// React, three commits, 25 ms against a swap's 4) FRESHEN, THEN SWAP. `member`'s double buffer can bring a hidden layer that
+// DREW the row, and is only behind the store, current in the press's own task, so the press swaps to it (setFlipSwap above).
+// TWO PHASES, so a freshen is never paid for a press that then takes the React switch: `api.would(sym)` answers, rendering
+// nothing, 'swap' (it swaps as it is), 'freshen' (refused 'stale' only, its re-render waiting, and every other check of the
+// swap already says yes) or false; `api.run(sym)` freshens and answers whether the member now swaps. The group asks every
+// member before it runs any (hooks/handoffGroups decideGroupShow: all swap, or none). Registered by useDoubleBuffer; the
+// commit that deleted the first freshener (8b8813ddd3, 2026-12-02) deleted one that was followed by a React-rendered flip:
+// the swap that needs no render came on 12-19.
+const _freshens = new WeakMap()
+/** `member`'s double buffer freshens through `{ would(sym) -> 'swap' | 'freshen' | false, run(sym) -> boolean }`; null takes it away. */
+export function setFlipFreshen(member, api) {
+  if (!member || typeof member !== 'object') return
+  if (api && typeof api.would === 'function' && typeof api.run === 'function') _freshens.set(member, api)
+  else _freshens.delete(member)
+}
+/** Would `member` swap to `sym`: 'swap' (as it is), 'freshen' (once its drawn, stale hidden layer is brought current), or
+ *  false (neither, or no freshener)? Renders nothing. */
+export function flipFreshenWould(member, sym) {
+  if (!member || typeof member !== 'object' || !sym) return false
+  const api = _freshens.get(member)
+  if (!api) return false
+  try { const w = api.would(sym); return w === 'swap' || w === 'freshen' ? w : false } catch { return false }
+}
+/** Bring `member`'s hidden layer current for a press to `sym` (only after flipFreshenWould said 'freshen', in the same task).
+ *  True when the member swaps now. */
+export function flipFreshen(member, sym) {
+  if (!member || typeof member !== 'object' || !sym) return false
+  const api = _freshens.get(member)
+  if (!api) return false
+  try { return api.run(sym) === true } catch { return false }
+}
+
 /** `member`'s double buffer answers flipReadyFor through `fn(sym) -> boolean`; null takes it away. `soon(sym) -> boolean`
  *  (optional) answers flipSoonFor. */
 export function setFlipProbe(member, fn, soon = null) {

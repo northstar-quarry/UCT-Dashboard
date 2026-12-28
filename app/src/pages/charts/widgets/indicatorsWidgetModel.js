@@ -108,3 +108,55 @@ export function addGroups(catalog, keys) {
 
 /** Does the catalog hold any indicator of the member's own? (The empty state tells a member with none how to make one.) */
 export const hasOwn = (catalog) => (catalog || []).some((c) => c && isIndicatorColumnKey(c.key) && !HOUSE.test(c.key))
+
+// ─── (2026-12-28) "SHOW ON MY BOARD": an indicator output sent to the board from somewhere else ─────────────────
+//
+// The save receipt (and any later door) hands the board ONE indicator column key. Where it goes is decided here, pure,
+// from the board's widgets: into a My Indicators widget that already holds it (nothing to do), else into the first one
+// with room, else into a new one. A My Indicators widget is found as a slot's own widget and as one of its tabs.
+
+export const PIN_ALREADY = 'already'
+export const PIN_ADDED = 'added'
+export const PIN_NEW = 'new'
+export const PIN_CONFIRM = 'confirm'
+export const PIN_REFUSED = 'refused'
+export const PIN_BAD = 'bad'
+
+/** The storage id of a slot's own widget among its tabs (`widgetTabs.patchWidgetTabOpts`). */
+export const BASE_TAB = '__main__'
+
+/**
+ * @param {object[]} widgets  the board's widgets (`layout.widgets`)
+ * @param {string} key        an indicator column key
+ * @returns {{how:'bad'}|{how:'already'}|{how:'added',id:string,tabId:string,opts:object}|{how:'new',seed:{keys:string[]}}}
+ */
+export function planBoardPin(widgets, key) {
+  if (!isIndicatorColumnKey(key)) return { how: PIN_BAD }
+  const homes = []
+  for (const w of Array.isArray(widgets) ? widgets : []) {
+    if (!w || typeof w !== 'object' || typeof w.id !== 'string') continue
+    if (w.type === 'indicators') homes.push({ id: w.id, tabId: BASE_TAB, opts: w.opts })
+    for (const t of Array.isArray(w.wtabs) ? w.wtabs : []) {
+      if (t && t.type === 'indicators' && typeof t.id === 'string' && t.id) homes.push({ id: w.id, tabId: t.id, opts: t.opts })
+    }
+  }
+  if (homes.some((h) => keysOf(h.opts).includes(key))) return { how: PIN_ALREADY }
+  const roomy = homes.find((h) => hasRoom(h.opts))
+  if (roomy) return { how: PIN_ADDED, id: roomy.id, tabId: roomy.tabId, opts: withKey(roomy.opts, key) }
+  return { how: PIN_NEW, seed: { keys: [key] } }
+}
+
+/** What the member is told happened, by outcome. '' for an outcome with nothing to say (not a key, no board). */
+/** What the door is called wherever it is offered (the save receipt, a row of Your indicators). */
+export const PIN_LABEL = 'Show on my board'
+
+export function pinSentence(how) {
+  switch (how) {
+    case PIN_ADDED: return 'Added to the My Indicators widget on this board.'
+    case PIN_ALREADY: return 'It is already in a My Indicators widget on this board.'
+    case PIN_NEW: return 'A My Indicators widget was added to this board with it.'
+    case PIN_CONFIRM: return 'The board is showing where a My Indicators widget would go. Press Place there to add it.'
+    case PIN_REFUSED: return 'This board has no room for a My Indicators widget. Close or shrink a widget first.'
+    default: return ''
+  }
+}

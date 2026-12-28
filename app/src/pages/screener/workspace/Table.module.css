@@ -98,8 +98,9 @@
 @media (hover: none) {
   .cell .more, .pick .nudge { opacity: 1; pointer-events: auto; }
   .pickHead:has(~ .nudge) { display: none; }
-  .cell .name { padding-left: 26px; }
-  .cell[data-text] .name { padding: 0 26px 0 8px; }
+  /* room for the column's menu, on the headings that have one: an options table's have none, and were cut for nothing */
+  .cell:where(:has(.more)) .name { padding-left: 26px; }
+  .cell[data-text]:where(:has(.more)) .name { padding: 0 26px 0 8px; }
 }
 @media (max-width: 1024px) {
   .head { min-height: var(--tap-min); }

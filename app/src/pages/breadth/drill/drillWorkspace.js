@@ -92,6 +92,10 @@ function inertWorkspaceMembers() {
     // which the drill does not mount — so the door must not be offered here.
     canOpenCompare: false,
 
+    // (2026-12-28) the save receipt's "Show on my board" writes the /charts board; the drill has no board to
+    // write, so the door is absent (null ⇒ the receipt offers no such step).
+    showIndicatorOnBoard: null,
+
     // Chart Settings "Apply to all charts" is a /charts layout action; the drill has no
     // layout to write, so the door is absent (null ⇒ ChartWidget offers no control).
     countOtherCharts: null,
