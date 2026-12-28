@@ -416,7 +416,6 @@ def test_oscr_iv_percentile_never_ranks_a_placeholder(tmp_path, monkeypatch):
         _write_day(tmp_path, d, [_row("ZQAJ", PLACEHOLDER if i == 5 else 0.30 + (i % 4) / 100),
                                  _row("ZQAK", 0.40 + (i % 3) / 100 if i < 21 else PLACEHOLDER),
                                  _row("ZQAL", PLACEHOLDER)])
-    osc._FILE_CACHE.clear()
     out = osc.iv_percentile(store=osc.LocalStore(str(tmp_path)), now=NOW)
     ranked = {r["underlying"]: r for r in out["ranked"]}
     assert set(ranked) == {"ZQAJ"}                     # ZQAK's newest reading is a placeholder; ZQAL has none at all

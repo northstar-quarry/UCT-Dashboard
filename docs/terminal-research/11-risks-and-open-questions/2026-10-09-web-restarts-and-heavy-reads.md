@@ -47,3 +47,15 @@ A restart at 03:25 ET cut the nightly Screener build. Two findings, both older t
   skipped (`_snapshot_resume_plan` in `api/main.py`).
 
 The rule both come from: **a request never does the work a job is there for, and a job counts what it will really be handed.**
+
+The same day, the same rule, the other side of the Screener:
+
+* **The Options lists took 32 to 51 s for the first member after a restart** (15:04Z, seven minutes after one; under 2 s once
+  in place). The day's screen file (45 MB, 147 MB opened) and some 240 small files were fetched again by whoever asked first,
+  and months of days ranked in Python on the request, by the leader only. Now one task in the jobs process keeps the newest
+  two files, opened, and the rankings on the volume (`api/services/research/options_log_kept.py`); every web process reads
+  them there, the followers too, and a restart fetches nothing while the log is unchanged. The task also reads the newest
+  file through at every look: after a restart nothing of it is in memory, and the volume takes 2 to 4 s to hand it over.
+  Lists over the whole market are about a fifth of the work they were (21 random questions on the real file, the same
+  answers): what the file's contracts lack is counted once, and a contract's numbers are checked before its name. The
+  ranking files are no longer held in memory: 260 MB less in the process that answers members.
