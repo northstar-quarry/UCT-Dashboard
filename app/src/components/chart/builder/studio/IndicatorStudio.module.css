@@ -241,6 +241,22 @@
 .refDetail { font: 11.5px/1.4 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); color: var(--menu-text-faint, #93939a); overflow-wrap: anywhere; }
 .refNote { font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }
 @media (max-width: 1024px) { .refName { min-height: var(--tap-min, 44px); } }
+/* (2026-12-27) "Look inside a bar" under a JavaScript indicator's code (`ScriptInspect.jsx`) */
+.lookBody { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.lookPicker { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lookStep { min-width: 28px; padding: 3px 6px; border: 1px solid var(--menu-border, #2a2a2e); border-radius: 6px; background: #0a0a0b; color: var(--menu-text, #ededed); font: inherit; cursor: pointer; }
+.lookStep:disabled { opacity: 0.4; cursor: default; }
+.lookRange { flex: 1 1 120px; min-width: 100px; accent-color: var(--menu-accent, #dcbb5e); }
+.lookWhen { font-size: 12px; color: var(--menu-text, #ededed); }
+.lookRows, .lookLogs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lookRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; font-size: 12.5px; }
+.lookRow > .refDetail, .lookRow > .refNote { grid-column: 1 / -1; }
+.lookName { color: var(--menu-text, #ededed); overflow-wrap: anywhere; }
+.lookValue { grid-row: 1; grid-column: 2; font: 12.5px/1.4 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); color: var(--menu-text, #ededed); }
+.lookLog { font: 12px/1.5 var(--font-mono, 'IBM Plex Mono', ui-monospace, monospace); color: var(--menu-text-dim, #b4b4ba); overflow-wrap: anywhere; }
+.lookJump { padding: 0; border: none; background: none; color: var(--menu-accent, #dcbb5e); font: inherit; cursor: pointer; text-decoration: underline; }
+.lookJump[aria-current='true'] { color: var(--menu-text, #ededed); text-decoration: none; }
+@media (max-width: 1024px) { .lookStep { min-width: var(--tap-min, 44px); min-height: var(--tap-min, 44px); } .lookJump { min-height: var(--tap-min, 44px); } }
 .codeInput:focus { outline: none; border-color: color-mix(in srgb, var(--menu-accent, #dcbb5e) 60%, transparent); }
 .codeInput[readonly] { color: var(--menu-text-dim, #b4b4ba); }
 .codeStatus { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--menu-text-dim, #b4b4ba); }

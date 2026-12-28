@@ -39,6 +39,7 @@ import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
 import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName'
 import { withWhatChanged, priorProgram } from './whatChanged'
 import { HAND_EDIT_MEMBER_LINE, applyHandEdit, carrierOf, quickCheckJs } from '../authoring/handEdit'
+import { lookInside } from '../inspect/jsInspection'
 import { noteGivenUp, withStillFinishing } from './stoppedTurn'
 import { drawsEarly, earlyDefinition } from './earlyDraw'
 import { stageWords } from './turnStages'
@@ -375,6 +376,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
    *  An applied edit stands in the transcript as an answer does, so it is drawn, saved, undone and changed by asking the
    *  same way; a refused one leaves the conversation as it was. */
   const checkScript = useCallback((source) => quickCheckJs(source, typeof chartOf === 'function' ? chartOf() : null), [chartOf])
+  /** (2026-12-27) ...and look inside a run of it: every output, `bar.set` series and `bar.log` note, bar by bar
+   *  (`inspect/jsInspection.js`; the Code tab's "Look inside a bar"). No model call, nothing applied. */
+  const lookScript = useCallback((source) => lookInside(source, typeof chartOf === 'function' ? chartOf() : null), [chartOf])
   const applyingScript = useRef(false)
   const applyScript = useCallback(async (source) => {
     if (busy || saving || applyingScript.current) return { ok: false, notRun: true, error: 'Wait for the current step to finish, then apply again.' }
@@ -560,7 +564,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     // (2026-12-25) the stage the door says it is in, and the program drawn ahead of its words (`earlyDraw.js`), or null
     turnStage, provisional,
     previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, makeSeparate, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
-    setStyle, setLooks, checkCode, applyCode, checkScript, applyScript,
+    setStyle, setLooks, checkCode, applyCode, checkScript, applyScript, lookScript,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),
     // (2026-12-27) where that script stands: the definition it was drawn from, and whether it ran (`handEdit.carrierOf`)

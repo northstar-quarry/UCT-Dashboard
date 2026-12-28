@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CopyCode from '../CopyCode'
 import { saveFile, COULD_NOT_SAVE } from '../../../../lib/saveFile'
 import ScriptReference from './ScriptReference'
+import ScriptInspect from './ScriptInspect'
 import { declareData } from '../editor/jsReference'
 import { readError } from '../authoring/handEdit'
 import { unknownCallHint } from '../editor/jsErrorHint'
@@ -42,7 +43,7 @@ async function download(name, text) {
 }
 
 export default function ScriptCodeView({ source, name = '', runs = true, check, apply, busy = false, draft = null, onDraft,
-  onShowChat = null, loadEditor = loadCodeEditor }) {
+  onShowChat = null, loadEditor = loadCodeEditor, look = null, tf = 'D' }) {
   const text = typeof draft === 'string' ? draft : source
   const edited = text !== source
   const [Editor, setEditor] = useState(null)
@@ -162,6 +163,7 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); applyNow() } }} />
       )}
       <p className={styles.replyNote}>{CODE_WORDS.hint}</p>
+      {typeof look === 'function' && <ScriptInspect text={text} look={look} tf={tf} />}
       <ScriptReference onInsert={insert} />
     </div>
   )
