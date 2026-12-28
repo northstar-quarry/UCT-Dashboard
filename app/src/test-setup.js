@@ -30,6 +30,7 @@ import { configure } from '@testing-library/react'
 // The ceiling still dwarfs the 250ms debounce that motivated it.
 configure({ asyncUtilTimeout: 4000 })
 import { beforeAll, beforeEach, afterEach, vi } from 'vitest'
+import { LAST_MODE_PREFIX } from './pages/charts/grid/lastMode'
 import { PREFIX as LAST_GOOD_PREFIX, resetLastGoodForTests as __resetLastGoodForTests } from './lib/lastGood'
 import { cache as swrCache, SWRGlobalState } from 'swr/_internal'
 import { __ignoreHostKnownDivergenceForTests } from './components/chart/engine/hostKnownDivergence'
@@ -127,6 +128,9 @@ beforeEach(() => { try { window.localStorage.removeItem(DEFS_CACHE_KEY) } catch 
 // one case's answer must never be the next case's first frame
 beforeEach(() => {
   try { Object.keys(window.localStorage).filter(k => k.startsWith(LAST_GOOD_PREFIX)).forEach(k => window.localStorage.removeItem(k)) } catch { /* no storage */ }
+  // (2026-12-27) the Charts board opens on the view this window last switched to (grid/lastMode.js): one case's switch
+  // must never decide the next case's first view
+  try { Object.keys(window.localStorage).filter(k => k.startsWith(LAST_MODE_PREFIX)).forEach(k => window.localStorage.removeItem(k)) } catch { /* no storage */ }
   __resetLastGoodForTests()
 })
 

@@ -3770,7 +3770,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // MOB-08 — the grid's `mode` is DEVICE-SCOPED. `isMobile` is already the one
   // authority for which shell renders (a single MQL, deliberately), so the
   // device class is derived from it rather than from a second opinion.
-  const mc = useMultiChartState(deviceClassOf(isMobile))
+  const mc = useMultiChartState(deviceClassOf(isMobile), auth?.user?.id ?? null)
   // ⭐ UCT Agent: the grid's own writers, for the Agent host below (useGridAgentControl — stable, read live)
   const gridAgentControl = useGridAgentControl(mc)
   // the grid-size popover (owner 12-04: Multi chart is a permanent dock tab; in the grid, "▦ 3×3 ⌄" opens the size matrix + Groups mode)
