@@ -22749,6 +22749,13 @@ function StockChartBody({
             : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
         </div>
       )}
+      {/* (2026-12-28) A DATE WHOSE BARS ARE STILL COMING SAYS SO, in the press. The chart it leaves stays on screen until they land
+          (useBarSnapshotBars, the date hold), and nothing showed that the press was heard until the loading cover, 1.2 s later */}
+      {_tfSwitchHold && _anchorBox && !showSkeleton && (
+        <div className={styles.replayBadge} role="status" data-view-date-loading="">
+          {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
+        </div>
+      )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
         // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown
         <div className={styles.replayBadge} role="status" data-view-date-note="">
