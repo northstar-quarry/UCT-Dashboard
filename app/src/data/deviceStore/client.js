@@ -360,6 +360,12 @@ export function createDeviceClient({
   /** ...and (review of #6720, 3) the timeframes of which a chart on screen reads the EXTENDED-HOURS copy, told apart from
    *  the regular names: the leader takes an `e` copy first only for such a chart. */
   const inViewEth = new Set()
+  /** ⛔ (review of #6720, 4) EVERY ASK SENT BEFORE THE FIRST CHART PAINT IS FOR AN EXPIRED HELD COPY ONLY (`ifExpired`: the
+   *  leader answers 'serves' and begins nothing otherwise). The early ask at 'start' arms the naming of timeframes, and the
+   *  first chart's read names one before the paint: unmarked, that ask began an ingest on every page load, a brand-new
+   *  device's first download included. True from the early ask until the ask after the first paint goes. */
+  let prePaint = false
+  const _prePaintAsk = () => (prePaint ? { ifExpired: true } : {})
   const _morningAsk = () => (mfOn ? { morning: mfOn, ...(inViewEth.size ? { inViewEth: [...inViewEth] } : {}) } : {})
   const _ethAsk = () => {
     const e = _eth()
@@ -813,7 +819,7 @@ export function createDeviceClient({
     // a page left on for days keeps the run stamp fresh on this beat (review of #2563 round 2), no timer of its own
     if (recheck) _noteFiles()
     if (seedOn == null) { try { seedOn = firstSeedNow() !== false } catch { seedOn = true } }
-    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ...(early ? { ifExpired: true } : {}) }
+    const msg = { op: 'ingest', manifestUrl: manifestUrl(), ...(recheck ? { recheck: true } : {}), ...(seedOn ? { inView: [...inView] } : {}), ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ...(early ? { ifExpired: true } : _prePaintAsk()) }
     let ask = null
     try { ask = diskSpace() } catch { ask = null }
     if (!ask || typeof ask.then !== 'function') return _call(msg)   // a browser: as before
@@ -842,14 +848,14 @@ export function createDeviceClient({
       const t = tf.slice(1)
       if (!mfOn || inViewEth.has(t)) return
       inViewEth.add(t)
-      if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk() })
+      if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ..._prePaintAsk() })
       return
     }
     // (a W / M chart names D first: its pack answers only beside the D copy; D itself, unless this browser's '0' says not)
     if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
     if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
     inView.add(tf)
-    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk() })
+    if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [tf], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk(), ..._prePaintAsk() })
   }
 
   /** The member's own Off, read FRESH (the key exactly '0': switch.deviceStoreKeyNow 'off'). Never throws. */
@@ -923,10 +929,11 @@ export function createDeviceClient({
         // 'serves' and begins nothing otherwise). The gate below waits for the first chart paint and an idle page because
         // "reads keep serving the held generation": that is not so for an expired copy, whose every read is the server's
         // until its successor lands. The member's Off was read fresh a few lines up (the first start of this page load).
-        if (_readMorning() === 'start') { try { _askIngest(false, true) } catch { /* the ask below goes as ever */ } }
+        if (_readMorning() === 'start') { prePaint = true; try { _askIngest(false, true) } catch { /* the ask below goes as ever */ } }
         afterPaint(() => idle(() => {
           if (dead) return
           if (_memberOff()) { _stopForOff(); return }     // Off picked before the first paint: the download never begins
+          prePaint = false                                // (MORNING FIRST at 'start': from here an ask is the ordinary one)
           _askIngest(false)
           _report()
           // the account's hours became known (or were turned on) after that ask: asked for now

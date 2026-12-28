@@ -5,7 +5,12 @@
 // for that ask only when a held copy no longer serves. Off (the state at merge): not one message changes.
 // Each scenario takes the module under test, so one run can also be made on a changed copy.
 import { describe, it, expect, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import * as client from './client'
+import { createWorkerCore } from './workerCore'
+import { createDeviceEngine } from './engine'
+import { memoryIO } from './io'
+import { seedPackOf, synthBars } from './testing/fixtures'
 
 const URL_ = 'https://x.test/seed/latest.json'
 const ops = (w, op) => w.posted.filter((m) => m.op === op)
@@ -65,16 +70,77 @@ export const scenarios = {
     h.c.start()
     expect(ops(h.w, 'ingest').map(shape)).toEqual([{ morning: 'start', ifExpired: true, recheck: undefined, inView: [] }])
     h.c.getBars('AAA', '5', { urgent: true })        // a chart names its timeframe while the early ingest may be running
-    expect(ops(h.w, 'ingest').map(shape)[1]).toEqual({ morning: 'start', ifExpired: undefined, recheck: true, inView: ['5'] })
+    h.c.getBars('AAA', 'e15', { urgent: true })      // ...and another reads an extended copy
+    // ⛔ before the first paint EVERY ask is for an expired held copy only: these two are marked like the early one
+    expect(ops(h.w, 'ingest').map(shape).slice(1)).toEqual([
+      { morning: 'start', ifExpired: true, recheck: true, inView: ['5'] },
+      { morning: 'start', ifExpired: true, recheck: true, inView: [] },
+    ])
     h.c.start()                                      // a second start of the same page load asks nothing more
-    expect(ops(h.w, 'ingest')).toHaveLength(2)
-    h.paintThenIdle()
-    expect(ops(h.w, 'ingest').map(shape)[2]).toEqual({ morning: 'start', ifExpired: undefined, recheck: undefined, inView: ['5'] })
     expect(ops(h.w, 'ingest')).toHaveLength(3)
+    h.paintThenIdle()
+    expect(ops(h.w, 'ingest').map(shape)[3]).toEqual({ morning: 'start', ifExpired: undefined, recheck: undefined, inView: ['5'] })
+    expect(ops(h.w, 'ingest')).toHaveLength(4)
     expect(reads, 'read at the start and at each full ask (the early one, the one after the paint): never at a press').toBe(3)
     for (const tf of ['15', '30', '5', '15']) h.c.getBars('AAA', tf, { urgent: true })
     expect(reads, 'a press reads no cookie').toBe(3)
+    // ...and after the first paint a timeframe named is the ordinary ask again
+    expect(ops(h.w, 'ingest').map(shape).slice(4)).toEqual([
+      { morning: 'start', ifExpired: undefined, recheck: true, inView: ['15'] },
+      { morning: 'start', ifExpired: undefined, recheck: true, inView: ['30'] },
+    ])
   },
+
+  // (review of #6720, finding 4) THE TWO HALVES TOGETHER: the page's client over the REAL leader. The early ask alone was
+  // answered 'serves'; the first chart's read then sent an unmarked ask, and that one began an ingest on every page load.
+  ...Object.fromEntries([
+    ['a brand-new device', null, 0, false],
+    ['a device whose copy still serves', 0, 0, false],
+    ['a device whose copy has expired', 2, 1, true],
+  ].map(([what, daysOn, manifests, begins]) => [`start, ${what}: with a chart read before the first paint, ${begins ? 'the early ask begins the ingest at once' : 'NOTHING is asked of the server until the first paint'}`, async (mod) => {
+    const fetched = []
+    const fetchFn = vi.fn(async (url) => { fetched.push(String(url)); return new Response('nope', { status: 404 }) })
+    const disk = new Map()
+    if (daysOn != null) {
+      // a daily pack as of Wednesday 11-18, taken that day
+      const pack = seedPackOf({ AAA: synthBars(350, { seed: 1 }).map((r, i) => ({ ...r, t: Date.UTC(2025, 0, 6) / 1000 + i * 86400 })) }, { build: '20261119T2200Z' })
+      const eng = createDeviceEngine({ now: () => Date.UTC(2026, 10, 18, 23, 0), io: memoryIO(disk), fetchFn: async () => new Response(pack) })
+      await eng.ingest({ tf: 'D', url: 'u', bytes: pack.length, sha256: createHash('sha256').update(pack).digest('hex'), build: '20261119T2200Z' })
+      eng.close()
+    }
+    const at = Date.UTC(2026, 10, 18 + (daysOn || 0), 15, 0)          // that day, or two days on: past its sessions
+    const w = { onmessage: null, onerror: null, posted: [], answers: [], terminate: vi.fn() }
+    const core = createWorkerCore({
+      tabId: 'T', locks: null, makeChannel: null, makeIO: async () => memoryIO(disk), fetchFn, now: () => at, engineOpts: { now: () => at },
+      post: (m) => { w.answers.push(m); queueMicrotask(() => w.onmessage?.({ data: m })) },
+    })
+    w.postMessage = (m) => { w.posted.push(m); core.onMessage(structuredClone(m)) }
+    const paints = []
+    const idles = []
+    const c = mod.createDeviceClient({
+      makeWorker: () => w, afterPaint: (fn) => { paints.push(fn) }, idle: (fn) => { idles.push(fn) }, manifestUrl: () => URL_,
+      now: () => at, visible: () => true, onVisibilityChange: () => {}, setIntervalFn: () => 7, clearIntervalFn: () => {},
+      firstSeedNow: () => true, morning: () => 'start',
+    })
+    const flush = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 0)) }
+    c.start()
+    c.getBars('AAA', '5', { urgent: true })                           // the first chart reads, before it has painted
+    await flush()
+    const asks = w.posted.filter((m) => m.op === 'ingest')
+    const said = asks.map((m) => w.answers.find((a) => a.id === m.id)?.res?.status)
+    expect(said, 'what the leader answered the early ask and the first chart read').toEqual(begins ? ['started', 'running'] : ['serves', 'serves'])
+    expect(asks.map((m) => m.ifExpired)).toEqual([true, true])
+    // (a chart's read of a ticker not held looks for its piece by itself, switch or no switch: not an ingest, not counted)
+    expect(fetched.filter((u) => u === URL_), 'the manifest of an ingest, before the first paint').toHaveLength(manifests)
+    expect(fetched.filter((u) => u.endsWith('.ffs')), 'a pack, before the first paint').toEqual([])
+    // the first chart paints and the page goes idle: the ordinary ask, as on every page load before
+    for (const fn of paints.splice(0)) fn()
+    for (const fn of idles.splice(0)) fn()
+    await flush()
+    expect(fetched.filter((u) => u === URL_).length).toBeGreaterThanOrEqual(1)
+    c.dispose?.()
+    core.close()
+  }])),
 
   'a page left open: the switch is read again at its next re-check ask, and a timeframe named between two asks goes by the last read': async (mod) => {
     let word = null                                                  // the switch is off when the page loads
