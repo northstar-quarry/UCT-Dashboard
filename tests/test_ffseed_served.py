@@ -28,6 +28,7 @@ from api.services import ffseed, ffseed_format as fmt, ffseed_served as sv
 from tests.test_ffseed import _ALL, _eth_day, _fake_read, _trading_days
 
 REPO = Path(__file__).resolve().parents[1]
+_DAILY_FINAL = sv.daily_final                                     # (the real one: the autouse fixture stands in for it)
 ASOF = date(2026, 11, 18)
 NIGHT = datetime(2026, 11, 19, 4, 0, tzinfo=timezone.utc)        # 23:00 ET: closed, outside the overlap window
 DAYS = [d for d in _trading_days(date(2026, 11, 2), 13) if d <= ASOF]
@@ -49,6 +50,8 @@ def _offline(monkeypatch, tmp_path):
     def _no_door(path):
         raise AssertionError(f"a test reached the real door: {path}")
     monkeypatch.setattr(sv, "_http_get", _no_door)
+    # bars-api's daily of the session has been final since long before any read here (its own tests: F)
+    monkeypatch.setattr(sv, "daily_final", lambda asof: (None, 0.0))
     for k in ("FFSEED_SERVED", "FFSEED_SERVED_TFS", "FFSEED_SERVED_BUDGET_S", "FFSEED_SERVED_PACE", "FFSEED_SERVED_BASE",
               "FFSEED_SERVED_PREOPEN_S", "FFSEED_DEPTH_D"):
         monkeypatch.delenv(k, raising=False)
@@ -1865,3 +1868,57 @@ def test_H14_the_pass_begins_the_confirmations_before_its_reads_and_ends_them_wh
     monkeypatch.setattr(pre, "_run", lambda asof, symbols=None: {})
     pre.run(ASOF)
     assert order == [("end",)]
+
+
+# ---- F (review M3 of #6670): the daily is taken only once bars-api's daily of the session is final ------------------
+
+def test_F1_a_daily_that_bars_api_has_not_made_final_keeps_the_workers(monkeypatch):
+    """On a trading night the server's daily holds the 20:00 volume until its final pass has run. Taken before that,
+    the newest daily candle repaints the next morning."""
+    table = {("AAA", "D"): _daily(), ("BBB", "D"): _daily()}
+    door = Door(latency=1.0)
+    for sym in ("AAA", "BBB"):
+        door.rows[(sym, "D")] = _daily(vol=2222)[-600:]
+    plain = _build(table, tfs=("D",))["packs"]["D"]
+    monkeypatch.setattr(sv, "daily_final", lambda asof: ("bars-api has published no final mark", 0.0))
+    f = _factory(door, "on")
+    assert _build(table, served=f, tfs=("D",))["packs"]["D"] == plain
+    rep = f.runs[0].report["D"]
+    assert rep["kept"] == {"not_final": 2} and rep["not_final"] == "bars-api has published no final mark"
+    # an answer read BEFORE the final pass ran holds the row that pass then replaced: kept; one read after it: taken
+    door = Door(latency=1.0)
+    for sym in ("AAA", "BBB"):
+        door.rows[(sym, "D")] = _daily(vol=2222)[-600:]
+    monkeypatch.setattr(sv, "daily_final", lambda asof: (None, NIGHT.timestamp() + 1.5))
+    f = _factory(door, "on")
+    data = _build(table, served=f, tfs=("D",))["packs"]["D"]
+    rep = f.runs[0].report["D"]
+    assert rep["kept"] == {"not_final": 1} and rep["names"]["not_final"] == ["AAA"] and rep["replaced"] == 1
+    assert _same_record(data, plain, "AAA") and "not_final" not in rep
+    assert fmt.read_served(data, "BBB")[-600:] == door.rows[("BBB", "D")]
+    # the intraday packs never ask
+    monkeypatch.setattr(sv, "daily_final", lambda asof: 1 / 0)
+    table, door = _world()
+    assert _build(table, served=_factory(door, "on"))["packs"]["5"] != _build(table)["packs"]["5"]
+
+
+def test_F2_the_mark_is_bars_apis_own_judged_as_the_evening_d_judges_it(monkeypatch):
+    from api.services import bars_live_store, data_sync, ffseed_dfirst
+    monkeypatch.setattr(sv, "daily_final", _DAILY_FINAL)         # (the autouse fixture stands in for it)
+    at = ffseed_dfirst._ts_et(ASOF, ffseed_dfirst.POLL_END_MIN) + 600.0
+    mark = bars_live_store.final_mark(int(ASOF.strftime("%Y%m%d")), at, 5, 3, 12000)
+    asked = []
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: asked.append(key) or mark)
+    assert sv.daily_final(ASOF) == (None, at) and asked == [bars_live_store.FINAL_MARK_KEY]
+    why, when = sv.daily_final(ASOF - timedelta(days=1))
+    assert why == f"bars-api's final mark is of {ASOF.isoformat()!r}, not {(ASOF - timedelta(days=1)).isoformat()}" and when == 0.0
+    early = bars_live_store.final_mark(int(ASOF.strftime("%Y%m%d")), at - 3600.0, 5, 3, 12000)
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: early)
+    assert sv.daily_final(ASOF)[0] == "bars-api's final mark was written before its daily poll window closed"
+    monkeypatch.setattr(data_sync, "get_bytes", lambda key: None)
+    assert sv.daily_final(ASOF) == ("bars-api has published no final mark", 0.0)
+
+    def boom(key):
+        raise OSError("R2 is away")
+    monkeypatch.setattr(data_sync, "get_bytes", boom)
+    assert sv.daily_final(ASOF) == ("bars-api's final mark could not be read (OSError)", 0.0), "unreadable: not final"

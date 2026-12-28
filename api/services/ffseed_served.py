@@ -37,6 +37,10 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
                     the packs' own corrections, and the vendor's 22 bad prints by minute): a listed bar never reaches
                     a device from the server's store either (review H3)
        stale        every answer was marked stale (below): bars-api was still refreshing the series behind it
+       not_final    (daily, review M3) bars-api has not said its daily of the session is the vendor's final bar (the
+                    mark the evening D waits for: `daily_final`), or this answer was read before it said so. On a
+                    trading night the server's daily still holds the 20:00 volume until its final pass has run; taken
+                    then, the newest daily candle would repaint the next morning
        no_rows / warming / refused / not_public / http / edge / unread / market_hours / door_failing / error: no
                     usable answer
      A pack never loses a symbol, and never a bar, because of this module.
@@ -853,6 +857,22 @@ def _bad_prints_in(data: bytes, tr: dict) -> List[str]:
     return out
 
 
+def daily_final(asof: date) -> Tuple[Optional[str], float]:
+    """(review M3) (why bars-api's daily of `asof` is NOT known to be final, or None: it is; the instant its final pass
+    ran). The mark bars-api writes once its served daily rows of the session are the vendor's grouped daily
+    (`bars_live_store.FINAL_MARK_KEY`), judged as the evening D judges it (`ffseed_dfirst.final_mark_refusal`).
+    A mark that cannot be read is no mark. Never raises."""
+    try:
+        from api.services import bars_live_store, data_sync, ffseed_dfirst
+        raw = data_sync.get_bytes(bars_live_store.FINAL_MARK_KEY)
+        why = ffseed_dfirst.final_mark_refusal(asof, raw)
+        if why is not None:
+            return why, 0.0
+        return None, float(json.loads(raw)["at"])
+    except Exception as e:  # noqa: BLE001
+        return f"bars-api's final mark could not be read ({type(e).__name__})", 0.0
+
+
 def _record_rows(data: bytes, tr: dict, sym: str) -> List[dict]:
     """A pack record's rows, decoded from the pack's bytes."""
     return fmt.ints_to_served(fmt.decode_symbol_fast(data, tr, sym), tr["tf"])
@@ -1286,6 +1306,10 @@ class Run:
         per: Dict[str, Tuple[int, int, int, int]] = {}     # symbol -> bars (changed, added; of the changed: as-of, older)
         ages: List[float] = []
         now = self.reader._now()
+        # (review M3) the daily is taken only from an answer read AFTER bars-api made its daily of the session final
+        not_final, final_at = daily_final(self.asof) if frame == "D" else (None, 0.0)
+        if not_final is not None:
+            rep["not_final"] = not_final
         k = self.keep.get(tf)                              # THE KEEP of this pack, when there is one
         listed = k.records if k is not None else {}
         carried: set = set()                               # records that are the kept pack's, confirmed unchanged
@@ -1310,6 +1334,9 @@ class Run:
                 continue
             if not a.ok:
                 keep(sym, a.why)
+                continue
+            if frame == "D" and (not_final is not None or a.at < final_at):
+                keep(sym, "not_final")
                 continue
             try:
                 worker = _record_rows(data, tr, sym)
