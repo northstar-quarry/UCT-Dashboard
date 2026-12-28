@@ -2074,7 +2074,7 @@ import {
 } from './chart/engine/displayTarget'
 import { parsePaneOfTarget, parseSource, sourceInputsOf, symbolsNeeded } from './chart/engine/sourceRef'
 import { readsVendorPrefix, setIndexHistoryNote } from './chart/engine/indexHistoryNotice'
-import { chromePlan, lookbackTight, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
+import { chromePlan, lookbackTight, lookbackOverPrice, capturedPriceRange, viewLockFractions, joinedAutoscaleExtent, lookbackPlacementSettled, volumeLegendPlaced, LOOKBACK_REVEAL_MAX_MS } from './chart/chromeGeometry'
 import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './chart/viewLockHeal'
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
@@ -20314,6 +20314,7 @@ function StockChartBody({
     // guard would skip re-writing the new node because the computed value didn't
     // change; keying on the element as well re-pins it immediately after a remount.
     let lastBottom = -1, lastTop = -1, lastRb = null, lastVl = null
+    let lastAvoidKey = '', avoidNode = null, avoidW = 0, avoidH = 0   // (owner 12-27) the lookback bar's box, told to the badge rows under it
     // The lookback bar is hidden (CSS: `.rangeBar:not([data-placed])`) until it sits at the anchor it
     // will keep -- see `lookbackPlacementSettled`. `rbSeen*` times each bar NODE, so a remount (a
     // symbol flip) waits again, and the time limit can never leave it hidden.
@@ -20477,6 +20478,21 @@ function StockChartBody({
             const tight = lookbackTight(measured)
             if (rb.hasAttribute('data-tight') !== tight) rb.toggleAttribute('data-tight', tight)
             if (bottom !== lastBottom || rb !== lastRb) { lastBottom = bottom; lastRb = rb; rb.style.bottom = `${bottom}px` }
+            // (owner 2026-12-27) The bar sits flush on Volume's border, over the left end of the events' badge row: tell
+            // the badge rows its box (in the price pane's px) so a badge it would cover steps up above it. The bar's size
+            // is read once per node (it changes only with the text size, which remounts nothing — re-read on resize too).
+            {
+              if (rb !== avoidNode || !avoidW) { avoidNode = rb; avoidW = rb.offsetLeft + rb.offsetWidth; avoidH = rb.offsetHeight }
+              const over = lookbackOverPrice(measured) && avoidW > 0
+              const avoid = over ? { right: avoidW + 4, top: Math.round(H - bottom - avoidH - plan.priceTop) } : null
+              const key = avoid ? `${avoid.right}|${avoid.top}` : ''
+              if (key !== lastAvoidKey) {
+                lastAvoidKey = key
+                for (const ref of [earnBadgeRef, splitBadgeRef, divBadgeRef, ipoBadgeRef]) {
+                  try { ref.current?.setOptions?.({ avoid }) } catch { /* detached */ }
+                }
+              }
+            }
             // Shown only once the anchor is final: the axis reserve has landed, and no separate
             // Volume pane is expected or that pane exists with a height. Before that the bar painted
             // ~76px low and then jumped up (WebKit, Ticker Hub 390/834).

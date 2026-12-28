@@ -6,7 +6,7 @@
 // the only symptom was a chart's date axis sitting behind the OS taskbar.
 
 export const FIXED_ROWS = 20   // the board is viewport-locked to this many rows
-export const MARGIN_Y = 6      // px gap between widgets vertically (0 when merged)
+export const MARGIN_Y = 8      // px gap between widgets vertically (0 when merged)
 export const BODY_PAD = 6      // px padding around the grid (0 when merged)
 
 /** Total height react-grid-layout will give the grid container for `rows` rows.
@@ -42,8 +42,10 @@ export function gridHeightFor(rowHeight, gridGap, rows = FIXED_ROWS) {
  * @param gap the board's gutter when not merged (the member's density choice,
  *   `density/boardDensity.gapFor`); MUST be the same number passed to RGL's `margin`.
  */
-export function computeRowHeight(clientHeight, merged, gap = MARGIN_Y) {
-  const bodyPad = merged ? 0 : BODY_PAD
+export function computeRowHeight(clientHeight, merged, gap = MARGIN_Y, pad = BODY_PAD) {
+  // `pad`: the padding the grid really sits inside. The main /charts board's layer fills its body edge to edge
+  // (`.boardSlotPinned`, padding 0), so it passes 0; a popped-out board keeps BODY_PAD.
+  const bodyPad = merged ? 0 : pad
   const gridGap = merged ? 0 : gap
   const available = (clientHeight - bodyPad * 2)
     - gridGap * (FIXED_ROWS - 1)
