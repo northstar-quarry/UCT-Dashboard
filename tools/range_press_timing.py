@@ -8,6 +8,7 @@ a rest (the chart's preparation), down, up. Per press, from the page's own clock
     paint   ms to the end of the first animation frame in which the chart drew (its canvas fillRect calls)
     frame   which frame after the press that was (1 = the first animation frame after the click)
     later   frames after that one that drew again within 1.5 s (a staged paint draws more than once)
+    handler ms the click's handler ran, React's render of it included (`handlerMs`)
     rig     the speed rig's reading of the same press (switch-rig/page-probe.js): the first frame whose early callback reads
             the chart's visible range moved, its clock + 16.7 ms (one refresh, as the rig adds)
 
@@ -135,7 +136,7 @@ def main() -> int:
     print(f"tf {a.tf}, {bars} bars, CPU x{a.cpu}, rest {a.rest} ms, {len(rows)} presses")
     for r in rows:
         tail = " ".join(f"k{f['k']}:{f['at']}ms/{f['calls']}" for f in r["frames"][1:5])
-        print(f"  {r['val']:>6}  paint {r['paint']!s:>7} ms  frame {r['frame']!s:>2}  calls {r.get('calls', 0):>6}  later {r['later']}  rig {r.get('rig')!s:>6} ms (frame {r.get('rigFrame')})  {tail}")
+        print(f"  {r['val']:>6}  paint {r['paint']!s:>7} ms  frame {r['frame']!s:>2}  calls {r.get('calls', 0):>6}  later {r['later']}  handler {r.get('handlerMs')!s:>5} ms  rig {r.get('rig')!s:>6} ms (frame {r.get('rigFrame')})  {tail}")
         if a.loaf:
             for lf in (r.get("loaf") or []):
                 print(f"        loaf start {lf['start']} dur {lf['dur']} render@{lf['render']}: " + "; ".join(f"{x['inv']} {x['src']} {x['dur']}ms@{x['start']}" for x in lf["scripts"]))
@@ -148,6 +149,10 @@ def main() -> int:
     if rig:
         print(f"rig   p50 {statistics.median(rig):.1f}  p90 {_pct(rig, 0.9):.1f}  max {max(rig):.1f}  <=60 ms {sum(1 for x in rig if x <= 60) / len(rig) * 100:.0f}%  "
               f"seen in frame 1 {sum(1 for r in rows if r.get('rigFrame') == 1)}/{len(rows)}")
+    for name, sel in (("range", False), ("ticker click", True)):
+        h = [r["handlerMs"] for r in rows if r.get("handlerMs") is not None and str(r["val"]).startswith("sw:") == sel]
+        if h:
+            print(f"handler, {name}: p50 {statistics.median(h):.1f}  p90 {_pct(h, 0.9):.1f}  max {max(h):.1f}  over 16 ms {sum(1 for x in h if x > 16)}/{len(h)}")
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump({"tf": a.tf, "cpu": a.cpu, "bars": bars, "rows": rows}, f, indent=1)

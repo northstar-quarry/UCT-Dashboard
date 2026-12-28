@@ -68,6 +68,7 @@ window.__rangePress = rec
 let cur = null          // the press being recorded
 let frame = 0           // animation frames since that press
 let drawn = { calls: 0, at: 0 }
+let handlerFrom = 0     // when this press's click reached the page (see the bubble listener below)
 const _fillRect = CanvasRenderingContext2D.prototype.fillRect
 CanvasRenderingContext2D.prototype.fillRect = function (...a) {
   if (cur) { drawn.calls++; drawn.at = performance.now() }
@@ -104,9 +105,12 @@ document.addEventListener('click', (e) => {
   drawn = { calls: 0, at: 0 }
   frame = 0
   rec.presses.push(cur)
-  const start = performance.now()
-  queueMicrotask(() => { if (cur) cur.handlerMs = Math.round((performance.now() - start) * 10) / 10 })
+  handlerFrom = performance.now()
 }, true)
+// (2026-12-28) THE HANDLER'S OWN MS: from the capture listener above to the bubble listener here, which runs after React's root
+// listener AND the microtasks behind it (React renders a click's update there). A microtask queued in the capture listener
+// ran before React's listener did, so every press read 0.
+window.addEventListener('click', () => { if (cur && handlerFrom) { cur.handlerMs = Math.round((performance.now() - handlerFrom) * 10) / 10; handlerFrom = 0 } })
 
 const settings = mergeChartSettings({})
 function Harness() {
