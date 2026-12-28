@@ -1237,8 +1237,8 @@ def community_trades(
     limit: int = 500,
     user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Closed trades from every user who has opted in via
-    settings.shareJournalData. Stripped of shares + pnlDollar (which
+    """Closed trades of every account whose owner shares it (its switch
+    in Account settings). Stripped of shares + pnlDollar (which
     would reveal portfolio size); everything else — pnlPercent, R,
     result, setup, context — is kept. Includes traderId + isMe so the
     client can filter by trader and highlight the current user."""
@@ -1253,7 +1253,7 @@ def community_trades(
 
 @router.get("/community/positions")
 def community_positions(user: dict = Depends(get_current_user)) -> dict[str, Any]:
-    """Open positions from every opted-in trader. Stripped of shares +
+    """Open positions of every shared account. Stripped of shares +
     originalShares (reveal absolute size); entry/stop price levels are
     kept since those are public market data. Includes traderId + isMe."""
     return {

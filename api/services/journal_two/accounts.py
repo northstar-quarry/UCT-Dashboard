@@ -1343,6 +1343,8 @@ def upsert_account_settings(
                 now, account_id, user_id,
             ),
         )
+        if full_validated.get("shareJournalData"):
+            _begin_sharing(conn, user_id, account_id, now)
         conn.commit()
         acc = get_account(user_id, account_id, conn=conn)
         return _account_to_settings(acc, conn=conn)
@@ -1434,6 +1436,33 @@ def update_goals(
             conn.close()
 
 
+def _sharing_began(conn: sqlite3.Connection, user_id: str) -> bool:
+    """Has this member ever turned community sharing on where it is read (community.shared_only)? Until then every
+    account's switch reads as off, which is the truth: one that stands on from before 2026-12-28 has shared nothing
+    so far, and must not begin to by itself."""
+    return conn.execute(
+        "SELECT 1 FROM j2_settings WHERE user_id = ? AND json_extract(data, '$.shareJournalData') = 1",
+        (user_id,),
+    ).fetchone() is not None
+
+
+def _begin_sharing(conn: sqlite3.Connection, user_id: str, account_id: str, now: str) -> None:
+    """The member turned this account's switch on. From the first time on each account's own switch decides; the
+    others, which have been read as off until now, go off in the table too."""
+    if _sharing_began(conn, user_id):
+        return
+    from api.services.journal_two.settings import default_settings_data
+    conn.execute("UPDATE j2_accounts SET share_journal_data = 0 WHERE user_id = ? AND id <> ?", (user_id, account_id))
+    conn.execute(
+        "INSERT OR IGNORE INTO j2_settings (id, user_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (str(uuid.uuid4()), user_id, json.dumps(default_settings_data()), now, now),
+    )
+    conn.execute(
+        "UPDATE j2_settings SET data = json_set(data, '$.shareJournalData', json('true')), updated_at = ?"
+        " WHERE user_id = ?", (now, user_id),
+    )
+
+
 def _account_to_settings(acc: dict[str, Any], *, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     """Translate a j2_accounts row to the canonical settings shape that
     PortfolioSettingsModal + downstream services expect.
@@ -1470,7 +1499,7 @@ def _account_to_settings(acc: dict[str, Any], *, conn: sqlite3.Connection | None
             "breakevenRange": json.loads(row["breakeven_range"]),
             "setups": json.loads(row["setups"]),
             "setupRules": json.loads(row["setup_rules"]) if "setup_rules" in keys else {},
-            "shareJournalData": bool(row["share_journal_data"]),
+            "shareJournalData": bool(row["share_journal_data"]) and _sharing_began(conn, row["user_id"]),
             "tradingMode": row["trading_mode"] if "trading_mode" in keys else "both",
             "defaultSizePct": row["default_size_pct"] if "default_size_pct" in keys else None,
             "defaultRMultipleTarget": row["default_r_multiple_target"] if "default_r_multiple_target" in keys else None,

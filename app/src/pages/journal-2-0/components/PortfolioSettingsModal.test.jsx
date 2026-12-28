@@ -135,7 +135,7 @@ describe('PortfolioSettingsModal', () => {
       <PortfolioSettingsModal settings={baseSettings} onSave={onSave} onClose={vi.fn()} />,
     )
     // Default off
-    const toggle = screen.getByRole('checkbox', { name: /Share my closed trades with the community/i })
+    const toggle = screen.getByRole('checkbox', { name: /Share this account's trades with the community/i })
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
     await user.click(screen.getByRole('button', { name: 'Save settings' }))

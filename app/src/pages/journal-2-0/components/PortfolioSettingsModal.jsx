@@ -1158,14 +1158,13 @@ export default function PortfolioSettingsModal({ settings, onSave, onClose, acco
               />
               <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ color: 'var(--text-bright)', fontWeight: 500 }}>
-                  Share my closed trades with the community
+                  Share this account's trades with the community
                 </span>
                 <span className={styles.helper}>
-                  When on, your closed trades appear in the <strong>Community</strong> tab
-                  next to Trade Journal so other users can learn from them.
-                  Your <strong>account size, share count, and $ P&amp;L are NEVER shared</strong> —
-                  only symbol, side, entry/exit prices, setup, R-multiple,
-                  and percent return. You can turn this off anytime.
+                  When on, other members see this account's closed trades, its open
+                  positions and your notes on them in the <strong>Community</strong> tab,
+                  under your name. Your <strong>account size, share count, and $ P&amp;L
+                  are NEVER shared</strong>. You can turn this off anytime.
                 </span>
               </span>
             </label>
