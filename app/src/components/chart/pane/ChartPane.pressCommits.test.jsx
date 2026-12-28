@@ -8,8 +8,13 @@
 //       -> 2, 146 component renders -> 114, the chart body 3 -> 1; on D 2 -> 2, 128 -> 113, 1.3 -> 1
 //   PC2 (red first) THE FIRST FRAME THAT SHOWS THE NEW CANDLES SHOWS THE NEW HEADER AND THE NEW READOUT, on D and on 60m; the same
 //       with every switch off
+//   PC3 THE HIDDEN LAYER (what cost PR #5868 its arrows: a layer that reports later is a refused press): the double buffer's hidden
+//       pane is re-targeted to a row the store holds, as a transition, as useDoubleBuffer does it. Counted up to the moment its
+//       chart REPORTS the row: the pane's commits, the component renders and the body's renders. No piece may raise a commit
+//       or a body render there. MEASURED 2026-12-28, off -> all on: on 60m 3 commits -> 2, 146 renders -> 114, the body 3 -> 1; on
+//       D 2 -> 2, 128 -> 113, the body 1 -> 1
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
-import { Profiler } from 'react'
+import { Profiler, startTransition, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { render, act, cleanup } from '@testing-library/react'
 import { pinWallClock } from '../../../testing/pinnedWallClock'
@@ -197,6 +202,63 @@ async function scanPresses(M, tf) {
   r.unmount()
   return out
 }
+
+/** The same pane as a HIDDEN layer: re-targeted in a transition; each count is taken when its chart reports the new row. */
+async function scanRetargets(M, tf) {
+  let commits = [], container = null, setSym = null, want = null, at = null, told = null
+  const onRender = () => { const f = profilerFiber(container); told = f?.actualStartTime ?? null; commits.push(f ? renderedComponents(f).map((r) => r[0]) : []) }
+  const vis = M.createBoardVisibility({ layer: true, current: true })
+  const report = (r) => {
+    if (at || r.sym !== want) return
+    // (a report made inside a commit's layout phase: React has not told the Profiler of that commit yet, so it is read off
+    // the tree and counted too)
+    const f = profilerFiber(container)
+    const open = f && f.actualStartTime !== told ? [renderedComponents(f)] : []
+    const upTo = [...commits, ...open]
+    at = { commits: upTo.length, renders: upTo.reduce((n, c) => n + c.length, 0), body: S.renders }
+  }
+  function Layer() {
+    const [sym, set] = useState('AAA')
+    setSym = set
+    return (
+      <M.BoardVisibilityContext.Provider value={vis}>
+        <M.LayerPaintContext.Provider value={report}>
+          <M.PaintMemberContext.Provider value={MEMBER}>
+            <Profiler id="pane" onRender={onRender}>
+              <M.ChartPane sym={sym} tf={tf} onTfChange={noop} onSymbolChange={noop} onTypedIntent={noop} stockChartProps={{ backgroundWarm: true, alwaysShowLegend: true }} />
+            </Profiler>
+          </M.PaintMemberContext.Provider>
+        </M.LayerPaintContext.Provider>
+      </M.BoardVisibilityContext.Provider>
+    )
+  }
+  S.series.length = 0
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  const r = render(<Layer />, { container })
+  await wait(2500)
+  expect(candle()?.points.length, 'AAA painted').toBeGreaterThan(100)
+  act(() => { vis.set('hidden') })
+  await wait(300)
+  const keyOf = (sym, ext) => M.chartKeyFor({ sym, resolvedTf: tf, showExtended: ext, replayCutoff: null, hasOverride: false })
+  const ext = M.store.isActive(keyOf('AAA', true))
+  const out = []
+  for (const sym of ['BBB', 'CCC', 'DDD']) {
+    const key = keyOf(sym, ext)
+    M.store.registry.acquire(key)
+    await act(async () => { await M.store.ensure(key, { priority: 'urgent' }) })
+    await wait(400)
+    commits = []; S.renders = 0; at = null; want = sym
+    await act(async () => { startTransition(() => setSym(sym)); await new Promise((ok) => setTimeout(ok, 60)) })
+    await wait(1200)   // (past the chart's own timers of this row, 900 ms the longest: none lands in the next one's count)
+    expect(at, `${sym}: SCENE, the hidden chart never reported its row`).not.toBe(null)
+    out.push({ sym, ...at, all: commits.length })
+  }
+  r.unmount()
+  return out
+}
+/** The least of the three re-targets: about one in fifty holds an extra commit of the page's own, with every piece on or off. */
+const least = (l, k) => Math.min(...l.map((x) => x[k]))
 const mean = (l, k) => Math.round((l.reduce((n, x) => n + x[k], 0) / l.length) * 10) / 10
 
 describe('one press on a real pane', () => {
@@ -209,6 +271,9 @@ describe('one press on a real pane', () => {
       store: (await import('../../../data/barStore/index')).getBarStore(),
       chartKeyFor: (await import('../useBarSnapshotBars')).chartKeyFor,
       press: await import('../pressSwitches'),
+      BoardVisibilityContext: (await import('../boardVisibility')).BoardVisibilityContext,
+      createBoardVisibility: (await import('../boardVisibility')).createBoardVisibility,
+      LayerPaintContext: (await import('../layerPaint')).LayerPaintContext,
     }))
   }, 60_000)
   const set = (v) => { for (const p of PIECES) M.press.__setPressSwitchForTests(p, v) }
@@ -234,6 +299,24 @@ describe('one press on a real pane', () => {
       expect(table.all.later.filter((n) => !READOUT.has(n)), "after the press's own commit something besides the readout rendered").toEqual([])
       expect(table.off.later.filter((n) => !READOUT.has(n)).length, 'CONTROL: with design B off nothing else renders there').toBeGreaterThan(0)
       expect(table.all.body, 'the chart body renders once a press').toBe(1)
+    }, 170_000)
+
+    it(`${tf}: PC3 a hidden layer's re-target, up to its chart's report`, async () => {
+      const table = {}
+      // ('off' first AND last: what the first pane of a file costs alone, its lazy parts, must not be read as a piece's gain)
+      for (const [name, on] of [['first', []], ['off', []], ...PIECES.slice(1).map((p) => [p, [p]]), ['all', PIECES], ['offAgain', []]]) {
+        set(false)
+        for (const p of on) M.press.__setPressSwitchForTests(p, true)
+        const l = await scanRetargets(M, tf)
+        table[name] = { commits: least(l, 'commits'), renders: least(l, 'renders'), body: least(l, 'body'), each: l.map((x) => `${x.commits}/${x.renders}/${x.body}`) }
+      }
+      console.log(`[hidden report] ${tf} ${JSON.stringify(table)}`)
+      expect([table.offAgain.commits, table.offAgain.body], 'NON-VACUITY: the same setting reads the same').toEqual([table.off.commits, table.off.body])
+      for (const [name, t] of Object.entries(table)) {
+        if (name === 'first') continue
+        expect(t.commits, `${name}: commits of the hidden pane before its chart reported`).toBeLessThanOrEqual(table.off.commits)
+        expect(t.body, `${name}: chart body renders before the report`).toBeLessThanOrEqual(table.off.body)
+      }
     }, 170_000)
   }
 })
