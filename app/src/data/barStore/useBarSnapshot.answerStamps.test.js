@@ -16,6 +16,9 @@
 //      currentness verdict and nothing reads data.complete_through; the verdict goes to attributes and a diagnostic only
 //   A6 the three "answered" values the hook reads beside the snapshot (`_answered`, `_answeredAt`, `_sessAnswered`) are
 //      read only by the timeframe-press and session-press holds and the empty-answer note: never by a chart that drew
+//   A8 (the second review, E4) who imports the store's rules at all: the files outside the store, the names the chart's
+//      hook takes, and that no chart file takes one of the four other rules that read the live proof. A7 also pins the
+//      hook's own `provisional` (it needs a local-only copy) and the three gates as written
 //   A7 (the review of #6671, finding 1) THE PROOF READ ON THE LIVE ENTRY. The store's prefetch.edgeSettled reads the live
 //      entry's `verifiedThrough` / `verifiedAt` and the chart's hook calls it WHILE RENDERING; for a local copy (status
 //      provisional) it chooses the rows drawn. So the stamps are released only between two snapshots that both hold a
@@ -195,6 +198,29 @@ const CHART_SIDE = Object.freeze({
   },
 })
 
+// (A8) the files outside the bar store that import its rules (data/barStore/prefetch), as of 2026-12-28. Of the store's
+// rules that read the proof on the LIVE entry, the chart's hook takes two (A7); the other four are taken by the switch
+// (hooks/useSymbolHandoff) and by no file under components/.
+const STORE_RULE_IMPORTERS = Object.freeze([
+  'src/components/StockChart.jsx',
+  'src/components/chart/ChartSpokenSummary.jsx',
+  'src/components/chart/dateWarm.js',
+  'src/components/chart/pane/ChartPane.jsx',
+  'src/components/chart/ratioSource.js',
+  'src/components/chart/shadowWhole.js',
+  'src/components/chart/soloTyped.js',
+  'src/components/chart/useBarSnapshotBars.js',
+  'src/components/chart/useDateWindowWarm.js',
+  'src/components/chart/useDoubleBuffer.js',
+  'src/components/chart/useRatioPrimary.js',
+  'src/components/chart/useSoloSwitch.js',
+  'src/hooks/useSymbolHandoff.js',
+  'src/pages/breadth/drill/scan/useDayFacts.js',
+  'src/pages/charts/ChartsWorkspace.jsx',
+  'src/pages/charts/boardPremount.js',
+  'src/pages/charts/grid/useDeviceAdmission.js',
+])
+
 describe('every reader of an answer stamp', () => {
   const { found, proofCalls, attrs, hookUsers, files } = scan()
 
@@ -295,6 +321,13 @@ describe('every reader of an answer stamp', () => {
     expect(count(status, 'STATUS.PROVISIONAL'), 'status.js names provisional somewhere new: does a snapshot WITH a server answer reach it?').toBe(2)
     expect((status.match(/if \(!s\.restSeen\) return [^\n]*STATUS\.PROVISIONAL/g) || []).length,
       'a provisional status is no longer only a copy with no server answer: the stamps are released between two answered snapshots on that ground').toBe(2)
+    // (the second review of #6671, E4) ...and so does the hook's OWN provisional: a copy with bars missing around the
+    // regular session in a view that draws them (`_extGap`) is called provisional here, and that needs a local-only copy
+    one('const _extGap = showExtended && _localOnly && snap.extGapFrom != null && snap.deviceRows !== true && PAINTS.has(snap.status)', 'the hook own provisional (it must stay a local-only copy)')
+    one('const status = _extGap ? STATUS.PROVISIONAL : snap?.status ?? STATUS.EMPTY', 'the status the hook draws from')
+    expect(count(hook, 'STATUS.PROVISIONAL'), 'the hook names provisional somewhere new: what makes it so, and does a snapshot WITH a server answer reach it?').toBe(4)
+    one('const _staleSrc = (isIntraday && !_isCustomTf && status === STATUS.PROVISIONAL && all?.length) ? all : null', 'the stale context source')
+    one('() => ((_isCustomTf && all?.length && status !== STATUS.PROVISIONAL) ? deriveCustomTf(all, _customSpec) : null),', 'the custom timeframe rows')
     // ── (2) THE LOCAL LAYER'S TAIL: asked only of a copy with no server answer
     one('const _localOnly = !!snap && !snap.restSeen', 'what a local-only copy is')
     one('const _localLayer = !!chosen && isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && _localOnly', 'the local layer')
@@ -318,8 +351,47 @@ describe('every reader of an answer stamp', () => {
     expect(uses('sealedSpans'), WHY).toBe(2)
     one('const _gappedExpired = _behindExpired && !heldRowsWhole(chosen, resolvedTf, _viewNeedRows, snap)', 'the whole-rows check')
     one('const _behindExpired = _behindForming && !_answeredRows && _emptySwitchRef.current.key === key && _emptySwitchRef.current.done', 'the expired hold')
+    // (E4) the three gates themselves, as written: each says another frame of the symbol is on this chart's screen
+    one('const _isTfSwitch = isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff', 'the timeframe press gate')
+    one("&& !!_onScr && _onScr.sym === sym && _onScr.ext === showExtended && _onScr.tf !== resolvedTf", 'the timeframe press gate (the frame on screen)')
+    one('const _fromOtherTf = !_hasOverride && !replayCutoff && !!key', 'the press-from-another-timeframe gate')
+    one('const _sessSwitch = isIntraday && !_isCustomTf && !_hasOverride && !replayCutoff && !!key && !!snap', 'the session press gate')
+    one("&& !!_onScr && _onScr.sym === sym && String(_onScr.tf) === String(resolvedTf) && !!_onScr.ext !== !!showExtended", 'the session press gate (the frame on screen)')
     // ── (5) THE SESSION PRESS'S HOLD (`_sessSwitch`: the same symbol and timeframe on screen in the other session)
     one('const _sessBehind = _sessSwitch && !_sessAnswered && (() => {', 'the session hold')
     one("return snap.deviceRows !== true && edgeSettled(key, { showExtended }) !== 'closed'", 'the session hold out of session')
+  })
+
+  // (the second review of #6671, E4) A7 names two of the store's rules. A chart file that started calling a THIRD rule that
+  // reads the proof (prefetch onlyNewestUnproven, newestBarWhy, peekDisplayable, provenThroughClose, or a new one) would
+  // pass it. So: which files outside the store import the store's rules at all, and exactly what the chart's hook imports.
+  it('A8 who imports the store rules: the files outside the store, and the names the chart hook takes', () => {
+    const importers = []
+    const names = {}
+    const FROM = /import\s*\{([^}]*)\}\s*from\s*['"][^'"]*data\/barStore\/prefetch['"]/g
+    for (const { rel, full } of sources()) {
+      if (rel.startsWith(STORE_DIR)) continue
+      const text = readFileSync(full, 'utf8')
+      if (!text.includes('barStore/prefetch')) continue
+      const code = stripComments(text)
+      const found = [...code.matchAll(FROM)].flatMap((m) => m[1].split(',').map((x) => x.trim()).filter(Boolean))
+      // (a named import, any other static import, or a dynamic one)
+      if (found.length || /(?:from\s*|import\(\s*)['"][^'"]*data\/barStore\/prefetch['"]/.test(code)) { importers.push(rel); names[rel] = found.sort() }
+    }
+    const WHY = 'a file outside the bar store imports its rules, or no longer does. A rule that reads the live proof (verifiedThrough, verifiedAt) and is called by a chart while it renders can change what a chart that DREW an answered key shows: list the call in A7'
+    expect(importers.sort(), WHY).toEqual(STORE_RULE_IMPORTERS)
+    // the chart's one hook: every name it takes from the store's rules
+    expect(names['src/components/chart/useBarSnapshotBars.js'], `the chart hook takes another store rule. ${WHY}`).toEqual(
+      ['LAKE_JOIN_WAIT_MS', 'devWrittenStale', 'deviceRefusalOf', 'deviceTrailOf', 'deviceVerdict', 'deviceWarm', 'edgeSettled', 'heldRows', 'lakeForView', 'prefetch as storePrefetch', 'tailWarmed', 'viewKeyFor'])
+    // the four rules that read the proof on the live entry and are NOT in A7: no chart file takes them
+    const PROOF_RULES = ['onlyNewestUnproven', 'newestBarWhy', 'peekDisplayable', 'provenThroughClose']
+    const CHART_FILES = (rel) => rel.startsWith('src/components/')
+    for (const [rel, got] of Object.entries(names)) {
+      if (!CHART_FILES(rel)) continue
+      for (const r of PROOF_RULES) expect(got.some((n) => n === r || n.startsWith(`${r} as `)), `${rel} imports ${r}, a store rule that reads the live proof: is it called while a chart renders? ${WHY}`).toBe(false)
+    }
+    // ...and heldRowsWhole (the one reader of a snapshot's sealedSpans) is called by the hook alone
+    const callers = sources().filter(({ rel, full }) => !rel.startsWith(STORE_DIR) && readFileSync(full, 'utf8').includes('heldRowsWhole(') && count(stripComments(readFileSync(full, 'utf8')), 'heldRowsWhole(') > 0).map(({ rel }) => rel)
+    expect(callers, 'heldRowsWhole is called from another file: A7 counts its calls in the hook alone').toEqual(['src/components/chart/useBarSnapshotBars.js'])
   })
 })
