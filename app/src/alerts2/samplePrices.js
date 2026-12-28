@@ -1,7 +1,11 @@
 // app/src/alerts2/samplePrices.js — localhost only: SAMPLE prices for alert symbols when there is no live feed, so the
 // Alerts widget's "% away" and the quick alert can be tested. Never on a production build (import.meta.env.DEV), and
-// only when the dev server is started with VITE_ALERTS_SAMPLE_PRICES=1. Every number it makes is labelled "sample".
-export const SAMPLE_PRICES = !!(import.meta.env?.DEV && import.meta.env?.VITE_ALERTS_SAMPLE_PRICES === '1')
+// only when this browser asks for them: localStorage 'uct.alerts2.samplePrices' = '1' (then reload). Every number it
+// makes is labelled "sample". (Not a VITE_ build flag: a dev-only switch has no business in the production build args.)
+function samplesAsked() {
+  try { return localStorage.getItem('uct.alerts2.samplePrices') === '1' } catch { return false }
+}
+export const SAMPLE_PRICES = !!(import.meta.env?.DEV && samplesAsked())
 
 function hash(s) {
   let h = 2166136261

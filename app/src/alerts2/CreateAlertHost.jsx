@@ -156,7 +156,7 @@ function CreateAlertWindow({ start, onClose }) {
   }
   return (
     <div className={s.scrim} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div ref={dialogRef} className={`${s.dialog} ${c.dialog}`} role="dialog" aria-modal="true" aria-label="Create alert" tabIndex={-1} onKeyDown={onKey}
+      <div ref={dialogRef} className={`${s.dialog} ${c.dialog}`} role="dialog" aria-modal="true" aria-label="Create alert" data-guide="alerts.createWindow" tabIndex={-1} onKeyDown={onKey}
         data-testid="create-alert">
         <nav className={s.rail} aria-label="Kind of alert">
           <div className={s.railTitle}>Create alert</div>
@@ -179,17 +179,17 @@ function CreateAlertWindow({ start, onClose }) {
               <>
                 <div className={s.card}>
                   <label className={s.line}><span>Symbol</span>
-                    <input ref={symRef} className={`${s.field} ${c.sym}`} value={sym} placeholder="Ticker" maxLength={10} spellCheck={false}
+                    <input ref={symRef} className={`${s.field} ${c.sym}`} value={sym} placeholder="Ticker" maxLength={10} spellCheck={false} aria-label="Ticker"
                       onChange={(e) => setSym(e.target.value.toUpperCase())} onKeyDown={(e) => { if (e.key === 'Enter') create() }} />
                   </label>
                   <label className={s.line}><span>Condition</span>
-                    <select className={s.select} value={dir} onChange={(e) => setDir(e.target.value)}>
+                    <select className={s.select} value={dir} onChange={(e) => setDir(e.target.value)} aria-label="Condition" data-guide-dir="">
                       {move ? <><option value="above">Moves up</option><option value="below">Moves down</option></>
                         : <><option value="above">Crosses above</option><option value="below">Crosses below</option></>}
                     </select>
                   </label>
                   <label className={s.line}><span>{move ? 'By (percent)' : 'Price'}</span>
-                    <input className={s.field} type="number" inputMode="decimal" step={move ? '0.1' : '0.01'} min="0" value={value}
+                    <input className={s.field} type="number" inputMode="decimal" step={move ? '0.1' : '0.01'} min="0" value={value} aria-label={move ? 'Percent' : 'Price'}
                       placeholder={move ? 'e.g. 3' : 'e.g. 150.00'} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') create() }} />
                   </label>
                   <label className={s.line}><span>Note</span>
@@ -233,7 +233,7 @@ function CreateAlertWindow({ start, onClose }) {
                 <div className={c.foot}>
                   <span className={c.sentence}>{sentence}</span>
                   <button type="button" className={s.ghost} onClick={onClose}>Close</button>
-                  <button type="button" className={c.create} disabled={!ready} onClick={create} data-testid="create-alert-submit">{busy ? 'Setting…' : 'Create alert'}</button>
+                  <button type="button" className={c.create} disabled={!ready} onClick={create} data-testid="create-alert-submit" data-guide="alerts.set">{busy ? 'Setting…' : 'Create alert'}</button>
                 </div>
                 {msg && <div role={msg.ok ? 'status' : 'alert'} className={msg.ok ? c.ok : c.bad}>{msg.text}</div>}
               </>

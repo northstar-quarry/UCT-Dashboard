@@ -5,11 +5,11 @@
 // Footer: Create alert, Test alert, Sounds, Mark all read, Clear all.
 // Inbox rows (owner 12-28): hover shows Set again (a price alert: the alert window, filled in) and Delete; Clear all
 // empties the Inbox. Both are kept with the member's alert settings (inboxHidden / inboxClearedAt), on every device.
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import useSWR from 'swr'
-import { AuthContext } from '../context/AuthContext'
+import { useAuth } from '../context/AuthContext'
 import { ALL_ALERTS_KEY, alertState, isMoveAlert, moveText, optionTags } from '../lib/alertKinds'
 import { alertPriceText } from '../lib/alertPrice'
 import { setAlertSpotlight } from '../lib/alertSpotlight'
@@ -37,7 +37,7 @@ const BellIcon = ({ size = 16 }) => (
 )
 
 export default function WorkspaceBell({ className = '' }) {
-  const auth = useContext(AuthContext)
+  const auth = useAuth()   // the board's own reader: it always mounts inside AuthProvider (and its tests mock exactly this)
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -45,7 +45,12 @@ export default function WorkspaceBell({ className = '' }) {
   const [pos, setPos] = useState({ top: 48, right: 8 })
   const btnRef = useRef(null)
   const menuRef = useRef(null)
-  const { data: feed, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => fetcher(url), { refreshInterval: 60000 })
+  // ⛔ PASSIVE READER of the feed. The app-wide center alert (alerts2/AlertPopHost, mounted by App for every page)
+  // polls this same key every minute; the bell only reads that cache and never fetches or times anything itself, so
+  // the workspace it sits in runs nothing of its own while it is away (ChartsWorkspace.routeLayer RL2). Its mutate()
+  // asks the key's poller for a fresh read (a new alert, Clear all).
+  const { data: feed, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => fetcher(url),
+    { revalidateOnMount: false, revalidateIfStale: false, revalidateOnFocus: false, revalidateOnReconnect: false, refreshInterval: 0 })
   const { data: all } = useSWR(open && userId ? ALL_ALERTS_KEY : null, fetcher)
   const { settings: alertCenter, save: saveAlertCenter } = useAlertSettings()
   const hidden = new Set(alertCenter.inboxHidden)
@@ -175,7 +180,7 @@ export default function WorkspaceBell({ className = '' }) {
         onClick={() => {
           const r = btnRef.current?.getBoundingClientRect()
           if (r) setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right - 4) })
-          if (!open) markChecked(Date.now())
+          if (!open) { markChecked(Date.now()); mutate() }   // opening reads the feed fresh (a click, not a timer)
           setOpen((o) => !o)
         }}
       >
