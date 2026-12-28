@@ -1,0 +1,15 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: the alert threshold prefill (GET /api/indicator-alerts/current-value) calls a member's plot through call_series, so a plot that reads UCT data answers the number the armed alert will read. Broken, its rail must turn red.",
+  "mutants": [
+    {
+      "id": "APD-1",
+      "mutant": "the prefill calls a member's plot with the bars alone again (a data read answers no value)",
+      "file": "api/routers/indicator_alerts.py",
+      "from": "            value = alert_user_series.call_series(user_fn, bars, parsed, tf=tf, sym=sym.upper())\n        elif _reads_benchmark(address):",
+      "to": "            value = user_fn(bars, parsed)\n        elif _reads_benchmark(address):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_alert_user_router.py",
+      "expectRed": "test_current_value_PREFILLS_a_formula_that_reads_UCT_data"
+    }
+  ]
+}
