@@ -1621,12 +1621,14 @@ function ChartToolbar({
       if (scriptUpgradeHeld(row)) return openUpgradeDoor(row)
       // ⭐⭐ (2026-12-02) A JAVASCRIPT INDICATOR HAS NO FORMULA TO EDIT: it opens where it is changed, by asking (the
       // studio, as the working script), when the member has that door; else the builder says so, as before
-      if (formulaEditorOpensStudio(row, { canModify: canModifyWithIntelligence, hasStudio: typeof onStudioPreview === 'function' })) {
+      if (formulaEditorOpensStudio(row, { canModify: canModifyWithIntelligence, hasStudio: typeof onStudioPreview === 'function', codeTab: jsCodeTabEnabled() })) {
         setLibraryOpen(false)
         setBuilderOpen(false)
         setCreateSeed(null)
         setCreateSendSeed(false)
         setCreateEditRow(row)
+        // (2026-12-28) the door is "Edit code": it opens ON the code, where the build has that tab
+        setCreateOnCode(jsCodeTabEnabled())
         setCreateOpen(true)
         return true
       }
@@ -2296,7 +2298,7 @@ function ChartToolbar({
               onClose={(res) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); if (res && res.receipt) setSaveReceipt(res.receipt) }}
               seed={createSeed}
               sendSeed={!!createSeed && createSendSeed}
-              openOnCode={createOnCode && !createEditRow}
+              openOnCode={createOnCode}
               onOpenOnCodeTaken={() => setCreateOnCode(false)}
               /* ⭐ a script answer is RUN on this chart before the dock says it runs (`builder/runsHere.js`) */
               engineChart={engineChart}

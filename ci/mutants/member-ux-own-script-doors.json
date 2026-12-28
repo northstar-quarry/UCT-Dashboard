@@ -24,7 +24,7 @@
    "id": "OSD-3",
    "mutant": "a Pine script's hand editor is called a formula",
    "file": "app/src/components/chart/legend/chipMenu.js",
-   "from": "label: editor === 'script' ? 'Edit script' : 'Edit formula'",
+   "from": "label: editDoorWords(editor).menu",
    "to": "label: 'Edit formula'",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/ownScriptDoors.test.jsx",
    "expectRed": "a Pine script"

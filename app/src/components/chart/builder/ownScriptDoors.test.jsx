@@ -4,13 +4,19 @@
 // three surfaces share (`definitionActions.kindOf`), the real chip menu and the real "Your indicators" doors.
 // Controls: a built-in, a server indicator, a script under no stored id, and a script copied from another member's
 // share keep exactly the doors they had.
+// ⭐ (2026-12-28) A JAVASCRIPT INDICATOR'S HAND EDITOR IS THE CODE TAB. It had none ("changed by asking only"), a rule
+// from before that tab existed: a member's own program had no door to its code from the chart, the Indicators window
+// or the list. Its door is 'code' ("Edit code"), through the same handler; with the build's Code tab off it has none,
+// as before (the control in each block).
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { kindOf, editDoorOf, copyVerdict, ownScript, createCustomCopy } from './definitionActions'
 import { chipMenuItems } from '../legend/chipMenu'
 import YourIndicatorActions from '../YourIndicatorActions'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllEnvs() })
+/** The build with the dock's Code tab switched off (`studio/jsCodeTabGate.js`). */
+const codeTabOff = () => vi.stubEnv('VITE_JS_CODE_TAB', '0')
 
 const ID = 'u_0123456789ab'
 const FORMULA = { id: ID, meta: { name: 'My formula' }, compute: { kind: 'ast', source: 'close' } }
@@ -25,7 +31,7 @@ const SERVER = { id: 'u_0123456789ab', meta: { name: 'Served' }, compute: { kind
 
 describe('whose indicator it is, and where it is edited by hand', () => {
   it.each([
-    ['a JavaScript build the member saved', JS, 'user', null],
+    ['⭐ a JavaScript build the member saved: its Code tab', JS, 'user', 'code'],
     ['a Pine script the member saved', PINE, 'user', 'script'],
     ['CONTROL: the member’s formula, as before', FORMULA, 'user', 'formula'],
     ['CONTROL: a formula copied from a share, as before', SHARED_FORMULA, 'user', 'formula'],
@@ -38,6 +44,11 @@ describe('whose indicator it is, and where it is edited by hand', () => {
   ])('%s', (_, def, kind, editor) => {
     expect(kindOf(def)).toBe(kind)
     expect(editDoorOf(def)).toBe(editor)
+  })
+
+  it('⛔ CONTROL: with the build’s Code tab off a JavaScript build has no hand editor, and the others keep theirs', () => {
+    codeTabOff()
+    expect([JS, PINE, FORMULA].map(editDoorOf)).toEqual([null, 'script', 'formula'])
   })
 
   it('only the member’s own script is an own script', () => {
@@ -81,13 +92,21 @@ describe('the legend chip’s menu', () => {
     return { h, rows: own, shape: own.map((r) => `${r.key}:${r.label}${r.disabled ? ' (off)' : ''}`) }
   }
 
-  it('a JavaScript build: Modify opens the conversation on it; run and copy are offered; no second door to the same place', () => {
+  it('⭐ a JavaScript build: Modify opens the conversation on it, Edit code its program; run and copy are offered', () => {
     const { h, rows, shape } = doorsOf(JS)
-    expect(shape).toEqual(['modify:Modify with the UCT Agent', 'run-list:Run over a list', 'custom-copy:Create custom copy'])
+    expect(shape).toEqual(['modify:Modify with the UCT Agent', 'edit-formula:Edit code', 'run-list:Run over a list', 'custom-copy:Create custom copy'])
     rows.forEach((r) => r.onClick())
     expect(h.onModify).toHaveBeenCalledWith('inst:1')
     expect(h.onRunOverList).toHaveBeenCalledWith('inst:1')
     expect(h.onCustomCopy).toHaveBeenCalledWith('inst:1')
+    expect(h.onEditFormula).toHaveBeenCalledWith('inst:1')
+  })
+
+  it('⛔ CONTROL: with the build’s Code tab off there is no Edit code, and nothing calls the edit door', () => {
+    codeTabOff()
+    const { h, rows, shape } = doorsOf(JS)
+    expect(shape).toEqual(['modify:Modify with the UCT Agent', 'run-list:Run over a list', 'custom-copy:Create custom copy'])
+    rows.forEach((r) => r.onClick())
     expect(h.onEditFormula).not.toHaveBeenCalled()
   })
 
@@ -99,8 +118,8 @@ describe('the legend chip’s menu', () => {
     expect(h.onEditFormula).toHaveBeenCalledWith('inst:1')
   })
 
-  it('without Create Indicator access there is no Modify, for a script as for a formula', () => {
-    expect(doorsOf(JS, false).shape).toEqual(['run-list:Run over a list', 'custom-copy:Create custom copy'])
+  it('without Create Indicator access there is no Modify, for a script as for a formula; each keeps its hand editor', () => {
+    expect(doorsOf(JS, false).shape).toEqual(['edit-formula:Edit code', 'run-list:Run over a list', 'custom-copy:Create custom copy'])
     expect(doorsOf(FORMULA, false).shape).toEqual(['edit-formula:Edit formula', 'run-list:Run over a list', 'custom-copy:Create custom copy'])
   })
 
@@ -134,15 +153,23 @@ describe('the doors in "Your indicators"', () => {
     .filter((k) => screen.queryByTestId(`your-indicator-${k}`))
     .map((k) => `${k}:${screen.getByTestId(`your-indicator-${k}`).textContent}`)
 
-  it('a JavaScript build: Modify opens the conversation on it, with copy, run and share; no formula door', () => {
+  it('⭐ a JavaScript build: Modify opens the conversation on it, Edit code its program, with copy, run and share', () => {
     const d = doors()
     render(<YourIndicatorActions def={JS} doors={d} />)
-    expect(shown()).toEqual(['modify:Modify', 'copy:Custom copy', 'run:Run over a list', 'share:Share'])
+    expect(shown()).toEqual(['modify:Modify', 'edit:Edit code', 'copy:Custom copy', 'run:Run over a list', 'share:Share'])
     fireEvent.click(screen.getByTestId('your-indicator-modify'))
     fireEvent.click(screen.getByTestId('your-indicator-copy'))
     expect(d.modify).toHaveBeenCalledWith(ID)
     expect(d.customCopy).toHaveBeenCalledWith(JS, {})
     expect(d.editFormula).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('your-indicator-edit'))
+    expect(d.editFormula).toHaveBeenCalledWith(ID)
+  })
+
+  it('⛔ CONTROL: with the build’s Code tab off it has no edit button, as before', () => {
+    codeTabOff()
+    render(<YourIndicatorActions def={JS} doors={doors()} />)
+    expect(shown()).toEqual(['modify:Modify', 'copy:Custom copy', 'run:Run over a list', 'share:Share'])
   })
 
   it('a Pine script: its hand editor is "Edit script" and opens through the same door', () => {

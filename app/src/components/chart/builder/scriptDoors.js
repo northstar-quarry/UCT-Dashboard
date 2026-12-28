@@ -14,9 +14,10 @@ export function scriptOpenTarget({ pine, editRow = null } = {}) {
   return { kind: 'new', pine }
 }
 
-/** "Edit formula" on a saved JAVASCRIPT indicator opens Create Indicator (it has no formula; it is changed by asking,
- *  as the working script) for a member with that door; anything else opens the builder as before. */
-export function formulaEditorOpensStudio(row, { canModify = false, hasStudio = false } = {}) {
+/** The edit door of a saved JAVASCRIPT indicator opens Create Indicator on it (it has no formula): for a member who can
+ *  ask there (`canModify`), or, (2026-12-28), for any member where the build has the Code tab (`codeTab`), since
+ *  changing the program by hand asks nobody. Anything else opens the builder as before. */
+export function formulaEditorOpensStudio(row, { canModify = false, hasStudio = false, codeTab = false } = {}) {
   const compute = row && row.definition && row.definition.compute
-  return !!(compute && compute.kind === 'script' && canModify && hasStudio)
+  return !!(compute && compute.kind === 'script' && hasStudio && (canModify || codeTab))
 }
