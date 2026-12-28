@@ -5,14 +5,14 @@
 //   PC1 (red first) the counts, each piece of design B on and off (the log names them). With all of them on: the chart body
 //       renders once, and the ONE commit after the press's own holds the readout and nothing else (its numbers are read off the
 //       chart's own pass, the layout effect of the press's commit). MEASURED 2026-12-28, off -> on, per press: on 60m 3 commits
-//       -> 2, 146 component renders -> 114, the chart body 3 -> 1; on D 2 -> 2, 128 -> 113, 1.3 -> 1
+//       -> 2, 146 component renders -> 114, the chart body 3 -> 1; on D 2 -> 2, 129 -> 113, 1.3 -> 1
 //   PC2 (red first) THE FIRST FRAME THAT SHOWS THE NEW CANDLES SHOWS THE NEW HEADER AND THE NEW READOUT, on D and on 60m; the same
 //       with every switch off
 //   PC3 THE HIDDEN LAYER (what cost PR #5868 its arrows: a layer that reports later is a refused press): the double buffer's hidden
 //       pane is re-targeted to a row the store holds, as a transition, as useDoubleBuffer does it. Counted up to the moment its
 //       chart REPORTS the row: the pane's commits, the component renders and the body's renders. No piece may raise a commit
-//       or a body render there. MEASURED 2026-12-28, off -> all on: on 60m 3 commits -> 2, 146 renders -> 114, the body 3 -> 1; on
-//       D 2 -> 2, 128 -> 113, the body 1 -> 1
+//       or a body render there. MEASURED 2026-12-28, off -> all on: on 60m 3 commits -> 2, 149 renders -> 114, the body 3 -> 1; on
+//       D 3 -> 2, 132 -> 113, the body 1 -> 1. "Off" counted the same here with master's own chart sources in place of these
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { Profiler, startTransition, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -146,7 +146,7 @@ function stubFetch() {
 
 /** What a ReadoutIsland renders under it. */
 const READOUT = new Set(['ReadoutIsland', 'LegendRow', 'RowActs', 'UIcon', 'StickyText', 'IndicatorChip'])
-const PIECES = ['afterPaint', 'heldSpan', 'headerInRender', 'quietResets']
+const PIECES = ['afterPaint', 'tfOnePass', 'heldSpan', 'headerInRender', 'quietResets']
 const noop = () => {}
 const MEMBER = {}
 
@@ -270,7 +270,7 @@ describe('one press on a real pane', () => {
       PaintMemberContext: (await import('../paintLog')).PaintMemberContext,
       store: (await import('../../../data/barStore/index')).getBarStore(),
       chartKeyFor: (await import('../useBarSnapshotBars')).chartKeyFor,
-      press: await import('../pressSwitches'),
+      press: await import('../pressSwitch'),
       BoardVisibilityContext: (await import('../boardVisibility')).BoardVisibilityContext,
       createBoardVisibility: (await import('../boardVisibility')).createBoardVisibility,
       LayerPaintContext: (await import('../layerPaint')).LayerPaintContext,
@@ -282,7 +282,7 @@ describe('one press on a real pane', () => {
   for (const tf of ['D', '60']) {
     it(`${tf}: PC1 the counts with design B on and off; PC2 the first frame with the new candles has the new header and readout`, async () => {
       const table = {}
-      for (const [name, on] of [['off', []], ...PIECES.slice(1).map((p) => [p, [p]]), ['all', PIECES]]) {
+      for (const [name, on] of [['off', []], ...PIECES.slice(2).map((p) => [p, [p]]), ['all', PIECES]]) {
         set(false)
         for (const p of on) M.press.__setPressSwitchForTests(p, true)
         const l = await scanPresses(M, tf)
@@ -304,7 +304,7 @@ describe('one press on a real pane', () => {
     it(`${tf}: PC3 a hidden layer's re-target, up to its chart's report`, async () => {
       const table = {}
       // ('off' first AND last: what the first pane of a file costs alone, its lazy parts, must not be read as a piece's gain)
-      for (const [name, on] of [['first', []], ['off', []], ...PIECES.slice(1).map((p) => [p, [p]]), ['all', PIECES], ['offAgain', []]]) {
+      for (const [name, on] of [['first', []], ['off', []], ...PIECES.slice(2).map((p) => [p, [p]]), ['all', PIECES], ['offAgain', []]]) {
         set(false)
         for (const p of on) M.press.__setPressSwitchForTests(p, true)
         const l = await scanRetargets(M, tf)

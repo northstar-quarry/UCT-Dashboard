@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
+vi.hoisted(() => { localStorage.setItem('uct.press.afterPaint', '1') })   // (useHeaderQuote picks its hook when the module loads)
 const reg = vi.hoisted(() => ({ live: new Map(), stream: new Map(), snap: {}, subs: new Set(), ssnap: null, ssubs: new Set(), log: [], minLive: Infinity }))
 const bump = (m, name, list, d) => {
   for (const t of list) { const n = (m.get(t) || 0) + d; if (n > 0) m.set(t, n); else m.delete(t); reg.log.push(`${name}${d > 0 ? '+' : '-'}${t}`) }
@@ -33,7 +34,7 @@ import useHeaderQuote, { useQuietHeaderQuote } from './useHeaderQuote'
 import useQuietRealtimePrices from './useQuietRealtimePrices'
 import useRealtimePrices from './useRealtimePrices'
 import { BoardVisibilityContext, createBoardVisibility } from '../components/chart/boardVisibility'
-import { __setPressSwitchForTests } from '../components/chart/pressSwitches'
+import { __setPressSwitchForTests } from '../components/chart/pressSwitch'
 import { __resetLiveQuoteForTests } from '../lib/liveQuote'
 
 let frames = []
@@ -43,6 +44,7 @@ const rest = (rows) => { reg.snap = { ...reg.snap, ...rows }; for (const f of [.
 const stream = (rows) => { reg.ssnap = { ...reg.ssnap, prices: { ...reg.ssnap.prices, ...rows } }; for (const f of [...reg.ssubs]) f() }
 
 beforeEach(() => {
+  __setPressSwitchForTests('afterPaint', true)
   __resetLiveQuoteForTests()
   reg.live.clear(); reg.stream.clear(); reg.subs.clear(); reg.ssubs.clear()
   reg.snap = { AAA: { price: 1, change_pct: 1 }, BBB: { price: 2, change_pct: 2 }, CCC: { price: 3, change_pct: 3 } }

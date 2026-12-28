@@ -2089,7 +2089,7 @@ import { healViewLocksOnce, healViewLocksV2Once, axisDoubleClickLock } from './c
 import { LIBRARY_HIDDEN_IDS } from './chart/discoveryCatalog'
 import { useSecondarySources, useOtherSymbolExchanges, useLowerTfSources } from './chart/engine/useSecondarySources'
 import { heldRowsFor, heldSpanOn, heldLatchNext, HELD_LATCH_EMPTY } from './chart/heldSpanPlan'
-import { pressOn } from './chart/pressSwitches'
+import { pressOn } from './chart/pressSwitch'
 import { useKeyedState, useQuietState, useClearUnkeyed } from './chart/useKeyedState'
 import { useCalcFrames } from './chart/engine/useCalcFrames'
 import { useFundamentalSources } from './chart/engine/useFundamentalSources'

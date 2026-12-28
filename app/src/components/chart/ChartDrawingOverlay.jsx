@@ -52,7 +52,7 @@ import { useRenderBox } from './latestCallback'
 import { useReloadHold } from '../../lib/useReloadHold'
 import { ANGLE_SNAP_TOOLS, snapAngle45 } from './angleSnap'
 import { useQuietState } from './useKeyedState'
-import { pressOn } from './pressSwitches'
+import { pressOn } from './pressSwitch'
 /** No point placed yet: one frozen list, so dropping nothing writes nothing (`uct.press.quietResets`); with the switch off a
  *  new list each time, as before. */
 const NO_POINTS = Object.freeze([])

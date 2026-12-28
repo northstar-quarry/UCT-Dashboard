@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import useRealtimePrices from './useRealtimePrices'
 import * as priceStreamManager from '../lib/priceStreamManager'
 import { createQuoteWatch, readLiveQuotes, watchLiveQuotes } from '../lib/liveQuote'
-import { pressOn } from '../components/chart/pressSwitches'
+import { pressOn } from '../components/chart/pressSwitch'
 
 const EMPTY_SNAPSHOT = Object.freeze({ prices: Object.freeze({}), staleSymbols: new Set(), connected: false })
 

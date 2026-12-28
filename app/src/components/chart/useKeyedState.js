@@ -18,13 +18,13 @@
 // last WRITTEN (kept in a ref that only the setter moves), which is the value React's queue will end on, so skipping an
 // equal write can never change the outcome, whatever is still pending.
 //
-// ⭐ (2026-12-28, press design B item 4) Brought in from PR #5868 / #6015, behind `uct.press.quietResets` (pressSwitches.js). OFF,
+// ⭐ (2026-12-28, press design B item 4) Brought in from PR #5868 / #6015, behind `uct.press.quietResets` (pressSwitch.js). OFF,
 // EACH IS EXACTLY WHAT IT REPLACED (review of #6669, finding 2): `useState` itself, cleared by the effect it always had, written
 // where that effect always stood (`useClearUnkeyed`), so "off" is the chart without this file. One answer per page load, so a
 // component's hooks never change between its renders.
 /* eslint-disable react-hooks/rules-of-hooks -- one answer per page load (above) */
 import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
-import { pressOn } from './pressSwitches'
+import { pressOn } from './pressSwitch'
 
 /**
  * @template T

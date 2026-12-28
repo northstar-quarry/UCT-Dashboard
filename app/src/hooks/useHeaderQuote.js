@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import useRealtimePrices from './useRealtimePrices'
 import { boardHiddenNow, forwardWhileShown, keptCurrentNow, useLayerBoard } from '../components/chart/boardVisibility'
-import { pressOn } from '../components/chart/pressSwitches'
+import { pressOn } from '../components/chart/pressSwitch'
 import { createQuoteWatch, readLiveQuote } from '../lib/liveQuote'
 
 /** Is `layer` hidden and not kept current: is what it shows held as it stood at the hide? */

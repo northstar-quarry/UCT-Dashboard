@@ -101,7 +101,7 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => NAVIGATE }))
 
 const Watchlists = (await import('./Watchlists')).default
 const { MAX_WAIT_MS } = await import('../utils/afterPaint')
-const { __setPressSwitchForTests } = await import('../components/chart/pressSwitches')
+const { __setPressSwitchForTests } = await import('../components/chart/pressSwitch')
 
 const reset = () => { calls.toIDB = []; calls.mem = []; calls.urgent = []; published.length = 0; variantAsks.length = 0 }
 /** What went out for the selection whose next row is `first` (every warm call of a selection leads with it). */
@@ -140,6 +140,7 @@ async function mountedOnCCC() {
 
 beforeEach(() => {
   localStorage.clear()
+  __setPressSwitchForTests('afterPaint', true)   // (tests 1 to 4 hold on both settings; 5 is the switch's own)
   reset()
   hub.sym = null
   setHidden(false)

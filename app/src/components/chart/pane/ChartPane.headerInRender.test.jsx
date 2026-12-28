@@ -51,7 +51,7 @@ vi.mock('../../../utils/extSession', () => ({ getExtSessionCached: () => ({ sess
 import ChartPane, { SHOWN_FALLBACK_MS } from './ChartPane'
 import { PaintMemberContext } from '../paintLog'
 import { BoardVisibilityContext, createBoardVisibility } from '../boardVisibility'
-import { __setPressSwitchForTests } from '../pressSwitches'
+import { __setPressSwitchForTests } from '../pressSwitch'
 
 const MEMBER = {}
 const noop = () => {}

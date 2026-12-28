@@ -16,7 +16,7 @@ import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { createRef, Profiler, Suspense, startTransition } from 'react'
 
 const { default: ChartDrawingOverlay } = await import('./ChartDrawingOverlay')
-const { __setPressSwitchForTests } = await import('./pressSwitches')
+const { __setPressSwitchForTests } = await import('./pressSwitch')
 
 const observers = []
 beforeEach(() => {

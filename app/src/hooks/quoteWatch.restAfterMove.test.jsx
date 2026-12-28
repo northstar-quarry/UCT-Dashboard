@@ -29,7 +29,7 @@ import useHeaderQuote, { useQuietHeaderQuote } from './useHeaderQuote'
 import useQuietRealtimePrices from './useQuietRealtimePrices'
 import ChartDayGain from '../pages/charts/widgets/ChartDayGain'
 import * as rest from './livePriceStore'
-import { __setPressSwitchForTests } from '../components/chart/pressSwitches'
+import { __setPressSwitchForTests } from '../components/chart/pressSwitch'
 import { __resetLiveQuoteForTests } from '../lib/liveQuote'
 
 let frames = []

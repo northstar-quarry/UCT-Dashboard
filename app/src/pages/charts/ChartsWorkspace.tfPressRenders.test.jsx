@@ -114,6 +114,7 @@ vi.mock('../../hooks/useChartLayouts', () => ({
 
 import ChartsWorkspace from './ChartsWorkspace'
 import { publishPrefsUser, __resetPrefsSessionForTests } from '../../lib/prefsSession'
+import { __setPressSwitchForTests } from '../../components/chart/pressSwitch'
 
 const BOARD = JSON.stringify({ widgets: [
   { id: 'w1', type: 'chart', color: 'C', x: 0, y: 0, w: 12, h: 20, opts: { tf: 'D' } },
@@ -134,6 +135,7 @@ afterEach(() => {
   vi.useRealTimers()
   delete globalThis.fetch
   __resetPrefsSessionForTests()
+  __setPressSwitchForTests('tfOnePass', null)
   window.history.replaceState({}, '', '/')
 })
 
@@ -157,6 +159,7 @@ const savedOpts = () => {
 
 describe('a timeframe press on the board', () => {
   test('T1 the press re-renders its chart, and not the board, the hosts, a timeframe reader or a non-reader', () => {
+    __setPressSwitchForTests('tfOnePass', true)   // (for the last claim alone; the others hold on both settings, T1b)
     mount()
     const before = { ...N }
     act(() => { screen.getByTestId('press-W').click() })
@@ -169,6 +172,16 @@ describe('a timeframe press on the board', () => {
     // (2026-12-28, red first; press design B item 7) ...and that chart renders ONCE: its own set of timeframes, moved by its own
     // registration in the press's effects, is told to it after the paint, never read back by React inside the press
     expect(N.chart - before.chart, 'renders of the pressed chart inside the press').toBe(1)
+  })
+
+  test('T1b SWITCH uct.press.tfOnePass off: the same, but the pressed chart reads its own registration back and renders twice, as before', () => {
+    __setPressSwitchForTests('tfOnePass', false)
+    mount()
+    const before = { ...N }
+    act(() => { screen.getByTestId('press-W').click() })
+    expect(screen.getByTestId('chart-tf').textContent).toBe('W')
+    expect([N.board - before.board, N.host - before.host, N.reader - before.reader, N.nonReader - before.nonReader]).toEqual([0, 0, 0, 0])
+    expect(N.chart - before.chart).toBe(2)
   })
 
   test('T2 after the frame the layout holds the timeframe, the save is asked, and the reader shows it', () => {

@@ -16,7 +16,7 @@
 // after the frame that shows the chart's new timeframe (utils/afterPaint: at once on a hidden page).
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { afterPaint } from '../../utils/afterPaint'
-import { pressOn } from '../../components/chart/pressSwitches'
+import { pressOn } from '../../components/chart/pressSwitch'
 
 const START_TFS = Object.freeze({ A: 'D', B: 'D', C: 'D', D: 'D' })
 

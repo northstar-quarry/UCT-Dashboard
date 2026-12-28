@@ -79,7 +79,7 @@ import {
 } from '../builder/memberPane/memberPaneDefinition'
 import { attachedDisclosures, attachedNeedsBarCount } from './AttachedPineDisclosures'
 import { PaintMemberContext } from '../paintLog'
-import { __setPressSwitchForTests } from '../pressSwitches'
+import { __setPressSwitchForTests } from '../pressSwitch'
 
 const REPO = path.resolve(process.cwd(), '..')
 const V2 = fs.readFileSync(

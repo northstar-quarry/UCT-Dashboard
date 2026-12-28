@@ -224,7 +224,7 @@ const loadHeld = () => loadWithBarStore(true, async () => ({
   StockChart: (await import('./StockChart')).default,
   store: (await import('../data/barStore/index')).getBarStore(),
   chartKeyFor: (await import('./chart/useBarSnapshotBars')).chartKeyFor,
-  press: await import('./chart/pressSwitches'),
+  press: await import('./chart/pressSwitch'),
 }))
 
 describe('one symbol switch, one chart, on the bar store', () => {
@@ -272,7 +272,7 @@ describe('one symbol switch, one chart, on the bar store', () => {
 })
 
 // ⭐ (2026-12-28, press design B; press-profile 2026-12-28: a React-rendered press rendered the chart body 2.35 times and
-// committed three times) WHAT A PRESS ONTO HELD ROWS COSTS, piece by piece: each switch of chart/pressSwitches.js off, and on.
+// committed three times) WHAT A PRESS ONTO HELD ROWS COSTS, piece by piece: each switch of chart/pressSwitch.js off, and on.
 describe('a press onto rows the store holds', () => {
   let M
   beforeAll(async () => { stubFetch(); M = await loadHeld() }, 60_000)

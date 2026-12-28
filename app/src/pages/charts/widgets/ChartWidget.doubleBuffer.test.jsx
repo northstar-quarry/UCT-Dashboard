@@ -47,10 +47,10 @@
 //      (a render in between included); a second press before the catch-up works from the layers as shown (latest wins, a
 //      press back included); a press with no prepared layer writes at once; a widget showing its symbol outside its layers
 //      is never swapped; the focus moves; live changes reach the layer shown at once; aria and inert as after a flip
-//   W24 (2026-12-28, press design B item 7, `uct.press.tfOnePass`) a timeframe press that flips is ONE commit and renders
-//      neither pane; the colour's timeframes, told after the paint, render neither. W24b the switch off: both render, as before
-//   W25 ...and one that cannot flip renders the FRONT pane alone
-//   W26 the date box's handle is one object for the widget's life and answers with the timeframe shown now
+//   W25 (2026-12-28, press design B item 7, `uct.press.tfOnePass`) a timeframe press that flips is ONE commit and renders
+//      neither pane; the colour's timeframes, told after the paint, render neither. W25b the switch off: both render, as before
+//   W26 ...and one that cannot flip renders the FRONT pane alone
+//   W27 the date box's handle is one object for the widget's life and answers with the timeframe shown now
 //   W15 (2026-12-09, GO TO A DATE: 50-64 ms of script inside the Enter) the Enter's own commit renders the FRONT chart at the
 //      date and not the hidden one; the hidden layer takes the date after the paint, and the next press flips there
 import { render, screen, act, fireEvent, within } from '@testing-library/react'
@@ -220,7 +220,7 @@ import { beginGroupSwitch, chartGroupKey } from '../../../hooks/handoffGroups'
 import { createAheadWrites, createGroupSymsStore } from '../groupSymsStore'
 import { createGroupTfStore } from '../groupTfStore'
 import { createGroupTfRegistry } from '../groupTfRegistry'
-import { __setPressSwitchForTests } from '../../../components/chart/pressSwitches'
+import { __setPressSwitchForTests } from '../../../components/chart/pressSwitch'
 import * as nf from '../../../components/chart/neighborFrames'
 import * as dbm from '../../../components/chart/doubleBuffer'
 import { __setDoubleBufferBarsSourceForTests, __setDoubleBufferStoreForTests, __setDoubleBufferRevForTests } from '../../../components/chart/useDoubleBuffer'
@@ -1132,18 +1132,6 @@ test('W23g the focus moves to the layer the swap shows; a live change reaches th
   expect(shadowEl.contains(document.activeElement)).toBe(true)
 })
 
-test('W23h a store that names no revision is never swapped (the press proof cannot be carried): the React path', async () => {
-  render(<Wrap />)
-  await settle()
-  holdFrames()
-  __setDoubleBufferRevForTests(() => null)
-  expect(symIn(layer('shadow'))).toBe('BBB')
-  let decided = null
-  act(() => { decided = pressBoard('BBB') })
-  expect(decided).not.toBe('applied')
-  expect(wrapStore.get().A).toBe('BBB')
-})
-
 // ⚡ (2026-12-28, press design B, item 7; press-profile 2026-12-28: a timeframe press was two commits and 141 component renders,
 // both panes among them in each) the board's own timeframe store and registry, as ChartsWorkspace makes them
 function WrapTfPress({ onCommit }) {
@@ -1171,7 +1159,8 @@ function WrapTfPress({ onCommit }) {
 }
 /** Mounted on AAA at D with the hidden layer at W; `press(tf)` presses the front chart's timeframe and answers what the press
  *  itself committed and which panes it rendered. */
-async function tfPressBoard() {
+async function tfPressBoard(on = true) {
+  __setPressSwitchForTests('tfOnePass', on)
   nf.__resetScanForTests()   // no list publishes rows around AAA: the hidden layer takes the habitual next timeframe
   let commits = 0
   render(<WrapTfPress onCommit={() => { commits += 1 }} />)
@@ -1189,7 +1178,7 @@ async function tfPressBoard() {
   return { press }
 }
 
-test('W24 (red first) a timeframe press that flips is one commit and renders neither pane, then or after the paint', async () => {
+test('W25 (red first) a timeframe press that flips is one commit and renders neither pane, then or after the paint', async () => {
   const b = await tfPressBoard()
   const shadowEl = layer('shadow')
   const p = b.press('W')
@@ -1205,16 +1194,15 @@ test('W24 (red first) a timeframe press that flips is one commit and renders nei
   expect(why.filter((k) => k === 'typedIntentTfs' || k === 'slots' || k === 'stockChartProps'), 'the timeframes told after the paint rendered a pane').toEqual([])
 })
 
-test('W24b SWITCH uct.press.tfOnePass off: the press renders both panes, in more than one commit, as before', async () => {
-  __setPressSwitchForTests('tfOnePass', false)
-  const b = await tfPressBoard()
+test('W25b SWITCH uct.press.tfOnePass off: the press renders both panes, in more than one commit, as before', async () => {
+  const b = await tfPressBoard(false)
   const p = b.press('W')
   expect(dbm.doubleBufferStats().flips).toBe(1)
   expect(new Set(p.rendered.map((x) => x.split(':')[0]))).toEqual(new Set(['AAA@D', 'AAA@W']))
   expect(p.commits).toBeGreaterThan(1)
 })
 
-test('W25 a timeframe press that cannot flip renders the front pane, and never the hidden one', async () => {
+test('W26 a timeframe press that cannot flip renders the front pane, and never the hidden one', async () => {
   const b = await tfPressBoard()
   const p = b.press('60')
   expect(dbm.doubleBufferStats().flips, 'SCENE: no layer was at 60').toBe(0)
@@ -1222,7 +1210,7 @@ test('W25 a timeframe press that cannot flip renders the front pane, and never t
   expect(p.rendered.filter((x) => !x.startsWith('AAA@60')), 'the hidden pane was rendered by the press').toEqual([])
 })
 
-test("W26 the date box's handle is one object for the widget's life, and its year is the shown timeframe's (252 days, 52 weeks)", async () => {
+test("W27 the date box's handle is one object for the widget's life, and its year is the shown timeframe's (252 days, 52 weeks)", async () => {
   const b = await tfPressBoard()
   paneMemo.calls.length = 0
   paneMemo.on = true
@@ -1234,4 +1222,16 @@ test("W26 the date box's handle is one object for the widget's life, and its yea
   act(() => { nav.goToYear(2006) })
   const front = (renders.props.AAA || []).filter((x) => x.tf === 'W').at(-1)
   expect([front.anchorDate, front.anchorWidth], 'the handle answered for the timeframe left').toEqual(['2006-12-31', 52])
+})
+
+test('W23h a store that names no revision is never swapped (the press proof cannot be carried): the React path', async () => {
+  render(<Wrap />)
+  await settle()
+  holdFrames()
+  __setDoubleBufferRevForTests(() => null)
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  let decided = null
+  act(() => { decided = pressBoard('BBB') })
+  expect(decided).not.toBe('applied')
+  expect(wrapStore.get().A).toBe('BBB')
 })

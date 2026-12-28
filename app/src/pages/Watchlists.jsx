@@ -246,7 +246,7 @@ import { prefetchBars, prefetchAllTimeframes, prefetchBarOnIntent, warmMemFromID
 import { createListUrgentWarm, dropUrgentFamilies, sendUrgentNext, releaseUrgent } from './listUrgentWarm'
 import { scanNeighbors, jumpTarget, jumpStride, strideTarget } from '../utils/scanNeighbors'
 import { afterPaint } from '../utils/afterPaint'
-import { pressOn } from '../components/chart/pressSwitches'
+import { pressOn } from '../components/chart/pressSwitch'
 import { scrollRowWhenOut } from '../utils/scrollRowWhenOut'
 import { publishScanNeighbors, publishTypedNext, typedNextFor } from '../components/chart/neighborFrames'
 import { lastPress, ensurePressClock, PRESS } from '../lib/pressClock'
