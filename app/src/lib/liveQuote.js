@@ -102,7 +102,10 @@ export function createQuoteWatch() {
     if (want !== held) {
       const was = off
       held = want
-      off = held ? watchLiveQuotes(held.split(','), tell) : null
+      // ⛔ (review of #6669, finding 1) A LISTENER OF ITS OWN PER REGISTRATION. The poll store keeps its listeners in a Set
+      // (hooks/livePriceStore `_listeners`): the same function added again is nothing, and the old registration's release then
+      // took it out for both. After one symbol change the header and the chart heard no poll, no pushed price, no boot seed
+      off = held ? watchLiveQuotes(held.split(','), () => tell()) : null
       if (was) was()
     }
     const s = seen
