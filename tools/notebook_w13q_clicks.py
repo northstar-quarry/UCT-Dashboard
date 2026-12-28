@@ -80,6 +80,7 @@ for _s in (sys.stdout, sys.stderr):
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import notebook_perf_harness as h  # noqa: E402  -- imports no api.* (asserted at the end)
+import notebook_walk_doors as doors  # noqa: E402
 # The finish program's CLICKS lane reuses each wave-13 lane's OWN walk fixtures rather than
 # retyping them (one seed recipe per feature): 13D's scan child, 13G's stored transcript, 13H's
 # synthetic bars route and drawing helper, 13J's bars and nightly children. None imports api.*.
@@ -1615,20 +1616,21 @@ def q11_tag_move(cx: Ctx, pg, m: Meter, width: str) -> dict:
     else:
         m.press(pg.get_by_role("button", name="Add tag").filter(visible=True), "Add tag")
     pg.wait_for_timeout(1500)
-    sel = pg.get_by_label("Folder to move the selected notes to").filter(visible=True)
+    sel = doors.choice(pg, "Folder to move the selected notes to")
     if sel.count() == 0:
-        raise Inconclusive("tagging landed but the bar shows no 'Move to' folder select afterwards")
+        raise Inconclusive("tagging landed but the bar shows no list of folders to move to afterwards")
     if m.mode == "keys":
         # the tag form's submit moved focus away from the bar -- the shortcut again,
         # rather than a second full Tab-walk back to it.
         use_bulk_shortcut(m)
         m.tab_to_locator(sel.first, "Move to select")
-        sel.first.select_option(folder["id"])
+        doors.choose(pg, "Folder to move the selected notes to", folder["name"])
         m.keys += 1
         m.steps.append({"do": "key", "key": "ArrowDown (choose folder; counted 1)", "on": "Move to"})
     else:
         m.pointer(sel, "Move to select (open)")
-        sel.first.select_option(folder["id"])
+        pg.keyboard.press("Escape")          # `choose` opens the list itself; the press above is the one counted
+        doors.choose(pg, "Folder to move the selected notes to", folder["name"])
         if m.mode == "taps":
             m.taps += 1
         else:
@@ -1653,15 +1655,15 @@ def q12_export_word(cx: Ctx, pg, m: Meter, width: str) -> dict:
     open_note_start(cx, pg, nid)
     import re
     # 13Q-3: "More note actions" sits in the sticky chrome, same reasoning as Q9's Ask toggle.
-    more = pg.locator("button[aria-label='More note actions']").filter(visible=True)
+    more = pg.locator(f"button[aria-label='{doors.MORE_NOTE_ACTIONS}']").filter(visible=True)
     if m.mode == "keys":
         # Lane KEYS3: the command palette's "Export this note" opens More and the Export menu,
         # with focus on its first format. (Before: 6 Shift+Tabs to More, 8 Tabs to Export.)
         palette_command(m, "export", r"^Export this note$", "Export this note")
     else:
-        m.press(more, "More note actions")
-        panel = pg.locator("[role=group][aria-label='More note actions']")
-        m.press(panel.get_by_role("button", name=re.compile(r"^Export")).filter(visible=True), "Export (in More note actions)")
+        m.press(more, doors.MORE_NOTE_ACTIONS)
+        panel = pg.locator(f"[role=group][aria-label='{doors.MORE_NOTE_ACTIONS}']")
+        m.press(panel.get_by_role("button", name=re.compile(r"^Export")).filter(visible=True), f"Export (in {doors.MORE_NOTE_ACTIONS})")
     item = pg.get_by_role("menuitem", name=re.compile(r"Word")).filter(visible=True)
     item.first.wait_for(state="visible", timeout=10000)
     with pg.expect_download(timeout=30000) as dl:
@@ -1795,9 +1797,9 @@ def q20_chart(cx: Ctx, pg, m: Meter, width: str) -> dict:
             field = form.locator("input").first
             m.keys_to(field, f"price of the new level ({role})")
             m.fill(field, price, "price")
-            sel = form.get_by_label("Role of the new level")
+            sel = doors.choice(form, "Role of the new level")
             m.keys_to(sel, "Role of the new level")
-            sel.select_option(role)
+            doors.choose(form, "Role of the new level", role.capitalize())
             m.keys += 1
             m.steps.append({"do": "key", "key": f"{role[0].upper()} (choose {role} in the select; counted 1)", "on": "Role"})
             if "Enter adds it" in form.inner_text():
@@ -2052,8 +2054,7 @@ def q19_transcript(cx: Ctx, pg, m: Meter, width: str) -> dict:
         quote.wait_for(state="visible", timeout=30000)
     except Exception:  # noqa: BLE001
         raise Inconclusive("the transcript sheet did not open on the stored call")
-    dest = sheet.get_by_label("Destination note")
-    dest_was = dest.first.input_value() if dest.count() else "(fixed: the open note)"
+    dest_was = doors.chosen(sheet, "Save into") if doors.choice(sheet, "Save into").count() else "(fixed: the open note)"
     m.press(quote, "Quote from turn 2")
     m.press(pg.get_by_role("button", name="Save passage"), "Save passage")
     done = pg.locator("[data-saved-excerpt]")
@@ -2124,7 +2125,7 @@ def q21_arm_alert(cx: Ctx, pg, m: Meter, width: str) -> dict:
         m.key("Control+Alt+s", "the plan's key to the stop's alert (Ctrl+Alt+S)")
     m.press(arm, "Arm alert at this level (the stop)")
     try:
-        row.get_by_text("Alert armed").first.wait_for(state="visible", timeout=30000)
+        row.get_by_text(doors.ALERT_SET, exact=True).first.wait_for(state="visible", timeout=30000)
     except Exception:  # noqa: BLE001
         raise Inconclusive(f"the alert did not read back as armed; panel: {panel.inner_text()[:300]!r}")
     alerts = cx.req.get(cx.base + "/api/watchlist-alerts").json()
@@ -2165,42 +2166,41 @@ def q22_visual_playbook(cx: Ctx, pg, m: Meter, width: str) -> dict:
     except Exception:  # noqa: BLE001
         raise Inconclusive("the visual playbook opened with no cards")
     all_cards = pg.locator('[data-testid="playbook-card"]').count()
-    only = book.get_by_role("button", name=re.compile(r"^Only this chart's setup \(VCP\)"))
+    only = book.get_by_role("button", name=re.compile(r"^Only this chart[’']s setup \(VCP\)"))
     try:
         only.first.wait_for(state="visible", timeout=15000)
     except Exception:  # noqa: BLE001
         raise Inconclusive(f"no 'Only this chart's setup (VCP)' in the playbook: {book.inner_text()[:300]!r}")
     m.press(only, "Only this chart's setup (VCP)")
-    scope = book.locator('[data-testid="playbook-scope"]')
     end = time.time() + 15
-    while time.time() < end and not scope.inner_text().startswith("Showing your VCP charts"):
+    while time.time() < end and "VCP" not in doors.chosen(book, "Setup"):
         pg.wait_for_timeout(300)
     settle(pg, 900)
-    choice = book.get_by_label("Setup").first.input_value()
+    choice = doors.chosen(book, "Setup")
     vcp_cards = pg.locator('[data-testid="playbook-card"]').count()
-    if choice != "tag:VCP" or not scope.inner_text().startswith("Showing your VCP charts") or not 0 < vcp_cards < all_cards:
-        raise Inconclusive(f"outcome not reached: Setup={choice!r}, {vcp_cards} of {all_cards} cards, "
-                           f"scope {scope.inner_text()[:120]!r}")
+    if "VCP" not in choice or not 0 < vcp_cards < all_cards:
+        raise Inconclusive(f"outcome not reached: Setup={choice!r}, {vcp_cards} of {all_cards} cards")
     return {"setup_filter": choice, "cards_all": all_cards, "cards_vcp": vcp_cards}
 
 
 def q23_board_similar(cx: Ctx, pg, m: Meter, width: str) -> dict:
-    """Start: Research Home. Active setups -> the closest setup is the board's first card ->
+    """Start: the Daily brief. Its Setups card -> the closest setup is the board's first card ->
     its "Find more like this"; tonight's matches for it are listed."""
+    import re
     if cx.seed.get("board_nightly_error") or not cx.seed.get("board_nightly"):
         raise Inconclusive(f"setup: the nightly match run did not complete ({cx.seed.get('board_nightly_error')})")
-    open_start(pg, cx.base, "/journal/notebook")
-    door = pg.get_by_role("link", name="Open the setups board", exact=True).filter(visible=True)
+    open_start(pg, cx.base, "/journal/notebook?view=today")
+    door = pg.get_by_role("link", name=re.compile(r"^(Open Setups|\d+ more in Setups)$")).filter(visible=True)
     try:
         door.first.wait_for(state="visible", timeout=30000)
     except Exception:  # noqa: BLE001
-        raise Inconclusive("no 'Open the setups board' door (the Active setups box) on Research Home")
+        raise Inconclusive("no link to Setups on the Daily brief's 'Setups near entry' card")
     if m.mode == "keys":
         # Lane KEYS3: the command palette's "Active setups" (a plain route). Before: 4 Tabs to
         # Research Home's skip link, Enter, 5 Tabs past the reviews box to the board's link.
         palette_command(m, "active setups", r"^Active setups$", "Active setups")
     else:
-        m.press(door, "Open the setups board")
+        m.press(door, "Open Setups")
     try:
         pg.wait_for_url("**/journal/notebook/setups", timeout=20000)
         pg.get_by_role("heading", name="Active setups").wait_for(state="visible", timeout=60000)

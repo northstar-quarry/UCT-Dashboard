@@ -434,7 +434,8 @@ function TagRenameableRow({
   return (
     <>
       {/* Lane KEYS3 round 3: a row of the one-stop tag list (see `tagsGrid` in FolderSidebar).
-          Type-ahead finds the tag by its path, not by the "#" its label starts with. */}
+          Type-ahead finds the tag by its path, not by the "#" its label starts with.
+          touch-menu: the row's "…" stands beside its name on touch and opens the same menu. */}
       <div className={`${styles.rowWrap} ${active ? styles.lineActive : ''} ${renameEnabled ? styles.hasOptions : ''}`}
         style={{ paddingLeft: depth * 14 }} data-tag-row="" data-typeahead-label={path}
         data-menu-open={menuFor === `#${path}` ? '' : undefined}
@@ -642,6 +643,7 @@ function FolderNode({
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-selected={active ? 'true' : undefined}
       data-tree-folder={node.id}>
+      {/* touch-menu: the row's "…" stands beside its name on touch and opens the same menu */}
       <div className={`${styles.rowWrap} ${styles.folderRow} ${styles.hasOptions} ${active ? styles.lineActive : ''}`}
         style={{ paddingLeft: depth * 14 }} data-menu-open={menuFor === node.id ? '' : undefined}
         onContextMenu={isEditing ? undefined : menuAtPointer(openMenu)}>

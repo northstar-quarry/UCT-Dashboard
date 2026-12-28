@@ -652,6 +652,7 @@ PNG_1PX = base64.b64decode(
 # ─────────────────────────────────────────────────────────────────────────────
 import hashlib  # noqa: E402
 import hmac  # noqa: E402
+import notebook_walk_doors as doors  # noqa: E402  -- which menu or window holds what, read from the product
 
 FONT_PATH = os.path.join(REPO, "api", "services", "desk_assets", "DejaVuSans-Bold.ttf")
 
@@ -1004,7 +1005,7 @@ with sync_playwright() as p:
         page = open_note(ctx, notebook_url(nid), page)
         page.wait_for_timeout(400)
 
-        menu = page.get_by_role("group", name="Organise this note")
+        menu = doors.note_menu(page)
         menu.wait_for(state="visible", timeout=8000)
 
         lock_req = {}
@@ -1126,7 +1127,7 @@ with sync_playwright() as p:
 
         page = open_note(ctx, notebook_url(n1["id"]), page)
         page.wait_for_timeout(400)
-        menu = page.get_by_role("group", name="Organise this note")
+        menu = doors.note_menu(page)
         menu.wait_for(state="visible", timeout=8000)
 
         with page.expect_response(lambda r: r.url.endswith(f"/api/j2/notes/{n1['id']}/archive")) as ai:
@@ -1159,7 +1160,7 @@ with sync_playwright() as p:
         # its folder AT THE SAME INDEX.
         page = reload_note(ctx, page)
         page.wait_for_timeout(400)
-        menu2 = page.get_by_role("group", name="Organise this note")
+        menu2 = doors.note_menu(page)
         menu2.wait_for(state="visible", timeout=8000)
         with page.expect_response(lambda r: r.url.endswith(f"/api/j2/notes/{n1['id']}/archive")) as ui:
             menu2.get_by_role("button", name="Unarchive", exact=True).click()
@@ -1267,7 +1268,7 @@ with sync_playwright() as p:
         }).json()["note"]
         page = open_note(ctx, notebook_url(src["id"]), page)
         page.wait_for_timeout(400)
-        menu = page.get_by_role("group", name="Organise this note")
+        menu = doors.note_menu(page)
         menu.wait_for(state="visible", timeout=8000)
         menu.get_by_role("button", name="Save as template", exact=True).click()
         name_input = menu.get_by_label("Template name")
@@ -1471,24 +1472,8 @@ with sync_playwright() as p:
                 name_field = page.get_by_placeholder("Property name")
                 if name_field.count():
                     name_field.first.fill(f"Peers {RUN}")
-                # ⛔ FIX (this run): `page.get_by_role("combobox").first` grabs
-                # the FIRST <select> on the WHOLE PAGE, not this form's type
-                # picker -- NoteEditorPage's own header chrome renders an
-                # earlier native <select> (resolved live as
-                # `<select class="_headerSelect_aowso_251">`, a page-header
-                # view-mode control unrelated to properties), so `.first`
-                # silently drove THAT select instead and `select_option`
-                # timed out waiting for a "relation" option that select does
-                # not have. PropertiesSection.jsx renders the type <select>
-                # as the very NEXT SIBLING of the "Property name" <input>,
-                # both direct children of the same `newPropForm` div -- so
-                # scope from that known-good anchor instead of the whole page.
-                type_select = (
-                    name_field.locator("xpath=following-sibling::select[1]")
-                    if name_field.count() else page.locator("__no_name_field__")
-                )
-                if type_select.count():
-                    type_select.first.select_option("relation")
+                if name_field.count():
+                    doors.choose(page, "Property type", "Relation")
                 confirm = page.get_by_role("button", name=re.compile("^(Add|Create|Save)$", re.I))
                 if confirm.count():
                     confirm.first.click()
@@ -1655,7 +1640,7 @@ with sync_playwright() as p:
 
         page = open_note(ctx, notebook_url(a["id"]), page)
         page.wait_for_timeout(400)
-        menu = page.get_by_role("group", name="Organise this note")
+        menu = doors.note_menu(page)
         menu.get_by_role("button", name=re.compile("Open a note beside")).click()
         find_box = menu.get_by_label("Find a note to open beside")
         # ⛔ FIX (this run): same root cause as W5's "Link a note" search,
@@ -3395,7 +3380,7 @@ with sync_playwright() as p:
         wh.click()
         dialog = hpage.get_by_role("dialog")
         dialog.wait_for(state="visible", timeout=15000)
-        scope_selection = dialog.get_by_text(re.compile(r"^Working on your selection")).count() > 0
+        scope_selection = dialog.get_by_test_id("writing-scope").count() > 0
         dialog.get_by_role("button", name="Rewrite shorter", exact=True).click()
         with hpage.expect_response(lambda r: r.url.split("?", 1)[0].endswith(f"/api/j2/notes/{nid}/writing-help/stream"),
                                    timeout=60000) as sr:
@@ -3572,7 +3557,7 @@ with sync_playwright() as p:
         t_nav = _t.time()
         cpg.goto(notebook_url(None, "?view=tasks"))
         dismiss_intro(cpg)
-        mounted = cpg.get_by_text("To tick a task off, open its note.").or_(cpg.get_by_text(re.compile(r"^No open tasks")))
+        mounted = cpg.locator("[data-tour='tasks-group']").or_(cpg.get_by_text(re.compile(r"^No open tasks")))
         mounted.first.wait_for(state="visible", timeout=30000)   # a waiter, never a sleep
         t_mount = _t.time()
         heading = cpg.get_by_role("heading", name=re.compile("tasks", re.I)).count() > 0
