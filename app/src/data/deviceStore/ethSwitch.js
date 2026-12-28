@@ -1,7 +1,8 @@
 // The extended-hours device packs' switch, alone (extHours.js has the rest): the page's shell asks it on every page load,
 // so it is all that reaches the first open's bytes.
 export const ETH_PACKS_KEY = 'uct.deviceStore.eth'
-export const ETH_PACKS_DEFAULT = false
+/** On for every browser that says nothing ('0' in localStorage turns one browser off). Taking it back is this line. */
+export const ETH_PACKS_DEFAULT = true
 
 let _switch = null           // read once per page load
 
