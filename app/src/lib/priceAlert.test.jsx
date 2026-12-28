@@ -8,12 +8,15 @@ import { SWRConfig } from 'swr'
 vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../hooks/useLivePrices', () => ({ default: () => ({ prices: {} }) }))
 vi.mock('../pages/charts/WorkspaceContext', () => ({ useWorkspace: () => ({}) }))
-vi.mock('../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, updatePref: () => {} }) }))
+vi.mock('../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, updatePref: () => {}, setPref: () => {}, setPrefMerged: () => {} }) }))
 vi.mock('../hooks/usePlacedTheme', () => ({ default: () => null }))
 
 import { alertRefusal } from './priceAlert'
 import useWatchlistAlerts, { createPriceAlert } from '../hooks/useWatchlistAlerts'
 import AlertsWidget from '../pages/charts/widgets/AlertsWidget'
+import CreateAlertHost from '../alerts2/CreateAlertHost'
+import { openCreateAlert } from '../alerts2/popBus'
+import { act } from '@testing-library/react'
 
 const WHY = "This alert can't be checked: UCT has no live price for an index (SPX). You can set it on SPY instead."
 const answer = (status, body) => ({ ok: status < 400, status, json: async () => body })
@@ -53,23 +56,28 @@ it('the hook hands every caller that answer', async () => {
   expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ sym: 'SPX', target_price: 5000, direction: 'above' })
 })
 
-describe('the Alerts widget', () => {
-  const mount = () => render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><AlertsWidget /></SWRConfig>)
+describe('the Create alert window (Alerts v2: where the widget adds an alert)', () => {
   const add = (sym, price) => {
-    fireEvent.change(screen.getByLabelText('Ticker'), { target: { value: sym } })
-    fireEvent.change(screen.getByLabelText('Price'), { target: { value: price } })
-    fireEvent.click(screen.getByRole('button', { name: /^set$/i }))
+    fireEvent.change(screen.getByPlaceholderText('Ticker'), { target: { value: sym } })
+    fireEvent.change(screen.getByPlaceholderText('e.g. 150.00'), { target: { value: price } })
+    fireEvent.click(screen.getByTestId('create-alert-submit'))
   }
-  it('shows the reason and keeps what was typed; an accepted one clears it', async () => {
-    mount()
+  it('shows the reason and keeps what was typed; an accepted one says set and clears the level', async () => {
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><CreateAlertHost /></SWRConfig>)
+    act(() => openCreateAlert())
     add('SPX', '5000')
     expect((await screen.findByRole('alert')).textContent).toBe(WHY)
-    expect(screen.getByLabelText('Ticker').value).toBe('SPX')
+    expect(screen.getByPlaceholderText('Ticker').value).toBe('SPX')
     post.mockResolvedValue(answer(200, { id: 'a1', sym: 'SPY' }))
     add('SPY', '600')
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    expect(screen.getByLabelText('Ticker').value).toBe('')
+    expect(screen.getByRole('status').textContent).toBe('Alert set: SPY crosses above 600.')
+    expect(screen.getByPlaceholderText('e.g. 150.00').value).toBe('')
   })
+})
+
+describe('the Alerts widget', () => {
+  const mount = () => render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><AlertsWidget /></SWRConfig>)
   it('an alert that can never be checked says so in the list; the others say nothing', async () => {
     const row = (id, sym, check_note) => ({ id, sym, check_note, target_price: 1, direction: 'above', is_active: 1, created_at: '2026-12-01T00:00:00Z' })
     fetch.mockImplementation(async () => answer(200, [row('1', 'SPX', WHY), row('2', 'AAPL', null)]))
