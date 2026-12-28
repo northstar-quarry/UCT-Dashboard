@@ -49,7 +49,13 @@ function _serverOn() {
 
 let _switch = null           // read once per page load
 
-/** Is the switch on in this browser? */
+/**
+ * ARE THE EXTENDED-HOURS COPIES SWITCHED ON FOR THIS DEVICE? The one answer, the share's draw already decided: page code
+ * that orders, asks for or reads them asks this (or extHours.ethPacksWanted, which adds the account's own extended-hours
+ * setting and is what the device client sends its worker as `eth: true`). Read once per page load.
+ * ⛔ PAGE ONLY: a worker has no cookie jar and no localStorage, so there it always answers false. The device worker learns
+ * it from the asks (`eth: true`: workerCore `_noteEth`, `ethOn`).
+ */
 export function ethSwitchOn() {
   if (_switch == null) {
     let v = null
