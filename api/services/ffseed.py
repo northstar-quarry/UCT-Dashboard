@@ -1983,9 +1983,14 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
           no_provider_data: Optional[Callable[[set], Optional[List[str]]]] = None,
           reference: Optional[Callable[[], Optional[dict]]] = None,
           workers: Optional[int] = None,
-          no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None) -> dict:
+          no_rows: Optional[Callable[[date, Optional[dict], set], Optional[List[str]]]] = None,
+          served: Optional[Callable[[date, str, Dict[str, List[str]]], Optional[object]]] = None) -> dict:
     """Build every timeframe. Returns {"manifest": {...}, "packs": {tf: bytes}} (or, with
     `on_pack`, hands each pack over as it is finished and keeps no bytes).
+
+    `served` (2026-12-28, ONE SOURCE: `ffseed_served.begin`, passed by the nightly path alone): `served(asof, build,
+    {timeframe: its main pack's symbols})` -> None (FFSEED_SERVED off: the default, nothing changes) or the run whose
+    `apply` gives each fit main pack the rows the server serves, where every check holds (see `_build_loop`).
 
     A pack that is `unfit` (under its symbol floor; a gated timeframe also under its completeness
     floor) is never published. For D and 1m that raises SeedBuildError, so a broken store never
@@ -2079,11 +2084,21 @@ def build(*, tfs: Iterable[str] = SEED_TFS, symbols: Optional[List[str]] = None,
     # the audit always rebuilds every symbol a split list of this build names (ffseed_parallel.audit_sample)
     named = set((sp or {}).get("symbols") or {}) | set(wm_list or ())
     pool = par.PackPool(specs, workers if workers is not None else par.workers_for(len(specs)), audit_must=named)
+    run = None
+    if served is not None:
+        try:
+            # (FFSEED_SERVED) its reads begin with the build and run beside it; they need only the symbols
+            run = served(asof, bid, {tf: list(specs[tf][0][1]) for tf in tfs if tf in specs and tf not in WM_TFS})
+        except Exception:  # noqa: BLE001 - never a reason for a build not to run: every pack is the worker's own
+            log.exception("[ffseed] the served rows could not begin (the packs are built as before)")
+            run = None
     try:
         _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack,
-                    on_ext, refuse_wm, basis)
+                    on_ext, refuse_wm, basis, run)
     finally:
         pool.finish()
+        if run is not None:
+            run.close()
     _build_tail(manifest, refused, packed, symbols, ext_syms, asof, absent, delisted, no_provider_data, reference,
                 dead, no_rows)
     # `basis`: never in the manifest (devices need no names); the worker's re-read takes it (`build_and_publish`)
@@ -2099,9 +2114,11 @@ def _note_basis(basis: Optional[Dict[str, set]], tf: str, stats: Optional[dict])
 
 
 def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, bid, min_symbols, on_pack, on_ext,
-                refuse_wm, basis: Optional[Dict[str, set]] = None) -> None:
+                refuse_wm, basis: Optional[Dict[str, set]] = None, served=None) -> None:
     """`build`'s pack loop, in the serial build's order (see `build`). `basis` (when given) collects the symbols each
-    intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish."""
+    intraday pack left out as `basis` (`_note_basis`), main and ext, whether or not the pack was fit to publish.
+    `served` (an `ffseed_served.Run`, or None): each MAIN pack that is fit to publish passes its `apply` before it is
+    named, uploaded or diffed; the ext and W / M packs never do."""
     for tf in tfs:
         t0 = time.time()
         if tf in WM_TFS:
@@ -2161,8 +2178,12 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
             log.warning("[ffseed] tf=%s REFUSED, not published (%s): the other timeframes build on and "
                         "devices keep the build they hold for it", tf, why)
             continue
+        if served is not None:
+            # (2026-12-28, FFSEED_SERVED) the same pack with each symbol's record as the server serves it, where every
+            # check of ffseed_served holds; else, and in dry, these very objects. Never raises.
+            data, stats = served.apply(tf, data, stats)
         entry = manifest_entry(tf, bid, data, stats)
-        v2e, data, entry = _dual(pool, tf, data, stats, entry, bid)
+        v2e, data, entry = _dual(pool, tf, data, stats, entry, bid, served=served)
         manifest["tfs"][tf] = entry
         log.info("[ffseed] tf=%s %d symbols %d bars %d bytes in %.1fs %s", tf, stats["symbols"],
                  stats["bars"], len(data), time.time() - t0, stats.get("secs"))
@@ -2205,14 +2226,16 @@ def _build_loop(tfs, pool, manifest, packs, refused, packed, symbols, ext_syms, 
                 _name_v2(manifest, "ext", tf, xv2)
 
 
-def _dual(pool, key: str, data: bytes, stats: dict, entry: dict, bid: str, ext: bool = False):
+def _dual(pool, key: str, data: bytes, stats: dict, entry: dict, bid: str, ext: bool = False, served=None):
     """DUAL-PUBLISH (see V2_DIR): `(v2, data, entry)` for the pack `key` built as `data` (version 2). With FFSEED_V1 on and
     a `t_base` in it: v2 = (data, its entry at the v2 key) and `data` / `entry` the version 1 copy (`PackPool.v1_of`), else
-    v2 None and `data` / `entry` as they came."""
+    v2 None and `data` / `entry` as they came. `served` (FFSEED_SERVED, a main pack): `v1_of` builds each `t_base` symbol
+    again from this worker's store, so it starts from the counts those symbols had before the served rows
+    (`ffseed_served.Run.before_v1`)."""
     tf = key.split("/")[-1]
     if tf not in fmt.DATE_TFS or not dual_v1_enabled():
         return None, data, entry
-    got = pool.v1_of(key, data, stats)
+    got = pool.v1_of(key, data, stats if served is None else served.before_v1(tf, data, stats))
     if got is None:
         return None, data, entry
     d1, s1 = got
@@ -2574,6 +2597,8 @@ def build_and_publish(**kw) -> dict:
         raise SeedBuildError("R2 not configured")
     published = _read_published_manifest()
     kw.setdefault("tfs", publish_tfs())                # the nightly path: W and M beside the six first-frame packs
+    from api.services import ffseed_served
+    kw.setdefault("served", ffseed_served.begin)       # (FFSEED_SERVED, off by default: `begin` then answers None)
     asof = kw.pop("asof", None) or last_closed_session()
     rebuild = published is not None and published.get("asof") == asof.isoformat()
     first_base = _read_delta_base(asof) if rebuild else None
