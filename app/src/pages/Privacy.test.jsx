@@ -191,6 +191,7 @@ test('covers reports sent from the Help menu: what goes, the picture, the record
   expect(text).toMatch(/a short notice with your first name and the first line of your message is posted there; your email address is not included/)
   expect(text).toMatch(/our chart command or our report command in a Discord server, Discord also sends us your Discord ID and what you typed/)
   expect(text).toMatch(/A report sent through Discord is not linked to an app account/)
-  expect(text).toMatch(/Report pictures and recordings — deleted 180 days after the conversation they belong to is closed/)
+  // (2026-12-28: a picture the team attaches under a reply is deleted by the same clock, support_attachments.sweep_expired)
+  expect(text).toMatch(/Report pictures, recordings and pictures in our replies — deleted 180 days after the conversation they belong to is closed/)
   expect(text).toMatch(/Reports sent through Discord are deleted 180 days after we handle them and are never kept longer than 545 days/)
 })
