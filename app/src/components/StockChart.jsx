@@ -10836,6 +10836,8 @@ function StockChartBody({
   // bars the binder draws from, so replay / a framed range read the same bar as the drawn line) behind the shared
   // info-value gate, memoised per bars array. The host is called only when a shown text / state changes, so a live
   // tick that leaves every value the same re-renders nothing above.
+  // (2026-12-27) `serverColumnsGeneration`: a JavaScript indicator's stat whose run was still in flight is asked again
+  // when it lands (the same notification that repaints its line).
   const _hcsSigRef = useRef('')
   useEffect(() => {
     if (typeof onHeaderCustomStats !== 'function') return
@@ -10854,7 +10856,7 @@ function StockChartBody({
     _hcsSigRef.current = sig
     onHeaderCustomStats(res)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is read only for its newest-bar tri-state
-  }, [headerCustomStats, onHeaderCustomStats, filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, userDefsGeneration])
+  }, [headerCustomStats, onHeaderCustomStats, filteredBars, sym, symbolMeta, resolvedTf, data?.newest_bar_is_forming, data?.newest_bar_unconfirmed, chartMoment, userDefsGeneration, serverColumnsGeneration])
   // What the chart shows (any timeframe, with bars): a press from D / W / M onto an empty intraday key holds it
   if (Array.isArray(filteredBars) && filteredBars.length) _shownTfRef.current = { sym, tf: resolvedTf }
   // What THIS timeframe shows, for the next timeframe switch to complete its right edge from.
