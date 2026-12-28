@@ -12,6 +12,9 @@
 //   THE SWAP'S CATCH-UP AFTER THE PAINT   localStorage 'uct.press.lateCatchUp'   build VITE_PRESS_LATE_CATCHUP
 //     A swap whose shown layer drew the store's bars, and whose snapshot moved since only in the stamps a server answer
 //     leaves on a key (data/barStore/useBarSnapshot ANSWER_STAMP_FIELDS), catches that layer up after the paint.
+//   THE HEADER'S FIT WHEN THE HIDDEN LAYER DRAWS   localStorage 'uct.press.earlyFit'   build VITE_PRESS_EARLY_FIT
+//     A hidden pane on a layer a list row aimed reads its header's fit in the task its chart drew the row in, so the
+//     click that shows it reads no layout (chart/pane/earlyFit, chart/pane/useRowLadder `earlyNow`).
 //
 // ⛔ OFF UNLESS ASKED FOR: no member gets a change here until its count test and the scoreboard say so. Per browser:
 // localStorage '<key>' = '1' turns it on, '0' turns it off, and either wins over the build. Build time: VITE_... = '1'
@@ -62,3 +65,21 @@ export function pressLateCatchUpOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressLateCatchUpForTests(v) { _lateCatchUp = v === null || v === undefined ? null : !!v }
+
+export const PRESS_EARLY_FIT_KEY = 'uct.press.earlyFit'
+
+let _buildEarlyFit
+try { _buildEarlyFit = import.meta.env.VITE_PRESS_EARLY_FIT } catch { _buildEarlyFit = undefined }
+
+function _storedEarlyFit() {
+  try { return globalThis.localStorage?.getItem(PRESS_EARLY_FIT_KEY) ?? null } catch { return null }
+}
+
+let _earlyFit = null
+/** Does a row-aimed hidden pane fit its header in the task its chart drew the row in (design A, part 3)? */
+export function pressEarlyFitOn() {
+  if (_earlyFit === null) _earlyFit = resolvePressSwitch({ stored: _storedEarlyFit(), buildConst: _buildEarlyFit })
+  return _earlyFit
+}
+/** Tests: force the switch (null re-reads it). */
+export function __setPressEarlyFitForTests(v) { _earlyFit = v === null || v === undefined ? null : !!v }
