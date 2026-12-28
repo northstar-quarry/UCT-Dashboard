@@ -33,6 +33,9 @@ that pack alone (`Run.apply`, called by `ffseed._build_loop` on the nightly path
        seam         (daily) the worker holds no row on the tail's first day, or the two closes there differ by over 2%
        unencodable  the pack format cannot hold a value bit for bit, or it is past the store's grain
        fewer_bars   (a last guard: the judges allow none) the record would hold fewer bars than the worker's
+       known_wrong  the record would hold a bar the known-wrong list names in its wrong form (`ffseed_known_wrong`:
+                    the packs' own corrections, and the vendor's 22 bad prints by minute): a listed bar never reaches
+                    a device from the server's store either (review H3)
        no_rows / warming / refused / not_public / http / edge / unread / market_hours / door_failing / error: no
                     usable answer
      A pack never loses a symbol, and never a bar, because of this module.
@@ -639,6 +642,28 @@ def judge_daily(worker: List[dict], whole: bool, tail: List[dict]) -> Tuple[Opti
     return None, joined
 
 
+def known_wrong(sym: str, tf: str, rows: List[dict]) -> bool:
+    """Does the record `rows` hold a bar the known-wrong list names in its wrong form: one the packs' own correction
+    would change, drop or leave the ticker out for (`ffseed_known_wrong.checked`, which compares first), or one of the
+    vendor's listed bad prints (`bad_print`)? The worker's record passed that list when it was built; the server's
+    rows pass it here or are not taken."""
+    from api.services import ffseed_known_wrong as kw
+    got = kw.checked(sym, tf, rows)
+    if got is None or (got is not rows and got != rows):
+        return True
+    return kw.bad_print(sym, tf, rows) is not None
+
+
+def _bad_prints_in(data: bytes, tr: dict) -> List[str]:
+    """THE NIGHTLY PROBE OF THE PACK: the symbols of the pack `data` whose record holds a listed bad print."""
+    from api.services import ffseed_known_wrong as kw
+    out = []
+    for sym in sorted(kw.bad_print_symbols() & set(tr["symbols"])):
+        if kw.bad_print(sym, tr["tf"], _record_rows(data, tr, sym)) is not None:
+            out.append(sym)
+    return out
+
+
 def _record_rows(data: bytes, tr: dict, sym: str) -> List[dict]:
     """A pack record's rows, decoded from the pack's bytes."""
     return fmt.ints_to_served(fmt.decode_symbol_fast(data, tr, sym), tr["tf"])
@@ -812,6 +837,9 @@ class Run:
                 if len(rows) < len(worker):                # (the judges allow none: no record ever gets shorter here)
                     keep(sym, "fewer_bars")
                     continue
+                if known_wrong(sym, tf, rows):             # (review H3) a listed bar is never taken from the server
+                    keep(sym, "known_wrong")
+                    continue
                 ages.append(now - a.at)
                 revs[sym] = a.rev
                 if rows == worker:
@@ -852,6 +880,14 @@ class Run:
                     "t_base_replaced": sum(1 for s in taken if s in (tr.get("t_base") or {}))})
         new = fmt.splice(data, donor.finish(), taken) if taken else data
         fault = shape_fault(data, new, taken) if taken else None
+        # THE NIGHTLY PROBE (review H3): the symbols whose record holds a listed bad print in the worker's own pack
+        # (`worker`) and in the pack with this step's records (`after`: never one more than `worker`). `kept.known_wrong`
+        # beside it is the server's side: the answers that held a listed bar tonight
+        try:
+            mine = _bad_prints_in(data, tr)
+            rep["bad_prints"] = {"worker": mine, "after": _bad_prints_in(new, fmt.read_trailer(new)) if taken else mine}
+        except Exception:  # noqa: BLE001 - a count only
+            log.exception("[ffseed-served] tf=%s: the bad-print probe of the pack failed", tf)
         judged = time.perf_counter()
         check = self._check(tf, new, sorted(equal + taken), revs) if fault is None else {}
         rep["check"] = {k: v for k, v in check.items() if k != "why"}

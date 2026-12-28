@@ -1072,3 +1072,103 @@ def test_O2_the_version_1_copy_of_a_served_daily_pack_says_so_too():
     for e in (m["tfs"]["D"], m["v2"]["tfs"]["D"]):
         assert e["served"] == {"records": 2, "replaced": 2, "of": 2} and one_writer.stood_down(e)
     assert "served" not in plain["manifest"]["tfs"]["D"] and "served" not in plain["manifest"]["v2"]["tfs"]["D"]
+
+
+# ---- K: a known-wrong bar is never taken from the server (review H3 of #6670) -------------------------------------
+
+def _listed(tmp_path, monkeypatch, **keys):
+    from api.services import ffseed_known_wrong as kw
+    p = tmp_path / f"known-wrong-{len(list(tmp_path.iterdir()))}.json"
+    p.write_text(json.dumps({"fix": {}, "out": {}, **keys}))
+    monkeypatch.setattr(kw, "PATH", str(p))
+    monkeypatch.delenv("FFSEED_KNOWN_WRONG", raising=False)
+    return kw
+
+
+def test_K1_an_answer_that_holds_a_bar_the_known_wrong_list_names_keeps_the_workers_record(tmp_path, monkeypatch):
+    """The list's own entries (`fix` / `served` / `drop` / `out`), compared first: the server's row in its WRONG form."""
+    good = _rth(_five())
+    t = good[-40]["t"]
+    was = next(b for b in good if b["t"] == t)
+    wrong = [was["o"], round(was["h"] + 3.0, 4), was["l"], was["c"]]
+    right = [was["o"], was["h"], was["l"], was["c"], was["v"]]
+    server = [dict(b, h=wrong[1], v=4321) if b["t"] == t else dict(b, v=4321) for b in _five()]
+    for key, entry in (("served", [[t, wrong, right]]), ("fix", [[t, wrong, right]]), ("drop", [[t, wrong]]),
+                       ("out", [[t, wrong]])):
+        _listed(tmp_path, monkeypatch, **{key: {"5": {"AAA": entry}}})
+        _kept(*_one(server), "known_wrong")
+    # CONTROL: the same list, the server's row NOT in the listed wrong form: taken (the list compares first)
+    _listed(tmp_path, monkeypatch, served={"5": {"AAA": [[t, wrong, right]]}})
+    plain, data, rep = _one(_five(vol=4321))
+    assert rep["kept"] == {} and rep["replaced"] == 2 and fmt.read_served(data, "AAA") == _rth(_five(vol=4321))
+    # ...and another timeframe's entry, or another ticker's, says nothing about this record
+    _listed(tmp_path, monkeypatch, served={"15": {"AAA": [[t, wrong, right]]}, "5": {"ZZZ": [[t, wrong, right]]}})
+    assert _one(server)[2]["kept"] == {}
+
+
+def test_K2_an_answer_that_holds_a_listed_bad_print_keeps_the_workers_record(tmp_path, monkeypatch):
+    good = _rth(_five())
+    bar = good[-40]
+    minute = bar["t"] + 240                                     # the fifth minute of that 5m bar
+    spike = round(bar["h"] + 3.5, 4)
+    server = [dict(b, h=spike, v=4321) if b["t"] == bar["t"] else dict(b, v=4321) for b in _five()]
+    _listed(tmp_path, monkeypatch, bad_print={"AAA": [[minute, spike, None]]})
+    plain, data, rep = _one(server)
+    _kept(plain, data, rep, "known_wrong")
+    assert rep["bad_prints"] == {"worker": [], "after": []}     # the probe of the pack: no listed print in it
+    # CONTROL: the server's bar without the print is taken; so is a print in a bar that does not contain the minute
+    assert _one(_five(vol=4321))[2]["kept"] == {}
+    _listed(tmp_path, monkeypatch, bad_print={"AAA": [[bar["t"] + 300, spike, None]]})
+    assert _one(server)[2]["kept"] == {}
+    # the worker's own record holds the print and the server's does not: the server's is taken, and the probe says so
+    _listed(tmp_path, monkeypatch, bad_print={"AAA": [[minute, spike, None]]})
+    mine = [dict(b, h=spike) if b["t"] == bar["t"] else b for b in _five()]
+    plain, data, rep = _one(_five(vol=4321), worker_rows=mine)
+    assert rep["kept"] == {} and rep["bad_prints"] == {"worker": ["AAA"], "after": []}
+    assert next(b for b in fmt.read_served(data, "AAA") if b["t"] == bar["t"])["h"] != spike
+    # ...and when both hold it the worker's record stays, as before this step, and the probe names it
+    plain, data, rep = _one(server, worker_rows=mine)
+    _kept(plain, data, rep, "known_wrong")
+    assert rep["bad_prints"] == {"worker": ["AAA"], "after": ["AAA"]}
+
+
+def test_K3_a_bad_print_is_found_in_the_bar_of_any_timeframe_that_contains_its_minute(tmp_path, monkeypatch):
+    kw = _listed(tmp_path, monkeypatch, bad_print={"SPY": [[1796660940, 724.02, None]], "META": [[1796660940, None, 644.385]]})
+    minute = 1796660940                                         # 2026-12-07 11:29 ET
+    assert datetime.fromtimestamp(minute, timezone.utc).strftime("%Y-%m-%d %H:%M") == "2026-12-07 16:29"
+
+    def bar(t, h=721.15, l=720.31):
+        return {"t": t, "o": 720.6, "h": h, "l": l, "c": 720.33, "v": 10}
+    for tf, start in (("1", minute), ("5", minute - 240), ("15", minute - 840), ("30", minute - 1740),
+                      ("60", minute - 3540)):
+        assert kw.bad_print("SPY", tf, [bar(start - 86400, h=724.02), bar(start, h=724.02)]) == [minute, 724.02, None], tf
+        assert kw.bad_print("SPY", tf, [bar(start)]) is None, "the bar without the print"
+        assert kw.bad_print("SPY", tf, [bar(start - sv_step(tf), h=724.02)]) is None, "the bar before: not that minute"
+        assert sv.known_wrong("SPY", tf, [bar(start, h=724.02)]) and not sv.known_wrong("SPY", tf, [bar(start)])
+    assert kw.bad_print("SPY", "D", [bar("2026-12-04", h=724.02), bar("2026-12-07", h=724.02)]) == [minute, 724.02, None]
+    assert kw.bad_print("SPY", "D", [bar("2026-12-04", h=724.02), bar("2026-12-07")]) is None
+    assert kw.bad_print("META", "15", [bar(minute - 840, l=644.385)]) == [minute, None, 644.385]
+    assert kw.bad_print("META", "15", [bar(minute - 840, h=644.385)]) is None, "a low is compared with the low"
+    assert kw.bad_print("AAPL", "15", [bar(minute - 840, h=724.02)]) is None and kw.bad_print("SPY", "15", []) is None
+    assert kw.bad_print_symbols() == {"SPY", "META"}
+    # an entry that cannot be read is no entry (and never an exception)
+    kw = _listed(tmp_path, monkeypatch, bad_print={"SPY": [["x"]]})
+    assert kw.bad_print("SPY", "15", [bar(minute - 840, h=724.02)]) is None
+
+
+def sv_step(tf):
+    return {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 3600}[tf]
+
+
+def test_K4_the_shipped_list_names_the_22_bad_prints_and_the_packs_own_correction_does_not_read_them():
+    from api.services import ffseed_known_wrong as kw
+    got = json.loads(Path(kw.PATH).read_text(encoding="ascii"))["bad_print"]
+    assert len(got) == 22 and got["SPY"] == [[1796660940, 724.02, None]] and got["META"] == [[1796660940, None, 644.385]]
+    for sym, rows in got.items():
+        for minute, high, low in rows:
+            assert minute % 60 == 0 and (high is not None or low is not None), sym
+            assert ffseed.is_rth_bar(minute - minute % 300), sym
+    # `checked` (what `ffseed.build_tf` applies to the worker's rows) is blind to the key: a build without this step
+    # is what it was
+    rows = [{"t": 1796660940 - 840, "o": 720.6, "h": 724.02, "l": 720.31, "c": 720.33, "v": 10}]
+    assert kw.checked("SPY", "15", rows) == rows and kw.bad_print("SPY", "15", rows) == [1796660940, 724.02, None]
