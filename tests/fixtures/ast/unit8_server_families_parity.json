@@ -4733,6 +4733,337 @@
    ]
   },
   {
+   "id": "earnings: EV-EA-00 less EV-EE-00 (the surprise), two reports inside the chart",
+   "family": "earnings",
+   "tree": {
+    "type": "op",
+    "name": "-",
+    "args": [
+     {
+      "type": "sym",
+      "value": "EV-EA-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     },
+     {
+      "type": "sym",
+      "value": "EV-EE-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "ok",
+      "rows": [
+       {
+        "date": "2026-11-05",
+        "actual": 1.64,
+        "estimate": 1.5
+       },
+       {
+        "date": "2026-11-18",
+        "actual": 1.71,
+        "estimate": 1.8
+       }
+      ],
+      "knownFrom": "2026-11-05"
+     },
+     "dividends": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "splits": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    0.1399999999999999,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008,
+    -0.09000000000000008
+   ]
+  },
+  {
+   "id": "earnings: a record that begins before its first report (a coverage start: known, no value yet)",
+   "family": "earnings",
+   "tree": {
+    "type": "sym",
+    "value": "EV-EA-00",
+    "args": [
+     {
+      "type": "series",
+      "name": "close"
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "ok",
+      "rows": [
+       {
+        "date": "2026-11-17",
+        "actual": 2.25,
+        "estimate": 2.1
+       }
+      ],
+      "knownFrom": "2026-11-03"
+     },
+     "dividends": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "splits": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25,
+    2.25
+   ]
+  },
+  {
+   "id": "dividends: EV-DG-00, single precision, an ex-date on a session",
+   "family": "dividends",
+   "tree": {
+    "type": "sym",
+    "value": "EV-DG-00",
+    "args": [
+     {
+      "type": "series",
+      "name": "close"
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "dividends": {
+      "state": "ok",
+      "rows": [
+       {
+        "exDate": "2026-11-09",
+        "gross": 0.26,
+        "currency": "USD"
+       },
+       {
+        "exDate": "2026-11-27",
+        "gross": 0.27,
+        "currency": "USD"
+       }
+      ],
+      "knownFrom": "2026-11-09"
+     },
+     "splits": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.25999999046325684,
+    0.27000001072883606,
+    0.27000001072883606,
+    0.27000001072883606,
+    0.27000001072883606,
+    0.27000001072883606
+   ]
+  },
+  {
+   "id": "splits: EV-SN-00 over EV-SD-00, one dated on a day that is no session (11-26)",
+   "family": "splits",
+   "tree": {
+    "type": "op",
+    "name": "/",
+    "args": [
+     {
+      "type": "sym",
+      "value": "EV-SN-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     },
+     {
+      "type": "sym",
+      "value": "EV-SD-00",
+      "args": [
+       {
+        "type": "series",
+        "name": "close"
+       }
+      ]
+     }
+    ]
+   },
+   "bars": {},
+   "financial": null,
+   "events": {
+    "schema": "uct.pine-events/v1",
+    "symbol": "AAPL",
+    "refreshedAt": 1,
+    "state": "ready",
+    "families": {
+     "earnings": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "dividends": {
+      "state": "empty",
+      "rows": [],
+      "knownFrom": null
+     },
+     "splits": {
+      "state": "ok",
+      "rows": [
+       {
+        "date": "2026-11-10",
+        "numerator": 3,
+        "denominator": 2
+       },
+       {
+        "date": "2026-11-26",
+        "numerator": 4,
+        "denominator": 1
+       }
+      ],
+      "knownFrom": "2026-11-10"
+     }
+    }
+   },
+   "expect": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    1.5,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  {
    "id": "two families in one tree: UCT breadth less Cboe VVIX, one of them late",
    "family": "mixed",
    "tree": {

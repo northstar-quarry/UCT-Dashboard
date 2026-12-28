@@ -1,0 +1,132 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "2026-12-28: a table column (and the board's My Indicators widget) computes an output that reads UCT data, for a table of at most indicator_columns.DATA_READ_SYMBOLS symbols; the nightly re-check and larger tables still name it. Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "CRD-1",
+      "mutant": "the nightly re-check computes a script's data read (a late feed then reads as a changed indicator)",
+      "file": "api/services/definition_recheck.py",
+      "from": "        named = syms + [f\"the {t} timeframe\" for t in tfs] + ([] if data_reads else data)",
+      "to": "        named = syms + [f\"the {t} timeframe\" for t in tfs]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_CONTROL_the_nightly_recheck_still_names_a_data_read"
+    },
+    {
+      "id": "CRD-2",
+      "mutant": "the nightly re-check computes a formula's data read",
+      "file": "api/services/definition_recheck.py",
+      "from": "            if data and not data_reads:",
+      "to": "            if data and False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_CONTROL_the_nightly_recheck_still_names_a_data_read"
+    },
+    {
+      "id": "CRD-3",
+      "mutant": "a script's data read is refused in every table again",
+      "file": "api/services/definition_recheck.py",
+      "from": "        named = syms + [f\"the {t} timeframe\" for t in tfs] + ([] if data_reads else data)",
+      "to": "        named = syms + [f\"the {t} timeframe\" for t in tfs] + data",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_script_that_reads_uct_data_shows_the_charts_value"
+    },
+    {
+      "id": "CRD-4",
+      "mutant": "a formula's data read is refused in every table again",
+      "file": "api/services/definition_recheck.py",
+      "from": "            if data and not data_reads:",
+      "to": "            if data:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_formula_that_reads_uct_data_shows_the_charts_value"
+    },
+    {
+      "id": "CRD-5",
+      "mutant": "a caller that left data off is served a small table's cached value",
+      "file": "api/services/indicator_scan.py",
+      "from": "        key = key + (\"data\", held)",
+      "to": "        key = key + ()",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_caller_that_left_data_off_never_reads"
+    },
+    {
+      "id": "CRD-6",
+      "mutant": "a data column is held as long as the bars hold (a filled-in feed is never read)",
+      "file": "api/services/indicator_scan.py",
+      "from": "        held = int((time.time() if now is None else now) // DATA_READ_TTL_S) \\\n            if may_read_data(row.get(\"definition\") or {}) else 0",
+      "to": "        held = 0",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_data_column_is_held_for_the_ttl_and_read_again_after_it"
+    },
+    {
+      "id": "CRD-7",
+      "mutant": "every column of a small table is recomputed each hold window, data or not",
+      "file": "api/services/indicator_scan.py",
+      "from": "            if may_read_data(row.get(\"definition\") or {}) else 0\n",
+      "to": "            if True else 0\n",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_CONTROL_an_output_that_reads_only_its_own_bars"
+    },
+    {
+      "id": "CRD-8",
+      "mutant": "the scan lane drops the request: nothing is computed with data on",
+      "file": "api/services/indicator_scan.py",
+      "from": "    more = {\"data_reads\": True} if data_reads else {}\n    if params:",
+      "to": "    more = {}\n    if params:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_caller_that_left_data_off_never_reads"
+    },
+    {
+      "id": "CRD-9",
+      "mutant": "a table of any size computes data reads (four hundred rows of reads in one request)",
+      "file": "api/services/indicator_columns.py",
+      "from": "    data_reads = len(want_syms) <= DATA_READ_SYMBOLS",
+      "to": "    data_reads = True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_one_symbol_more_and_it_is_named"
+    },
+    {
+      "id": "CRD-10",
+      "mutant": "the largest small table is refused (off by one)",
+      "file": "api/services/indicator_columns.py",
+      "from": "    data_reads = len(want_syms) <= DATA_READ_SYMBOLS",
+      "to": "    data_reads = len(want_syms) < DATA_READ_SYMBOLS",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_the_largest_small_table_still_computes_it"
+    },
+    {
+      "id": "CRD-11",
+      "mutant": "the table never asks for data reads",
+      "file": "api/services/indicator_columns.py",
+      "from": "                                 data_reads=data_reads)",
+      "to": "                                 data_reads=False)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_formula_that_reads_uct_data_shows_the_charts_value"
+    },
+    {
+      "id": "CRD-12",
+      "mutant": "a large table's refusal is the nightly check's sentence again",
+      "file": "api/services/indicator_columns.py",
+      "from": "    if _UNPINNED not in why:",
+      "to": "    if True:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_one_symbol_more_and_it_is_named"
+    },
+    {
+      "id": "CRD-13",
+      "mutant": "a small table's higher-timeframe refusal claims the table is too large",
+      "file": "api/services/indicator_columns.py",
+      "from": "    if data_reads:\n        # UCT data was computed",
+      "to": "    if False:\n        # UCT data was computed",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_higher_timeframe_is_still_named_in_a_small_table"
+    },
+    {
+      "id": "CRD-14",
+      "mutant": "a script with a higher timeframe names its data read as what stops it in a small table",
+      "file": "api/services/definition_recheck.py",
+      "from": "([] if data_reads else data)",
+      "to": "(data)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_indicator_columns_data_reads.py",
+      "expectRed": "test_a_higher_timeframe_is_still_named_in_a_small_table"
+    }
+  ]
+}

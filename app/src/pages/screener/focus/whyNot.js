@@ -13,6 +13,7 @@
 // custom criteria, a field compared with another field) is listed as "not checked here" and is
 // never counted as passed: the answer then says "every rule that can be checked here".
 import { plainColumnLabel } from './plainWords'
+import { bareDef, bareName } from './bareDef'
 import { ownOf, savedOf } from './ownRules'
 import { isCheckable, isMissing, isYes, requiresFalse, fmtValue, checkLabel, noteLabel, checkColumns } from './whyItsHere'
 
@@ -73,9 +74,9 @@ export function evaluateRules({ filters = {}, logic = null, metaFilters = [], ro
       if (!own.length || savedOf(spec).length) items.push({ kind: 'unknown', label: `In My Scan ${own.length ? '' : spec.label || ''}`.trim(), value: NOT_CHECKED })
       continue
     }
-    const raw = defs[key] || { key, label: key, presets: [] }
+    const raw = defs[key] || bareDef(key)
     const def = { ...raw, label: plainColumnLabel(key) || raw.label }
-    if (!isCheckable(key, spec)) { items.push({ kind: 'unknown', label: noteLabel(key, def, spec, k => defs[k]?.label || k), value: NOT_CHECKED }); continue }
+    if (!isCheckable(key, spec)) { items.push({ kind: 'unknown', label: noteLabel(key, def, spec, k => defs[k]?.label || bareName(k)), value: NOT_CHECKED }); continue }
     const label = checkLabel(def, spec)
     const v = row?.[key]
     if (isMissing(v)) {

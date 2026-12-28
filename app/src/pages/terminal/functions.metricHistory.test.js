@@ -67,7 +67,10 @@ describe('METR\'s metrics are the server\'s', () => {
     const mine = list('COLUMNS = (', '\n)')
     const notDrawn = new Set(list('NOT_DRAWN = frozenset({', '})'))
     const readsSrc = repo('api', 'services', 'screener_series.py')
-    const reads = [...readsSrc.slice(readsSrc.indexOf('READS'), readsSrc.indexOf('_LETTER5 =')).matchAll(/^ {4}"([a-z0-9_]+)": \(/gm)].map((x) => x[1])
+    // READS alone, as `drawn_columns()` takes it: SHARED_READS, the list after it, is for formulas and is not offered here
+    const [first, next] = ['\nREADS: ', '\nSHARED_READS: '].map((name) => readsSrc.indexOf(name))
+    expect(first > 0 && next > first).toBe(true)
+    const reads = [...readsSrc.slice(first, next).matchAll(/^ {4}"([a-z0-9_]+)": \(/gm)].map((x) => x[1])
     expect(reads.length).toBeGreaterThan(40)
     const drawn = [...new Set([...mine, ...reads.filter((k) => !notDrawn.has(k))])].sort()
     expect(words.METR_METRICS.map((m) => m.key).sort()).toEqual(drawn)

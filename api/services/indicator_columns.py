@@ -14,6 +14,8 @@ NEVER A WRONG OR STALE NUMBER. A cell is a value, a yes/no, or a REFUSAL BY NAME
   * ``not-found``     the definition is not one of the member's live indicators (deleted, or never theirs);
   * ``not-computable`` the server lane refuses the definition (its own sentence: an engine withhold, an admission);
   * ``another-symbol`` the output reads another symbol, whose bars this column does not pin;
+  * ``not-computable`` also names an output that reads a higher timeframe, and, in a table of more than
+                      ``DATA_READ_SYMBOLS`` symbols, one that reads UCT data (see below);
   * ``no-bars``       this server holds no closed daily bars for the symbol;
   * ``data-late``     the newest closed bar is LATE by H10's daily rule (``data_freshness.due_of('daily', ...)``):
                       the last closed session is on or past ``lateFrom`` of the newest bar, so the bar the value
@@ -21,6 +23,12 @@ NEVER A WRONG OR STALE NUMBER. A cell is a value, a yes/no, or a REFUSAL BY NAME
   * ``no-value``      the output has no value on the newest closed bar (warm-up, or na there). An older bar's value
                       is NEVER shown in its place.
   * ``too-many``      past the per-request caps (named, never silently truncated).
+
+UCT DATA (2026-12-28). An output that reads UCT data (a script's ``bar.data``, a formula's data read: RS Rating,
+statements, short interest, breadth, economic series ...) was refused in every table, by the nightly re-check's own
+reason, though the alert lane computes the same output with the same value functions. A table of at most
+``DATA_READ_SYMBOLS`` symbols now computes it (the board's My Indicators widget is a table of one). A larger table
+still names it: each row costs that symbol's reads, and nothing has measured four hundred of them in one request.
 
 FLAG: ``INDICATOR_COLUMNS_ENABLED``, default ON (owner rule: live when ready). ``0`` refuses every cell by name.
 """
@@ -39,12 +47,16 @@ TF = "D"
 #: The most symbols and columns one request computes.
 MAX_SYMBOLS = 400
 MAX_COLUMNS = 8
+#: The largest table whose columns compute UCT data reads (a larger one names them: the module's header says why).
+DATA_READ_SYMBOLS = 25
 
 KEY_PREFIX = "ind:"
 USER_KEY_RE = re.compile(r"^ind:(u_[0-9a-f]{12})\.([A-Za-z][A-Za-z0-9_]*)$")
 HOUSE_KEY_RE = re.compile(r"^ind:h:([a-z_][a-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)?)$")
 #: H8's sentence for an output the server lane skipped because it reads another symbol.
 _ANOTHER_SYMBOL_RE = re.compile(r"reads another symbol \(([^)]*)\)")
+#: the re-check's words for a read it does not compute (``definition_recheck.compute_columns``); a column says its own
+_UNPINNED = "cannot pin to last night's window"
 
 STATE_VALUE = "value"
 STATE_SIGNAL = "signal"
@@ -245,7 +257,8 @@ def bars_wanted(row: Mapping[str, Any], output: str, sym: str) -> int:
 
 def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, now: float,
                  reader: BarsReader, want: Optional[int] = None,
-                 keep: Optional[dict] = None, params: Optional[Mapping[str, Any]] = None) -> Dict[str, dict]:
+                 keep: Optional[dict] = None, params: Optional[Mapping[str, Any]] = None,
+                 data_reads: bool = False) -> Dict[str, dict]:
     """Every asked output of one member definition on ``sym``: ONE server-lane computation for all of them.
 
     ``want`` (G15): the bars to read, when the caller derived it once for a whole universe (``bars_wanted``).
@@ -253,7 +266,9 @@ def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, no
     so a caller that needs the whole column (the nightly "find more like this") reads THIS computation, never a
     second one.
     ``params`` (2026-12-12, plan item 4): the member's settings for this indicator, as the chart holds them; the
-    columns are computed at THOSE settings (``definition_recheck.compute_columns``), never the author's defaults."""
+    columns are computed at THOSE settings (``definition_recheck.compute_columns``), never the author's defaults.
+    ``data_reads`` (2026-12-28): compute the outputs that read UCT data (a table of at most ``DATA_READ_SYMBOLS``
+    symbols asks for it, ``columns_for``); off, such an output is named."""
     from api.services import definition_recheck as dr
     definition = row.get("definition") or {}
     if want is None:
@@ -276,7 +291,9 @@ def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, no
         if aus.is_runtime_document(definition):
             known |= set(aus.runtime_output_keys(definition))
         ask = [o for o in outputs if o in known]
-        cols, skipped = indicator_scan.columns_on(row, ask, sym, closed, params=params or None) if ask else ({}, {})
+        more = {"data_reads": True, "now": now} if data_reads else {}
+        cols, skipped = (indicator_scan.columns_on(row, ask, sym, closed, params=params or None, **more)
+                         if ask else ({}, {}))
     except dr.NotComputable as exc:
         cols, skipped = {}, {}
         for part in exc.sentence.split("; "):
@@ -292,13 +309,28 @@ def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, no
         if o in cols:
             out[o] = cell_of(cols[o], closed[-1].get("t"), signal=is_signal(definition, o, cols[o]))
         elif o in skipped:
-            other = _ANOTHER_SYMBOL_RE.search(skipped[o])
-            out[o] = (refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a column is computed "
-                                                f"on its row's symbol only")
-                      if other else refused(R_NOT_COMPUTABLE, skipped[o]))
+            out[o] = _skip_cell(skipped[o], data_reads)
         else:
             out[o] = refused(R_NOT_FOUND, f"this indicator has no output {o!r}")
     return out
+
+
+def _skip_cell(why: str, data_reads: bool) -> dict:
+    """The server lane's reason for not computing an output, in a COLUMN's words. The lane's own sentence for a read
+    is the nightly re-check's ("... this check cannot pin to last night's window"), which says nothing a member
+    looking at a table can use."""
+    other = _ANOTHER_SYMBOL_RE.search(why)
+    if other:
+        return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a column is computed on its "
+                                         f"row's symbol only")
+    if _UNPINNED not in why:
+        return refused(R_NOT_COMPUTABLE, why)
+    reads = why.split(", whose", 1)[0]                 # "it reads SPY, the W timeframe" / "it reads UCT data (X)"
+    if data_reads:
+        # UCT data was computed, so what is named here is another symbol or a higher timeframe
+        return refused(R_NOT_COMPUTABLE, f"{reads}; a column is computed on its row's own daily bars and UCT data only")
+    return refused(R_NOT_COMPUTABLE, f"{reads}; a table of more than {DATA_READ_SYMBOLS} symbols computes each row "
+                                     f"on its own daily bars only")
 
 
 # ─── a table's request ───────────────────────────────────────────────────────
@@ -485,6 +517,8 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
             plot = _house_plots().get(spec["address"])
             out[key] = {"label": (plot or {}).get("label") or spec["address"], "cells": {}}
     syms_now, syms_over = want_syms[:MAX_SYMBOLS], want_syms[MAX_SYMBOLS:]
+    # (2026-12-28) a small table computes UCT data reads; the count is the table's, not the cap's
+    data_reads = len(want_syms) <= DATA_READ_SYMBOLS
     rows: Dict[str, Optional[dict]] = {}
     cond_defs = [str(c.get("def_id")) for c in (conditions or []) if isinstance(c, Mapping)]
     for def_id in [d for d, _s in by_def] + cond_defs:
@@ -514,14 +548,15 @@ def columns_for(user_id: Any, keys: Sequence[str], syms: Sequence[str], *, now: 
             if row is None:
                 continue
             outputs = [parse_key(k)["output"] for k in ks]
-            cells = user_columns(row, outputs, sym, now=now, reader=reader, params=settings.get(ks[0]) or None)
+            cells = user_columns(row, outputs, sym, now=now, reader=reader, params=settings.get(ks[0]) or None,
+                                 data_reads=data_reads)
             for k, o in zip(ks, outputs):
                 out[k]["cells"][sym] = cells[o]
         for key, spec in parsed[:MAX_COLUMNS]:
             if spec["kind"] == "house" and "refused" not in out.get(key, {}):
                 out[key]["cells"][sym] = house_column(spec["address"], sym, now=now, reader=reader)
         for key, (row, c) in conds.items():
-            out[key]["cells"][sym] = condition_cell(row, c, sym, now=now, reader=reader)
+            out[key]["cells"][sym] = condition_cell(row, c, sym, now=now, reader=reader, data_reads=data_reads)
     for sym in syms_over:
         for key in out:
             if "refused" not in out[key]:
@@ -571,10 +606,12 @@ def _condition_columns(conditions: Optional[Sequence[Mapping[str, Any]]], rows: 
 
 
 def condition_cell(row: Mapping[str, Any], c: Mapping[str, Any], sym: str, *, now: float,
-                   reader: BarsReader) -> dict:
-    """One condition column's cell: the scan's own answer on ``sym`` (``indicator_scan.judge_symbol``)."""
+                   reader: BarsReader, data_reads: bool = False) -> dict:
+    """One condition column's cell: the scan's own answer on ``sym`` (``indicator_scan.judge_symbol``).
+    ``data_reads``: as a value column's (``user_columns``): a small table judges an output that reads UCT data."""
     from api.services import indicator_scan as isc
-    got = isc.judge_symbol(row, c["output"], c["test"], sym, now=now, reader=reader, params=c.get("params"))
+    got = isc.judge_symbol(row, c["output"], c["test"], sym, now=now, reader=reader, params=c.get("params"),
+                           data_reads=data_reads)
     if got["state"] in (isc.HIT, isc.MISS):
         return {"state": STATE_SIGNAL, "fired": got["state"] == isc.HIT, "t": got.get("t"),
                 **({"value": got["value"]} if _finite(got.get("value")) else {})}

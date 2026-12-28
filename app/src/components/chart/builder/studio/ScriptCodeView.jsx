@@ -22,6 +22,7 @@ import { readError } from '../authoring/handEdit'
 import { unknownCallHint } from '../editor/jsErrorHint'
 import { DISCARD_EDITS } from './studioWords'
 import { CODE_WORDS, JS_CHECK_MS, fileNameOf } from './scriptCodeWords'
+import { useScriptReadNotes } from './useScriptReadNotes'
 import styles from './IndicatorStudio.module.css'
 
 const notesOf = (r) => (r && Array.isArray(r.notes) ? r.notes.filter((n) => typeof n === 'string' && n) : [])
@@ -43,7 +44,7 @@ async function download(name, text) {
 }
 
 export default function ScriptCodeView({ source, name = '', runs = true, check, apply, busy = false, draft = null, onDraft,
-  onShowChat = null, loadEditor = loadCodeEditor, look = null, tf = 'D' }) {
+  onShowChat = null, loadEditor = loadCodeEditor, look = null, readNotes = null, tf = 'D' }) {
   const text = typeof draft === 'string' ? draft : source
   const edited = text !== source
   const [Editor, setEditor] = useState(null)
@@ -71,6 +72,11 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
     }, JS_CHECK_MS)
     return () => clearTimeout(id)
   }, [text, edited, check])
+
+  // ⭐ (2026-12-28) WHAT THE CHART COULD NOT HAND THE PROGRAM IT DRAWS (a read with no data, and the server's reason): said
+  // under the status while the text IS the program on the chart, so an empty pane is explained without opening anything.
+  // The asking is `useScriptReadNotes` (the Chat's card says the same).
+  const unreadNotes = useScriptReadNotes(readNotes, source, !edited)
 
   const said = seen && seen.text === text ? seen : null
   // unedited: only "applied" is still worth saying; edited: what was said of this text, else it is being looked at
@@ -149,6 +155,11 @@ export default function ScriptCodeView({ source, name = '', runs = true, check, 
       {shown && Array.isArray(shown.notes) && shown.notes.length > 0 && (
         <ul className={styles.codeNotes} data-testid="create-indicator-js-notes" aria-label="It runs, but check these">
           {shown.notes.map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      )}
+      {unreadNotes.length > 0 && (
+        <ul className={styles.codeNotes} role="status" data-testid="create-indicator-js-read-notes" aria-label="What this chart could not give the program">
+          {unreadNotes.map((n) => <li key={n}>{n}</li>)}
         </ul>
       )}
       {Editor ? (

@@ -163,6 +163,12 @@ MOVABLE: dict[str, tuple[str, str]] = {
         "api.darkpool_flatfile_jobs:start_in_jobs",
         "every stock's dark-pool prints from the vendor's day file, in a child process of the jobs process: it writes "
         "darkpool.db only (SQLite, WAL), which every reader reads on every call or on a change of its row count"),
+    # 2026-12-28: a NEW task, born here. Each restart had the first member's request fetch and rank all of this instead.
+    "options_log_kept": (
+        "api.services.research.options_log_kept:start",
+        "the options log's newest screen files and its rankings, looked at every 10 min: files in "
+        "<DATA_DIR>/options_log_kept/ named by kept.json (atomic), which every web process reads when it is replaced; "
+        "with nothing kept the leader mirrors the log itself, as it did"),
 }
 
 #: Tasks that move BY CODE (2026-12-08): with the jobs process on (WEB_JOBS_PROCESS=1) each of these runs there as if
@@ -171,7 +177,7 @@ MOVABLE: dict[str, tuple[str, str]] = {
 MOVED_BY_DEFAULT: tuple[str, ...] = ("company_news_fmp", "market_tide_rth_warm", "theme_index_prewarm", "breadth_live_tip",
                                       "j2_excursion_catchup", "earnings_live",
                                       "earnings_pack", "scan_sweep", "tweet_own_pages", "support_digest",
-                                      "split_read_scale", "darkpool_flatfile")
+                                      "split_read_scale", "darkpool_flatfile", "options_log_kept")
 
 #: True in the jobs process only (api/jobs_main.py sets it before any starter runs).
 in_jobs_process = False

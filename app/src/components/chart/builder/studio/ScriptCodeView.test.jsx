@@ -10,7 +10,7 @@ import ScriptCodeView from './ScriptCodeView'
 import { saveFile } from '../../../../lib/saveFile'
 
 vi.mock('../../../../lib/saveFile', async (orig) => ({ ...(await orig()), saveFile: vi.fn(async () => 'download') }))
-import { CODE_WORDS, JS_CHECK_MS, fileNameOf } from './scriptCodeWords'
+import { CODE_WORDS, JS_CHECK_MS, READ_NOTES_MS, READ_NOTES_TRIES, fileNameOf } from './scriptCodeWords'
 
 const SOURCE = "indicator({ name: 'Stop', outputs: { s: { type: 'line' } }, compute(bar) { return { s: 1 } } })"
 const NO_EDITOR = () => Promise.resolve(null)
@@ -206,5 +206,72 @@ describe('the editor', () => {
     expect(ed.getAttribute('data-dialect')).toBe('js')
     expect(ed.value).toBe(SOURCE)
     expect(screen.queryByTestId('create-indicator-js-code')).toBeNull()
+  })
+})
+
+// ⭐ (2026-12-28) WHAT THE CHART COULD NOT HAND THE PROGRAM IT DRAWS is said under the status, without opening anything
+describe('the reads the chart could not give the program on it', () => {
+  const WHY = 'SCR:SHORT_FLOAT_PCT on SPY holds no values yet: the archive holds no session with this column for SPY. It reads empty here.'
+  const notes = () => screen.queryByTestId('create-indicator-js-read-notes')
+  const ask = async () => { await act(async () => { vi.advanceTimersByTime(READ_NOTES_MS) }); await act(async () => {}) }
+
+  it('⭐ THE CASE: a read with no data is named, with its reason, while the text is the program on the chart', async () => {
+    const readNotes = vi.fn(async () => ({ pending: false, notes: [WHY] }))
+    mount({ readNotes })
+    expect(notes()).toBeNull()
+    await ask()
+    expect(readNotes).toHaveBeenCalledWith(SOURCE)
+    expect(notes().textContent).toBe(WHY)
+  })
+
+  it('a read still on its way is asked again, and said once it settles', async () => {
+    let n = 0
+    const readNotes = vi.fn(async () => (++n < 3 ? { pending: true, notes: [] } : { pending: false, notes: [WHY] }))
+    mount({ readNotes })
+    await ask()
+    await ask()
+    expect(notes()).toBeNull()
+    await ask()
+    expect(readNotes).toHaveBeenCalledTimes(3)
+    expect(notes().textContent).toBe(WHY)
+  })
+
+  it('it stops asking: a read that never settles is asked a bounded number of times and nothing is said', async () => {
+    const readNotes = vi.fn(async () => ({ pending: true, notes: [] }))
+    mount({ readNotes })
+    for (let i = 0; i < READ_NOTES_TRIES + 5; i += 1) await ask()
+    expect(readNotes).toHaveBeenCalledTimes(READ_NOTES_TRIES)
+    expect(notes()).toBeNull()
+  })
+
+  it('⛔ it is about the program ON the chart: hidden while the text is edited, asked again of the program applied', async () => {
+    const next = SOURCE.replace('s: 1', 's: 2')
+    const readNotes = vi.fn(async (source) => ({ pending: false, notes: source === SOURCE ? [WHY] : [] }))
+    mount({ readNotes })
+    await ask()
+    expect(notes().textContent).toBe(WHY)
+    type(next)
+    await settle()
+    expect(notes()).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByTestId('create-indicator-js-apply')) })
+    await ask()
+    expect(readNotes).toHaveBeenLastCalledWith(next)
+    expect(notes()).toBeNull()
+  })
+
+  it('⛔ CONTROL: nothing to say, nothing shown; no reader handed, nothing asked; a reader that throws says nothing', async () => {
+    const quiet = vi.fn(async () => ({ pending: false, notes: [] }))
+    mount({ readNotes: quiet })
+    await ask()
+    expect(quiet).toHaveBeenCalledTimes(1)
+    expect(notes()).toBeNull()
+    cleanup()
+    mount()
+    await ask()
+    expect(notes()).toBeNull()
+    cleanup()
+    mount({ readNotes: vi.fn(async () => { throw new Error('gone') }) })
+    await ask()
+    expect(notes()).toBeNull()
   })
 })

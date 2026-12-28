@@ -935,3 +935,84 @@ def test_a_plain_5m_write_does_fire_the_derive_hook(sq, monkeypatch):
     calls = _derive_spy(monkeypatch)
     sq.put_bars("AAA", "5", [{"t": t, "o": mine[1], "h": mine[2], "l": mine[3], "c": mine[4], "v": mine[5] + 3}])
     assert calls == [("rederive", "AAA", "on")]
+
+
+# ── ONE SOURCE (2026-12-28): a pack that carries bars-api's rows stands down ───────────────────────────────────────
+# With FFSEED_SERVED=1 a main pack's records are the rows /api/bars serves and its manifest entry says so (`served`,
+# ffseed.manifest_entry). The worker's rows are then not the rows that pack was built from: published, bars-api would
+# install them over its own, for the as-of session and for every day the two packs differ on (review H1 of #6670).
+
+def _serve(r2, m, *tfs, replaced=1):
+    """Mark the main packs of `tfs` as `ffseed_served` does when it publishes one with `replaced` records replaced."""
+    for tf in tfs:
+        m["tfs"][tf]["served"] = {"records": 2, "replaced": replaced, "of": 2}
+    r2[ow.MAIN_MANIFEST] = json.dumps(m).encode()
+    return m
+
+
+def test_a_pack_that_carries_bars_apis_rows_publishes_none_of_the_workers_rows(sq, r2, tmp_path, monkeypatch):
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    _serve(r2, _packs(r2), "5", "60")
+    idx = _publish(sq, r2)
+    assert set(_object(r2, idx, "5")) == {"EXT"}, "the main 5m pack stands down; the ext pack is the worker's still"
+    assert _object(r2, idx, "60") == {}
+    assert set(_object(r2, idx, "15")) == set(MAIN) and set(_object(r2, idx, "30")) == set(MAIN), "as before"
+    assert idx["tfs"]["5"]["stood_down"] == 2 and idx["tfs"]["60"]["stood_down"] == 2
+    assert "stood_down" not in idx["tfs"]["15"] and idx["tfs"]["5"]["packed"] == 1
+    # bars-api differs from the worker on AAA's 5m (a stood-down pack) and on BBB's 15m: an install writes only the 15m
+    _use(sq, tmp_path / "bars-api.db")
+    _load(sq, WORLD)
+    _differ(sq)
+    sq.put_bars("BBB", "15", [dict(b, v=b["v"] + 9) for b in WORLD["BBB"]["15"] if b["t"] == GONE])
+    mine = _row(sq, "AAA", "5", BIG)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert _row(sq, "AAA", "5", BIG) == mine != _worker_row("AAA", "5", BIG), "bars-api's own row stands"
+    assert _row(sq, "BBB", "15", GONE) == _worker_row("BBB", "15", GONE), "a pack of the worker's rows: installed"
+    assert got["installed_total"]["written"] == 1 and got["refused"] == {}
+
+
+def test_a_pack_with_no_replaced_record_does_not_stand_down(sq, r2, monkeypatch):
+    """`replaced` 0: every record is still the worker's own bytes (the server's rows were equal): nothing stands down."""
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    _serve(r2, _packs(r2), "5", replaced=0)
+    idx = _publish(sq, r2)
+    assert set(_object(r2, idx, "5")) == set(MAIN) | set(EXT) and "stood_down" not in idx["tfs"]["5"]
+    assert ow.stood_down({"served": {"replaced": 3}}) and ow.stood_down({"served": True})
+    assert not ow.stood_down({}) and not ow.stood_down({"served": {"replaced": 0}}) and not ow.stood_down(None)
+
+
+@pytest.mark.parametrize("served_build", ["B1", "B2"])
+def test_no_day_is_carried_from_a_difference_with_a_pack_that_carries_bars_apis_rows(sq, r2, monkeypatch, served_build):
+    """B1 -> B2 differ on Monday's AAA 5m 10:30. When either of the two 5m packs carries bars-api's rows (B2: the
+    switch-on; B1: the build before the undo build B2) that difference is the two stores', and Monday is carried for
+    no symbol; the same difference between two packs of the worker's rows is carried (the test above this section)."""
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    m1 = _packs(r2, build="B1")
+    if served_build == "B1":
+        _serve(r2, m1, "5")
+    assert _publish(sq, r2)["build"] == "B1"
+    rec = json.loads((Path(os.environ["DATA_DIR"]) / ow._PUBLISHED_FILE).read_text())
+    assert rec["tfs"]["5"].get("served") is (True if served_build == "B1" else None), "the record remembers it"
+    w2 = _bumped(WORLD, "AAA", "5", MON_T, 777)
+    m2 = _packs(r2, build="B2", world=w2)
+    if served_build == "B2":
+        _serve(r2, m2, "5")
+    idx = _publish(sq, r2)
+    assert idx["build"] == "B2" and idx["tfs"]["5"]["carried"] == 0
+    lines = _lines_of(r2, idx, "5")
+    assert all(len(x) == 2 for x in lines.values()), "no line carries an older day"
+    assert ("AAA" in lines) is (served_build == "B1"), "B2 served: AAA is in no line at all; B2 the worker's: its session"
+
+
+def test_a_carried_day_owed_for_a_stood_down_symbol_stays_owed(sq, r2, monkeypatch):
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    carry = Path(os.environ["DATA_DIR"]) / ow._CARRY_FILE
+    carry.write_text(json.dumps({"AAA": {"5": [20261207], "15": [20261207]}}))
+    _serve(r2, _packs(r2), "5")
+    idx = _publish(sq, r2)
+    assert _lines_of(r2, idx, "15")["AAA"][2][0] == [_ts(MON, 9, 30), _ts(MON, 16, 0)], "the 15m pack is the worker's"
+    assert json.loads(carry.read_text()) == {"AAA": {"5": [20261207]}}, "the 5m day was carried by no object"

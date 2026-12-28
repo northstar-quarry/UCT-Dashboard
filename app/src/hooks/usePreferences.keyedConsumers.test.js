@@ -113,7 +113,8 @@ const CONSUMERS = [
     ['hooks/useTagColors.js', { must: ['tag_labels'] }],
     ['hooks/useAppFocus.js', { mustBracket: ['FOCUS_PREF_KEY'] }],
     ['pages/watchlist/watchlistTemplates.js', { mustBracket: ['WATCHLIST_TEMPLATES_KEY'] }],
-    ['components/AlertBell.jsx', { must: ['alert_sound', 'alert_sound_type'] }],
+    // (Alerts v2, 2026-12-28) components/AlertBell.jsx left this list: the ring moved to the center alert
+    // (alerts2/AlertPopHost), so the bell reads no preference at all.
     ['components/Layout.jsx', { must: ['theme'] }],
     ['hub/useHubSettings.js', { mustBracket: ['JOYSTICK_HUB_PREF_KEY'] }],
   ].map(([file, rest]) => ({ file, list: 'PREF_KEYS', ident: 'prefs', ...rest })),

@@ -22,6 +22,7 @@ import { dailyReadSupplyFor, dailyReadNeeds } from './dailyReadSupply.js'
 import { frameKey } from './mtfProjection.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { FINANCIAL_KEY } from './pineFinancial'
+import { EVENTS_KEY } from './pineEvents'
 import { DAILY_READ_NO_DAILY_BARS } from './ast/interpret'
 import './jsLane/install.js'
 
@@ -177,6 +178,7 @@ const ctxD = (c) => {
   const secondary = new Map()
   for (const [t, p] of Object.entries(c.bars || {})) secondary.set(storeTickerOf(t), { status: 'available', ...p })
   if (c.financial) secondary.set(FINANCIAL_KEY, { status: 'available', financial: c.financial, symbol: 'AAPL', rev: '1' })
+  if (c.events) secondary.set(EVENTS_KEY, { status: 'available', events: c.events, symbol: 'AAPL', rev: '1' })
   return { tf: 'D', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, historyFromListing: false,
     exchangeOf: () => null, secondary }
 }

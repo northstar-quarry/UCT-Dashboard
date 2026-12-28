@@ -44,11 +44,13 @@
 //     and the exchange rule are the ordinary ones. Any other punctuated spelling
 //     keeps its refusal (`other-symbol:class-share`).
 
-import { FORMULA_DATA_READS, formulaDataReadOf, OWN_DATA_READ_TICKER } from './ast/parse.js'
+import { FORMULA_DATA_READS, formulaDataReadOf } from './ast/parse.js'
 // ⭐⭐ (2026-11-30, gap #1) a JavaScript indicator's declared symbols are fetched as a formula's are; one fetch budget
 import { scriptFetchSymbols } from './jsLane/scriptReads.js'
 import { distinctStoreTickers, OTHER_SYMBOL_BUDGET, OTHER_SYMBOL_FAN_OUT } from './crossSymbolCode.js'
 import { isMemberSeriesTicker, memberSeriesWords, MEMBER_SERIES_FAMILY } from './memberSeries.js'
+import { emptyWhyOf, emptyReadSentence } from './emptyWhy.js'
+import { isScriptDataRead } from './scriptDataNames.js'
 import { SYMBOL_EXCHANGE_CONFIRMED } from './ast/bind'
 import { isoDay, SERIES_GAPS_READ_NA, SERIES_UNKNOWN_BEFORE_FIRST, isoWeekDayOf, isoDayPlus, tfBucket, EVENT_BEFORE_RECORD_CODE,
   SERIES_EVENT_RECORD, BREADTH_BEFORE_RECORD_CODE, SERIES_FRESHNESS, DATA_LATE_CODE, isBelowADay } from './ast/interpret'
@@ -1513,13 +1515,13 @@ export function staticPlotRefusalsOf(def) {
 /** ⭐⭐ (2026-12-01) A JAVASCRIPT INDICATOR'S DECLARED UCT DATA READS (`compute.data`, read with `bar.data(id)`), each an
  *  id the save gates accepted (`defSchema.js`, `script_definitions.py`): a read of the formula vocabulary
  *  (`formulaDataReadOf`, another symbol's `EV-FRA-D0@NVDA` included) or one of the member's own series
- *  (`OWN_DATA_READ_TICKER`). Each is supplied as the formula lane's own `sym(<id>, close)` (`scriptColumns.js`), so it is
+ *  (`OWN_DATA_READ_TICKER`): ONE predicate, `scriptDataNames.js::isScriptDataRead`. Each is supplied as the formula lane's own `sym(<id>, close)` (`scriptColumns.js`), so it is
  *  listed, fetched and decided here exactly as a formula's is. `[]` for any other document. */
 export function scriptDataReadsOf(def) {
   const c = def && def.compute
   if (!c || c.kind !== 'script' || !Array.isArray(c.data)) return []
   const ids = c.data.filter((t) => typeof t === 'string').map((t) => t.trim().toUpperCase())
-  return [...new Set(ids.filter((t) => formulaDataReadOf(t) !== null || OWN_DATA_READ_TICKER.test(t)))].sort()
+  return [...new Set(ids.filter(isScriptDataRead))].sort()
 }
 
 /** Every ticker a document's trees read through a `sym` node — plots, object
@@ -1826,8 +1828,11 @@ export function resolveFormulaSymbols(def, ctx = {}) {
     if (!bars || !bars.length) {
       const status = entry && entry.status ? String(entry.status) : ''
       const pending = !entry || status === 'loading'
+      // (2026-12-28) the server's own reason for an empty series, when it gave one (`emptyWhy.js`)
+      const why = pending ? '' : emptyWhyOf(entry)
       refused.push({ ticker, code: OTHER_SYMBOL_REFUSAL.NO_BARS, pending,
-        reason: `This indicator reads \`${ticker}\` (\`sym('${ticker}', …)\`), and \`${key}\`'s bars for this `
+        reason: why ? emptyReadSentence(ticker, why)
+          : `This indicator reads \`${ticker}\` (\`sym('${ticker}', …)\`), and \`${key}\`'s bars for this `
           + `timeframe are not in hand${status ? ` (${status})` : ''}, so every value that reads it is left blank` })
       continue
     }

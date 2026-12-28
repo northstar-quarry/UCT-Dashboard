@@ -71,10 +71,10 @@ const Split = ({ row }) => {
   return share == null ? '—' : <><span className={own.split} aria-hidden="true">{share > 0 && <i data-type="call" style={{ flexGrow: share }} />}{share < 1 && <i data-type="put" style={{ flexGrow: 1 - share }} />}</span><span className={own.splitText}>{share >= 0.5 ? `${sharePct(share)} calls` : `${sharePct(1 - share)} puts`}</span></>
 }
 const VOLUME_COLUMNS = [
-  { key: 'underlying', label: 'Stock', title: 'Sort by symbol', width: 98 },
+  { key: 'underlying', label: 'Stock', title: 'Sort by symbol', width: 98, least: 88 },
   { key: 'ratio', label: 'Times usual', title: 'That day beside its own average', width: 94, cell: r => `${num(r.ratio, r.ratio < 10 ? 1 : 0)}×` },
   { key: 'volume', label: 'Contracts', width: TOTAL, cell: r => count(r.volume) },
-  { key: 'call_share', label: 'Calls and puts', title: 'The share that was calls. Green is calls, red is puts', width: 128, wide: true, cell: r => <Split row={r} /> },
+  { key: 'call_share', label: 'Calls and puts', title: 'The share that was calls. Green is calls, red is puts', width: 128, least: 112, wide: true, cell: r => <Split row={r} /> },
   { key: 'average', label: 'Average', title: 'Its own average day', width: TOTAL, spare: 1, cell: r => count(r.average) },
 ]
 export function UnusualVolume({ color, opts, onOptsChange }) {
@@ -98,10 +98,10 @@ const Place = ({ row }) => {
   return at == null ? '—' : <span className={own.place}><span>{fracPct(row.low, 0)}</span><span className={own.range} aria-hidden="true"><i style={{ left: `${at * 100}%` }} /></span><span>{fracPct(row.high, 0)}</span></span>
 }
 const RANK_COLUMNS = [
-  { key: 'underlying', label: 'Stock', title: 'Sort by symbol', width: 104 },
-  { key: 'iv_rank', label: 'IV rank', title: 'Where it stands in its range: 0 is the low, 100 the high', width: 72, cell: r => num(r.iv_rank, 0) },
-  { key: 'iv', label: 'IV', title: 'Implied volatility near the price, about a month out', width: 62, cell: r => fracPct(r.iv, 0) },
-  { key: 'place', label: 'Low to high', title: 'Its own lowest and highest, and where it is now', width: 138, wide: true, sort: false, cell: r => <Place row={r} /> },
+  { key: 'underlying', label: 'Stock', title: 'Sort by symbol', width: 104, least: 88 },
+  { key: 'iv_rank', label: 'IV rank', title: 'Where it stands in its range: 0 is the low, 100 the high', width: 72, least: 68, cell: r => num(r.iv_rank, 0) },
+  { key: 'iv', label: 'IV', title: 'Implied volatility near the price, about a month out', width: 62, least: 56, cell: r => fracPct(r.iv, 0) },
+  { key: 'place', label: 'Low to high', title: 'Its own lowest and highest, and where it is now', width: 138, least: 130, wide: true, sort: false, cell: r => <Place row={r} /> },
   { key: 'open_interest', label: 'Open int.', title: 'Open interest: contracts still open', width: TOTAL, spare: 1, cell: r => count(r.open_interest) },
 ]
 const rankSort = (opts, listed) => (opts?.sort?.key ? sortOf(opts, RANK_SORTS, 'iv_rank') : { key: 'iv_rank', dir: !listed && endOf(opts) === LOW ? 'asc' : 'desc' })

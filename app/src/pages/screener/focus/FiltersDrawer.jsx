@@ -71,7 +71,8 @@ const explainLine = ex => {
 // Left drawer holding every filter. A modal dialog: focus moves in on open,
 // Escape (handled on the dialog, no document listener) closes it, and focus goes
 // back to whatever opened it (or `returnFocusRef`, when the opener is remounted).
-export default function FiltersDrawer({ open, onClose, meta: serverMeta, filters = {}, logic, onSetFilter, onClear, onSetLogic, count, countLoading, countError = null, lists = [], returnFocusRef }) {
+// `metaError` / `onRetry`: the list of filters could not be loaded (no `meta` and no error: it is on its way).
+export default function FiltersDrawer({ open, onClose, meta: serverMeta, metaError = null, onRetry, filters = {}, logic, onSetFilter, onClear, onSetLogic, count, countLoading, countError = null, lists = [], returnFocusRef }) {
   // Headings in plain words ("Avg daily range", not "ADR %"), the same names the pills use.
   const meta = useMemo(() => plainMeta(serverMeta), [serverMeta])
   const panel = useRef(null)
@@ -103,7 +104,9 @@ export default function FiltersDrawer({ open, onClose, meta: serverMeta, filters
   // Clear all removes the pill row's own button: focus goes to the panel, never to <body>, so
   // Tab keeps cycling the drawer and Escape still closes it.
   const clearAll = () => { onClear(); panel.current?.focus() }
-  const pills = Object.entries(filters).filter(([k, v]) => v && k !== 'universe' && k !== 'list').flatMap(([k, v]) => filterPieces(k, v, defs[k]))
+  const active = Object.entries(filters).filter(([k, v]) => v && k !== 'universe' && k !== 'list')
+  const waiting = !serverMeta && !metaError
+  const pills = waiting ? [] : active.flatMap(([k, v]) => filterPieces(k, v, defs[k]))
   const setPool = choice => {
     if (choice === 'all') { onSetFilter('universe', null); onSetFilter('list', null) }
     else if (choice === 'uct') { onSetFilter('list', null); onSetFilter('universe', { op: 'eq', value: 'uct', label: 'UCT Universe' }) }
@@ -166,6 +169,7 @@ export default function FiltersDrawer({ open, onClose, meta: serverMeta, filters
               <MenuItem onSelect={() => setPool('uct')}>UCT Universe</MenuItem>
               {lists.map(l => <MenuItem key={l.value} onSelect={() => setPool(l)}>{l.label}</MenuItem>)}
             </Menu>
+            {waiting && active.slice(0, 6).map(([k], i) => <span key={k} className={`${styles.pill} ${own.pillWait}`} style={{ width: 96 + (i * 29) % 52 }} aria-hidden="true" />)}
             {pills.map(p => (
               <span key={p.id} className={styles.pill}>
                 {p.label}
@@ -177,13 +181,25 @@ export default function FiltersDrawer({ open, onClose, meta: serverMeta, filters
                 <button type="button" className={styles.pillX} aria-label={`Remove ${logicWords(logic)}`} onClick={() => onSetLogic(null)}>×</button>
               </span>
             )}
-            {(pills.length > 0 || logic) && <button type="button" className={styles.linkBtn} onClick={clearAll}>Clear all</button>}
+            {(active.length > 0 || logic) && <button type="button" className={styles.linkBtn} onClick={clearAll}>Clear all</button>}
           </div>
         </div>
         <div className={styles.drawerBody}>
-          <FilterRail meta={meta} activeFilters={filters} onChange={onSetFilter} onClear={clearAll}
-            variant="sheet" presentation="buttons" common={COMMON_FILTERS} startCollapsed
-            openStore="drawer" showClear={false} controlFor={drawerControl} skin="signature" />
+          {serverMeta ? (
+            <FilterRail meta={meta} activeFilters={filters} onChange={onSetFilter} onClear={clearAll}
+              variant="sheet" presentation="buttons" common={COMMON_FILTERS} startCollapsed
+              openStore="drawer" showClear={false} controlFor={drawerControl} skin="signature" />
+          ) : waiting ? (
+            <div role="status" className={own.wait}>
+              <span className="sr-only">Loading filters</span>
+              {Array.from({ length: 9 }, (_, i) => <span key={i} className={styles.skelA} style={{ width: 104 + (i * 41) % 90 }} aria-hidden="true" />)}
+            </div>
+          ) : (
+            <div role="alert" className={own.failed}>
+              <p className={styles.stateBody}>Filters couldn&apos;t be loaded.</p>
+              <button type="button" className={styles.btn} onClick={onRetry}>Retry</button>
+            </div>
+          )}
         </div>
         <footer className={styles.drawerFoot}>
           <details className={styles.codeBox}>
