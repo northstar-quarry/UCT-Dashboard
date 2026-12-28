@@ -19,6 +19,8 @@
 //                                         morning: 'order' | 'start' (MORNING FIRST, below): the at-once files in screen
 //                                         order; ifExpired: an early ask, answered 'serves' (no ingest) unless a held
 //                                         main file no longer serves
+//                                         inViewEth: the timeframes of which a chart on screen reads the
+//                                         extended-hours copy (with `morning` only)
 //   `skew` on any ask (2026-12-08): the page's server time minus its clock (lib/serverClock.serverSkewMs), when known;
 //                                         the leader keeps the newest and reads the server's time with it (`clock`)
 //   `urgent: true` on a read: the page's URGENT lane (the member's own ask, client.js TWO LANES); only such a read
@@ -142,8 +144,9 @@ export const MANIFEST_RECHECK_MIN_MS = 25 * 60_000
  * returning browser, whose every held copy is expired (the normal morning state above), rebuilt the 147 MB D first while
  * the 5-minute chart on screen read the server, and the extended-hours copy of that chart came after the whole main
  * pass. With the switch on they go ONE FILE A TURN, picked again each turn (a timeframe named meanwhile moves up):
- *   1. the extended-hours copy (`e<tf>`) of an intraday timeframe on screen, when this worker keeps those copies
- *      (`ethOn`), one is HELD and it no longer serves: never a first download of them (ethFirst.js spreads those)
+ *   1. the extended-hours copy (`e<tf>`) a chart on screen READS (the asks' `inViewEth`), when the page's ask says this
+ *      browser keeps those copies (`eth: true`), one is HELD and it no longer serves: never a first download of them
+ *      (ethFirst.js spreads those), and never for a browser that merely still holds a file
  *   2. the intraday timeframes on screen, then D if a daily chart is on screen, then W / M on screen (they answer only
  *      beside that D)
  *   3. the ext packs of the intraday timeframes on screen
@@ -372,8 +375,13 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let smallWake = null      // the expired D's short jitter, woken by a smaller first seed named (_yieldD)
   let expiredDOn = true      // this ingest's EXPIRED_D_NOW switch (the asking page's)
   let morningOn = false      // this ingest's MORNING FIRST switch (the asking page's): the at-once files in screen order
-  /** What a page's ask says of MORNING FIRST: its word ('order' | 'start'), or null (off). */
-  const _morningOf = (req) => (req?.morning === 'order' || req?.morning === 'start' ? req.morning : null)
+  let ethWant = new Set()    // ...the timeframes of which a chart on screen reads the EXTENDED-HOURS copy (the asks' `inViewEth`)
+  let ethSaid = false        // ...and its ask said this browser keeps those copies (`eth: true`): only then may one go ahead
+  /** What a page's ask says of MORNING FIRST, or null (off): `word` ('order' | 'start') and (review of #6720, 3) `eth`,
+   *  the timeframes of which a chart on its screen reads the extended-hours copy. */
+  const _morningOf = (req) => (req?.morning === 'order' || req?.morning === 'start'
+    ? { word: req.morning, eth: Array.isArray(req.inViewEth) ? ETH_TFS.filter((tf) => req.inViewEth.includes(tf)) : [] }
+    : null)
   let dSeed = null           // ...and D's first seed downloading now (tfs.FIRST_SEED_D): {ctl, smallDue}
   let lastIngest = null     // the last ingest's per-timeframe outcome (diagnostics: `info`)
   let feed = null            // liveFeed.js, the leader's, created on the first 'live' ask
@@ -381,6 +389,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   let lastManifestAt = -Infinity   // when this leader last asked the manifest (M2)
   let lastAsk = null         // (2026-12-09) the last page's ingest ask {manifestUrl, ext, eth, morning}: what a successor look re-asks
   const namedSoFar = new Set() // ...and every timeframe a page ask has named as on screen: what such an ingest orders by (MORNING FIRST)
+  const ethSoFar = new Set()   // ...and every one of which a chart read the extended-hours copy
   let ethAsked = false       // ...and a page has asked (a worker that holds one keeps them before any page does)
   let ethOn = false          // a page asked for the extended-hours packs (extHours.js): today's extended bars are kept
   let ethManifest = false    // ...and their manifest has been asked for since
@@ -518,12 +527,13 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
    *  overnight, the extended packs' own pass) goes in the order of the newest page ask, by every timeframe named so far.
    *  Off (the newest ask said nothing): no timeframe is passed, exactly as before. */
   const _namesOfLast = () => (lastAsk?.morning ? [...namedSoFar] : null)
+  const _morningOfLast = () => (lastAsk?.morning ? { ...lastAsk.morning, eth: [...ethSoFar] } : null)
 
   /** (2026-12-09) A visible page's report (its 60 s beat, or becoming visible): while the successor is due, the leader
    *  looks for it (a re-check, so at most once per `successorMs`; one ingest at a time; never for a hidden page). */
   function _lookForSuccessor() {
     if (!lastAsk || ingesting || !_successorDue() || now() - lastManifestAt < _recheckBound()) return
-    _kickIngest(lastAsk.manifestUrl, true, _namesOfLast(), lastAsk.ext, lastAsk.eth, true, lastAsk.morning).catch(() => {})
+    _kickIngest(lastAsk.manifestUrl, true, _namesOfLast(), lastAsk.ext, lastAsk.eth, true, _morningOfLast()).catch(() => {})
   }
 
   /** A page wants the extended-hours copies: today's extended bars are kept from now on. ⛔ (2026-12-10) NOTHING IS REPLAYED
@@ -696,9 +706,11 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     // ingests the leader starts itself, and it turns an ingest in flight ON (never off: the files not yet taken go in
     // screen order from the next turn; one call of the engine's own order, once begun, is not re-ordered)
     for (const tf of named) namedSoFar.add(tf)
+    for (const tf of morning?.eth || []) ethSoFar.add(tf)
     if (lastAsk) lastAsk.morning = morning
     if (ingesting) {
-      if (morning) morningOn = true
+      if (morning) { morningOn = true; for (const tf of morning.eth) ethWant.add(tf) }
+      if (eth === true) ethSaid = true
       if (named.length) { for (const tf of named) firstWant.add(tf); wake?.(); _yieldD() }
       return { status: 'running' }
     }
@@ -719,6 +731,8 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
     firstWant = new Set(named)
     expiredDOn = expiredD !== false
     morningOn = !!morning
+    ethWant = new Set(morning?.eth || [])
+    ethSaid = eth === true
     // this ingest may ask for EXT packs: the asking page's switch, and ⭐ DATA SAVER (SAVE_DATA above)
     let saveData = false
     try { saveData = connection()?.saveData === true } catch { saveData = false }
@@ -776,12 +790,15 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
       const failedOnce = new Set()   // slots that failed once in the ordered pass: asked once more, last
       const ethTried = new Set()     // timeframes whose `e` copy this ingest already took ahead
       let opened = false             // the ordered pass made the main pass's opening call (this manifest's split list)
-      /** The intraday timeframe on screen whose HELD extended-hours copy no longer serves, not taken yet: or null. */
+      /** The timeframe of which a chart on screen reads the EXTENDED-HOURS copy, whose HELD copy no longer serves, not
+       *  taken yet: or null. ⛔ (review of #6720, 3) BY THE ASK, never by what the device happens to hold: only when a
+       *  page's ask said this browser keeps those copies (`ethSaid`; the worker's own `ethOn` is also true for a browser
+       *  that was put OUT of them and still holds a file) and named that timeframe as read in the extended session. */
       const _ethAhead = (held) => {
-        if (!ethOn || saveData || !held.eth) return null
+        if (!ethSaid || saveData || !held.eth) return null
         for (const tf of ETH_TFS) {
           // (engine.info lists an `e` copy under its SLOT, 'e5': tfs.tfOfSlot strips the ext packs' 'x' only)
-          if (!firstWant.has(tf) || ethTried.has(tf) || !held.eth[ethSlot(tf)]) continue
+          if (!ethWant.has(tf) || ethTried.has(tf) || !held.eth[ethSlot(tf)]) continue
           let gone = false
           try { gone = engine.expired(ethSlot(tf)) === true } catch { gone = false }
           if (gone) return tf
@@ -911,7 +928,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
         ingesting = null
         if (!ethNext) return
         ethNext = false
-        if (!ethManifest && lastAsk) _kickIngest(lastAsk.manifestUrl, true, _namesOfLast(), lastAsk.ext, true, true, lastAsk.morning).catch(() => {})
+        if (!ethManifest && lastAsk) _kickIngest(lastAsk.manifestUrl, true, _namesOfLast(), lastAsk.ext, true, true, _morningOfLast()).catch(() => {})
       })
     return { status: 'started' }
   }
@@ -1050,7 +1067,7 @@ export function createWorkerCore({ post, locks, makeChannel, makeIO, fetchFn, ta
   /** A page message's request to the leader: the ONE builder, for a message of its own and for each read of a batch
    *  (review of #6215: a field a page read gains reaches the batched read too). */
   function _reqOf(msg, op) {
-    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
+    return { op, sym: msg.sym, syms: msg.syms, tf: msg.tf, manifestUrl: msg.manifestUrl, visible: msg.visible, recheck: msg.recheck === true, ...(Array.isArray(msg.inView) ? { inView: msg.inView } : {}), ...(msg.ext === false ? { ext: false } : {}), ...(msg.eth === true ? { eth: true } : {}), ...(msg.expiredD === false ? { expiredD: false } : {}), ...(msg.morning === 'order' || msg.morning === 'start' ? { morning: msg.morning } : {}), ...(msg.ifExpired === true ? { ifExpired: true } : {}), ...(Array.isArray(msg.inViewEth) ? { inViewEth: msg.inViewEth } : {}), ...(msg.urgent === true ? { urgent: true } : {}), ...(msg.piece === true ? { piece: true } : {}), ...(msg.disk && typeof msg.disk === 'object' ? { disk: msg.disk } : {}), ...(Number.isFinite(msg.skew) ? { skew: msg.skew, skewTab: tabId } : {}),
       ...(msg.keepToday === true ? { keepToday: true } : {}), ...(msg.atOpen === true ? { atOpen: true } : {}), ...(Number.isFinite(msg.openedAt) ? { openedAt: msg.openedAt } : {}), ...(Number.isFinite(msg.sentAt) ? { sentAt: msg.sentAt } : {}) }
   }
 

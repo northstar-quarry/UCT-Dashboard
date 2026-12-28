@@ -100,18 +100,31 @@ export const scenarios = {
     expect('morning' in ops(h.w, 'ingest').at(-1)).toBe(false)
   },
 
-  'an extended-hours copy read for a chart names its timeframe on screen, with the switch on only': async (mod) => {
-    for (const [answer, named] of [[() => 'order', ['5']], [() => 'start', ['5']], [() => null, null]]) {
-      const h = harness(mod, { morning: answer })
+  'a chart that reads an extended-hours copy: the leader is told THAT copy is on screen, apart from the regular names, with the switch on only': async (mod) => {
+    for (const word of ['order', 'start']) {
+      const h = harness(mod, { morning: () => word })
       h.c.start()
       h.paintThenIdle()
       const before = ops(h.w, 'ingest').length
       h.c.getBars('AAA', 'e5', { urgent: true })       // a chart showing extended hours reads its `e` copy
-      const told = ops(h.w, 'ingest').slice(before)
-      expect(told.map((m) => m.inView)).toEqual(named ? [named] : [])
-      h.c.getBars('AAA', '5', { urgent: true })        // the regular copy of the same timeframe: told once, not twice
-      expect(ops(h.w, 'ingest').slice(before).map((m) => m.inView)).toEqual([['5']])
+      h.c.getBars('BBB', 'e5', { urgent: true })       // ...told once
+      h.c.getBars('AAA', '15', { urgent: true })       // a regular 15-minute chart beside it
+      h.c.getBars('AAA', 'e60', { urgent: true })
+      expect(ops(h.w, 'ingest').slice(before).map((m) => [m.inView, m.inViewEth, m.recheck])).toEqual([
+        [[], ['5'], true],                             // never among the regular names: the regular 5-minute pack is not what it reads
+        [['15'], ['5'], true],
+        [[], ['5', '60'], true],
+      ])
     }
+    const off = harness(mod, { morning: () => null })
+    off.c.start()
+    off.paintThenIdle()
+    const before = ops(off.w, 'ingest').length
+    off.c.getBars('AAA', 'e5', { urgent: true })       // off: an `e` read names nothing, as before
+    off.c.getBars('AAA', '5', { urgent: true })
+    const told = ops(off.w, 'ingest').slice(before)
+    expect(told.map((m) => m.inView)).toEqual([['5']])
+    expect(told.every((m) => !('inViewEth' in m))).toBe(true)
   },
 
   'start, but the member picked Off before this page load started the store: no worker, no early ask': async (mod) => {

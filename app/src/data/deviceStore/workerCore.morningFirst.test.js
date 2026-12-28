@@ -258,7 +258,8 @@ export const scenarios = {
   'the extended-hours copy of the chart on screen is the first file, when one is held and expired; and it ANSWERS at once': async (mod) => {
     const { edge, B } = await returning(mod, { eth: ['5'], edge: { holds: [`${B2}/5.ffs`] } })
     expect(await B.ask({ op: 'read', sym: 'AAA', tf: 'e5' }), 'the held copy is past its sessions').toBeNull()
-    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })   // (eth: the worker's ethOn)
+    // (the chart reads the extended copy: `inViewEth`; a regular 5-minute chart beside it: `inView`; this browser keeps them: `eth`)
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], inViewEth: ['5'], morning: 'order', eth: true })
     await settle()
     expect(asked(edge)).toEqual(['eth/5', '5'])                      // e5 landed; the regular 5 is still downloading
     expect((await B.ask({ op: 'info' })).eth.e5.build).toBe('h2')
@@ -278,7 +279,7 @@ export const scenarios = {
     const back = await returning(mod, { eth: ['5'], edge: { onFile: (name) => { seen.push([name, kept()]) } } })
     disk = back.disk
     expect(kept(), 'the list kept since Friday').toBe('2026-11-27')
-    await back.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await back.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inViewEth: ['5'], morning: 'order', eth: true })
     await finished(back.B)
     expect(seen[0]).toEqual(['eth/h2/5.ffs', '2026-11-30'])
     expect(seen.map((s) => s[1]).every((session) => session === '2026-11-30')).toBe(true)
@@ -370,7 +371,7 @@ export const scenarios = {
     expect(Object.keys(held.ethExt).sort()).toEqual(['y1', 'y15', 'y30', 'y5', 'y60'])
     expect(Object.keys(held.tfs).sort()).toEqual([...MAIN].sort())
     expect(await B.ask({ op: 'read', sym: 'AAA', tf: `e${tf}` }), 'the held copy is past its sessions').toBeNull()
-    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [tf], morning: 'order', eth: true })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: [tf], inViewEth: [tf], morning: 'order', eth: true })
     await settle()
     // its own e copy, ALONE, then its regular pack (held at the edge here): no other e copy and no y pack went ahead
     expect(asked(edge)).toEqual([`eth/${tf}`, tf])
@@ -395,41 +396,67 @@ export const scenarios = {
     expect(asked(edge)).toEqual(MAIN)                                           // the regular 1-minute pack is the day's now
     expect((await B.ask({ op: 'read', sym: 'AAA', tf: '1' }))?.build).toBe(B2)
     expect(await B.ask({ op: 'read', sym: 'AAA', tf: 'e1' }), 'e1 is still past its sessions').toBeNull()
-    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['1'], morning: 'order', eth: true })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inViewEth: ['1'], morning: 'order', eth: true })
     await through(B)
     expect(asked(edge).slice(MAIN.length)).toEqual(['eth/1', 'eth/5', 'eth/60', 'eth/15', 'eth/30', ...ETH.map((x) => `eth/ext/${x}`)])
     expect((await B.ask({ op: 'read', sym: 'AAA', tf: 'e1' }))?.build).toBe('h2')
   },
 
-  'no extended-hours copy goes ahead when none is held, with data saver, when no page keeps them, or with the switch off': async (mod) => {
+  'no extended-hours copy goes ahead when none is held, with data saver, or with the switch off': async (mod) => {
     // none held (a first download of them keeps its own spread, ethFirst.js): the regular packs first, theirs in their pass
     const none = await returning(mod, { change: (site) => withEth(site, '2026-11-27', ['5'], 'h2') })
-    await none.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await none.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], inViewEth: ['5'], morning: 'order', eth: true })
     await finished(none.B)
     expect(asked(none.edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15', 'eth/5'])
 
     const saver = await returning(mod, { eth: ['5'], tabOpts: { connection: () => ({ saveData: true }) } })
-    await saver.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await saver.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], inViewEth: ['5'], morning: 'order', eth: true })
     await finished(saver.B)
     expect(asked(saver.edge)).toEqual(['5', '15', '1', 'D'])         // (data saver: no ext pack and no e copy at all, as before)
 
-    // held and expired, but no page has said this browser keeps them (no eth: true, so the worker's ethOn is not set)
-    const unasked = await returning(mod, { eth: ['5'] })
-    await unasked.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order' })
-    await finished(unasked.B)
-    expect(asked(unasked.edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15'])
-
     const off = await returning(mod, { eth: ['5'] })
-    await off.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], eth: true })
+    await off.B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], inViewEth: ['5'], eth: true })
     await finished(off.B)
     expect(asked(off.edge)).toEqual(['D', '5', '15', '1', 'ext/5', 'ext/15', 'eth/5'])   // theirs last, in their own pass
+  },
+
+  // (review of #6720, finding 3) THE ASK DECIDES, NOT WHAT THE DEVICE HOLDS. The worker's own `ethOn` turns true at the
+  // page's first report because an `e` file is HELD, before any page has asked for one.
+  'a browser put OUT of the extended copies that still holds one: with the page-open report sent, nothing of theirs is downloaded, first or later': async (mod) => {
+    const feed = feedOf()
+    const { edge, B } = await returning(mod, { eth: ['5'], tabOpts: feed.tabOpts })
+    expect(Object.keys((await B.ask({ op: 'info' })).eth), 'NON-VACUITY: an extended copy on the disk').toEqual(['e5'])
+    await B.ask({ op: 'live', visible: true, atOpen: true })          // every page sends it: the worker now "keeps" extended bars
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order' })     // its switch is off: no `eth`
+    await through(B)
+    expect(asked(edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15'])
+  },
+
+  'a browser that keeps the extended copies but whose chart shows REGULAR hours: the regular pack first, theirs in their own pass': async (mod) => {
+    const feed = feedOf()
+    const { edge, B } = await returning(mod, { eth: ['5'], tabOpts: feed.tabOpts })
+    await B.ask({ op: 'live', visible: true, atOpen: true, eth: true })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })   // no `inViewEth`: no chart reads one
+    await through(B)
+    expect(asked(edge)).toEqual(['5', 'ext/5', '15', '1', 'D', 'ext/15', 'eth/5'])
+  },
+
+  'the extended copy a chart reads is named DURING the ingest: it goes ahead from the next turn, taken by the ingest in flight': async (mod) => {
+    const { edge, B } = await returning(mod, { eth: ['5'], edge: { holds: [`${B2}/5.ffs`] } })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await settle()
+    expect(asked(edge)).toEqual(['5'])                                // no chart reads an extended copy yet: nothing of theirs ahead
+    expect(await B.ask({ op: 'ingest', manifestUrl: MANIFEST, recheck: true, inView: [], inViewEth: ['5'], morning: 'order', eth: true })).toEqual({ status: 'running' })
+    edge.release(`${B2}/5.ffs`)
+    await finished(B)
+    expect(asked(edge)).toEqual(['5', 'eth/5', 'ext/5', '15', '1', 'D', 'ext/15'])
   },
 
   'an extended-hours copy that still SERVES is left to its own pass: its manifest is read once, there, and not ahead': async (mod) => {
     const { clock, disk, site } = await friday(mod, { eth: ['5'] })
     const edge = edgeOf(site)                                         // the same Friday: every copy held is current and serves
     const B = tab(mod, disk, edge, clock)
-    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], morning: 'order', eth: true })
+    await B.ask({ op: 'ingest', manifestUrl: MANIFEST, inView: ['5'], inViewEth: ['5'], morning: 'order', eth: true })
     await finished(B)
     expect(edge.files()).toEqual([])
     expect(edge.mock.calls.map((c) => String(c[0])).filter((u) => u === ETH_MANIFEST)).toHaveLength(1)

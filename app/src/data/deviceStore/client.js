@@ -357,8 +357,10 @@ export function createDeviceClient({
     try { const m = morning(); mfOn = m === 'order' || m === 'start' ? m : null } catch { mfOn = null }
     return mfOn
   }
-  const _morning = () => mfOn
-  const _morningAsk = () => (mfOn ? { morning: mfOn } : {})
+  /** ...and (review of #6720, 3) the timeframes of which a chart on screen reads the EXTENDED-HOURS copy, told apart from
+   *  the regular names: the leader takes an `e` copy first only for such a chart. */
+  const inViewEth = new Set()
+  const _morningAsk = () => (mfOn ? { morning: mfOn, ...(inViewEth.size ? { inViewEth: [...inViewEth] } : {}) } : {})
   const _ethAsk = () => {
     const e = _eth()
     if (!e || ethOpen) return e
@@ -833,9 +835,16 @@ export function createDeviceClient({
   /** An urgent read's timeframe is on screen. One first seen after the first ingest ask is told to the leader at once
    *  (see the header): a re-check, so with no ingest waiting it costs no manifest. */
   function _noteInView(tf) {
-    // ⭐ MORNING FIRST: an extended-hours copy read for a chart ('e5') is its timeframe on screen ('5'), so the leader
-    // orders by it and takes that `e` copy first (workerCore `_ethAhead`). Off: an `e` read names nothing, as before.
-    if (isEthSlot(tf) && _morning()) tf = tf.slice(1)
+    // ⭐ MORNING FIRST (review of #6720, 3): a chart that reads an extended-hours copy ('e5') has THAT copy on screen,
+    // said apart from the regular names (`inViewEth`), so the leader takes it first for such a chart and for no other
+    // (workerCore `_ethAhead`). Off: an `e` read names nothing, as before.
+    if (isEthSlot(tf)) {
+      const t = tf.slice(1)
+      if (!mfOn || inViewEth.has(t)) return
+      inViewEth.add(t)
+      if (seedOn) _call({ op: 'ingest', manifestUrl: manifestUrl(), recheck: true, inView: [], ...NO_EXT, ..._ethAsk(), ..._expiredDAsk(), ..._morningAsk() })
+      return
+    }
     // (a W / M chart names D first: its pack answers only beside the D copy; D itself, unless this browser's '0' says not)
     if (FIRST_SEED_NEEDS_D.includes(tf) && _dNamed()) _noteInView(FIRST_SEED_D)
     if (inView.has(tf) || !(FIRST_SEED_TFS.includes(tf) || (tf === FIRST_SEED_D && _dNamed()))) return
