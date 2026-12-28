@@ -31,8 +31,7 @@ vi.mock('../../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFr
 vi.mock('../../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false }) }))
 vi.mock('../../components/mobile/StockContext', () => ({ default: () => null }))
 
-const two = vi.hoisted(() => ({ loaded: 0 }))
-vi.mock('./ResearchChart', async orig => { two.loaded += 1; return await orig() })
+const two = { loaded: 0 }
 const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
 const mouse = on => Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: q => ({ matches: on && /hover: hover/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) })
 
@@ -52,6 +51,8 @@ const own = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnProper
 let M, asked
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear(); lib.charts.length = 0; asked = []; two.loaded = 0; mouse(true)
+  // (registered again for each page load: a `vi.mock` factory's answer outlives the module reset, and the next page would get the last one's chart)
+  vi.doMock('./ResearchChart', async orig => { two.loaded += 1; return await orig() })
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
   globalThis.fetch = vi.fn(async u => {
     const url = String(u), t = /\/api\/bars(?:-history)?\/([A-Z]+)/.exec(url)?.[1]
@@ -108,6 +109,7 @@ describe('the research page with its real chart', () => {
     await wait(1500)
     expect(where()).toBe('/research/AMD')
     expect([pricesOf(layer('front')), new Set(shown.drawn.slice(drew - 1)).size, stats().flips - was, lib.charts.length], 'one paint, no other chart').toEqual([[PRICE.AMD], 1, 1, charts])
+    expect(two.loaded, 'NON-VACUITY: the code for two is counted').toBe(1)
     fireEvent.click(screen.getByTestId('where')) // Back
     await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.NVDA]), { timeout: 15000 })
     expect(where()).toBe('/research/NVDA')
