@@ -6,6 +6,24 @@ import { pivotLine } from './setupLine'
 
 // The chart draws on canvas, where CSS variables do not reach: the pivot line reads --ut-gold through the theme.
 const PIVOT_INK = { pivot: ['--ut-gold', '#dcbb5e'] }
+/** The same line for ANY row of a list, for a board's charts: `(ticker) => lines | null`, one function while the list stands. A
+ *  chart draws the next stock out of sight before it is picked, so it is handed that stock's line then, not at the pick; and a
+ *  step down the list hands no chart anything new. The same line is always the same array. */
+export function usePivotLinesOf(rows, structures) {
+  const ink = useThemeInk(PIVOT_INK)
+  return useMemo(() => {
+    const byTicker = new Map((rows || []).map(r => [r.ticker, r]))
+    const made = new Map()
+    return ticker => {
+      const row = byTicker.get(ticker), line = row ? pivotLine(row, structures || undefined, Date.now()) : null
+      if (!line) return null
+      const key = `${ticker}|${line.price}|${line.title}`
+      if (!made.has(key)) made.set(key, [{ price: line.price, color: ink.pivot, title: line.title }])
+      return made.get(key)
+    }
+  }, [rows, structures, ink.pivot])
+}
+
 export default function usePivotLines(row, structures, now) {
   const ink = useThemeInk(PIVOT_INK)
   // eslint-disable-next-line react-hooks/purity -- whether the bars are stale is a question about now

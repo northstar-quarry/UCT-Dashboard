@@ -47,6 +47,7 @@ export function createScreenBus() {
     main: () => { const shown = front(on(null)); return shown.includes(lastUsed) ? lastUsed : shown[0] ?? null },
     // A list on this colour whose tab has not been opened since the page was: it has said nothing yet.
     unopened: color => Object.keys(colors).find(id => colors[id] === color && !lists.has(id)) ?? null,
+    charted: color => charts.has(color), // a chart stands on this colour: a stock pressed in any list there goes on it
     // This list's stock is on a chart, so its next stocks are worth fetching ahead.
     drives: id => { const c = lists.get(id)?.color; return !!c && charts.has(c) && lead(c) === id },
     say(id, value) { if (!same(lists.get(id), value)) { lists.set(id, value); names.set(id, value.screenName); tell() } },

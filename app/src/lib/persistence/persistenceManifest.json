@@ -4177,6 +4177,28 @@
       ]
     },
     {
+      "key": "uct.listPress.screener",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Screener",
+      "kind": "internal",
+      "label": "Results list: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.listPress.themes",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Themes widget: next chart drawn ahead, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.listprewarm.off",
       "store": "localStorage",
       "scope": "device-local",
