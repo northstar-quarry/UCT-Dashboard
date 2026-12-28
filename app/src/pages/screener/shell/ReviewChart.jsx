@@ -18,7 +18,11 @@ import styles from './ScannerShell.module.css'
 // holds them. Not on a touch screen, and not on a metered or slow line: one chart, redrawn per step, as before.
 // Switch: uct.listPress.review (components/chart/listPressSwitch.js).
 //
-// ⛔ WHAT A STEP KEEPS: the zoom, as on the Charts page (the newest candle at the right). The single chart goes back to its own view at every step.
+// ⛔ WHAT A MEMBER SEES DIFFERENTLY, TWO THINGS:
+//   the zoom is kept from chart to chart, as on the Charts page (the newest candle at the right). The single chart goes back to its own view at every step.
+//   a step whose chart was not drawn ahead KEEPS THE OLD CHART until the new one can be drawn whole (chart/useSoloSwitch.js), with the small "-> TICKER" cue
+//   from 250 ms on. The single chart clears at the key and fills as its rows arrive. The hold ends when the rows are in; it is looked at 400 ms in
+//   (hooks/useSymbolHandoff.js DAILY_HOLD_MAX_MS) and a request that never settles ends it at 4 s (hooks/handoffBudget.js HANDOFF_HANG_MS).
 
 /** Its own hidden-layer budget (doubleBuffer.acquireShadow): it takes none from a board behind the overlay. */
 export const REVIEW_SHADOW_SCOPE = Object.freeze({ review: true })

@@ -11,7 +11,9 @@
 //                                         itself once its code is here (chart/pane/ReadyChartPane.jsx)
 //   'terminal'   uct.listPress.terminal   the Terminal's lists: the ticker a mouse rests on or presses, for the charts its click
 //                                         switches (components/terminal/useLoadingRows.js, pages/terminal/panels/ChartPanel.jsx)
-//   'review'     uct.listPress.review     the screener's Review charts: the next chart of its arrows (pages/screener/shell/ReviewChart.jsx)
+//   'review'     uct.listPress.review     the screener's Review charts: the next chart of its arrows (pages/screener/shell/ReviewChart.jsx). It changes two
+//                                         things a member sees: the zoom is kept from chart to chart, and a step whose chart was not drawn ahead
+//                                         keeps the old chart until the new one is whole, with the "-> TICKER" cue after 250 ms
 //   'research'   uct.listPress.research   the research page: the ticker typed in its header (pages/research/ResearchChart.jsx)
 // ON by default. Per browser: localStorage key = '0' turns one off. The server's chart speed kill (lib/chartSpeed) turns all
 // of them off in every browser. Read once per page load. Off, that list names what it named before: the screener nothing, Themes the
