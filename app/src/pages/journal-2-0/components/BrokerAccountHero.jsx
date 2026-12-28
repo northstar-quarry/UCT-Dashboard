@@ -82,11 +82,11 @@ export default function BrokerAccountHero({
   // every consumer below pairs cash with LIVE position values, so all of them
   // must use the same vintage-consistent figure.
   const brokerCash = effectiveBrokerCash(account)
-  // Daily equity curve across ALL brokers for the multi-day ranges; for 1D we
+  // This account's own daily values for the longer periods (never all brokers together: useAccountHeadline.js); for 1D we
   // reconstruct an intraday curve from each holding's bars (still fetch a light
   // perf window so endEquity/fallbacks stay available).
   const { data, isLoading: perfLoading, error: perfError, refresh: refreshPerf } = useJ2BrokerPerformance(
-    null, isIntraday ? '1W' : range.period, { portfolio: true },
+    isBroker ? account.id : null, isIntraday ? '1W' : range.period,
   )
   const { series: intradaySeries, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
     positions, prices, optionMarketValue, cash: brokerCash ?? 0,

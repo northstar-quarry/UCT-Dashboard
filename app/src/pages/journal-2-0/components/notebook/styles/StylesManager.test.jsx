@@ -1131,13 +1131,13 @@ describe('round 3: the kind-delete confirm keeps focus', () => {
     installFetch()
   }
 
-  it('opening the confirm focuses its first button; Keep returns focus to that kind’s "…"', async () => {
+  it('the question puts the keyboard on the safe answer; Keep returns it to that kind’s "…"', async () => {
     kindRoutes(TWO)
     open()
     await delKind()
-    const yes = await screen.findByRole('button', { name: `Yes, delete note type ${KIND_NAME}` })
-    await waitFor(() => expect(document.activeElement).toBe(yes))
-    fireEvent.click(screen.getByRole('button', { name: `Keep note type ${KIND_NAME}` }))
+    const keep = await screen.findByRole('button', { name: `Keep note type ${KIND_NAME}` })
+    await waitFor(() => expect(document.activeElement).toBe(keep))
+    fireEvent.click(keep)
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `Options for ${KIND_NAME}` })))
   })
 

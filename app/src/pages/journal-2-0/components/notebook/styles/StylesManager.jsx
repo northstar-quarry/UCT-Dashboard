@@ -69,6 +69,7 @@ import StylePreview, { useStylePreview } from './StylePreview'
 import KindIconPicker from './KindIconPicker'
 import { logIfUnexpected, reportError } from './styleErrors'
 import { markOfferApplied, offerApplied } from './offerApplied'
+import AskRow from '../library/AskRow'
 import p from '../library/parts.module.css'
 import styles from './StylesManager.module.css'
 import { useReloadHold } from '../../../../../lib/useReloadHold'
@@ -252,7 +253,6 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   const keepEditingRef = useRef(null)
   const rowEls = useRef({})
   const kindRowEls = useRef({})
-  const confirmYesRef = useRef(null)
   const newBtnRef = useRef(null)
   const addKindRef = useRef(null)
   const running = useRef(false)
@@ -267,7 +267,6 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
   }, [editing])
   useEffect(() => { if (confirmDiscard) keepEditingRef.current?.focus() }, [confirmDiscard])
   useEffect(() => { if (error) logIfUnexpected(error) }, [error])        // a first-load bug of ours: logged once, not per render
-  useEffect(() => { if (confirmKind) confirmYesRef.current?.focus() }, [confirmKind])
   // Focus a moved target once it exists (Undo appears, a restored row comes back, the opener is still there).
   useEffect(() => {
     const pf = pendingFocus.current
@@ -568,13 +567,10 @@ export default function StylesManager({ open, onClose, blockedNoteIds = [], show
     }
     if (confirmKind === k.id) {
       return (
-        <div className={`${p.actions} ${p.inset}`} role="group" aria-label={`Delete the note type ${k.name}?`}>
-          <span className={p.note}>{`Delete the note type “${k.name}”? Templates you deleted that used it are removed permanently.`}</span>
-          <button type="button" ref={confirmYesRef} className={`${p.btn} ${p.danger}`} disabled={locked}
-            aria-label={`Yes, delete note type ${k.name}`} onClick={() => removeKind(k)}>Delete</button>
-          <button type="button" className={p.btn} aria-label={`Keep note type ${k.name}`}
-            onClick={() => { pendingFocus.current = { type: 'kindRow', id: k.id }; setConfirmKind(null) }}>Keep</button>
-        </div>
+        <AskRow inset label={`Delete the note type ${k.name}?`} yes="Delete" yesName={`Yes, delete note type ${k.name}`} busy={locked} onYes={() => removeKind(k)}
+          keepName={`Keep note type ${k.name}`} onKeep={() => { pendingFocus.current = { type: 'kindRow', id: k.id }; setConfirmKind(null) }}>
+          {`Delete the note type “${k.name}”? Templates you deleted that used it are removed permanently.`}
+        </AskRow>
       )
     }
     return (

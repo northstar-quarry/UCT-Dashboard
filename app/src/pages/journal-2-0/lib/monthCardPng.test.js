@@ -27,15 +27,14 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('renderMonthCardPng', () => {
-  it('draws month label, win rate, green-day count and best day', async () => {
+  it('draws the month, win rate, how many days had a gain and the best day', async () => {
     const blob = await renderMonthCardPng('August 2026', DAYS, TOTALS)
     expect(blob).toBe(FAKE_BLOB)
     const drawn = ctx.fillText.mock.calls.map((c) => c[0]).join(' | ')
     expect(drawn).toContain('August 2026')
-    expect(drawn).toContain('MONTH RECAP')
     expect(drawn).toContain('67% win rate')          // 4 / 6 decisive
-    expect(drawn).toContain('2 green days of 3')     // untraded day excluded
-    expect(drawn).toContain('(Aug 6)')               // best day, in words
+    expect(drawn).toContain('2 of 3 days with a gain')     // untraded day excluded
+    expect(drawn).toContain('+$650.00, Aug 6')             // best day, in words
     expect(drawn).not.toMatch(/\d{4}-\d{2}-\d{2}/)
   })
 

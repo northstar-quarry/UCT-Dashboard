@@ -36,6 +36,7 @@ import PickerRow, { RowSide } from './TemplatePickerRow'
 import MoreMenu from './library/MoreMenu'
 import { libraryError } from './styles/styleErrors'
 import Window from './library/Window'
+import AskRow from './library/AskRow'
 import p from './library/parts.module.css'
 
 // Dark behind notebook_template_gallery_enabled and shown only after "Share" is pressed, so it
@@ -188,17 +189,10 @@ function PlainRows({ templates, manage = false, picks = true, icon = null, onPic
         <div key={t.id} data-plain-template={t.id}>
           {row(t)}
           {confirmDelete === t.id && (
-            <div className={`${p.actions} ${p.inset}`} role="group" aria-label={`Delete ${t.name}?`}>
-              <span className={p.note}>
-                {`Delete “${t.name}”? This can't be undone.${dailyId === t.id ? ` ${PLAIN_COPY.dailyDelete}` : ''}`}
-              </span>
-              <button type="button" className={`${p.btn} ${p.danger}`} onClick={() => doDelete(t)} disabled={working}>
-                Delete
-              </button>
-              <button type="button" className={p.btn} autoFocus onClick={() => { backTo.current = t.id; setConfirmDelete(null) }}>
-                Keep it
-              </button>
-            </div>
+            <AskRow inset label={`Delete ${t.name}?`} yes="Delete" busy={working} onYes={() => doDelete(t)}
+              onKeep={() => { backTo.current = t.id; setConfirmDelete(null) }}>
+              {`Delete “${t.name}”? This can't be undone.${dailyId === t.id ? ` ${PLAIN_COPY.dailyDelete}` : ''}`}
+            </AskRow>
           )}
         </div>
       ))}

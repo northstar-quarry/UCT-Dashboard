@@ -9,15 +9,15 @@ import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
  *  from, for the account's chart. ⛔ From the WHOLE book (`held`), whatever a board's filter leaves on the screen: an account is worth its
  *  cash and everything in it. */
 export default function useAccountHeadline({ held, heldOptions, prices, optionMarks, preferBrokerMarks }) {
-  const { account, accounts } = useJ2SelectedAccount()
+  const { account } = useJ2SelectedAccount()
   const ofBroker = isBrokerAccount(account)
-  // One read, shared with the chart (the same address), and none at all for an account kept by hand.
-  const { data } = useJ2BrokerPerformance(null, '1W', { portfolio: ofBroker })
+  // The chosen account's own history, never that of all brokers together: with two connected, one account's name stood over the sum of
+  // both. One read, shared with the chart (the same address), and none at all for an account kept by hand.
+  const { data } = useJ2BrokerPerformance(ofBroker ? account.id : null, '1W')
   const todayIso = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
-  const oneBroker = useMemo(() => accounts.filter(isBrokerAccount).length <= 1, [accounts])
   return useMemo(() => {
     if (!ofBroker) return { account, headline: null, live: null, optionMarketValue: 0 }
-    const live = oneBroker ? brokerLiveSummary(account, held, heldOptions, prices, todayIso, optionMarks, preferBrokerMarks) : null
+    const live = brokerLiveSummary(account, held, heldOptions, prices, todayIso, optionMarks, preferBrokerMarks)
     const optionMarketValue = heldOptions.reduce((sum, o) => {
       const mark = optionMarks?.[o.id]?.currentValue
       const v = Number.isFinite(mark) ? mark : o.brokerCurrentValue
@@ -25,5 +25,5 @@ export default function useAccountHeadline({ held, heldOptions, prices, optionMa
     }, 0)
     const headline = accountHeadline({ account, live, perfBase: data?.endEquity, positions: held, prices, optionMarketValue, todayIso, preferBrokerMarks })
     return { account, headline, live, optionMarketValue }
-  }, [ofBroker, oneBroker, account, held, heldOptions, prices, optionMarks, preferBrokerMarks, todayIso, data])
+  }, [ofBroker, account, held, heldOptions, prices, optionMarks, preferBrokerMarks, todayIso, data])
 }

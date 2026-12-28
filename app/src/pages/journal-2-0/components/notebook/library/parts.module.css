@@ -689,6 +689,19 @@ button.itemMain:hover:not([aria-disabled='true']) {
   align-items: center;
   gap: var(--space-xs) var(--space-sm);
 }
+/* A question asked in place (AskRow.jsx): its words, and the two answers, which never part. */
+.askWords {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--set-dim);
+}
+.answers {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-sm);
+}
 
 /* ── A finger, not a pointer ── */
 @media (max-width: 1024px) {

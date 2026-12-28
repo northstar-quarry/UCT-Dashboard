@@ -48,6 +48,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import { useHasCoarsePointer } from '../../../../hooks/useBreakpoint'
 import LoadFailed from '../LoadFailed'
 import styles from './TemplateGallery.module.css'
+import AskRow from './library/AskRow'
 import p from './library/parts.module.css'
 // Notebook widgets wave 11 (Task 11.16): a listed widget, routine or tracker's Use is the adoption sheet, loaded on
 // demand, only while wave 11 is on.
@@ -249,16 +250,12 @@ function MySubmissions({ onMessage }) {
             <p className={p.note}>An update is waiting for review. The listed version stays until then.</p>
           )}
           {confirm === item.id && (
-            <div className={p.actions} role="group" aria-label={`Unpublish ${item.title}?`}>
-              <span className={p.note}>
-                {item.itemType === EXAMPLE_NOTE_TYPE
-                  ? `Withdraw the example “${item.title}”? It will no longer show on your template.`
-                  : <>Take “{item.title}” out of the library?</>}
-              </span>
-              <button type="button" className={`${p.btn} ${p.danger}`} disabled={working}
-                onClick={() => unpublish(item)}>Unpublish</button>
-              <button type="button" className={p.btn} onClick={() => keep(item)} data-gallery-focus="keep">Keep it</button>
-            </div>
+            <AskRow label={`Unpublish ${item.title}?`} yes="Unpublish" busy={working} onYes={() => unpublish(item)}
+              onKeep={() => keep(item)} keepProps={{ 'data-gallery-focus': 'keep' }}>
+              {item.itemType === EXAMPLE_NOTE_TYPE
+                ? `Withdraw the example “${item.title}”? It will no longer show on your template.`
+                : <>Take “{item.title}” out of the library?</>}
+            </AskRow>
           )}
         </li>
       ))}

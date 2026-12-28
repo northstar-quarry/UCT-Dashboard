@@ -18,7 +18,6 @@ import { useMemo } from 'react'
 import useJ2Positions from '../../hooks/useJ2Positions'
 import useJ2OptionStrategies from '../../hooks/useJ2OptionStrategies'
 import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
-import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
 import BrokerAccountHero from '../../components/BrokerAccountHero'
@@ -38,7 +37,6 @@ export default function TodayMarketLead({
   const { positions } = useJ2Positions()
   const { strategies: optionStrategies } = useJ2OptionStrategies({ status: 'open' })
   const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 })
-  const { accounts } = useJ2SelectedAccount()
 
   const symbols = useMemo(() => positions.map((p) => p.symbol), [positions])
   const { prices, isStreaming } = useRealtimePrices(symbols)
@@ -61,20 +59,14 @@ export default function TodayMarketLead({
     [positions, priceMap, accountSize],
   )
 
-  const brokerAccountCount = useMemo(
-    () => accounts.filter((a) => a?.balanceSource === 'broker' && a?.brokerTotalEquity != null).length,
-    [accounts],
-  )
   const etToday = useMemo(
     () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
     [],
   )
   const liveSummary = useMemo(
-    () => (brokerAccountCount <= 1
-      ? brokerLiveSummary(account, positions, optionStrategies, prices, etToday,
-                          optionMarks, preferBrokerMarks)
-      : null),
-    [brokerAccountCount, account, positions, optionStrategies, prices, etToday,
+    () => brokerLiveSummary(account, positions, optionStrategies, prices, etToday,
+                            optionMarks, preferBrokerMarks),
+    [account, positions, optionStrategies, prices, etToday,
      optionMarks, preferBrokerMarks],
   )
   const optionMarketValue = useMemo(
