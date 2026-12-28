@@ -1,6 +1,7 @@
 /**
  * "This week": a column a day with what it made, Sunday to Saturday like the calendar's own week (lib/calendar.js). A
  * weekend day has a column only when something was traded on it. A day opens its page.
+ * On a Sunday the new week holds nothing yet: the week that just ended stays, until something is traded that day.
  */
 import { useContext, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -18,6 +19,9 @@ import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import p from '../../components/pageParts.module.css'
 import styles from './TodayWeekStrip.module.css'
 
+const NOTHING_ASKED = Object.freeze({})
+const isSunday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 0
+const dayBefore = (date) => new Date(Date.parse(`${date}T00:00:00Z`) - 86400000).toISOString().slice(0, 10)
 const DOWS = dowLabels().map((d) => d.charAt(0) + d.slice(1).toLowerCase())
 
 export default function TodayWeekStrip() {
@@ -29,11 +33,16 @@ export default function TodayWeekStrip() {
   const { prefs } = usePreferences()
 
   const today = todayET()
-  const { year, week } = useMemo(() => weekOf(today), [today])
+  const sunday = isSunday(today)
+  const now = weekOf(today)
+  const ended = weekOf(dayBefore(today))
+  const asked = { view: 'week', accountId, basis: effectiveDayBasis(account, prefs) }
+  const thisWeek = useJ2Calendar({ ...asked, ...now })
+  const lastWeek = useJ2Calendar(sunday ? { ...asked, ...ended } : NOTHING_ASKED)   // mostly the same month: no second request
+  const looksBack = sunday && !thisWeek.days.some((d) => d.date === today && d.tradeCount > 0)
+  const { year, week } = looksBack ? ended : now
   const dates = useMemo(() => weekDays(year, week), [year, week])
-  const { days, basis, isLoading, failed, error, refresh } = useJ2Calendar({
-    view: 'week', year, week, accountId, basis: effectiveDayBasis(account, prefs),
-  })
+  const { days, basis, isLoading, failed, error, refresh } = looksBack ? lastWeek : thisWeek
   const byDate = useMemo(() => Object.fromEntries(days.map((d) => [d.date, d])), [days])
 
   const open = dates.filter((date) => !isWeekend(date) || byDate[date]?.tradeCount > 0)

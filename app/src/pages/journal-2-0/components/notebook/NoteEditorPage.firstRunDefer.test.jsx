@@ -5,26 +5,18 @@ import { MQ } from '../../../../styles/breakpoints'
 import FloatingOrb from '../../../../components/voice/FloatingOrb'
 import { VoiceProvider } from '../../../../context/VoiceContext'
 import { registerFirstRunSlot, isFirstRunStageHeld } from '../../../../components/firstRun/firstRunStage'
-import VoiceInputButton from '../VoiceInputButton'
 
-// Wave 10 lane D3P round 2 -- OWNER-DELEGATED RULING (a): on a PHONE (<= 640 px, MQ.phone),
-// while the note EDITOR is open, the two first-run moments WAIT: the "Meet Compass" coach card
-// (FloatingOrb, portaled into Layout's first-run slot) and the mic's in-flow dictation hint
-// (VoiceInputButton). They stay PENDING and show on the next surface that is not the editor.
-// At 390x844 on a first visit they pushed the first body line 78-188 px below the fold
-// (docs/notebook/proof/d3p-raw/after, 3ba27d37e).
+// Wave 10 lane D3P round 2 -- OWNER-DELEGATED RULING (a): on a PHONE (<= 640 px, MQ.phone), while the note EDITOR is open,
+// the "Meet Compass" coach card (FloatingOrb, portaled into Layout's first-run slot) WAITS. It stays PENDING and shows on the
+// next surface that is not the editor: at 390x844 on a first visit it pushed the first body line below the fold.
 //
 // What this file holds, through the REAL editor, the REAL orb and the REAL mic:
-//   1. phone: while the editor is open neither shows; the persisted first-run state is
-//      byte-identical before and after the visit; once the editor closes the card is back in
-//      the slot and a non-editor mic shows the hint -- both still pending;
-//   2. above 640 px the coach card is unchanged (it shows IN the editor). The mic's hint does
-//      NOT: since the Notebook UX pass (2026-10-10, "fewer simultaneous nudges") the editor
-//      defers it at EVERY width -- never marked seen, so the next Journal mic still shows it;
-//   3. the mic itself stays in the phone toolbar (the earlier ruling); only its HINT waits.
-// The authorities are unchanged: FloatingOrb's `coachmarkOn` already waits while the first-run
-// stage is held (the Notebook tour's mechanism), and VoiceInputButton's `showHint` is left
-// alone -- only its render condition reads the host's `hintDeferred`.
+//   1. phone: while the editor is open the card does not show; the persisted first-run state is byte-identical before and
+//      after the visit; once the editor closes the card is back in the slot, still pending;
+//   2. above 640 px the card is unchanged (it shows IN the editor);
+//   3. the mic itself stays in the phone toolbar (the earlier ruling), and says nothing about itself.
+// The authority is unchanged: FloatingOrb's `coachmarkOn` already waits while the first-run stage is held (the Notebook
+// tour's mechanism).
 
 const P = (t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })
 const NOTE = {
@@ -53,7 +45,6 @@ Range.prototype.getClientRects = () => []
 Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
 
 const COACH_KEY = 'voice.orb.coachmarkSeen'
-const HINT_KEY = 'voice.dictation.hintSeen'
 /** Every persisted first-run flag, as one string. Byte-compared before and after a visit. */
 const firstRunState = () => JSON.stringify(
   Object.keys(localStorage).sort()
@@ -81,7 +72,7 @@ beforeEach(() => {
   localStorage.clear()
   originalMatchMedia = window.matchMedia
   originalSR = window.SpeechRecognition
-  // a browser that can dictate, so the mic -- and its first-run hint -- are real
+  // a browser that can dictate, so the mic is real
   window.SpeechRecognition = class { start() {} stop() {} abort() {} }
   global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }))
   slot = document.createElement('div')
@@ -128,23 +119,20 @@ async function mountEditor() {
   return { ...view, toolbar }
 }
 
-describe('D3P round 2: on a phone the editor DEFERS the first-run card and hint -- never dismisses them', () => {
-  it('390 px: neither shows while the editor is open, nothing is marked seen, and both show on the next surface', async () => {
+describe('on a phone the editor DEFERS the first-run card -- never dismisses it', () => {
+  it('390 px: it does not show while the editor is open, nothing is marked seen, and it shows on the next surface', async () => {
     setViewport(390)
     mountOrb()
     // CONTROL: the card is pending and would show -- before the editor opens it is in the slot
     expect(card(), 'the card is pending before the editor opens').not.toBeNull()
     const before = firstRunState()
     expect(localStorage.getItem(COACH_KEY)).toBeNull()
-    expect(localStorage.getItem(HINT_KEY)).toBeNull()
 
     const editor = await mountEditor()
     expect(isFirstRunStageHeld(), 'the phone editor holds the first-run stage').toBe(true)
     await waitFor(() => expect(card(), 'the card waits while the editor is open').toBeNull())
-    // the mic stays (the earlier ruling); only its first-run hint waits
+    // the mic stays (the earlier ruling)
     expect(within(editor.toolbar).getByRole('button', { name: /voice input/i })).toBeTruthy()
-    expect(editor.toolbar.querySelector('[data-hint-placement]'), 'the in-flow hint waits').toBeNull()
-    expect(within(editor.toolbar).queryByRole('button', { name: 'Dismiss tip' })).toBeNull()
 
     // ⛔ the persisted first-run state is byte-identical: waiting is never "seen"
     expect(firstRunState()).toBe(before)
@@ -153,40 +141,20 @@ describe('D3P round 2: on a phone the editor DEFERS the first-run card and hint 
     expect(isFirstRunStageHeld(), 'closing the editor releases the stage').toBe(false)
     await waitFor(() => expect(card(), 'the card shows on the next surface').not.toBeNull())
     expect(firstRunState()).toBe(before)
-
-    // a surface that is not the editor (the Day notes' mic, a floating hint)
-    const other = render(<VoiceInputButton onTranscript={vi.fn()} />)
-    expect(within(other.container).getByRole('button', { name: 'Dismiss tip' }), 'the hint shows on the next mic').toBeTruthy()
-    expect(firstRunState()).toBe(before)
     expect(localStorage.getItem(COACH_KEY)).toBeNull()
-    expect(localStorage.getItem(HINT_KEY)).toBeNull()
   }, 60000)
 })
 
-// Notebook UX pass (2026-10-10): the editor no longer auto-shows the dictation tip over its
-// toolbar at any width. The coach card's phone-only wait is unchanged, so it is the control here:
-// above 640 px it still shows IN the editor. The tip is DEFERRED, never dismissed: it is not marked
-// seen and the next surface with a mic still shows it (a surface that is not the Notebook editor).
-describe('above 640 px: the coach card is unchanged, and the editor still defers the mic tip', () => {
+describe('above 640 px the coach card is unchanged', () => {
   for (const width of [1200, 641]) {
-    it(`${width} px: the card shows in the editor; the tip does not, and stays pending for the next mic`, async () => {
+    it(`${width} px: the card shows in the editor`, async () => {
       setViewport(width)
       mountOrb()
-      expect(localStorage.getItem(HINT_KEY)).toBeNull()
       const editor = await mountEditor()
       expect(isFirstRunStageHeld(), 'above a phone the editor holds nothing').toBe(false)
-      expect(card(), 'CONTROL: the coach card still shows with the editor open').not.toBeNull()
-      // the mic is there, so the tip had every chance to render
+      expect(card(), 'the coach card still shows with the editor open').not.toBeNull()
       expect(within(editor.toolbar).getByRole('button', { name: /voice input/i })).toBeTruthy()
-      expect(editor.toolbar.querySelector('[data-hint-placement]'), 'the editor does not auto-show the tip').toBeNull()
-      expect(within(editor.toolbar).queryByRole('button', { name: 'Dismiss tip' })).toBeNull()
-      expect(localStorage.getItem(HINT_KEY), 'deferring is never "seen"').toBeNull()
       editor.unmount()
-
-      const other = render(<VoiceInputButton onTranscript={vi.fn()} />)
-      expect(within(other.container).getByRole('button', { name: 'Dismiss tip' }),
-        'another surface still shows the tip').toBeTruthy()
-      expect(localStorage.getItem(HINT_KEY)).toBeNull()
     }, 60000)
   }
 })

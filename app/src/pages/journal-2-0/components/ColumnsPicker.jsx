@@ -6,8 +6,9 @@
  * keyboard. The column a table cannot do without (the symbol) always comes first and is not listed. Nothing is saved here: the caller
  * is told what was chosen (hooks/useJ2ColumnPrefs.js).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import useFollowButton from '../../../hooks/useFollowButton'
 import { trapTabKey } from '../../../components/mobile/useFocusTrap'
 import c from './ColumnsPicker.module.css'
 
@@ -37,8 +38,9 @@ export default function ColumnsPicker({ opener, columns, hiddenKeys, noRoom = []
 
   // Under its button, its right edge on the button's, moved so that all of it is on the screen. What is added to it later (a line about
   // columns there is no room for) makes its list scroll, not the window grow past the screen.
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const el = box.current
+    if (!el) return
     const win = doc.defaultView || window
     const from = opener?.getBoundingClientRect() || { bottom: GAP, right: win.innerWidth - GAP }
     const top = Math.max(GAP, Math.min(from.bottom + 4, win.innerHeight - GAP - el.offsetHeight))
@@ -49,6 +51,8 @@ export default function ColumnsPicker({ opener, columns, hiddenKeys, noRoom = []
       visibility: 'visible',
     })
   }, [opener, doc])
+  useLayoutEffect(place, [place])
+  useFollowButton(true, opener, place, onClose)
   useEffect(() => { box.current?.querySelector('input')?.focus() }, [])
   useEffect(() => {
     const away = (e) => { if (!box.current?.contains(e.target) && !opener?.contains(e.target)) onClose?.() }

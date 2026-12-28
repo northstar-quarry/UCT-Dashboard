@@ -6,7 +6,7 @@ import { mergeChartSettings } from '../components/chart/chartDefaults'
 // that "hears" a fixed sentence, so the test proves the TRANSCRIPT path: what is
 // spoken enters the exact same Agent pipeline as what is typed.
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({
-  default: ({ onTranscript, hintDeferred }) => <button type="button" data-testid="mic" data-tip={hintDeferred ? 'off' : 'on'} onClick={() => onTranscript('hide volume')}>mic</button>,
+  default: ({ onTranscript }) => <button type="button" data-testid="mic" onClick={() => onTranscript('hide volume')}>mic</button>,
 }))
 
 import AgentPanel from './AgentPanel'
@@ -73,10 +73,8 @@ describe('UCT Agent panel', () => {
     const host = makeHost([{ ref: 'w1' }])
     turns.push(env('answer', [], 'An EMA weights recent prices more heavily.'))
     render(<AgentPanel host={host} onClose={() => {}} />)
-    expect(screen.getByTestId('mic').dataset.tip).toBe('on')
     type('What is a pullback, in plain words?')
     await screen.findByText(/weights recent prices/)
-    expect(screen.getByTestId('mic').dataset.tip).toBe('off')     // the first-run tip never covers an answer
     expect(host.commits).toHaveLength(0)
     // the model was told what it can do (manifest) and what is on screen (context)
     expect(turnBodies[0].capabilities.map(c => c.name)).toContain('chart.setType')

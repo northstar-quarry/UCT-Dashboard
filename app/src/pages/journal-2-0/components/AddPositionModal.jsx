@@ -282,8 +282,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes}
         tools={(
           <>
-            {/* hintInFlow: the microphone's first-time tip takes its own place in the line, so it covers nothing. */}
-            <VoiceInputButton hintInFlow onTranscript={(said) => setNotes((was) => (was ? `${was} ${said}` : said))} />
+            <VoiceInputButton onTranscript={(said) => setNotes((was) => (was ? `${was} ${said}` : said))} />
             <CompassAssistButton className={f.tool} label={<UIcon name="compass" size={15} gold={false} />} ariaLabel="Talk it through with Compass"
               pageHint={['a new position', symbol, setup && `setup ${setup}`, entryPrice && `entry $${/* privacy: price */ entryPrice}`].filter(Boolean).join(', ')} />
           </>

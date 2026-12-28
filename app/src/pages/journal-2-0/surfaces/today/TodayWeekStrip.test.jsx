@@ -14,7 +14,7 @@ vi.mock('react-router-dom', async (importOriginal) => ({ ...(await importOrigina
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({
   default: () => ({ accountId: h.accountId, account: h.account, accounts: [h.account], setAccount: vi.fn(), isLoading: false }),
 }))
-vi.mock('../../hooks/useJ2Calendar', () => ({ default: (args) => { h.feed(args); return h.calendar } }))
+vi.mock('../../hooks/useJ2Calendar', () => ({ default: (args) => { if (args.view) h.feed(args); return h.calendar } }))
 vi.mock('../../../../hooks/usePreferences', async (importOriginal) => ({ ...(await importOriginal()), default: () => ({ prefs: h.prefs, setPref: vi.fn(), loading: false }) }))
 vi.mock('../../../../components/a11y/usePrivacyOn', () => ({ default: () => h.privacy }))
 
@@ -46,13 +46,23 @@ describe('TodayWeekStrip', () => {
     expect(cells()).toHaveLength(6)
   })
 
-  it('asks for the week that starts on Sunday, as the calendar does: a Sunday belongs to the week that follows it', () => {
-    vi.setSystemTime(new Date('2026-12-27T18:00:00Z'))   // a Sunday
+  it('on a Sunday it keeps the week that just ended, until something is traded that day', () => {
+    vi.setSystemTime(new Date('2026-12-27T18:00:00Z'))   // a Sunday: it opens the calendar's next week
+    h.calendar = read([day('2026-12-24', 75, 2)])
+    const { unmount } = show()
+    expect(h.feed).toHaveBeenCalledWith(expect.objectContaining({ view: 'week', year: 2026, week: 53, accountId: 'a1' }))
+    expect(h.feed).toHaveBeenCalledWith(expect.objectContaining({ view: 'week', year: 2026, week: 52, accountId: 'a1' }))
+    expect(words()).toEqual(['Mon 21No trades', 'Tue 22No trades', 'Wed 23No trades', 'Thu 24+$75.002 trades', 'Fri 25No trades'])
+    unmount()
     h.calendar = read([day('2026-12-27', 10, 1)])
     show()
-    expect(h.feed).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'week', year: 2026, week: 53, accountId: 'a1' }))
     expect(words()[0]).toBe('Sun 27+$10.001 trade')
     expect(words()[1]).toBe('Mon 28')
+  })
+
+  it('on any other day only this week is asked for', () => {
+    show()
+    expect(h.feed.mock.calls.map(([a]) => a.week)).toEqual([52])
   })
 
   it('a day leads to its page, which leads back here', () => {

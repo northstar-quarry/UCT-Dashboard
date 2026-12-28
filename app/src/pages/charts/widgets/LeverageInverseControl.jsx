@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useChartSingleStockEtfs as useSingleStockEtfs } from '../../../components/chart/restedReaders'
 import { menusOfPage } from '../../../components/chart/menusOf'
+import useFollowButton from '../../../hooks/useFollowButton'
 import styles from './LeverageInverseControl.module.css'
 import { formatCompact } from '../../../lib/presentation/presentationPrimitives'
 
@@ -91,8 +92,7 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
     }
   }, [open])
 
-  const toggleOpen = useCallback(() => {
-    if (open) { setPanel(null); return }
+  const place = useCallback(() => {
     const el = wrapRef.current
     if (!el || !family) return
     const r = el.getBoundingClientRect()
@@ -110,7 +110,9 @@ export default function LeverageInverseControl({ sym, onSelect, themeVars = null
     const top = openAbove ? Math.max(GUTTER, r.top - estH - GAP) : r.bottom + GAP
     const maxHeight = Math.max(96, openAbove ? r.top - GAP - GUTTER : spaceBelow)
     setPanel({ sym, top, left, maxHeight })
-  }, [open, family, sym])
+  }, [family, sym])
+  const toggleOpen = () => { if (open) setPanel(null); else place() }
+  useFollowButton(open, wrapRef, place, () => setPanel(null))
 
   const pick = useCallback((ticker) => {
     setPanel(null)

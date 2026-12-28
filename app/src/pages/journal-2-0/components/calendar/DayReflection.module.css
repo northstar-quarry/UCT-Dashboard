@@ -36,10 +36,6 @@
 }
 .tool svg { margin: 0 !important; color: var(--set-dim); }
 .tool:hover:not(:disabled) { background: var(--set-soft-hi); color: var(--set-bright); }
-/* The first-run tip's own × is made for a finger. */
-@media (min-width: 1025px) {
-  .tools [data-hint-placement] button { min-width: 26px !important; min-height: 26px !important; }
-}
 .count { margin-left: auto; padding-right: 6px; color: var(--set-dim); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1024px) {

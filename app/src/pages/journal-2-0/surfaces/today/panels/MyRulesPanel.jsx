@@ -3,7 +3,8 @@
  *
  * The Notebook's My rules block, read-only (`plain`): the member's active rules in words, no tick that cannot be turned and no
  * edit form. Editing a rule stays in the Notebook and Insights, where the change note and the rule history live.
- * A new rule can be written here (AddRule): the panel used to send a member with none to another page for it.
+ * A new rule can be written here (AddRule): the panel used to send a member with none to another page for it. Its field is
+ * there only once it is asked for, so the card is the rules and one quiet row.
  *
  * The block reads the selected account itself (useMyRulesSources), so this panel hands it only its settings.
  * With no account it does not mount the block at all: the block's own line for that case ("Your rules show
@@ -15,6 +16,7 @@
  */
 import { Component, Suspense, useState } from 'react'
 import Input from '../../../../../components/ui/Input'
+import UIcon from '../../../../../components/ui/UIcon'
 import { lazyLeaf } from '../../../lib/lazyChunk'
 import useJournalRules from '../../../hooks/useJournalRules'
 import Waiting from '../../../board/Waiting'
@@ -44,6 +46,7 @@ const NO_RULES = 'No rules yet. Write the first one you trade by.'
 const RULE_NOT_SAVED = 'The rule could not be saved. Try again in a moment.'
 function AddRule({ accountId }) {
   const { create } = useJournalRules(accountId)
+  const [open, setOpen] = useState(false)
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState('')
@@ -57,9 +60,19 @@ function AddRule({ accountId }) {
     setSaid(saved ? '' : RULE_NOT_SAVED)
     if (saved) setLabel('')
   }
+  if (!open) {
+    return (
+      <button type="button" className={`${p.act} ${styles.addOpen}`} onClick={() => { setSaid(''); setOpen(true) }}>
+        <UIcon name="plus" size={12} gold={false} />Add a rule
+      </button>
+    )
+  }
+  // Escape, or leaving an empty field, puts the row back.
+  const leave = (e) => { if (!label.trim() && !e.currentTarget.contains(e.relatedTarget)) setOpen(false) }
+  const keys = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setLabel(''); setOpen(false) } }
   return (
-    <form className={styles.addRule} onSubmit={add}>
-      <Input type="text" value={label} maxLength={200} placeholder="e.g. Use a stop" aria-label="New rule" onChange={(e) => setLabel(e.target.value)} />
+    <form className={styles.addRule} onSubmit={add} onBlur={leave} onKeyDown={keys}>
+      <Input type="text" value={label} maxLength={200} placeholder="e.g. Use a stop" aria-label="New rule" autoFocus onChange={(e) => setLabel(e.target.value)} />
       <button type="submit" className={p.btn} disabled={busy || !label.trim()}>Add</button>
       <p role="status" className={p.wrong}>{said}</p>
     </form>

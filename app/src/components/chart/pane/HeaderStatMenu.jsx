@@ -15,6 +15,7 @@ import { PORTAL_POPUP_ATTR } from '../ColorPicker'
 // The UCT color picker Chart Settings uses for every indicator / legend / header color (palette, saved colors,
 // custom, opacity) — the same panel, so both surfaces pick colors, and box opacity, the same way.
 import ColorPanel from '../ColorPanel'
+import useFollowButton from '../../../hooks/useFollowButton'
 import { menusOfPage } from '../menusOf'
 import Switch from '../../ui/Switch'
 import { STAT_LABEL_MAX, cleanStatLabel } from '../headerStatCatalog'
@@ -60,12 +61,12 @@ export default function HeaderStatMenu({ anchor, stat, look = {}, onRename, onVa
   useLayoutEffect(() => { place() }, [place, look.size, look.weight, look.box, name, stat.value])
   useEffect(() => {
     if (!anchor) return undefined
-    const win = anchor.ownerDocument.defaultView || window
+    const win = anchor.ownerDocument.defaultView || window   // the grip's own window: a chart can stand in one of its own
     let ro = null
     if (typeof win.ResizeObserver === 'function') { ro = new win.ResizeObserver(() => place()); ro.observe(anchor) }
-    win.addEventListener('resize', place)
-    return () => { if (ro) ro.disconnect(); win.removeEventListener('resize', place) }
+    return () => { if (ro) ro.disconnect() }
   }, [anchor, place])
+  useFollowButton(true, anchor, place, onClose)
 
   // The color panel sits beside the menu (right, or left when there is no room), top-aligned and kept on screen.
   useLayoutEffect(() => {

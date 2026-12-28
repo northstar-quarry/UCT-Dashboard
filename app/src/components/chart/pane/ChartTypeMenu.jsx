@@ -4,6 +4,7 @@
 // writes the same `chartType` change through the same writer the settings window uses.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import useFollowButton from '../../../hooks/useFollowButton'
 import TypeGlyph from '../ChartTypeGlyph'
 import { menusOfPage } from '../menusOf'
 import styles from './ChartTypeMenu.module.css'
@@ -24,13 +25,14 @@ export default function ChartTypeMenu({ value = 'candles', onPick }) {
   const btnRef = useRef(null)
   const menuRef = useRef(null)
 
-  useLayoutEffect(() => {
-    if (!open || !btnRef.current) { setPos(null); return }
+  const place = () => {
     const r = btnRef.current.getBoundingClientRect()
     const win = btnRef.current.ownerDocument.defaultView || window
     const W = 200
     setPos({ left: Math.max(6, Math.min(r.left, win.innerWidth - W - 6)), top: Math.round(r.bottom + 4), target: btnRef.current.ownerDocument.body })
-  }, [open])
+  }
+  useLayoutEffect(() => { if (open && btnRef.current) place(); else setPos(null) }, [open])
+  useFollowButton(open, btnRef, place, () => setOpen(false))
 
   useEffect(() => {
     if (!open) return undefined

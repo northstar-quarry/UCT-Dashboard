@@ -276,7 +276,10 @@ describe('MyRulesPanel', () => {
       [(u) => u.startsWith('/api/j2/accounts/a1/rules'), () => json([])],
     ])
     mount(<MyRulesPanel account={account} accountId="a1" />)
+    expect(screen.queryByLabelText('New rule')).not.toBeInTheDocument()   // the field comes when it is asked for
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }))
     const box = await screen.findByLabelText('New rule')
+    expect(box).toHaveFocus()
     fireEvent.change(box, { target: { value: ' Never chase ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(await screen.findByText('The rule could not be saved. Try again in a moment.')).toBeInTheDocument()
@@ -285,6 +288,8 @@ describe('MyRulesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     await waitFor(() => expect(box.value).toBe(''))
     expect(calls.filter((c) => c.method === 'POST').at(-1).body).toMatchObject({ label: 'Never chase', sourceType: 'manual' })
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Add a rule' })).toBeInTheDocument()
   })
 
   it('with no account selected says exactly the pick-an-account line and mounts no block', () => {

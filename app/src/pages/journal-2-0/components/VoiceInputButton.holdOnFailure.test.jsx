@@ -74,7 +74,6 @@ describe('holdOnFailure — the editor mic never drops the member\'s words silen
     saved = [global.SpeechRecognition, global.MediaRecorder, global.navigator.mediaDevices, global.fetch]
     srStarts.length = 0
     sentAudio.length = 0
-    try { localStorage.setItem('voice.dictation.hintSeen', '1') } catch { /* ignore */ }
   })
   afterEach(() => {
     ;[global.SpeechRecognition, global.MediaRecorder, global.navigator.mediaDevices, global.fetch] = saved

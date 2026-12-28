@@ -28,11 +28,6 @@ const SECTIONS = [
   { key: 'notes', from: 'initialNotes', label: 'General notes', placeholder: 'Anything else' },
 ]
 
-/** The microphone's first tip was closed (VoiceInputButton's own flag): a box opened later does not bring it back. */
-const tipClosed = () => {
-  try { return localStorage.getItem('voice.dictation.hintSeen') === '1' } catch { return true }
-}
-
 export default function DayReflection({ onSave, optionsActivity = '', date = '', toCome = false, ...initial }) {
   const [writing, setWriting] = useState(null)   // the box written in last: it alone shows the microphone and Assist
   return (
@@ -157,14 +152,11 @@ function Section({ sectionKey, label, placeholder, initialValue, startOpen, onSa
               maxLength={MAX_CHARS}
               spellCheck="true"
             />
-            {/* hintInFlow: the first-run tip takes a line of its own over the buttons, instead of lying on the words */}
             <div className={styles.tools} data-on={writing ? '' : undefined}>
               {used && (
                 <>
                   <VoiceInputButton
                     className={styles.tool}
-                    hintInFlow
-                    hintDeferred={!writing || tipClosed()}
                     holdOnFailure
                     onTranscript={(spoken) => change(textRef.current ? `${textRef.current} ${spoken}` : spoken)}
                   />

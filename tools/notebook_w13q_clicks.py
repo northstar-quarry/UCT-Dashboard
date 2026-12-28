@@ -2367,17 +2367,12 @@ def clear_onboarding(pg, base: str, note_id: str | None = None) -> list:
         done.append(f"tour offer declined: {title}")
         pg.wait_for_timeout(600)
     if note_id:
-        # The voice-notes gate puts a one-time "New: speak instead of type" tip in the note's
-        # sticky toolbar (its seen-flag is the browser's own storage, carried to every run by
-        # the storage state taken after this). An established member has closed it.
         pg.goto(f"{base}/journal/notebook?note={note_id}", wait_until="domcontentloaded")
         h._dismiss_intro(pg)
         try:
             pg.locator(".ProseMirror").first.wait_for(state="visible", timeout=30000)
-            pg.get_by_role("button", name="Dismiss tip").first.click(timeout=5000)
-            done.append("voice dictation tip dismissed")
         except Exception:  # noqa: BLE001
-            done.append("voice dictation tip not on screen")
+            done.append("the note did not open")
     return done
 
 

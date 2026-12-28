@@ -35,6 +35,7 @@
 
 /* ── my rules ──────────────────────────────────────────────────────────────── */
 
+.addOpen { margin: 4px 0 0 -8px; color: var(--set-dim); }
 .addRule { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: var(--space-md); }
 .addRule > input {
   box-sizing: border-box;

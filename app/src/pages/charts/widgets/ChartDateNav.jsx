@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import styles from './ChartDateNav.module.css'
 import { parseDate, maskMDY } from '../../../components/chart/dateText'
 import { menusOfPage } from '../../../components/chart/menusOf'
+import useFollowButton from '../../../hooks/useFollowButton'
 import { markFieldsSaved } from '../../../lib/reloadHolds'
 
 // Time Navigator — the top-bar date box (MarketSmith-style). Sits between the
@@ -245,8 +246,10 @@ export default function ChartDateNav({ paneRef, themeVars = null, nav = null, an
     return out
   }, [meta])
 
+  const place = () => setAnchor(caretRef.current.getBoundingClientRect())
+  useFollowButton(open, caretRef, place, () => { setOpen(false); onDraft?.('', null) })
   const openMenu = () => {
-    if (caretRef.current) setAnchor(caretRef.current.getBoundingClientRect())
+    if (caretRef.current) place()
     setOpen(true)
     // Fill the year list back to the true origin — load full history without moving
     // the view. The list fills in over ~1s as the deeper bars land (polled above).

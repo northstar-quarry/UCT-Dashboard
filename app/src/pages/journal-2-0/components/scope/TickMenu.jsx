@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { menusOf } from '../../../../components/chart/menusOf'
+import useFollowButton from '../../../../hooks/useFollowButton'
 import { Tick } from '../../board/panelKit'
 import styles from './ScopeBar.module.css'
 
@@ -27,24 +28,11 @@ export default function TickMenu({ label, options, chosen, onToggle, empty, word
   useEffect(() => {
     if (!open) return undefined
     const away = (e) => { if (!box.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null) }
-    const close = () => setAt(null)
-    // The page scrolls: the list goes with its button, and closes when that is out of sight.
-    const follow = (e) => {
-      if (!e.target.contains(btn.current)) return
-      const r = btn.current.getBoundingClientRect()
-      if (r.bottom < (e.target.getBoundingClientRect?.().top || 0)) setAt(null)
-      else setAt((was) => was && { ...was, box: boxAt(r, count) })
-    }
     document.addEventListener('pointerdown', away, true)
-    window.addEventListener('scroll', follow, true)
-    window.addEventListener('resize', close)
     box.current?.querySelector('button')?.focus()
-    return () => {
-      document.removeEventListener('pointerdown', away, true)
-      window.removeEventListener('scroll', follow, true)
-      window.removeEventListener('resize', close)
-    }
-  }, [open, count])
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [open])
+  useFollowButton(open, btn, () => setAt((was) => was && { ...was, box: boxAt(btn.current.getBoundingClientRect(), count) }), () => setAt(null))
 
   const toggle = () => setAt(at ? null : { box: boxAt(btn.current.getBoundingClientRect(), count), menus: menusOf(btn.current) })
   const onKey = (e) => {

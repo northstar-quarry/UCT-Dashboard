@@ -3,10 +3,11 @@
 // a ✓ on the current option. Replaces the segmented buttons, the type/mode tiles and the browser's
 // own <select> lists, so every choice in the window looks and behaves the same.
 // Keyboard: Enter / Space / ↓ opens; ↑ ↓ move; Enter picks; Escape closes and returns focus.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './ChoiceMenu.module.css'
 import { menusOf } from './menusOf'
+import useFollowButton from '../../hooks/useFollowButton'
 
 // `ariaNote` (optional) is appended to the accessible name, e.g. "(coming soon)" on a disabled preview.
 // `btnClassName` (optional) adds a class to the button (a compact seat, e.g. the replay step bar); `heading` (optional)
@@ -20,8 +21,8 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
   const btnRef = useRef(null)
   const menuRef = useRef(null)
 
-  useLayoutEffect(() => {
-    if (!open || !btnRef.current) { setPos(null); return }
+  const place = useCallback(() => {
+    if (!btnRef.current) return
     const r = btnRef.current.getBoundingClientRect()
     const doc = btnRef.current.ownerDocument
     const win = doc.defaultView || window
@@ -33,7 +34,9 @@ export default function ChoiceMenu({ value, options = [], onChange, ariaLabel, a
     const left = Math.max(6, Math.min(r.right - W, win.innerWidth - W - 6))
     const top = r.bottom + 4 + H > win.innerHeight - 6 ? Math.max(6, r.top - 4 - H) : r.bottom + 4
     setPos({ left: Math.round(left), top: Math.round(top), width: W, target: doc.body, menus: menusOf(btnRef.current) })
-  }, [open, options.length, heading])
+  }, [options.length, heading])
+  useLayoutEffect(() => { if (open) place(); else setPos(null) }, [open, place])
+  useFollowButton(open, btnRef, place, () => setOpen(false))
 
   // A list is as wide as its longest line, which can be wider than the button it was placed by: once it is drawn it is moved
   // back onto the screen (on a phone "Call debit spread (bull call)" ran off the right edge, and its tick with it).

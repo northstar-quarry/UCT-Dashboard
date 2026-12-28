@@ -20,17 +20,6 @@ function placeOf(editor, getPos) {
   }
 }
 
-/** MenuButton keeps room for its rows, not for the lines between them: a long menu is moved up until its end shows. */
-function keepOnScreen(e) {
-  const doc = e.currentTarget.ownerDocument
-  const win = doc.defaultView
-  win?.requestAnimationFrame(() => {
-    const menu = doc.querySelector('[data-testid="card-menu"]')
-    const r = menu?.getBoundingClientRect()
-    if (r && r.bottom > win.innerHeight - 8) menu.style.top = `${Math.max(8, win.innerHeight - 8 - r.height)}px`
-  })
-}
-
 export default function CardMenu({ rows = [], editor = null, getPos = null, move = false, onRemove = null, className = '', buttonProps = null }) {
   const [place, setPlace] = useState(null)
   const reach = () => {
@@ -53,6 +42,6 @@ export default function CardMenu({ rows = [], editor = null, getPos = null, move
   ]
   return (
     <MenuButton label={CARD_MENU} title={CARD_MENU} items={items} testId="card-menu" className={`${styles.btn} ${className}`}
-      buttonProps={{ ...(buttonProps || {}), onPointerDown: reach, onFocus: reach, onClickCapture: keepOnScreen, 'data-card-menu': '', 'data-export-exclude': '' }} />
+      buttonProps={{ ...(buttonProps || {}), onPointerDown: reach, onFocus: reach, 'data-card-menu': '', 'data-export-exclude': '' }} />
   )
 }

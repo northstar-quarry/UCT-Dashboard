@@ -5257,17 +5257,6 @@
       ]
     },
     {
-      "key": "voice.dictation.hintSeen",
-      "store": "localStorage",
-      "scope": "device-local",
-      "surface": "Compass & Voice",
-      "kind": "state",
-      "label": "Dictation tip seen",
-      "files": [
-        "app/src/pages/journal-2-0/components/VoiceInputButton.jsx"
-      ]
-    },
-    {
       "key": "voice.orb.coachmarkSeen",
       "store": "localStorage",
       "scope": "device-local",

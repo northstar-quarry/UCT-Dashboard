@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
+import useFollowButton from '../../../hooks/useFollowButton'
 import { menusOfPage } from '../../../components/chart/menusOf'
 import s from './TickListMenu.module.css'
 
@@ -32,13 +33,10 @@ export default function TickListMenu({ title, groups, hidden, onToggle, onClose,
   const ref = useRef(null)
   const menus = menusOfPage()   // the Journal's menus wear the member's theme (components/chart/menusOf.js)
   const [at, setAt] = useState(null)
-  useLayoutEffect(() => {
-    if (!hostEl) return undefined
-    const place = () => setAt(placeBeside(hostEl, width))
-    place()
-    window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
-  }, [hostEl, width])
+  const place = () => setAt(placeBeside(hostEl, width))
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` is new every render; the widget and the width are what it stands by
+  useLayoutEffect(() => { if (hostEl) place() }, [hostEl, width])
+  useFollowButton(true, hostEl, place, onClose)
   const placed = at !== null
   useEffect(() => { if (placed) ref.current?.querySelector('button')?.focus({ preventScroll: true }) }, [placed])
   useEffect(() => {

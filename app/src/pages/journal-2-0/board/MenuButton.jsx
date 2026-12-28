@@ -4,9 +4,10 @@
 // (true or false) makes it one of a choice, `tick` something that is on or off by itself: both show a tick when they are.
 // `foot`: words under the rows, for something the menu holds back and why. Choosing a row gives the focus back to the
 // button first, so a window that the row opens returns it there when it closes.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import UIcon from '../../../components/ui/UIcon'
+import useFollowButton from '../../../hooks/useFollowButton'
 import s from './Board.module.css'
 
 export default function MenuButton({ label, menuLabel = label, title = 'More', items, className = s.wBtn, icon = 'more', size = 15, testId = 'widget-menu', buttonRef = null, children = null, buttonProps = null, foot = null }) {
@@ -14,22 +15,33 @@ export default function MenuButton({ label, menuLabel = label, title = 'More', i
   const own = useRef(null)
   const btn = buttonRef || own
   const menu = useRef(null)
+  const open = !!at
+  const place = () => {
+    const el = btn.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const win = el.ownerDocument.defaultView || window
+    const [wide, tall] = [menu.current?.offsetWidth || 0, menu.current?.offsetHeight || 0]
+    const next = {
+      top: Math.round(Math.max(8, Math.min(r.bottom + 4, win.innerHeight - 8 - tall))),
+      right: Math.round(Math.max(8, Math.min(win.innerWidth - r.right, win.innerWidth - 8 - wide))),
+    }
+    setAt((was) => (was && was.top === next.top && was.right === next.right ? was : { ...next, body: el.ownerDocument.body }))
+  }
+  // Its size is known once it is drawn: a long one is moved up until its end shows.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `place` is new every render; the size changes with the rows
+  useLayoutEffect(() => { if (open) place() }, [open, items.length])
+  useFollowButton(open, btn, place, () => setAt(null))
   useEffect(() => {
-    if (!at) return undefined
+    if (!open) return undefined
     const doc = btn.current?.ownerDocument || document
     const away = (e) => { if (!menu.current?.contains(e.target) && !btn.current?.contains(e.target)) setAt(null) }
     doc.addEventListener('pointerdown', away, true)
     menu.current?.querySelector('[role^="menuitem"]:not([disabled])')?.focus()
     return () => doc.removeEventListener('pointerdown', away, true)
-  }, [at, btn])
+  }, [open, btn])
   if (!items.length) return null
   const close = (refocus) => { setAt(null); if (refocus) btn.current?.focus() }
-  const open = () => {
-    const r = btn.current.getBoundingClientRect()
-    const win = btn.current.ownerDocument.defaultView || window
-    const row = win.innerWidth <= 1024 ? 44 : 34
-    setAt({ top: Math.max(8, Math.min(r.bottom + 4, win.innerHeight - 16 - items.length * row - (foot ? 72 : 0))), right: Math.max(8, win.innerWidth - r.right), body: btn.current.ownerDocument.body })
-  }
   const onKey = (e) => {
     const all = [...menu.current.querySelectorAll('[role^="menuitem"]:not([disabled])')]
     const i = all.indexOf(e.target.ownerDocument.activeElement)
@@ -41,8 +53,8 @@ export default function MenuButton({ label, menuLabel = label, title = 'More', i
   }
   return (
     <>
-      <button ref={btn} type="button" className={className} aria-label={label} title={title} aria-haspopup="menu" aria-expanded={!!at}
-        data-open={at ? '' : undefined} onClick={() => (at ? close(false) : open())} {...(buttonProps || {})}><UIcon name={icon} size={size} gold={false} />{children}</button>
+      <button ref={btn} type="button" className={className} aria-label={label} title={title} aria-haspopup="menu" aria-expanded={open}
+        data-open={open ? '' : undefined} onClick={() => (open ? close(false) : place())} {...(buttonProps || {})}><UIcon name={icon} size={size} gold={false} />{children}</button>
       {at && createPortal(
         <div ref={menu} className={s.wMenu} data-testid={testId} style={{ top: at.top, right: at.right }} onKeyDown={onKey}>
           <div role="menu" aria-label={menuLabel} className={s.wMenuRows}>{items.map(it => (

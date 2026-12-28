@@ -221,7 +221,7 @@ export default function CompassChat({ accountId, ref = null }) {
           placeholder={limitHit ? '' : composerHint} onChange={(e) => setInput(e.target.value)} onKeyDown={onKeyDown}
         />
         <div className={styles.tools}>
-          <VoiceInputButton hintDeferred disabled={composerDisabled} onTranscript={(text) => { if (autoSubmitVoice) onSubmit(text); else setInput(text) }} />
+          <VoiceInputButton disabled={composerDisabled} onTranscript={(text) => { if (autoSubmitVoice) onSubmit(text); else setInput(text) }} />
           {limitHit
             ? <span className={styles.left}>Daily limit reached. You can write again after midnight, New York time.</span>
             : left <= NEARLY && <span className={styles.left}>{left} left today</span>}

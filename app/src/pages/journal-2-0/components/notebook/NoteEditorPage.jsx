@@ -3599,15 +3599,12 @@ export default function NoteEditorPage({
   // Lane KEYS: the formatting toolbar is ONE Tab stop (Left and Right inside it, Home and End to its ends).
   const editorToolbarRoving = useToolbarRoving()
   // Wave 10 lane D3P round 2 (owner-delegated ruling (a)): on a PHONE, while this editor is
-  // open, the two first-run moments WAIT -- the "Meet Compass" coach card (FloatingOrb) and the
-  // mic's in-flow dictation hint (VoiceInputButton). At 390x844 they pushed the first body line
-  // 78-188 px below the fold on a first visit. Waiting is a RENDER condition only: neither one
-  // is marked seen or dismissed here, so both stay pending and show on the next surface that
-  // is not the editor. The card waits the way it already waits behind the Notebook tour -- the
-  // editor holds the first-run stage (components/firstRun/firstRunStage.js, read by
-  // FloatingOrb's `coachmarkOn`); the hint waits on `hintDeferred`. The mic itself stays.
-  // Above 640 px the coach card is unchanged; the mic's hint, since the 2026-10-10 UX pass,
-  // waits at EVERY width (see the mic below). Rails: NoteEditorPage.firstRunDefer.test.jsx.
+  // open, the "Meet Compass" coach card (FloatingOrb) WAITS. At 390x844 it pushed the first body
+  // line below the fold on a first visit. Waiting is a RENDER condition only: it is not marked
+  // seen or dismissed here, so it stays pending and shows on the next surface that is not the
+  // editor. It waits the way it already waits behind the Notebook tour -- the editor holds the
+  // first-run stage (components/firstRun/firstRunStage.js, read by FloatingOrb's `coachmarkOn`).
+  // Above 640 px the coach card is unchanged. Rails: NoteEditorPage.firstRunDefer.test.jsx.
   const deferFirstRun = useIsPhone()
   // The commit that inserts the save indicator renders it empty; this effect runs after that commit and fills it, so a
   // screen reader hears its first words. Keyed on the note: the loading skeleton has no indicator.
@@ -5449,11 +5446,10 @@ export default function NoteEditorPage({
             </button>
             {/* Wave 7 lane H1: dictation into THIS editor (the slash menu's "Dictate" starts the same mic). Paid members
                 only: the mic renders nothing for anyone else, and is not even loaded. `holdOnFailure` (review I-4): a
-                failed transcription keeps the recording and says why. `hintDeferred` (2026-10-10): the "speak instead of
-                type" tip waits for the next Journal surface with a mic, and is not marked seen here. */}
+                failed transcription keeps the recording and says why. */}
             {isPaid === true && (
               <Suspense fallback={null}>
-                <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} holdOnFailure hintInFlow hintDeferred />
+                <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} holdOnFailure />
               </Suspense>
             )}
           </span>

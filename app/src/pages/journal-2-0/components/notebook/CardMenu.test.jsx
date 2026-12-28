@@ -124,25 +124,21 @@ describe('the one menu of a card in a note', () => {
     expect(reach).toHaveBeenCalledTimes(2)
   })
 
-  it('a menu whose end would lie below the window is moved up until its last row shows; one that fits stays', async () => {
+  it('a menu whose end would lie below the window is moved up until its last row shows; one that fits stays', () => {
     make([p('one'), chart('a')])
     mount('a')
-    const real = HTMLElement.prototype.getBoundingClientRect
-    let menu = { top: 344, bottom: 874, height: 530 } // eleven rows and four lines on a phone
-    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
-      return this.dataset.testid === 'card-menu' ? menu : real.call(this)
-    })
+    let bottom = 340
+    button().getBoundingClientRect = () => ({ top: bottom - 28, bottom, left: 300, right: 328 })
+    const tall = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(530)   // eleven rows and four lines on a phone
     vi.stubGlobal('innerHeight', 844)
     try {
       fireEvent.click(button())
-      await vi.waitFor(() => expect(screen.getByTestId('card-menu').style.top).toBe('306px')) // 844 - 8 - 530
+      expect(screen.getByTestId('card-menu').style.top).toBe('306px') // 844 - 8 - 530
       fireEvent.click(button())
-      menu = { top: 300, bottom: 830, height: 530 }
+      bottom = 296
       fireEvent.click(button())
-      const placed = screen.getByTestId('card-menu').style.top
-      await new Promise((r) => setTimeout(r, 50))
-      expect(screen.getByTestId('card-menu').style.top).toBe(placed)
-    } finally { spy.mockRestore(); vi.unstubAllGlobals() }
+      expect(screen.getByTestId('card-menu').style.top).toBe('300px')
+    } finally { tall.mockRestore(); vi.unstubAllGlobals() }
   })
 
   it('is no part of a picture or a print of the note', () => {

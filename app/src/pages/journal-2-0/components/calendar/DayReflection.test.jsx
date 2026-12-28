@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../VoiceInputButton', () => ({ default: ({ hintDeferred }) => <button type="button" aria-label="Start voice input" data-tip={hintDeferred ? undefined : ''} /> }))
+vi.mock('../VoiceInputButton', () => ({ default: () => <button type="button" aria-label="Start voice input" /> }))
 vi.mock('../../../../components/voice/CompassAssistButton', () => ({ default: ({ pageHint }) => <button type="button">Assist: {pageHint}</button> }))
 import DayReflection from './DayReflection'
 import MiniMonthNav from './MiniMonthNav'
@@ -34,17 +34,13 @@ describe('the day\'s notes', () => {
     expect(screen.getByRole('textbox', { name: 'General notes' })).not.toHaveFocus()
   })
 
-  it('only the box written in last shows its tools, and the microphone\'s tip is there once', () => {
+  it('only the box written in last shows its tools', () => {
     const { container } = render(<DayReflection onSave={vi.fn()} initialPrep="a" initialNotes="b" />)
     const shown = () => [...container.querySelectorAll('[data-on]')]
     fireEvent.focus(screen.getByRole('textbox', { name: 'Pre-market prep' }))
     fireEvent.focus(screen.getByRole('textbox', { name: 'General notes' }))
     expect(shown()).toHaveLength(1)
     expect(shown()[0].textContent).toMatch(/General notes/)
-    expect(container.querySelectorAll('[data-tip]')).toHaveLength(1)
-    localStorage.setItem('voice.dictation.hintSeen', '1')                          // closed in one box: gone from every box
-    fireEvent.focus(screen.getByRole('textbox', { name: 'Pre-market prep' }))
-    expect(container.querySelectorAll('[data-tip]')).toHaveLength(0)
   })
 })
 

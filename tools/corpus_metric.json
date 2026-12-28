@@ -1,7 +1,7 @@
 {
-  "measured_at": "2026-12-28",
+  "measured_at": "2026-12-27",
   "scripts": 266,
-  "host_ok": 92,
+  "host_ok": 93,
   "screener_ok": 73,
   "threw": [],
   "rows": [
@@ -1748,11 +1748,9 @@
     },
     {
       "file": "pmax-explorer__jN9HBNhynF.pine",
-      "host": false,
+      "host": true,
       "screener": false,
-      "hostGuards": [
-        "pine:timeout"
-      ],
+      "hostGuards": [],
       "screenerGuards": [
         "pine:declaration-strategy"
       ]

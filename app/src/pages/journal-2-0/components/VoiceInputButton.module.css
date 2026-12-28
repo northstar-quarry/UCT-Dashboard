@@ -1,4 +1,5 @@
 /* The microphone beside a text field: one quiet icon button, red while it listens. */
+.box { position: relative; display: inline-flex; align-items: center; }
 .mic {
   display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 28px; min-height: 28px; padding: 0;
   border: 0; border-radius: 6px; background: none; color: var(--set-dim); cursor: pointer;

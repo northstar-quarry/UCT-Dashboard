@@ -28,29 +28,6 @@
  *                                        gone without a trace. The Notebook
  *                                        editor opts in; the four other callers
  *                                        keep today's behaviour until they do.
- *   hintInFlow?: bool                  — wave 10 follow-up F5, OPT-IN, default
- *                                        false. The one-time first-run hint
- *                                        takes its own place in the row, after
- *                                        the mic, instead of hanging ABOVE it.
- *                                        ⚰️ Hanging above, it covered the
- *                                        Notebook's tag input at 1200 px and the
- *                                        editor's formatting row at 820 and 390
- *                                        (proof walk 10E-1 6b): a toolbar that
- *                                        wraps has controls on the line above
- *                                        the mic. In a wrapping row the hint is
- *                                        a flex item, so the row makes room and
- *                                        it covers nothing. The Notebook editor
- *                                        opts in, and so does Add position: the
- *                                        P2b pre-entry checklist sits right above
- *                                        its Notes mic, and the float covered a
- *                                        checklist item (c2 walk, review-pack).
- *                                        The other callers keep the float.
- *   hintDeferred?: bool                — wave 10 lane D3P round 2, default
- *                                        false. The host defers the first-run
- *                                        hint: it does not render HERE, and it
- *                                        is NOT marked seen, so it stays pending
- *                                        for the next surface. The Notebook
- *                                        editor sets it on a phone (<= 640 px).
  *
  * Ref (optional — wave 7 lane H1, ADDITIVE): `{ start(), available }`.
  *   start()   — begin listening exactly as a click on the mic would. Returns
@@ -62,10 +39,9 @@
  * asks the toolbar mic of ITS editor to start. Every existing caller passes no
  * ref and renders exactly as before (VoiceInputButton.ref.test.jsx rails it).
  */
-import { forwardRef, useState, useRef, useEffect, useLayoutEffect, useCallback, useImperativeHandle } from 'react'
+import { forwardRef, useState, useRef, useEffect, useCallback, useImperativeHandle } from 'react'
 import { useIsPaid } from '../../../context/AuthContext'
 import UIcon from '../../../components/ui/UIcon'
-import { placeHint, HINT_GUTTER } from './voiceHintPlacement'
 import styles from './VoiceInputButton.module.css'
 
 function getSpeechRecognitionCtor() {
@@ -78,18 +54,6 @@ function hasMediaRecorder() {
   const root = typeof window !== 'undefined' ? window : global
   return !!root.MediaRecorder
     && !!root.navigator?.mediaDevices?.getUserMedia
-}
-
-// One-time discoverability hint. Shown once ever across all surfaces, gated
-// by a single localStorage flag. Dismissed by the X button OR first voice use.
-const HINT_KEY = 'voice.dictation.hintSeen'
-
-function hintAlreadySeen() {
-  try { return localStorage.getItem(HINT_KEY) === '1' } catch { return true }
-}
-
-function markHintSeen() {
-  try { localStorage.setItem(HINT_KEY, '1') } catch { /* ignore */ }
 }
 
 // ── holdOnFailure: what went wrong, in the member's words ───────────────────
@@ -118,7 +82,7 @@ export function transcribeFailureSentence(status, detail) {
 }
 
 const VoiceInputButton = forwardRef(function VoiceInputButton(
-  { onTranscript, disabled = false, className, cleanup = true, holdOnFailure = false, hintInFlow = false, hintDeferred = false }, ref,
+  { onTranscript, disabled = false, className, cleanup = true, holdOnFailure = false }, ref,
 ) {
   const isPaid = useIsPaid()
   const SR = getSpeechRecognitionCtor()
@@ -135,51 +99,6 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
     heldBlobRef.current = null
     setFailure(null)
   }, [])
-  const [showHint, setShowHint] = useState(() => supported && !hintAlreadySeen())
-
-  const dismissHint = useCallback(() => {
-    markHintSeen()
-    setShowHint(false)
-  }, [])
-
-  // The hint's measured place (placeHint, voiceHintPlacement.js -- wave 10 follow-up
-  // F1: it ran off a 390 px phone's right edge). Measured after layout, on a resize,
-  // and when the row the mic sits in changes size (a toolbar that re-wraps moves the
-  // mic). The hint is absolutely positioned, so moving it never resizes that row:
-  // setting the offset cannot re-trigger the observer, and an unchanged value is a
-  // no-op for React.
-  const hintRef = useRef(null)
-  const [hintLeft, setHintLeft] = useState(0)
-  // `hintDeferred` (wave 10 lane D3P round 2): the host says "not here" -- the phone note editor.
-  // A RENDER condition only: `showHint` and the stored flag are untouched, so the hint stays
-  // pending and shows on the next surface that does not defer it.
-  const hintVisible = showHint && !recording && !uploading && !hintDeferred
-  useLayoutEffect(() => {
-    // In flow the row places the hint; `left` would OFFSET a relatively placed box.
-    if (!hintVisible || hintInFlow) return undefined
-    const el = hintRef.current
-    const anchor = el && el.parentElement
-    if (!el || !anchor) return undefined
-    const place = () => {
-      const width = el.offsetWidth
-      if (!width) return   // not laid out (a test DOM, a hidden subtree): keep the authored anchor
-      setHintLeft(placeHint({
-        anchorLeft: anchor.getBoundingClientRect().left,
-        hintWidth: width,
-        viewportWidth: document.documentElement.clientWidth,
-      }))
-    }
-    place()
-    window.addEventListener('resize', place)
-    const row = anchor.parentElement
-    const ro = row && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null
-    if (ro) ro.observe(row)
-    return () => {
-      window.removeEventListener('resize', place)
-      if (ro) ro.disconnect()
-    }
-  }, [hintVisible, hintInFlow])
-
   // Whisper path refs
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
@@ -315,12 +234,11 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
 
   const startRecording = useCallback(() => {
     if (!supported || disabled) return
-    dismissHint()
     // A NEW recording replaces a kept one: the member chose to say it again.
     clearHeld()
     if (whisperAvailable) startWhisper()
     else if (webSpeechAvailable) startWebSpeech()
-  }, [supported, disabled, dismissHint, clearHeld, whisperAvailable, webSpeechAvailable, startWhisper, startWebSpeech])
+  }, [supported, disabled, clearHeld, whisperAvailable, webSpeechAvailable, startWhisper, startWebSpeech])
 
   const toggle = useCallback(() => {
     if (recording) stopRecording()
@@ -364,84 +282,8 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
   const retryHeld = () => { if (heldBlobRef.current) uploadAudioToWhisper(heldBlobRef.current) }
   const showFailure = Boolean(failure) && !recording && !uploading
 
-  // The first-run hint. Floating (the default) it hangs above the mic, placed inside the
-  // viewport by placeHint; IN FLOW (the Notebook) it is a flex item after the mic, so the
-  // row makes room for it and it covers no control (wave 10 follow-up F5).
-  const hintEl = hintVisible && (hintInFlow ? (
-    <span
-      ref={hintRef}
-      role="status"
-      data-hint-placement="in-flow"
-      style={{
-        position: 'relative', display: 'flex', alignItems: 'center', gap: 4, order: -1,
-        flex: '1 0 100%', maxWidth: '100%', boxSizing: 'border-box',
-        background: 'var(--set-soft)', borderRadius: 9, padding: '2px 4px 2px 12px',
-        fontSize: 12.5, lineHeight: 1.45, color: 'var(--set-text)',
-      }}
-    >
-      <span style={{ flex: 1, minWidth: 0, alignSelf: 'center' }}>
-        <strong><UIcon name="mic" size={12} gold={false} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
-        speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={12} gold={false} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
-      </span>
-      <button
-        type="button"
-        aria-label="Dismiss tip"
-        onClick={dismissHint}
-        style={{
-          flex: 'none', background: 'transparent', border: 'none',
-          color: 'var(--set-dim)', cursor: 'pointer',
-          fontSize: 13, lineHeight: 1, padding: 2,
-          minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)',
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        }}
-      >
-        <UIcon name="x" size={13} gold={false} />
-      </button>
-    </span>
-  ) : null)
-
   return (
-    <span style={hintVisible && hintInFlow && !showFailure
-      // The tip is an item of the HOST's wrapping row, so it takes a whole line of it and the mic keeps its place
-      // beside the row's other buttons.
-      ? { display: 'contents' }
-      : hintInFlow
-      ? { position: 'relative', display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, maxWidth: '100%' }
-      : { position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-      {hintVisible && !hintInFlow && (
-        <span
-          ref={hintRef}
-          role="status"
-          style={{
-            position: 'absolute', bottom: 'calc(100% + 8px)', left: hintLeft,
-            zIndex: 20, width: 230, maxWidth: `calc(100vw - ${2 * HINT_GUTTER}px)`,
-            background: 'var(--set-raised)',
-            border: '1px solid var(--set-outline)',
-            borderRadius: 10, padding: '10px 30px 10px 12px',
-            fontSize: 12.5, lineHeight: 1.45, color: 'var(--set-text)',
-            boxShadow: 'var(--set-shadow)',
-          }}
-        >
-          <strong><UIcon name="mic" size={12} gold={false} style={{ verticalAlign: '-1px', marginRight: 4 }} />New:</strong>{' '}
-          speak instead of type. Tap the mic to dictate, or <UIcon name="compass" size={12} gold={false} style={{ verticalAlign: '-1px' }} /> to talk through it with Compass.
-          <button
-            type="button"
-            aria-label="Dismiss tip"
-            onClick={dismissHint}
-            style={{
-              position: 'absolute', top: -6, right: -4,
-              background: 'transparent', border: 'none',
-              color: 'var(--set-dim)', cursor: 'pointer',
-              fontSize: 13, lineHeight: 1, padding: 2,
-              // audited 17x19 — an unhittable dismiss keeps the tip up forever
-              minWidth: 'var(--tap-min)', minHeight: 'var(--tap-min)',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            }}
-          >
-            <UIcon name="x" size={13} gold={false} />
-          </button>
-        </span>
-      )}
+    <span className={styles.box}>
       <button
         type="button"
         aria-label={recording ? 'Stop voice input' : 'Start voice input'}
@@ -461,7 +303,6 @@ const VoiceInputButton = forwardRef(function VoiceInputButton(
           {statusText}
         </span>
       )}
-      {hintEl}
       {showFailure && (
         <span
           role="alert"
