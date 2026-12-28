@@ -3,7 +3,10 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { MAX_INDICATOR_ROWS, keysOf, hasRoom, withKey, withoutKey, nameOf, rowsOf, asOfOf, addGroups, hasOwn } from './indicatorsWidgetModel'
+import {
+  MAX_INDICATOR_ROWS, keysOf, hasRoom, withKey, withoutKey, nameOf, rowsOf, asOfOf, addGroups, hasOwn,
+  planBoardPin, pinSentence, BASE_TAB, PIN_ALREADY, PIN_ADDED, PIN_NEW, PIN_CONFIRM, PIN_REFUSED, PIN_BAD,
+} from './indicatorsWidgetModel'
 
 const MINE = 'ind:u_0123456789ab.value'
 const MINE2 = 'ind:u_0123456789ab.signal'
@@ -117,5 +120,57 @@ describe('what the Add picker offers', () => {
     expect(hasOwn(CATALOG)).toBe(true)
     expect(hasOwn(CATALOG.filter((c) => c.key.startsWith('ind:h:')))).toBe(false)
     expect(hasOwn([])).toBe(false)
+  })
+})
+
+describe('"Show on my board": where one output goes on a board (2026-12-28)', () => {
+  const full = Array.from({ length: MAX_INDICATOR_ROWS }, (_, i) => `ind:h:f${i}`)
+  const chart = { id: 'c1', type: 'chart', opts: { keys: [MINE] } }            // not a My Indicators widget
+
+  it('a board with no My Indicators widget gets a new one, seeded with it', () => {
+    expect(planBoardPin([chart], MINE)).toEqual({ how: PIN_NEW, seed: { keys: [MINE] } })
+    expect(planBoardPin([], MINE)).toEqual({ how: PIN_NEW, seed: { keys: [MINE] } })
+    expect(planBoardPin(null, MINE)).toEqual({ how: PIN_NEW, seed: { keys: [MINE] } })
+  })
+
+  it('the first My Indicators widget with room takes it, last, keeping what it had', () => {
+    const got = planBoardPin([chart, { id: 'i1', type: 'indicators', opts: { keys: [RSI], settings: { a: 1 } } }], MINE)
+    expect(got).toEqual({ how: PIN_ADDED, id: 'i1', tabId: BASE_TAB, opts: { keys: [RSI, MINE], settings: { a: 1 } } })
+  })
+
+  it('a full one is passed over for the next with room; all full means a new widget', () => {
+    const a = { id: 'i1', type: 'indicators', opts: { keys: full } }
+    const b = { id: 'i2', type: 'indicators', opts: { keys: [RSI] } }
+    expect(planBoardPin([a, b], MINE)).toMatchObject({ how: PIN_ADDED, id: 'i2', tabId: BASE_TAB })
+    expect(planBoardPin([a], MINE)).toEqual({ how: PIN_NEW, seed: { keys: [MINE] } })
+  })
+
+  it('⛔ already on the board, in any My Indicators widget, changes nothing (even when another has room)', () => {
+    const a = { id: 'i1', type: 'indicators', opts: { keys: [RSI] } }
+    const b = { id: 'i2', type: 'indicators', opts: { keys: [MINE] } }
+    expect(planBoardPin([a, b], MINE)).toEqual({ how: PIN_ALREADY })
+  })
+
+  it('a My Indicators widget that is a TAB of another slot is found, and named by its tab', () => {
+    const slot = { id: 'w1', type: 'watchlist', opts: {}, wtabs: [{ id: 'wtabc', type: 'indicators', opts: { keys: [RSI] } }] }
+    expect(planBoardPin([slot], MINE)).toEqual({ how: PIN_ADDED, id: 'w1', tabId: 'wtabc', opts: { keys: [RSI, MINE] } })
+    const held = { id: 'w1', type: 'watchlist', opts: {}, wtabs: [{ id: 'wtabc', type: 'indicators', opts: { keys: [MINE] } }] }
+    expect(planBoardPin([held], MINE)).toEqual({ how: PIN_ALREADY })
+  })
+
+  it('⛔ what is not an indicator column key goes nowhere', () => {
+    for (const bad of ['close', '', null, undefined, 'ind:u_short.value', 7]) {
+      expect(planBoardPin([{ id: 'i1', type: 'indicators', opts: {} }], bad)).toEqual({ how: PIN_BAD })
+    }
+  })
+
+  it('every outcome a member can meet has its own sentence; the two with nothing to say have none', () => {
+    const said = [PIN_ADDED, PIN_ALREADY, PIN_NEW, PIN_CONFIRM, PIN_REFUSED].map(pinSentence)
+    expect(new Set(said).size).toBe(5)
+    for (const s of said) expect(s).toMatch(/My Indicators/)
+    expect(pinSentence(PIN_CONFIRM)).toMatch(/Place/)
+    expect(pinSentence(PIN_REFUSED)).toMatch(/no room/)
+    expect(pinSentence(PIN_BAD)).toBe('')
+    expect(pinSentence(undefined)).toBe('')
   })
 })
