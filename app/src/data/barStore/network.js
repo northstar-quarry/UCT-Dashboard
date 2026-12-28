@@ -1873,7 +1873,7 @@ export function createNetwork({
    * bytes stay in the HTTP / lake cache, so coming back is cheap. A key no chart held (a neighbour row) is never dropped.
    */
   function _landBackground(r, priority, apply) {
-    if (priority === 'urgent') return apply()
+    if (priority === 'urgent' || (r.scrollers > 0 && r.refs > 0)) return apply()   // (a member waits on it now: `raiseOlder`, or a scroll behind it)
     const heldAtAsk = r.refs > 0
     return new Promise((resolve) => {
       const pending = { run: null, cancel: null }
@@ -3560,6 +3560,21 @@ export function createNetwork({
       const out = r.inflight || r.back ? new Promise((resolve) => { r.queue.push({ run, resolve }) }) : run()
       out.finally(() => { if (waits) r.scrollers--; _gc(r) })
       return out
+    },
+    /**
+     * ⚡ (2026-12-28) A MEMBER WAITS ON `key`'s OLDER ROWS (a range button pressed, or the pointer resting on it): the window
+     * already on its way for the resting chart ('grid': historyLake's own turn, joined in idle time, up to
+     * DEEPEN_IDLE_TIMEOUT_MS after its bytes came) is read at a waiting chart's rank and joins as it arrives; one whose bytes
+     * wait for idle joins now. Nothing is asked. Returns the release (once), after which windows join in idle time again.
+     */
+    raiseOlder(key) {
+      const r = keys.get(key)
+      if (!r) return () => {}
+      r.scrollers = (r.scrollers || 0) + 1
+      _lakeRaise()
+      _flushIdle(r)
+      let held = true
+      return () => { if (held) { held = false; r.scrollers = Math.max(0, (r.scrollers || 0) - 1) } }
     },
     /**
      * ⭐ THE DELAYED SIGNAL. True while `key`'s fast catch-up budget (intradayTailPoll

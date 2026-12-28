@@ -2053,7 +2053,7 @@ import { RANGE_OPTS, RANGE_REST_MS } from './chart/rangeOptions'
 import { prepareFrameConflation } from './chart/prepareFrame'
 import { afterPaint } from '../utils/afterPaint'
 // (2026-12-28) a range press that cannot widen the view says so, on a line of its own that never renders the chart
-import { rangeAlreadyWidest, rangeAsked } from './chart/rangeNav'
+import { covers, rangeAlreadyWidest, rangeAsked, RANGE_OLDER_READS } from './chart/rangeNav'
 import { rangeOn } from './chart/rangeSwitches'
 import RangeHint from './chart/RangeHint'
 import useWatermarkAnchorMigration from './chart/useWatermarkAnchorMigration'
@@ -22309,6 +22309,14 @@ function StockChartBody({
   // ⛔ (2026-12-28) COUNTED AGAIN AS ROWS LAND. A span is turned into bars at the density of the rows at hand, and a few sessions
   // misjudge it (14 sessions with two weekends in them read 3M as 5,812 bars, it is ~5,000): kept from the press, a window
   // that did cover the range read short, and the press waited for one more it did not need.
+  /** Do the rows the STORE holds, as this view draws them, reach what a press of each of `vals` asks to show? */
+  const _storeReaches = (vals) => {
+    const held = _originRowsAsDrawn()
+    const last = _originRows().at(-1)?.t
+    if (!held.first || last == null) return false
+    const [a, b] = [_dateToMs(held.first.t ?? held.first.time), _dateToMs(last)]
+    return [...vals].every((v) => covers(held.n, _askedOf(_spanOf(v, a, b, held.n))))
+  }
   /** The lookback span of `val` in bars, at the rows' own density, and the newest row's index: { lastIdx, windowBars }, or null. */
   const rangeSpanOf = (val, _bars) => {
     if (!chartRef.current || !_bars || _bars.length < 2 || val === 'origin') return null
@@ -22411,6 +22419,40 @@ function StockChartBody({
       el.removeEventListener('pointerup', pup)
     }
   }
+  // ⚡ (2026-12-28) THE OLDER ROWS ONE RANGE NEEDS, READ BY ONE ROUTINE: one read per
+  // chart key, a later asker joins it with its own range. It takes the hook's next
+  // older window (`_olderNow`: the backfill's, never a second beside it), and the one after while the rows the store holds do
+  // not reach the ranges asked (`_storeReaches`; RANGE_OLDER_READS at most). A member waits on it, so the store reads it at a waiting chart's rank and joins its
+  // rows as they arrive, never in idle time (`raiseOlder`). `done`: it ended, whatever it brought.
+  const rangeReadRef = useRef(null)
+  const rangeNoneRef = useRef(null)   // { key, first }: the store answered that nothing is older than its first row: never asked again
+  useEffect(() => { rangeReadRef.current = null }, [sym, resolvedTf, showExtended])   // (another chart key: that read is nobody's)
+  const readRangeRows = (val) => {
+    const key = storeViewKeyFor(sym, resolvedTf, { showExtended })
+    const was = rangeReadRef.current
+    if (was && was.key === key && !was.done) { was.vals.add(val); return was }
+    const st = { key, vals: new Set([val]), done: false, p: null }
+    rangeReadRef.current = st
+    let release = null
+    try { release = getBarStore().raiseOlder?.(key) || null } catch { release = null }
+    const most = rangeOn('reads') ? RANGE_OLDER_READS : 1
+    st.p = (async () => {
+      for (let i = 0; i < most && rangeReadRef.current === st; i++) {
+        if (i > 0 && (_storeWholeNow() || _storeReaches(st.vals))) break
+        const res = await _olderNow()
+        if (res?.filling) { await new Promise((resolve) => setTimeout(resolve, res.retryAfterMs || 3000)); continue }   // (the server still reads it: asked again)
+        if (res?.exhausted) rangeNoneRef.current = { key, first: _originRows()[0]?.t ?? null }
+        if (!res?.added) break
+      }
+    })().catch(() => {}).then(() => { st.done = true; try { release?.() } catch { /* the store's own */ } })
+    return st
+  }
+  /** Can the store be asked for rows older than its first? */
+  const _canAskOlder = () => {
+    if (!_histPrependOn || !_olderNow) return false
+    const none = rangeNoneRef.current
+    return !(none && none.first != null && none.key === storeViewKeyFor(sym, resolvedTf, { showExtended }) && none.first === (_originRows()[0]?.t ?? null))
+  }
   const holdRangeForWindow = (val, { from, lastIdx }) => {
     if (!BARSTORE || !isIntraday || replayCutoffRef.current || anchorCfgRef.current?.anchorWidth > 0) return false
     const rows = __heavy.committed.filteredBars
@@ -22419,7 +22461,7 @@ function StockChartBody({
     const nav = { kind: 'range', target: val, window: true, asked: Number.isFinite(asked), need: Number.isFinite(asked) ? asked : lastIdx - from, settled: true }
     let plan = null
     try {
-      plan = rangeWindowHold({ ..._rangeWindowRows(nav, rows), from: lastIdx - nav.need, whole: _storeWholeNow(), canAsk: !!_histPrependOn && !!_olderNow })
+      plan = rangeWindowHold({ ..._rangeWindowRows(nav, rows), from: lastIdx - nav.need, whole: _storeWholeNow(), canAsk: _canAskOlder() })
     } catch { plan = null }
     if (!plan) return false
     pendingNavRef.current = nav
@@ -22431,7 +22473,8 @@ function StockChartBody({
     if (plan.ask) {
       nav.settled = false
       const settle = () => { if (!stallStillOurs(pendingNavRef.current, nav)) return; nav.settled = true; setOriginReady((n) => n + 1) }
-      Promise.resolve().then(() => _olderNow()).then(settle, settle)
+      const read = readRangeRows(val)
+      Promise.resolve().then(() => read.p).then(settle, settle)
     }
     const unwatch = _watchMemberMove(() => { if (stallStillOurs(pendingNavRef.current, nav)) dropPendingNav() })
     setTimeout(() => { unwatch(); if (stallStillOurs(pendingNavRef.current, nav)) { applyPendingNav(); dropPendingNav() } }, RANGE_WINDOW_HOLD_MS)

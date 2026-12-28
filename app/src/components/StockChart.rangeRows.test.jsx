@@ -160,5 +160,50 @@ describe('A. a range press is decided on the range asked', () => {
     await wait(500)
     expect(shown().across).toBeCloseTo(f.across, 0)
   }, 90_000)
+
+  it('A3 nothing older exists: framed once the store says so; the next press asks nothing and frames in its own task', async () => {
+    held = ALL.slice(-HELD)
+    await mount()
+    await act(async () => { button('1Y').click() })
+    expect(await until(() => shown().across > 1000, 2500), 'waited for rows that do not exist').not.toBeNull()
+    const n = asks.length
+    expect(n, 'NON-VACUITY: it was asked').toBeGreaterThan(0)
+    await wait(100)
+    await act(async () => { button('3M').click() })
+    await wait(300)
+    const f = await pressRaw('1Y')
+    expect(f.across).toBeGreaterThan(1000)
+    expect(line()).toBeNull()
+    await wait(200)
+    expect(asks.length, 'asked again for rows the store said do not exist').toBe(n)
+  }, 90_000)
+})
+
+describe('C. a range one older window does not cover', () => {
+  it('C1 the next window is asked inside the same wait: one frame, no blank', async () => {
+    windowRows = 4000
+    await mount()
+    const w = watch()
+    await act(async () => { button('1Y').click() })
+    expect(await until(() => shown().across > FULL, 3000), 'never framed').not.toBeNull()
+    await wait(500)
+    const seen = w.stop()
+    expect(seen.length, `one frame, not ${JSON.stringify(seen)}`).toBe(1)
+    expect(seen[0].asks, 'NON-VACUITY: one window was not enough').toBe(2)
+    expect(seen[0].blank).toBeLessThan(2)
+  }, 90_000)
+  // (14 sessions read 3M as ~5,800 bars, it is ~5,000: with 5,514 held the range is covered, counted at their own density)
+  it('C2 no window beyond the range asked: 3M, whose rows one window covers, asks one', async () => {
+    windowRows = 4500
+    await mount()
+    const w = watch()
+    await act(async () => { button('3M').click() })
+    expect(await until(() => shown().across > 4000, 3000)).not.toBeNull()
+    await wait(300)
+    const seen = w.stop()
+    expect(seen.length, JSON.stringify(seen)).toBe(1)
+    expect(seen[0].asks).toBe(1)
+    expect(seen[0].blank).toBeLessThan(2)
+  }, 90_000)
 })
 

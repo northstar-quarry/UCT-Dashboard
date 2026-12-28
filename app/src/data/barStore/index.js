@@ -342,6 +342,8 @@ export function createBarStore(o = {}) {
       return n
     },
     scrollBack: (key, opts) => network.scrollBack(key, opts),
+    /** A member waits on `key`'s older window already on its way (network.raiseOlder). Returns the release. */
+    raiseOlder: (key) => network.raiseOlder?.(key) ?? (() => {}),
     /** Prime the history lake for `key` ahead of its open (network.primeLake). */
     primeLake: (key, opts) => (opts ? network.primeLake?.(key, opts) : network.primeLake?.(key)),
     /** Warm the edge's copy of `key`'s whole lake depth, no download (network.lakeEdgeWarm). */

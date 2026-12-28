@@ -1429,7 +1429,8 @@ export function useBarSnapshotBars({
    *  (`_loadOlder`'s shape) or null. */
   const _olderNow = useCallback(() => {
     const b = _backfillRef.current
-    if (b && b.key === _histRef.current?.key) return b.inflight || b.kick()
+    // (its first window answered and none in flight: it rests before a retry, and `kick` would hand out that old answer again)
+    if (b && b.key === _histRef.current?.key && (b.inflight || !b.answered)) return b.inflight || b.kick()
     return _loadOlder(false)
   }, [_loadOlder])
   useEffect(() => {
@@ -1447,7 +1448,7 @@ export function useBarSnapshotBars({
     let kick = () => {}, firstDone = () => {}
     const kicked = new Promise((resolve) => { kick = resolve })
     const first = new Promise((resolve) => { firstDone = resolve })
-    const me = { key, inflight: null, kick: () => { kick(); return first } }
+    const me = { key, inflight: null, answered: false, kick: () => { kick(); return first } }
     _backfillRef.current = me
     ;(async () => {
       if (armLeft > 0) await Promise.race([wait(armLeft), kicked])
@@ -1460,6 +1461,7 @@ export function useBarSnapshotBars({
         me.inflight = p
         const res = await p
         me.inflight = null
+        me.answered = true
         firstDone(res)
         if (cancelled) break
         // A failed or still-filling window is asked again (at most DEEP_RETRIES times per
