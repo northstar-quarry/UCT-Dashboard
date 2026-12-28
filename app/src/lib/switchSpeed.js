@@ -35,7 +35,10 @@
 // SENT by lib/perfBeacon.js (the existing real-user report, same door, same server switch), which finds this
 // module through `window.__uctSwitchSpeed` and never imports it: the beacon's chunk stays what it was.
 //
-// ⛔ ZERO IMPORTS. The handoff wires this in (hooks/useSymbolHandoff.js); it must cost that chunk only itself.
+// ⛔ ONE IMPORT, ITSELF WITH NONE: lib/switchHold (2026-12-21, the live paints wait for a press's frame). The handoff wires
+// this in (hooks/useSymbolHandoff.js); it must cost that chunk only itself and that slot.
+
+import { switchHoldOpen, switchHoldDone } from './switchHold'
 
 export const SWITCH_VERSION = 1
 /** Upper edges of the first ten buckets, in ms; the eleventh is "this and above". A sample of exactly an
@@ -211,7 +214,7 @@ function _eventInFlight() {
 
 function _onVisibility() {
   try { if (document.visibilityState !== 'hidden') return } catch { return }
-  for (const g of [..._pending.keys()]) { _pending.delete(g); _bump(C_ABANDONED) }
+  for (const g of [..._pending.keys()]) { _pending.delete(g); switchHoldDone(g); _bump(C_ABANDONED) }
 }
 
 /**
@@ -224,7 +227,7 @@ function chartPress(kind, member, tf) {
   const trig = kind === 'tf' ? TRIGGER_TF : kind === 'range' ? TRIGGER_RANGE : -1
   if (trig < 0) return
   if (!member || tf == null) { _bump(C_UNTRACKED); return }
-  if (_pending.size && _pending.delete(member)) _bump(C_SUPERSEDED)
+  if (_pending.size && _pending.delete(member)) { switchHoldDone(member); _bump(C_SUPERSEDED) }
   const ev = _eventInFlight()
   if (ev && typeof ev.key === 'string' && typeof ev.repeat === 'boolean' && String(ev.type).endsWith('up')) { _bump(C_RELEASED); return }
   const evKind = ev ? _kindOf(ev) : 0
@@ -233,6 +236,7 @@ function chartPress(kind, member, tf) {
   if (typeof t0 !== 'number' || !(t0 > 0)) { _bump(C_UNCLOCKED); return }
   const code = String(tf)
   _pending.set(member, { sym: null, chart: trig, want: code, t0, trig, kind: evKind, route: ROUTE_OTHER, members: [{ key: member, tf: () => code }], drawn: 0, all: 1, ready: false })
+  switchHoldOpen(member)
   if (!_listening) {
     _listening = true
     try { document.addEventListener('visibilitychange', _onVisibility) } catch { /* no document */ }
@@ -252,7 +256,7 @@ function viewMoved(member) {
  * under (chart/paintLog PaintMemberContext). Reads no clock and asks for no frame.
  */
 function switchPress(scope, group, sym, members) {
-  if (_pending.size && _pending.delete(group)) _bump(C_SUPERSEDED)
+  if (_pending.size && _pending.delete(group)) { switchHoldDone(group); _bump(C_SUPERSEDED) }
   const ev = _eventInFlight()
   // A key's RELEASE is not a press. Nothing switches a symbol on one today (lib/switchSpeed.keyupRail.test.js reads the
   // source for it); if something ever does, the field data says so here instead of reporting the switch faster than it
@@ -272,6 +276,8 @@ function switchPress(scope, group, sym, members) {
   }
   const kind = _kindOf(ev)
   _pending.set(group, { sym, t0, trig, kind, route: ROUTE_OTHER, members: list, drawn: 0, all: (1 << n) - 1, ready: false })
+  // (lib/switchHold) the live paints wait for this press's frame
+  switchHoldOpen(group)
   const rum = _rum()
   if (rum) { try { rum.flip(trig, t0, kind) } catch { /* a measurement only */ } }
   if (!_listening) {
@@ -369,6 +375,7 @@ function _onFrame() {
     if (!p.ready) continue
     if (now < 0) now = _clock()
     _pending.delete(g)
+    switchHoldDone(g)
     _count(p, now)
   }
 }

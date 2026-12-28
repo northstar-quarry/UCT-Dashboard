@@ -17,6 +17,7 @@ import { historyLookbackOf } from './chart/historyLookback'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
+import { switchHeld } from '../lib/switchHold'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
 import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
@@ -18507,6 +18508,10 @@ function StockChartBody({
     if (!effAlwaysShow || !chartReady) return undefined
     const id = setInterval(() => {
       if (boardHiddenNow(boardVisibilityRef.current)) return   // a hidden layer board: paused (boardVisibility.js)
+      // ⭐ (2026-12-21, RTH switch profiles: this poll's readout re-render ~7 ms inside the average switch) NOT WHILE A
+      // SWITCH IS IN FLIGHT (lib/switchHold): the switch applies its own readout (refreshOffCursorReadout), and the next
+      // poll, at most 500 ms on, shows the newest bar
+      if (switchHeld()) return
       // Hover, a synced crosshair — or a bar PINNED by 'on click' mode — owns the
       // readout; don't fight it. ⛔ The pin clause is load-bearing: this fires
       // twice a second, so without it a user's clicked bar is replaced by the
@@ -18544,6 +18549,7 @@ function StockChartBody({
     if (!chartReady || !liveUpdates) return undefined
     const id = setInterval(() => {
       if (boardHiddenNow(boardVisibilityRef.current)) return   // a hidden layer board: paused (boardVisibility.js)
+      if (switchHeld()) return   // (lib/switchHold) the watchlist row's re-render waits out a switch in flight; the next poll publishes
       if (replayCutoffRef.current || resolvedTfRef.current !== 'D') return
       const r = computeLatestCrosshair()
       if (!r || !Number.isFinite(r.close)) return
