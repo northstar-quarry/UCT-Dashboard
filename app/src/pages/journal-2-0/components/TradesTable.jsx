@@ -19,6 +19,8 @@ import { usePlanStatuses } from '../hooks/usePlanGrade'
 import useGridRoving from '../lib/useGridRoving'
 import { pickOfTrade, useBoardPick, useBoardPickedId } from '../lib/boardChart'
 import styles from './TradesTable.module.css'
+import RowsAhead from '../../../components/chart/RowsAhead'
+import { tradesAhead } from '../lib/tradesAhead'
 
 export function buildTradesColumns() {
   return [
@@ -322,6 +324,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
 
   return (
     <div className={styles.tableWrap}>
+      <RowsAhead name="trades" on={tradesAhead()} />
       <table className={styles.table}>
         <thead>
           <tr>
@@ -355,7 +358,7 @@ export default function TradesTable({ trades, visibleColumns, onRowAction, revie
         <tbody tabIndex={-1} data-route-landing="" aria-label="Trades" data-grid-typeahead=""
           ref={tradesGrid.ref} onKeyDown={tradesGrid.onKeyDown} onFocus={tradesGrid.onFocus}>
           {sorted.map((t) => (
-            <tr key={t.id} className={onRowAction ? `${styles.row} ${styles.rowOpens}` : styles.row} data-trade-row="" data-on-chart={toChart && onChart === String(t.id) ? '' : undefined}
+            <tr key={t.id} className={onRowAction ? `${styles.row} ${styles.rowOpens}` : styles.row} data-trade-row="" data-opens-chart={onRowAction && !toChart && !t.isOption ? t.symbol : undefined} data-on-chart={toChart && onChart === String(t.id) ? '' : undefined}
               title={toChart ? 'Show on the chart. The symbol opens the trade.' : undefined}
               onClick={onRowAction ? (e) => openRow(e, t) : undefined}>
               {visibleColumns.map((c) => (

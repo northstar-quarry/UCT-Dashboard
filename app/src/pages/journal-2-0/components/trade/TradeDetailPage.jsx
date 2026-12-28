@@ -54,6 +54,7 @@ import { useJournalToast, JournalToast } from '../../lib/useJournalToast'
 import PageLayoutEditorSlot from '../layout/PageLayoutEditorSlot'
 // P4b: the shared layouts library, opened from Customize. The door holds the gallery's lazy import.
 import LayoutLibraryDoor from '../layout/LayoutLibraryDoor'
+import ChartPane from '../TradeChart'   // (the SAME chart the /charts workspace renders)
 import styles from './TradeDetailPage.module.css'
 import { sectionFetcher } from '../../../../components/research/sections/sectionFetch'
 
@@ -73,10 +74,6 @@ function tradeChartWindow(trade) {
   return { from: Math.floor(fromMs / 1000), to: Math.floor(toMs / 1000) }
 }
 
-// The SAME chart the /charts workspace renders — identity row, session toggle,
-// market clock, timeframe bar, market-cap/earnings/UCT-rating meta, settings
-// gear and drawing tools. Lazy, so none of it lands in the eager entry chunk.
-const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/ChartPane'))
 // Wave 13 lane 13A: the plan-grade card is loaded only while its gate is latched on, so the
 // trade page's own graph is unchanged with the feature dark.
 const PlanGradeCard = lazyChunk(() => import('./PlanGradeCard'))

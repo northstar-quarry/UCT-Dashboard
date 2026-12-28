@@ -4255,6 +4255,18 @@
       ]
     },
     {
+      "key": "uct.listPress.trades",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "internal",
+      "label": "Trades and holdings: chart asked for ahead of the click, switch",
+      "files": [
+        "app/src/components/chart/listPressSwitch.js",
+        "app/src/pages/journal-2-0/lib/tradesAhead.js"
+      ]
+    },
+    {
       "key": "uct.listprewarm.off",
       "store": "localStorage",
       "scope": "device-local",
