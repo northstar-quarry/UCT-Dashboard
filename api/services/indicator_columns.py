@@ -309,26 +309,25 @@ def user_columns(row: Mapping[str, Any], outputs: Sequence[str], sym: str, *, no
         if o in cols:
             out[o] = cell_of(cols[o], closed[-1].get("t"), signal=is_signal(definition, o, cols[o]))
         elif o in skipped:
-            out[o] = _skip_cell(skipped[o], data_reads)
+            out[o] = _skip_cell(skipped[o])
         else:
             out[o] = refused(R_NOT_FOUND, f"this indicator has no output {o!r}")
     return out
 
 
-def _skip_cell(why: str, data_reads: bool) -> dict:
+def _skip_cell(why: str) -> dict:
     """The server lane's reason for not computing an output, in a COLUMN's words. The lane's own sentence for a read
     is the nightly re-check's ("... this check cannot pin to last night's window"), which says nothing a member
-    looking at a table can use."""
+    looking at a table can use. A read outside the row's own bars is named only in a table of more than
+    ``DATA_READ_SYMBOLS`` symbols (2026-12-28: a smaller one computes UCT data, another symbol and a higher
+    timeframe, so these sentences are not reached there)."""
     other = _ANOTHER_SYMBOL_RE.search(why)
     if other:
-        return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a column is computed on its "
-                                         f"row's symbol only")
+        return refused(R_ANOTHER_SYMBOL, f"it reads another symbol ({other.group(1)}); a table of more than "
+                                         f"{DATA_READ_SYMBOLS} symbols computes each row on its own daily bars only")
     if _UNPINNED not in why:
         return refused(R_NOT_COMPUTABLE, why)
     reads = why.split(", whose", 1)[0]                 # "it reads SPY, the W timeframe" / "it reads UCT data (X)"
-    if data_reads:
-        # UCT data was computed, so what is named here is another symbol or a higher timeframe
-        return refused(R_NOT_COMPUTABLE, f"{reads}; a column is computed on its row's own daily bars and UCT data only")
     return refused(R_NOT_COMPUTABLE, f"{reads}; a table of more than {DATA_READ_SYMBOLS} symbols computes each row "
                                      f"on its own daily bars only")
 
