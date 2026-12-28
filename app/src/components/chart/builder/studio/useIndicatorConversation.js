@@ -378,7 +378,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   const checkScript = useCallback((source) => quickCheckJs(source, typeof chartOf === 'function' ? chartOf() : null), [chartOf])
   /** (2026-12-27) ...and look inside a run of it: every output, `bar.set` series and `bar.log` note, bar by bar
    *  (`inspect/jsInspection.js`; the Code tab's "Look inside a bar"). No model call, nothing applied. */
-  const lookScript = useCallback((source) => lookInside(source, typeof chartOf === 'function' ? chartOf() : null), [chartOf])
+  const lookScript = useCallback((source) => lookInside(source, typeof chartOf === 'function' ? chartOf() : null,
+    { defId: open && open.defId ? open.defId : null }), [chartOf, open])
   const applyingScript = useRef(false)
   const applyScript = useCallback(async (source) => {
     if (busy || saving || applyingScript.current) return { ok: false, notRun: true, error: 'Wait for the current step to finish, then apply again.' }
