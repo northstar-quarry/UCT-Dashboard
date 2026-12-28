@@ -89,6 +89,7 @@ import { MAX_BOARD_WIDGETS } from './boardBound'
 import { UCT_DEFAULT_OFFERED } from './layoutDockPins'
 import { CHART_DEFAULTS, mergeChartSettings } from '../../components/chart/chartDefaults'
 import { withoutAdopted } from '../../components/chart/__fixtures__/adoptedAverages'
+import { LAST_MODE_PREFIX } from './grid/lastMode'
 
 function renderWS() {
   return render(
@@ -206,6 +207,9 @@ function clickToolbar(name) {
 }
 
 beforeEach(() => {
+  // (2026-12-27) the board opens on the view this window last switched to (grid/lastMode.js): one case's switch
+  // must never decide the next case's first view
+  try { Object.keys(window.localStorage).filter((k) => k.startsWith(LAST_MODE_PREFIX)).forEach((k) => window.localStorage.removeItem(k)) } catch { /* no storage */ }
   setPref.mockReset()
   mockPrefs = {}
   mockPrefsLoading = false
