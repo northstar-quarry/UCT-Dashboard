@@ -13,6 +13,10 @@
 //   E6 a pane unmounted in that task reads nothing; a pane whose mode is off reads nothing
 //   E7 one microtask a task, however many commits owe in it
 //   E8 a pane already fitted early that owes again in a later task (a name landing) fits early again
+//   E9 (2026-12-29, the review of #6671, C8) `early` counts the early fits that READ LAYOUT; a run whose answer is already
+//      known for the row (`clipKnown`) is counted apart (`earlyKnown`)
+//   E10 (C7) what the early fits cost is counted (`earlyMs` in all, `earlyMaxMs` the dearest): their time is in no press
+//       budget, so the count is where it shows
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useState } from 'react'
@@ -167,5 +171,51 @@ describe('useRowLadder: a row-aimed hidden pane fits in the task that owed it', 
     await act(async () => { show(); await Promise.resolve() })
     expect(reads).toBe(0)
     expect(owedFitStats().onShow).toBe(0)
+  })
+
+  // ── (2026-12-29, the review of #6671, C7 and C8) what an early fit is counted as ──
+  it('E9 an early run whose answer is already known for the row is counted apart from the fits that read layout', async () => {
+    let known = true
+    const h = mount(2)
+    // a row this chart has met before (the pane's memory answers: no layout is read for it)
+    retarget(h, 2, 'GOOGL', { clipKnown: () => known })
+    await endOfTask()
+    expect([owedFitStats().early, owedFitStats().earlyKnown], 'a run answered from memory was counted as a fit that read layout').toEqual([0, 1])
+    // a row it has not: the fit reads layout
+    known = false
+    retarget(h, 4, 'NVDA', { clipKnown: () => known })
+    await endOfTask()
+    expect(h.result.current, 'NON-VACUITY: the fit stepped').toBe(4)
+    expect([owedFitStats().early, owedFitStats().earlyKnown]).toEqual([1, 1])
+    expect(owedFitStats().onShow).toBe(0)
+  })
+
+  it('E10 what the early fits cost is counted: in all, and the dearest', async () => {
+    let t = 1000
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (t += 3))
+    try {
+      const h = mount(2)
+      expect([owedFitStats().earlyMs, owedFitStats().earlyMaxMs], 'NON-VACUITY: nothing counted before an early fit').toEqual([0, 0])
+      retarget(h, 5)
+      await endOfTask()
+      const one = owedFitStats().earlyMs
+      expect(owedFitStats().early).toBe(1)
+      expect(one, 'the early fit cost nothing by its own count').toBeGreaterThan(0)
+      expect(owedFitStats().earlyMaxMs).toBe(one)
+      // a second, cheaper one (no step): the total grows, the dearest stays
+      retarget(h, 5, 'NVDA')
+      await endOfTask()
+      expect(owedFitStats().early).toBe(2)
+      expect(owedFitStats().earlyMs).toBeGreaterThan(one)
+      expect(owedFitStats().earlyMaxMs).toBeGreaterThanOrEqual(owedFitStats().earlyMs - one)
+      // a fit the SHOW pays for is not an early fit's cost
+      const total = owedFitStats().earlyMs
+      early = false
+      retarget(h, 7, 'AMD')
+      await endOfTask()
+      await act(async () => { show(); await Promise.resolve() })
+      expect(owedFitStats().onShow).toBe(1)
+      expect(owedFitStats().earlyMs, 'the show fit was counted as an early fit cost').toBe(total)
+    } finally { clock.mockRestore() }
   })
 })
