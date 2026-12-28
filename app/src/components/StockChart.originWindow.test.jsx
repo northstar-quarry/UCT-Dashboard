@@ -90,12 +90,13 @@ async function pressRaw(label) {
 }
 
 /** A 5m chart at the present, its rows from `from` on held and drawn; whole when that is all of them and the server says where the series
- *  starts. `flags`: this browser's switches. */
+ *  starts. `flags`: this browser's switches. `older`: rows a window of the server holds; under 9,000, it answers one and no more. */
 async function chart(flags = {}, from = 0, older = 9000) {
   cleanup()
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
   localStorage.clear()
   for (const [k, v] of Object.entries(flags)) localStorage.setItem(k, v)
+  let windows = 0
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
   vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
   vi.stubGlobal('fetch', vi.fn((url) => {
@@ -103,6 +104,7 @@ async function chart(flags = {}, from = 0, older = 9000) {
     const u = String(url)
     if (!/\/api\/bars\/RB\?tf=5(&|$)/.test(u)) return Promise.resolve(json({}))
     const to = /[?&]to=([^&]+)/.exec(u)?.[1]
+    if (to && older < 9000 && ++windows > 1) return new Promise(() => {})   // (the chart's own scroll-ahead would bring the rest)
     return Promise.resolve(json({ ticker: 'RB', tf: '5', bars: to ? ALL.filter((b) => b.t < etUnix(to, 960)).slice(-older) : ALL.slice(-HELD), newest_bar_is_forming: false,
       ...(from ? {} : { series_from: ALL[0].t }) }))   // (the server says where the series starts: with every row held, the history is proved whole)
   }))
@@ -259,7 +261,10 @@ describe('Origin moves the render window to the first bar', () => {
     }
     const on = await run({})
     expect(on.newest, 'the library lost the newest bar').toBe(NEWEST())
-    expect(on.after, 'the same bars and values on screen as before the older rows joined').toEqual(on.before)
+    expect([on.after.t0, on.after.t1], 'the view left the present').toEqual([on.before.t0, on.before.t1])
+    // (candles and volume: an exponential average moves in its last digits when it starts from older rows)
+    const bars = (x) => x.series.filter((y) => y.kind !== 'line')
+    expect(bars(on.after), 'the same bars on screen as before the older rows joined').toEqual(bars(on.before))
     const off = await run(OFF)
     expect(off.newest, 'CONTROL the chart that holds every row').toBe(NEWEST())
   }, 180_000)
