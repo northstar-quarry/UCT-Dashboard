@@ -340,3 +340,13 @@ def test_the_live_store_is_never_written_by_the_step_itself(w):
     left = sqlite3.connect(src)
     assert left.execute("SELECT COUNT(*) FROM ohlcv").fetchone()[0] == 0
     left.close()
+
+
+def test_the_step_cannot_write_the_live_store_whatever_its_statements_say(w, monkeypatch, caplog):
+    """Two store-writer censuses (test_contract_stamp, test_bar_contract) leave this function out because the live store is
+    attached read-only: a statement that writes it, run by the step on its own connection, is refused."""
+    w.put("PLUG", "5", MORNING)
+    monkeypatch.setattr(ds, "_OWN_TODAY_SQL", "DELETE FROM live.ohlcv WHERE ts >= ?")
+    w.merge({("PLUG", "60"): [_short(HOURS[0])]})
+    assert w.rows("PLUG", "5") == MORNING and "readonly database" in caplog.text
+    assert len(w.rows("PLUG", "60")) == 1, "and the copy is merged as it came"
