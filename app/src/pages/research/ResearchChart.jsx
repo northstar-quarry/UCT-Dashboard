@@ -16,8 +16,8 @@ import styles from './ResearchPage.module.css'
 // The ticker typed in the page's header is named to the hidden one (components/chart/soloTyped.js), and Enter reaches this chart before the page
 // (components/chart/pickAhead.js): it flips in the key's own task, and the page follows after that frame.
 // For that moment the chart's own name row is ahead of the page's header. It is the chart's name, so the candles are never under a wrong one.
-// Not on a touch screen: one chart that follows the page, as before. Asked for by OverviewTab only with uct.listPress.research on and a line to spare
-// (researchAhead.js); without that this file is not loaded.
+// Asked for by OverviewTab only with uct.listPress.research on, a mouse and a line to spare (researchAhead.js); without them, on a phone too, this file is not
+// loaded and the page has its one chart, as before.
 
 /** Its own hidden-layer budget (doubleBuffer.acquireShadow). */
 export const RESEARCH_SHADOW_SCOPE = Object.freeze({ research: true })

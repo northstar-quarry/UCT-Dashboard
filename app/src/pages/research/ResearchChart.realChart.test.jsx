@@ -5,9 +5,9 @@
  *      still to come; the page follows, and so does Back
  *   B2 a pick before its drawing is up is an ordinary switch, and the page still follows
  *   B3 another tab open (no chart): the address changes in Enter's own task, as before
- *   B4 its switch off, or a metered line: one chart that follows the page, nothing read ahead of Enter
+ *   B4 its switch off, a metered line, or no mouse (a phone): the code for two is not loaded, one chart that follows the page, nothing read ahead of Enter
  * Mutation proof: the header without its typed doors -> B1 red; the pick not handed to the chart -> B1 red; `arrived()` never called -> B1 red (Back);
- * `heard()` ignored -> B3 red; the switch, the line not asked -> B4 red.
+ * `heard()` ignored -> B3 red; the switch, the line, the mouse not asked -> B4 red.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -31,6 +31,11 @@ vi.mock('../../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFr
 vi.mock('../../hooks/useFilingWatch', () => ({ default: () => ({ enabled: false }) }))
 vi.mock('../../components/mobile/StockContext', () => ({ default: () => null }))
 
+const two = vi.hoisted(() => ({ loaded: 0 }))
+vi.mock('./ResearchChart', async orig => { two.loaded += 1; return await orig() })
+const mm = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+const mouse = on => Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: q => ({ matches: on && /hover: hover/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }) })
+
 const clock = pinWallClock('2026-11-10T16:00:00Z') // a Tuesday, 11:00 in New York
 afterAll(() => clock.restore())
 const wait = ms => act(() => new Promise(r => setTimeout(r, ms)))
@@ -46,7 +51,7 @@ const at = k => (k.startsWith('offset') ? HTMLElement : Element).prototype
 const own = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnPropertyDescriptor(at(k), k)]))
 let M, asked
 beforeEach(() => {
-  localStorage.clear(); sessionStorage.clear(); lib.charts.length = 0; asked = []
+  localStorage.clear(); sessionStorage.clear(); lib.charts.length = 0; asked = []; two.loaded = 0; mouse(true)
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
   globalThis.fetch = vi.fn(async u => {
     const url = String(u), t = /\/api\/bars(?:-history)?\/([A-Z]+)/.exec(url)?.[1]
@@ -56,7 +61,7 @@ beforeEach(() => {
   })
 })
 afterEach(async () => {
-  await wait(600); cleanup(); delete navigator.connection
+  await wait(600); cleanup(); delete navigator.connection; if (mm) Object.defineProperty(window, 'matchMedia', mm); else delete window.matchMedia
   for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k]
 })
 /** The page, a new load of it (its switch and its line are read once). */
@@ -124,12 +129,13 @@ describe('the research page with its real chart', () => {
   }, 300_000)
 
   test.each([['its switch off', () => localStorage.setItem('uct.listPress.research', '0')],
-    ['a metered line', () => Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } })]])('B4 %s: one chart, and nothing ahead of Enter', async (_name, prepare) => {
+    ['a metered line', () => Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } })],
+    ['no mouse', () => mouse(false)]])('B4 %s: one chart, and nothing ahead of Enter', async (_name, prepare) => {
     await open('/research/NVDA', prepare)
     await waitFor(() => expect(pricesOf(document.body)).toEqual([PRICE.NVDA]), { timeout: 30000 })
     await type('AMD')
     await wait(1500)
-    expect([layer('front'), bars()]).toEqual([null, ['NVDA']])
+    expect([layer('front'), bars(), two.loaded]).toEqual([null, ['NVDA'], 0])
     enter()
     expect(where()).toBe('/research/AMD')
     await waitFor(() => expect(pricesOf(document.body)).toEqual([PRICE.AMD]), { timeout: 15000 })
