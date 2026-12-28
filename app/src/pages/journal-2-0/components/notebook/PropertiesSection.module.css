@@ -116,6 +116,6 @@ button.unset { color: var(--set-faint); }
   .form .row,
   .adds { --name: 104px; }
   .input,
-  .field { flex: 1 1 auto; width: 100%; max-width: none; font-size: var(--text-xl); }
+  .field { flex: 1 1 auto; width: 100%; max-width: none; font-size: var(--text-typed); }
   .date { flex: none; width: 160px; }
 }

@@ -345,6 +345,6 @@
   }
   .input,
   .textarea {
-    font-size: max(16px, var(--text-md));
+    font-size: var(--text-typed);
   }
 }

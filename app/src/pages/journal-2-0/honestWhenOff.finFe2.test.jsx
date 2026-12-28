@@ -90,16 +90,16 @@ describe('P9 — an Example card and "Find more like this"', () => {
   })
   const renderCard = (c) => render(<ul><BoardCard card={c} mounted={false} onBarsReady={() => {}} onFindSimilar={vi.fn()} /></ul>, { wrapper: wrap })
 
-  it('an Example card does not offer it, and says examples are not matched', () => {
+  it('an Example card says that is what it is, and does not offer it', () => {
     renderCard(card(true))
+    expect(screen.getByText('Example')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Find more like MSFT' })).toBeNull()
-    expect(screen.getByText('Examples are not matched against the day’s names.')).toBeInTheDocument()
   })
 
   it('CONTROL — the member’s own card still offers it', () => {
     renderCard(card(false))
     expect(screen.getByRole('button', { name: 'Find more like MSFT' })).toBeInTheDocument()
-    expect(screen.queryByText(/Examples are not matched/)).toBeNull()
+    expect(screen.queryByText('Example')).toBeNull()
   })
 
   it('opened on an example anyway (a saved link), the sheet does not promise a match tonight', async () => {

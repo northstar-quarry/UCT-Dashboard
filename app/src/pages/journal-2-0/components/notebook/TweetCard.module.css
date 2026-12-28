@@ -207,7 +207,7 @@
   .take label { align-self: center; }
   .ttext {
     min-height: var(--tap-min);
-    font-size: var(--text-xl);
+    font-size: var(--text-typed);
     line-height: 24px;
     padding: 8px 0;
     box-sizing: border-box;

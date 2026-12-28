@@ -15,7 +15,8 @@
 }
 /* The list of years (WrappedDoor.jsx) hangs on <body>, over the paper: it wears the paper's inks too. */
 :global([data-testid='wrapped-years']) {
-  --set-text: #1a1a1a; --set-dim: #5c5c5c; --set-raised: #ffffff; --set-selected: #f1f1f1; --set-outline: #b5b5b5; --set-ring: #1a1a1a;
+  --set-text: #1a1a1a; --set-bright: #000000; --set-dim: #5c5c5c; --set-faint: #6b6b6b; --set-raised: #ffffff; --set-selected: #f1f1f1; --set-outline: #b5b5b5; --set-edge: #dcdcdc; --set-ring: #1a1a1a;
+  --ut-gold: #7a5c16;
   --set-shadow: 0 10px 28px rgba(0, 0, 0, .16);
   color-scheme: light;
 }

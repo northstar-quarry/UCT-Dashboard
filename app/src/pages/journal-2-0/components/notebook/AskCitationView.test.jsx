@@ -124,7 +124,7 @@ describe('AskCitationView', () => {
     // measurement belongs here, and turns this red.
     const BOX_H = 23
     const BOX_W = 30
-    expect(rule['.wrap .chip']).toMatch(/padding:\s*1px 8px;/)
+    expect(rule['.wrap .chip']).toMatch(/padding:\s*0 8px;/)
     // The ::after offsets count from the PADDING box, and the chip in a note has
     // no border, so each offset is its reach; run-together chips sit two margins
     // apart, and that gap belongs to the earlier chip's extension. Both are READ,
@@ -135,7 +135,7 @@ describe('AskCitationView', () => {
     const BORDER = Number(/border:\s*([\d.]+)(?:px)?;/.exec(rule['.wrap .chip'])?.[1])
     const GAP = 2 * Number(/margin:\s*\S+\s+([\d.]+)px/.exec(chip)?.[1])
     expect(BORDER).toBe(0) // controls: both were read, not defaulted
-    expect(GAP).toBe(2)
+    expect(GAP).toBe(4)
     const reach = (offset) => -offset - BORDER
 
     // Unobstructed height (top: 0, so the box's own top edge is the target's).

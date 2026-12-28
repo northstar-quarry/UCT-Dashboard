@@ -18,6 +18,7 @@ import FingerprintPanel from './FingerprintPanel'
 import SimilarNames from './SimilarNames'
 import VisualPlaybook, { VisualPlaybookBody } from './VisualPlaybook'
 import { choose } from '../../tabs/__tests__/menuDoors'
+import { choiceButton } from '../../lib/testing/card.testkit'
 
 const DIR = join(process.cwd(), 'src/pages/journal-2-0/components/notebook')
 const css = (name) => readFileSync(join(DIR, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
@@ -124,7 +125,7 @@ describe('M-7 -- the fingerprint tag suggestion keeps focus and names its button
     await screen.findByTestId('tag-suggestion')
     await user.click(screen.getByRole('button', { name: 'Dismiss the suggested tag VCP' }))
     expect(screen.queryByTestId('tag-suggestion')).toBeNull()
-    expect(screen.getByLabelText('Setup')).toHaveFocus()
+    expect(choiceButton('Setup')).toHaveFocus()
   })
 
   it('Use moves focus to the Setup picker as well', async () => {
@@ -134,7 +135,7 @@ describe('M-7 -- the fingerprint tag suggestion keeps focus and names its button
     await screen.findByTestId('tag-suggestion')
     await user.click(screen.getByRole('button', { name: 'Use “VCP”' }))
     expect(updateAttributes).toHaveBeenCalledTimes(1)
-    expect(screen.getByLabelText('Setup')).toHaveFocus()
+    expect(choiceButton('Setup')).toHaveFocus()
   })
 })
 

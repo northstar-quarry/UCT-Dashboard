@@ -535,7 +535,7 @@
   .draftBanner { margin: 8px 16px 0; }
   /* 16 px so iOS does not zoom the page into the field; the label stacks above it. */
   .titleInput { font-size: 28px; }
-  .subtitleInput { font-size: var(--text-xl); }
+  .subtitleInput { font-size: var(--text-typed); }
   .toolbarRow {
     position: sticky;
     top: 0;

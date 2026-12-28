@@ -447,7 +447,8 @@ describe('WK: the Find-in-note input gets the same touch floor as its row-mates 
   it('the field fills its place at every width, and its text is 16 px on touch (iOS would zoom the page)', () => {
     expect(lastDecl(find, '.input', 'width')).toBe('100%')
     expect(find.some((r) => r.selector === '.input' && r.media === PHONE)).toBe(false)
-    expect(lastDecl(find, '.input', 'font-size', TOUCH)).toBe('16px')
+    expect(lastDecl(find, '.input', 'font-size', TOUCH)).toBe('var(--text-typed)')
+    expect(read(join(J2, '..', '..', 'styles', 'tokens.css'))).toMatch(/--text-typed: max\(16px, /)
   })
 
   it('CONTROL: the measured declaration (font-size only, no min-height) fails the floor check', () => {

@@ -1,11 +1,10 @@
 // @vitest-environment node
 // Finish program, lane FE2, finding P5 — finger targets that were tall enough but too NARROW.
 //
-// A browser walk at 820 and 390 px measured: the chart block toolbar's Hide toolbar, Chart
-// settings and Remove embed at 34 px wide, Half at 39, Sync at 43; the Reporting soon symbol link
-// at 41; the template picker's "All" chip at 37. Each already had the 44 px HEIGHT; none declared
-// a width. This reads the declarations (jsdom lays nothing out; the browser walk measures the
-// boxes): at 1024 px and below each of those classes declares BOTH floors.
+// A browser walk at 820 and 390 px measured the chart block's buttons at 34 to 43 px wide, the Reporting soon symbol
+// link at 41 and the template picker's "All" chip at 37. Each already had the 44 px HEIGHT; none declared a width. This
+// reads the declarations (jsdom lays nothing out; the browser walk measures the boxes): at 1024 px and below each of
+// those classes declares BOTH floors.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -44,11 +43,13 @@ describe('P5 — 44 px wide as well as tall, at 1024 px and below', () => {
   const page = read('page.module.css')
   const parts = read('library/parts.module.css')
 
-  it('the chart block toolbar: every button and the timeframe select', () => {
-    for (const cls of ['toolBtn', 'toolSelect']) {
-      expect(floorOf(embed, cls, 'min-width'), `${cls} min-width`).toBe(true)
-      expect(floorOf(embed, cls, 'min-height'), `${cls} min-height`).toBe(true)
-    }
+  it('the chart block: every button of its row; the timeframe is the app\'s own choice button, pressed as 44 px', () => {
+    expect(floorOf(embed, 'toolBtn', 'min-width'), 'toolBtn min-width').toBe(true)
+    expect(floorOf(embed, 'toolBtn', 'min-height'), 'toolBtn min-height').toBe(true)
+    expect(read('WidgetEmbedView.jsx')).toMatch(/<ChoiceMenu ariaLabel="Timeframe"/)
+    const pick = read('../../../../components/chart/ChoiceMenu.module.css')
+    expect(rules(pick, 'btn')).toMatch(/height:\s*28px/)
+    expect(rules(media(pick, TOUCH), 'btn')).toMatch(/inset:\s*-8px 0/)   // 8 + 28 + 8
   })
 
   it('no narrower floor is left behind for touch (the old 34 px one)', () => {
@@ -56,10 +57,13 @@ describe('P5 — 44 px wide as well as tall, at 1024 px and below', () => {
     expect(FLOOR.test('var(--tap-min, 44px)')).toBe(true)
   })
 
-  it('the toolbar wraps inside the block instead of running off it', () => {
-    const tb = rules(embed, 'toolbar')
-    expect(tb).toMatch(/flex-wrap:\s*wrap/)
-    expect(tb).toMatch(/max-width:\s*calc\(100% - 16px\)/)
+  it('the row stands above the plot, a finger high, and never runs off it: where it is too narrow its tools are rows of the "…"', () => {
+    const row = rules(embed, 'headRow')
+    expect(row).toMatch(/position:\s*static/)
+    expect(row).toMatch(/min-height:\s*44px/)
+    const view = read('WidgetEmbedView.jsx')
+    expect(Number(/const TOOLS_MIN_W = (\d+)/.exec(view)?.[1])).toBeGreaterThanOrEqual(340)
+    expect(view).toMatch(/const folded = phoneMode \|\| \(headRow && wrapWidth > 0 && wrapWidth < TOOLS_MIN_W\)/)
   })
 
   it('Reporting soon: the symbol link (48 px at every width) and the row actions, both from the shared parts', () => {

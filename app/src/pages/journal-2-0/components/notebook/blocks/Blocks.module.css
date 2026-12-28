@@ -299,7 +299,7 @@ textarea.input {
     align-items: center;
     min-height: var(--tap-min);
   }
-  .input { font-size: var(--text-xl); }
+  .input { font-size: var(--text-typed); }
 }
 @media (max-width: 640px) {
   .inner { padding: 4px 12px 12px; }

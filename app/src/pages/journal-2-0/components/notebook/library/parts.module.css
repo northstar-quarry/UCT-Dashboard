@@ -732,7 +732,7 @@ button.itemMain:hover:not([aria-disabled='true']) {
   }
   /* Below 16px a phone zooms the page into the field. */
   .input {
-    font-size: var(--text-xl);
+    font-size: var(--text-typed);
   }
   .rowMain {
     flex-wrap: wrap;

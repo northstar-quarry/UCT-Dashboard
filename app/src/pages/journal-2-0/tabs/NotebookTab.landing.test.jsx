@@ -248,41 +248,41 @@ describe('the list toolbar’s AI button', () => {
     expect(ai.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(ai.getAttribute('aria-expanded')).toBe('false')
     act(() => { ai.click() })
-    expect((await screen.findByTestId('ask-scope', {}, T)).textContent).toContain('My Notebook')
+    expect(await screen.findByTestId('ai-reads', {}, T)).toHaveTextContent('Reads all your notes, their files and your saved passages.')
     expect(ai.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByRole('region', { name: 'Ask your Notebook' })).toBeTruthy()
     // pressed again, it closes
     act(() => { ai.click() })
-    await waitFor(() => expect(screen.queryByTestId('ask-scope')).toBeNull(), T)
+    await waitFor(() => expect(screen.queryByTestId('ai-reads')).toBeNull(), T)
     expect(ai.getAttribute('aria-expanded')).toBe('false')
   })
 
-  // Preview fix round 1 (item 4): closing the question panel closed only the panel; "Or tell Notebook what to change"
-  // stayed on screen by itself until AI was pressed again.
-  it('closing the question panel closes the whole section, both pieces, and focus goes back to AI', async () => {
+  // Preview fix round 1 (item 4): closing the question once left "change notes" on screen by itself until AI was pressed
+  // again. They are the two parts of one window now.
+  it('closing the window closes both parts, and focus goes back to AI', async () => {
     latchNotebookFlags({ notebook_ai_actions_enabled: true })
     at('/journal')
     const ai = within(await listToolbar()).getByRole('button', { name: 'AI' })
     act(() => { ai.click() })
-    // non-vacuity: both pieces are open
-    expect(await screen.findByRole('region', { name: 'Or tell Notebook what to change' }, T)).toBeTruthy()
-    expect(screen.getByTestId('ask-scope')).toBeTruthy()
-    act(() => { screen.getByRole('button', { name: 'Close Ask' }).click() })
+    // non-vacuity: both parts are there
+    expect(await screen.findByRole('tab', { name: 'Change notes' }, T)).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Ask all notes', selected: true })).toBeTruthy()
+    act(() => { screen.getByRole('button', { name: 'Close AI' }).click() })
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Ask your Notebook' })).toBeNull(), T)
-    expect(screen.queryByRole('region', { name: 'Or tell Notebook what to change' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Change notes' })).toBeNull()
     expect(ai.getAttribute('aria-expanded')).toBe('false')
     await waitFor(() => expect(document.activeElement).toBe(ai), T)
     // AI opens both again
     act(() => { ai.click() })
-    expect(await screen.findByRole('region', { name: 'Or tell Notebook what to change' }, T)).toBeTruthy()
-    expect(screen.getByTestId('ask-scope')).toBeTruthy()
+    expect(await screen.findByRole('tab', { name: 'Change notes' }, T)).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Ask all notes', selected: true })).toBeTruthy()
   })
 
   it('the section is closed whenever the list is entered: open, go to the Daily brief, come back -- closed', async () => {
     at('/journal')
     let ai = within(await listToolbar()).getByRole('button', { name: 'AI' })
     act(() => { ai.click() })
-    await screen.findByTestId('ask-scope', {}, T)
+    await screen.findByTestId('ai-reads', {}, T)
     act(() => { screen.getByRole('button', { name: 'Daily brief row' }).click() })
     await waitFor(() => expect(document.querySelector('[data-today-home]')).not.toBeNull(), T)
     // Simplify pass 2 (B4): the brief has no All notes button; the panel's row is the way back.
@@ -290,6 +290,6 @@ describe('the list toolbar’s AI button', () => {
     ai = within(await listToolbar()).getByRole('button', { name: 'AI' })
     expect(ai.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('region', { name: 'Ask your Notebook' })).toBeNull()
-    expect(screen.queryByTestId('ask-scope')).toBeNull()
+    expect(screen.queryByTestId('ai-reads')).toBeNull()
   })
 })

@@ -171,26 +171,27 @@ describe('D2: "Ask your Notebook" is the touch tier\'s door; the toolbar AI is d
     fireEvent.click(screen.getByRole('button', { name: 'Add to your notebook' }))
     return screen.findByRole('dialog', { name: 'Add' }, { timeout: 5000 })
   }
-  const askRegion = () => screen.getByRole('region', { name: 'Ask your Notebook' })
+  const askWindow = () => screen.getByRole('dialog', { name: 'AI' })
+  const readsAll = 'Reads all your notes, their files and your saved passages.'
   it.each([
     ['the notes list', '/journal/notebook?view=all'],
     ['an open note', '/journal/notebook?note=n1'],
     ['the Daily brief', '/journal/notebook?view=today'],
   ])('the "+" sheet\'s "Ask your Notebook" from %s: one press shows the list with Ask open and focused', async (_, route) => {
     await renderTab([], route)
-    expect(screen.queryByTestId('ask-scope')).toBeNull()
+    expect(screen.queryByTestId('ai-reads')).toBeNull()
     const sheet = await plusSheet()
     // the rows, exactly: no "Ask AI" (the Compass row this replaced) can come back unseen
     expect(within(sheet).getAllByRole('button').map((b) => b.textContent.trim()))
       .toEqual(expect.arrayContaining(['Quick note', 'Ask your Notebook', 'Help & feedback']))
     expect(within(sheet).queryByText(/Ask AI/)).toBeNull()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Ask your Notebook' }))
-    expect((await screen.findByTestId('ask-scope', {}, { timeout: 5000 })).textContent).toContain('My Notebook')
+    expect(await screen.findByTestId('ai-reads', {}, { timeout: 5000 })).toHaveTextContent(readsAll)
     expect(bar()).toBeTruthy()                                   // the notes list is what is shown
     expect(document.querySelector('[data-today-home]')).toBeNull()
-    expect(askRegion()).toBeTruthy()
+    expect(askWindow()).toBeTruthy()
     await waitFor(() => {
-      expect(askRegion().contains(document.activeElement)).toBe(true)
+      expect(askWindow().contains(document.activeElement)).toBe(true)
       expect(document.activeElement.tagName).toMatch(/^(INPUT|TEXTAREA)$/)
     }, { timeout: 5000 })
   })
@@ -199,9 +200,9 @@ describe('D2: "Ask your Notebook" is the touch tier\'s door; the toolbar AI is d
   it('opened from the "+", closing Ask puts focus back on "Add to your notebook"', async () => {
     await renderTab()
     fireEvent.click(within(await plusSheet()).getByRole('button', { name: 'Ask your Notebook' }))
-    await screen.findByTestId('ask-scope', {}, { timeout: 5000 })
-    await waitFor(() => expect(askRegion().contains(document.activeElement)).toBe(true), { timeout: 5000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Close Ask' }))
+    await screen.findByTestId('ai-reads', {}, { timeout: 5000 })
+    await waitFor(() => expect(askWindow().contains(document.activeElement)).toBe(true), { timeout: 5000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Close AI' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Ask your Notebook' })).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add to your notebook' })))
   })
@@ -210,9 +211,9 @@ describe('D2: "Ask your Notebook" is the touch tier\'s door; the toolbar AI is d
     await renderTab()
     const more = moreBtn()
     fireEvent.click(within(openMore()).getByRole('menuitem', { name: 'Ask your Notebook' }))
-    await screen.findByTestId('ask-scope', {}, { timeout: 5000 })
-    await waitFor(() => expect(askRegion().contains(document.activeElement)).toBe(true), { timeout: 5000 })
-    fireEvent.click(screen.getByRole('button', { name: 'Close Ask' }))
+    await screen.findByTestId('ai-reads', {}, { timeout: 5000 })
+    await waitFor(() => expect(askWindow().contains(document.activeElement)).toBe(true), { timeout: 5000 })
+    fireEvent.click(screen.getByRole('button', { name: 'Close AI' }))
     await waitFor(() => expect(document.activeElement).toBe(more))
   })
 

@@ -61,7 +61,7 @@ describe('what can be pressed on the report’s paper', () => {
   it('the list of years, which hangs on <body>, wears the paper\'s inks and not the theme\'s', () => {
     const list = Object.fromEntries(declarations(parseRules(css('ReportPage.module.css')).find((r) => r.selector.includes('wrapped-years'))).map((d) => [d.prop, d.value]))
     const menu = inks(css('../board/Board.module.css'), ['wMenuItem']).filter((f) => !/:disabled|data-danger/.test(f.selector))
-    expect(new Set(menu.map((f) => f.name))).toEqual(new Set(['--set-text', '--set-dim', '--set-ring']))
+    expect(new Set(menu.map((f) => f.name))).toEqual(new Set(['--set-text', '--set-bright', '--set-dim', '--set-ring', '--ut-gold']))
     for (const ground of ['--set-raised', '--set-selected']) {
       for (const f of menu) expect(contrast(opaqueRgb(list[f.name]), opaqueRgb(list[ground])), `${f.selector} ${f.name} on ${ground}`).toBeGreaterThanOrEqual(f.prop === 'color' ? TEXT : EDGE)
     }

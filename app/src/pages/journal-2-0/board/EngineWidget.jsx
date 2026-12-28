@@ -19,14 +19,13 @@ import ListView from '../components/notebook/widgets/builtViews/ListView'
 import ProgressView from '../components/notebook/widgets/builtViews/ProgressView'
 import DrillPanel from '../components/notebook/widgets/builtViews/DrillPanel'
 import { CoverageNote, Footnotes, HintLink, SmallKey } from '../components/notebook/widgets/builtViews/Counts'
-import { LOG_TRADE_HREF, anySmall, anyUntoldSmall, boardModel, tableModelOf } from '../components/notebook/widgets/builtViews/builtModel'
 import { LOOKS } from './DayViews'
 import { FAILED_SENTENCE, FILTERED_OUT, NOTHING_YET, NOT_APPLIED, unappliedScope } from './boardWords'
 import Waiting from './Waiting'
 import { lookOf, shapeRows, kindOf } from './widgetLook'
 import { setUntaggedAside } from './untagged'
 import { boardFormats, boardNotes, boardSentence, setThinAside } from './boardPayload'
-import { progressNoticeOf, withoutMoney, wholeDollars } from '../components/notebook/widgets/builtViews/builtModel'
+import { LOG_TRADE_HREF, progressNoticeOf, withoutMoney, wholeDollars } from '../components/notebook/widgets/builtViews/builtModel'
 import { keepSide, KEPT_NONE } from './keepSide'
 import { isTradeList, tradeOfRow } from './oneTrade'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
@@ -46,8 +45,6 @@ const WAITS = { compare: 'number', progress: 'number', line: 'chart', scatter: '
 const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
 // Views that are one or a few figures: each says its own count, so they have no foot line.
 const FIGURES = new Set(['number', 'compare', 'progress'])
-// Views that fade a figure resting on a small sample; what fading means is said once, in the foot line.
-const FADED = new Set(['bar', 'table', 'list'])
 // Views that are told how tall their frame is: a chart fills it, rows share it.
 const SIZED = new Set(['line', 'bar', 'list', 'table', 'scatter'])
 const viewKey = (view, look) => (view === 'bar' && look && Object.hasOwn(VIEWS, `bar:${look}`) ? `bar:${look}` : view)
@@ -148,7 +145,6 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
     }
     : null
   const View = VIEWS[viewKey(view, look)]
-  const tabled = view === 'table' || asTable
   const skipped = unappliedScope(asked, p.scope)
   // Nothing left after the board's own filters: a wider range or another trade is not what would bring it back.
   const filteredOut = Boolean(nothing && !(Number(p.count) > 0) && asked && p.sourceKey === 'closed_trades' && Object.keys(asked).length > skipped.length)
@@ -166,7 +162,7 @@ export default function EngineWidget({ card, asked = null, asTable = false, dril
             : <View params={p} onDrill={onDrill} width={width} title={title} board look={fine} rowName={view === 'table' ? rowName : undefined} height={SIZED.has(view) && room ? room : undefined} />}
       {!empty && !FIGURES.has(view) && (
         <div className={s.wFoot}>
-          {(FADED.has(view) || asTable) && !(view === 'bar' && look && !asTable) && (tabled ? anyUntoldSmall : anySmall)(boardModel(tableModelOf(p), p), p) && <SmallKey />}
+          {(asTable || !(view === 'bar' && look)) && <SmallKey params={p} view={view} asTable={asTable} />}
           {fine.notes && <CoverageNote params={p} board />}
           {fine.notes && <Footnotes params={p} />}
         </div>

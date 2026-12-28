@@ -89,7 +89,6 @@ describe('CENSUS — every modal dialog the Notebook draws itself', () => {
       // (scrolling included); its place on a phone is checked in the browser walk instead
       'notebook/onboarding/GenericTourEngine.jsx: does not lock',
       'notebook/onboarding/NotebookTour.jsx: does not lock',
-      'notebook/UnsentTrashDialog.jsx: locks',
     ].sort())
     // and the one every other confirm goes through: a form window, which is a Sheet
     expect(readFileSync(resolve(here, 'ConfirmModal.jsx'), 'utf8')).toMatch(/<FormWindow\b/)

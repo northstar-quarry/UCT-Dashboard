@@ -142,6 +142,7 @@ describe('BuiltWidgetEmbed', () => {
       { label: 'Main', label2: CANARY, v1: 20, n1: 1, s1: '', n: 1 },
     ] }
     const shared = render(<BuiltWidgetEmbed attrs={attrsOf({ ...byAccount, share: true })} />)
+    expect(shared.container.textContent).toContain('shown on shared pages')
     expect(shared.container.textContent).toContain(CANARY)
     expect(shared.container.textContent).not.toContain('Account 1')
     expect(shared.container.textContent).not.toContain('Main account')           // the scope label stays hidden
@@ -153,6 +154,7 @@ describe('BuiltWidgetEmbed', () => {
       { label: 'Account 2', label2: 'Account 1', v1: 20, n1: 1, s1: '', n: 1 }] }
     const pub = render(<BuiltWidgetEmbed attrs={attrsOf(reduced)} shareView editable={false} />)
     expect(pub.container.textContent).toContain('Account 1')
+    expect(pub.container.textContent).not.toContain('shown on shared pages')     // said to the member, never to a visitor
     expect(screen.queryByRole('button', { name: CARD_MENU })).toBeNull()
     pub.unmount()
     // control: the member's own page DOES offer Show as table (the public absence is the shareView rule)

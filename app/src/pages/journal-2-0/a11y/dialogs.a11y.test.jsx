@@ -217,7 +217,7 @@ describe('notebook dialogs', () => {
     screen.getByText('Imported 2 notes (1 needs attention).')
     screen.getByRole('list', { name: 'By folder' })
     within(screen.getByRole('region', { name: 'Needs attention' })).getByText('Weekly plan')
-    for (const name of ['Couldn’t be copied', 'Kept as you edited them', 'Stopped before finishing', 'Links not connected yet', 'Not in this import']) {
+    for (const name of ["Couldn't be copied", 'Kept as you edited them', 'Stopped before finishing', 'Links not connected yet', 'Not in this import']) {
       screen.getByRole('region', { name })
     }
   })

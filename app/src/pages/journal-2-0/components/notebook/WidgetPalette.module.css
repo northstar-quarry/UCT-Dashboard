@@ -253,7 +253,7 @@
   .search input,
   .input {
     height: 40px;
-    font-size: var(--text-xl);
+    font-size: var(--text-typed);
   }
   .main {
     height: var(--tap-min);

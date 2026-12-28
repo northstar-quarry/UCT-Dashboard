@@ -24,6 +24,6 @@
 .words { min-width: 0; color: var(--set-dim); overflow-wrap: anywhere; } /* the member's own words, in quotation marks */
 
 @media (max-width: 640px) {
-  .textarea { font-size: var(--text-xl); }
+  .textarea { font-size: var(--text-typed); }
   .date { width: 170px; }
 }

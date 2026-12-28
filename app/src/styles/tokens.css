@@ -278,6 +278,8 @@
   --text-md: 13px;
   --text-lg: 14px;
   --text-xl: 16px;
+  /* What is typed on a touch screen. Never under 16px, however small the phone's own text size: iOS zooms the page to it. */
+  --text-typed: max(16px, var(--text-xl));
   --text-2xl: 20px;
   --text-3xl: 24px;
   /* VIS-6 (audit 2026-11-05, V1): the two type steps the Notebook's scale names that had no token.

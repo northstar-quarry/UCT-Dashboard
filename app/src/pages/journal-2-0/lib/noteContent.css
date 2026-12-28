@@ -787,7 +787,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
   .ProseMirror .uctCodeLang { height: 28px; font-size: var(--text-lg); }
   .ProseMirror .uctMathInput {
     min-height: var(--tap-min);
-    font-size: var(--text-xl);
+    font-size: var(--text-typed);
   }
   .ProseMirror .uctCalloutPick,
   .ProseMirror .uctCalloutOption {

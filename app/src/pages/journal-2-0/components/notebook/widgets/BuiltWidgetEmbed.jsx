@@ -19,7 +19,7 @@ import ListView from './builtViews/ListView'
 import ProgressView from './builtViews/ProgressView'
 import DrillPanel from './builtViews/DrillPanel'
 import HowMadeSheet, { UPDATED_VERSION } from './builtViews/HowMadeSheet'
-import { CoverageNote, Footnotes, FigureNote } from './builtViews/Counts'
+import { CoverageNote, Footnotes, FigureNote, SmallKey } from './builtViews/Counts'
 import { LOG_TRADE_HREF, progressNoticeOf, w10Of, VIEWS_WITH_STOP, tableCarriesStop } from './builtViews/builtModel'
 import { widgetsWaveOn } from '../../../lib/notebookWidgetsFlags'
 import styles from './BuiltWidgetEmbed.module.css'
@@ -267,12 +267,13 @@ export default function BuiltWidgetEmbed({
 
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="built-widget-embed">
-      <SnapshotFrame {...frame} sourceLine={sourceLine}>
+      <SnapshotFrame {...frame} share={frame.share && !shareView} sourceLine={sourceLine}>
         <div className={styles.wrap} data-jboard="">
           <BuiltRows params={p} editor={editor} getPos={getPos} onApplyLatest={applyLatest}
             table={canToggle ? asTable : null} onTable={setAsTable} mine={frame.editable && !shared && !shareView} />
           {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
           {body}
+          {!empty && <SmallKey params={p} view={view} asTable={drawn === 'table'} />}
           {!empty && view !== 'number' && view !== 'compare' && view !== 'progress' && <CoverageNote params={p} board />}
           {stopNote && <FigureNote note={stopNote} />}
           {typeof p.notice === 'string' && p.notice && !noticeInBody && <p className={styles.notice}>{p.notice}</p>}

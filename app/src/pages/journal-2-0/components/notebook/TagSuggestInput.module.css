@@ -22,5 +22,5 @@
 @media (max-width: 1024px) {
   .input,
   .option { min-height: var(--tap-min); }
-  .input { font-size: var(--text-xl); } /* no iOS focus-zoom */
+  .input { font-size: var(--text-typed); } /* no iOS focus-zoom */
 }

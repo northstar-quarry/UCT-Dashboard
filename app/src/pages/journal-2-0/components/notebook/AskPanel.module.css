@@ -287,7 +287,7 @@
   }
   .askToggle, .askBtn { padding: 0 12px; }
   .closeBtn { min-width: var(--tap-min, 44px); }
-  .input { height: var(--tap-min, 44px); font-size: var(--text-xl); /* no iOS zoom */ }
+  .input { height: var(--tap-min, 44px); font-size: var(--text-typed); /* no iOS zoom */ }
   /* Fin-ai K7: the chip measured 32 x 44 at 390: tall enough, too narrow. A REAL 44 px box,
      never a wider invisible hit area: two real boxes side by side cannot overlap, so
      run-together chips `[1][2]` each keep their own source (the in-note chip's `::after`

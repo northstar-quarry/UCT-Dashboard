@@ -62,5 +62,5 @@
   .chip::before { content: ''; position: absolute; inset: 7px 0; z-index: -1; border-radius: var(--radius-md); background: var(--set-soft); }
 }
 @media (max-width: 1024px) {
-  .search { font-size: var(--text-xl); }
+  .search { font-size: var(--text-typed); }
 }

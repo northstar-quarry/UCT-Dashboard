@@ -41,5 +41,5 @@
 /* Touch tier: finger-height rows. */
 @media (max-width: 1024px) {
   .item { min-height: var(--tap-min); font-size: var(--text-lg); }
-  .dateInput { height: var(--tap-min); font-size: var(--text-xl); }
+  .dateInput { height: var(--tap-min); font-size: var(--text-typed); }
 }

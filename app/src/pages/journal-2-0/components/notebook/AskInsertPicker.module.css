@@ -35,6 +35,6 @@
 /* Touch tier is <=1024px (canonical breakpoint, breakpoints.css). 16px input
    stops iOS zooming the page on focus. */
 @media (max-width: 1024px) {
-  .search { font-size: var(--text-xl); min-height: var(--tap-min, 44px); }
+  .search { font-size: var(--text-typed); min-height: var(--tap-min, 44px); }
   .row { min-height: var(--tap-min, 44px); }
 }

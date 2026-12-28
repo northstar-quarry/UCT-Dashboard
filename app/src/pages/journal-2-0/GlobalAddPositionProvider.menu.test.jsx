@@ -39,7 +39,7 @@ describe('the chart menu\'s words', () => {
   it('named groups, one row for each list, the view last', async () => {
     const menu = await openMenu()
     expect(all(menu)).toEqual([
-      'Draw line at $191.25', expect.stringMatching(/^Alert when (above|below) \$191\.25$/),
+      'Draw line at $191.25', 'Add alert at $191.25…',
       'TimeframeDaily', 'Indicators', 'Chart options',
       'Log open position…', 'Save to Notebook', 'Flag', 'TagFocus', 'Add to watchlist',
       'Reset view', 'Chart settings',
