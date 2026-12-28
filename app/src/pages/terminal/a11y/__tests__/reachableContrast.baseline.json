@@ -150,8 +150,8 @@
       "why": "base-theme inks (--text-muted, --text-bright, --bg, --ut-red, --score-*, ...) under AA on a catalog surface, often dimmed by opacity or on a tinted chip - token-level debt outside this lane | the text ink is already --danger-ink/--success-ink but the rule dims it (opacity) or sits it on its own tinted --loss/--gain chip"
     },
     "components/watchlist/TickerCombobox.module.css": {
-      "count": 2,
-      "why": "UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
+      "count": 14,
+      "why": "raised 2 -> 14 on 2026-12-28: the add menu (#6621, .menuRoot) is drawn only on .addFloat's pinned dark --signature-panel (#111214) in every theme, where these inks read 6.1 to 17.5:1; the reader sees one rule at a time and pairs them with the theme's surfaces | UCT Signature restyle (2026-11-15 on) under AA in some of the 21 themes: Signature palette inks (uct:sand, uct:paper, uct:nord ...) on Signature surfaces, reached from the Terminal via surfacePanels.js -> Breadth.jsx -> the drill window -> the /charts widgets and Screener. Token-level debt until Signature has per-theme ink tokens; shrink-only (2026-12-05)"
     },
     "components/wire/WireIndicatorStrip.module.css": {
       "count": 1,

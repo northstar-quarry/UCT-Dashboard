@@ -1239,7 +1239,10 @@ def _routing_note(unselected: list[dict] | None, nl1: bool = False) -> str:
     note = ("\nOTHER ACTION GROUPS exist in UCT but their actions are NOT listed above:\n" + lines + "\n"
             "If doing what the member asked needs an action from one of these groups, set need_groups to those group ids, "
             "use disposition clarify with ops [] and reply \"\", and plan nothing else: UCT will ask you again with those "
-            "actions listed. Never invent an action. Otherwise set need_groups to null.\n" + market)
+            "actions listed. Never invent an action. Otherwise set need_groups to null.\n"
+            "A listed action that does not answer the question is not an answer: a price quote does not say who owns or is "
+            "buying a stock, so ask for the group that does. Never tell the member UCT has something you cannot reach from "
+            "here, and never send them to another site for it: if a group above names it, ask for that group.\n" + market)
     if nl1:
         # NL-1 (hybrid selection): the model, not a word list, decides whether a group is needed — and must
         # never plan around one it was not given (NO SUBSTITUTION in NL1_ROUTED_RULES)

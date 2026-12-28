@@ -58,3 +58,10 @@ def test_the_market_rule_names_what_this_request_can_do():
 
 def test_the_note_the_model_copied_says_it_is_not_an_answer():
     assert "never an answer" in turn.LOCAL_RESULT_NOTE
+
+
+def test_a_quote_never_stands_in_and_a_named_group_is_asked_for():
+    """(live 2026-12-28) "who is buying PLTR" got a price; "what did congress buy lately" got "I can't pull those from here"."""
+    said = turn.system_prompt(CAPS, [{"id": "stockResearch", "title": "One stock: ratings; newest Congress trades"}])
+    assert "a price quote does not say who owns or is buying a stock" in said and "ask for that group" in said
+    assert "a price quote does not say" not in turn.system_prompt(CAPS)

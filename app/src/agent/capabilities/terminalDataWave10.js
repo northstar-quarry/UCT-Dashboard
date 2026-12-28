@@ -760,7 +760,7 @@ export function registerTerminalWave10Capabilities() {
       surfaces: ['*'], target: 'market', query: true,
       localOnly: true,                   // ⛔ SEC N-PORT holdings, whose register row names no AI lane
       summary: 'The REGISTERED FUNDS (MUTUAL FUNDS and ETFS) HOLDING one stock, from the SEC\'s N-PORT DATA SETS as UCT HOLDS them: HOW MANY FUNDS HOLD it, HOW MANY ADDED, CUT, OPENED or SOLD OUT, the LARGEST HOLDERS and the DATA SET\'s QUARTER. '
-        + 'For "WHICH FUNDS HOLD NVDA", "MUTUAL FUNDS HOLDING AMD", "NVDA FUND HOLDERS".',
+        + 'For "WHICH FUNDS HOLD NVDA", "MUTUAL FUNDS HOLDING AMD", "NVDA FUND HOLDERS", "WHO IS BUYING PLTR".',
       hints: `${TARGET_HINT} ${SYMBOL_HINT} ROWS 1-${FUNDS_MAX_ROWS} FUNDS (null = ${FUNDS_DEFAULT_ROWS}). The date is the NEWEST FUND REPORT PERIOD: never today. FILINGS, not ADVICE. ${HELD_ONLY} `
         + `HEDGE FUNDS (13F) and FUND FLOWS are not this answer. ${NO_FIGURES}`,
       args: symbolRows,
