@@ -694,7 +694,7 @@ export const GROUPS = [
   // capability's own words only while it is registered (the server serves its kind), so on a dark server this group never
   // matches and routing is byte-identical to the base (pinned in agentTerminalDataWave10.test.js). This is the 52nd of the 56
   // groups the server keeps (turn.MAX_GROUPS); the cap is not changed here.
-  { id: 'stockStudies', title: 'One stock\'s statistics (volatility, beta, returns, corrections), volume footprint and gaps, factor exposure, setup history, public records, funds holding it',
+  { id: 'stockStudies', title: 'One stock\'s statistics (volatility, beta, returns, corrections), volume footprint and gaps, factor exposure, setup history, records, funds holding or buying it',
     domains: [], actions: ['stock.riskProfile', 'stock.volumeFootprint', 'stock.factorExposure', 'stock.setupHistory', 'stock.companyRecord',
       'stock.ownershipReport'], fillLast: true, wordsOnly: true,
     words: [] },
