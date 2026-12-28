@@ -529,3 +529,9 @@ def test_E16_a_rebuild_keeps_the_main_packs_records_and_reads_an_ext_packs_in_fu
     # an ext pack leaves no sidecar: there is no copy of it to keep from
     assert Path(sv.side_path(first["manifest"]["build"], "5")).exists()
     assert not Path(sv.side_path(first["manifest"]["build"], "ext/5")).exists()
+    # NOT BY ACCIDENT OF THERE BEING NO FILE: with the published MAIN pack's bytes and a sidecar planted under
+    # the ext pack's key, an ext pack is still kept from nothing (its key is not a main pack's entry)
+    m = first["manifest"]
+    ffseed._cache_pack(m["build"], "ext/5", first["packs"]["5"])
+    assert sv.write_side(m["build"], ASOF.isoformat(), "ext/5", {MAIN[0]: [7, None]}, 1.0, 1.0)
+    assert sv.load_keep(ASOF, ["5", "ext/5"])[0].keys() == {"5"}
