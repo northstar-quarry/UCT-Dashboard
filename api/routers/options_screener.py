@@ -18,6 +18,7 @@
 
 All of them read OUR options log's prebuilt per-session files
 (`api/services/research/options_screener.py`); nothing scans the universe per request.
+The first three read what is kept of them on the volume (`options_log_kept.py`), on any web process.
 `iv-rank` reads only the list the evening job holds (`api/services/research/iv_rank_leaders.py`):
 before the first evening it answers `not_built` with the time of the next build.
 `oi-change` reads the two newest screen files (`api/services/options_analytics/oi_change.py`):
@@ -60,9 +61,12 @@ def require_paid(user: dict = Depends(get_current_user_with_plan)) -> dict:
 
 def _read(fn, *a, **kw) -> dict:
     """A log that cannot be read is a 503 in words -- never an empty screen presented
-    as "nothing matched"."""
+    as "nothing matched". What is not kept for a web follower to read, the leader answers."""
     try:
         return fn(*a, **kw)
+    except svc.NotHere:
+        from api.services import web_follower_proxy
+        return web_follower_proxy.hand_off_response()
     except svc.BadQuery as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:  # noqa: BLE001 -- surfaced by name, never as an empty answer

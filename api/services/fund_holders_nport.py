@@ -605,9 +605,14 @@ def reset_for_tests() -> None:
 
 # ── the request path ─────────────────────────────────────────────────────────────────────────────
 
+_NO_SERIES = frozenset({"", "N/A", "NA", "NONE", "NOT APPLICABLE"})
+
+
 def _fund(row) -> dict:
     from api.services.edgar_ownership import filing_index_url
     (series_id, name, family, cik, acc, rdate, filed, net, pacc, prdate, pfiled) = row
+    if (name or "").strip().upper() in _NO_SERIES:
+        name = family or name                 # a trust that is one fund files no series name: it is called by the trust's own
     return {"series_id": series_id, "name": name, "family": family, "cik": cik, "accession": acc,
             "period": rdate, "filed": filed, "net_assets": net,
             "url": filing_index_url(cik, acc) if cik and acc else None,

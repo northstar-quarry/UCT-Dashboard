@@ -291,6 +291,7 @@ from api.routers import community as community_router
 from api.routers import watchlists as watchlists_router
 from api.routers import ticker_tags as ticker_tags_router
 from api.routers import watchlist_alerts as watchlist_alerts_router
+from api.routers import alert_sounds as alert_sounds_router
 from api.routers import stream as stream_router
 from api.routers import rs_ranking as rs_ranking_router
 from api.routers import intelligence as intelligence_router
@@ -1604,19 +1605,22 @@ def _start_dashboard_warm_background(delay_seconds: int = 20) -> None:
 
         def _screener_meta():
             # L9 (terminal live audit, 2026-10-05): `/api/screener/meta` measured
-            # 8.3 s on first open. The cost is `distribution.distributions()` --
+            # 8.3 s on first open. The cost is `distribution.compute` --
             # p5..p95 over every range column of the snapshot -- which is cached
             # per snapshot vintage, so the first member after each deploy paid it.
-            # Local SQLite only; no outbound call.
+            # Local SQLite only; no outbound call. `refresh`, not `distributions`: a request
+            # is served the last bands meanwhile, and this chain waits its turn for the measure.
             from api.services.screener import distribution
-            distribution.distributions()
+            distribution.refresh()
 
         def _options_sizzle():
-            # FT-075 Sizzle (terminal OSCR/STRS, /api/options-screener/sizzle): one in-memory
-            # ranking per set of logged sessions (research/options_screener.cached), reset on
-            # every deploy. Measured 2026-10-09: 42.6 s cold after a web deploy, 1.3 s warm --
-            # past the terminal panel's 30 s read deadline, so the first member after each
-            # deploy saw an error. Skipped while the route's own switch is off.
+            # FT-075 Sizzle (terminal OSCR/STRS, /api/options-screener/sizzle): one ranking per
+            # set of logged sessions (research/options_screener.cached). Since 2026-12-28 it is
+            # kept on the volume (research/options_log_kept) and this only reads it; with none of
+            # this build's making kept it is worked out here. Measured 2026-10-09: 42.6 s cold
+            # after a web deploy, 1.3 s warm -- past the terminal panel's 30 s read deadline, so
+            # the first member after each deploy saw an error. Skipped while the route's own
+            # switch is off.
             from api.services.options_analytics import flags as oa_flags
             if oa_flags.is_on("OPTIONS_SIZZLE_ENABLED"):
                 from api.services.options_analytics import sizzle
@@ -2431,8 +2435,12 @@ def _snapshot_cutoff(now=None) -> float:
     return now.replace(hour=3, minute=0, second=0, microsecond=0).timestamp()
 
 
-def _snapshot_resume_plan(now, behind, in_flight, rate):
-    """``(rows_to_build, None)`` or ``(None, why_not)``. Pure; the job does the I/O."""
+def _snapshot_resume_plan(now, behind, in_flight, rate, never_built=0):
+    """``(rows_to_build, None)`` or ``(None, why_not)``. Pure; the job does the I/O.
+
+    ``never_built``: the universe's symbols with no row (`snapshot_builder.never_built_count`). The builder takes them
+    before any row, so each needs a place beside the rows behind. Without it one stock kept the night before after
+    every interrupted build (12-28: 8,019 behind, 8,019 asked for, VIX first in line, DIVO cut off)."""
     if in_flight:
         return None, "a build is already running"
     if behind is None:
@@ -2448,7 +2456,7 @@ def _snapshot_resume_plan(now, behind, in_flight, rate):
     room = int((end - now).total_seconds() / 60 * rate)
     if room < SNAPSHOT_RESUME_MIN_ROWS:
         return None, "too close to the open to finish a run"
-    return min(behind, room), None
+    return min(behind + never_built, room), None
 
 
 def _resume_gate_stats(stats: dict, through: int) -> dict:
@@ -2483,7 +2491,7 @@ def _run_snapshot_resume() -> None:
         cutoff = _snapshot_cutoff(now)
         behind = snapshot_db.count_rows_built_before(cutoff)
         rows, why = _snapshot_resume_plan(now, behind, snapshot_builder.build_in_flight(),
-                                          _snapshot_resume_rate())
+                                          _snapshot_resume_rate(), snapshot_builder.never_built_count())
         if rows is None:
             if why not in ("every row is current", "outside the resume window"):
                 print(f"[scheduler] screener snapshot resume: not run ({why}; behind={behind})")
@@ -2499,6 +2507,7 @@ def _run_snapshot_resume() -> None:
         left = snapshot_db.count_rows_built_before(cutoff)
         print(f"[scheduler] screener snapshot resume: behind={behind} planned={rows} "
               f"through={through} built={stats.get('built')} skipped={stats.get('skipped')} "
+              f"no_daily_bars={','.join(stats.get('skipped_tickers') or []) or 'none'} "
               f"errors={stats.get('errors')} refused={stats.get('skipped_reason')} left={left}")
         if (not stats.get("skipped_reason") and left is not None
                 and left < SNAPSHOT_RESUME_MIN_ROWS):
@@ -2887,10 +2896,10 @@ def _run_rs_post_pass(source: str) -> None:
     replaces that record and never creates one the nightly refused to take. A pass that
     found the session not stored yet changed no rating, so nothing is recorded again.
 
-    The screener panel's measured bands are dropped and measured again first: they are
-    cached per snapshot fingerprint (row count, newest `built_at`, date), the pass moves
-    none of those, and the bands taken after the 03:00 build saw the nine pass-written
-    columns blank. `distribution.invalidate` exists for a rewrite that keeps the fingerprint.
+    The screener panel's measured bands are measured again first: they are kept per
+    snapshot fingerprint (row count, newest `built_at`, date), the pass moves none of
+    those, and the bands taken after the 03:00 build saw the nine pass-written columns
+    blank. `distribution.remeasure` is for a rewrite that keeps the fingerprint.
     """
     try:
         from api.services.screener import rs_post_pass
@@ -2904,8 +2913,7 @@ def _run_rs_post_pass(source: str) -> None:
         if r.get("rewritten"):
             try:
                 from api.services.screener import distribution
-                distribution.invalidate()
-                distribution.distributions()
+                distribution.remeasure()
             except Exception as e:  # noqa: BLE001 - bands are an aid; never cost the record below
                 print(f"[scheduler] rs post-pass ({source}): bands not refreshed: {e}")
             from api.services.screener import membership
@@ -3315,6 +3323,7 @@ def register_screener_jobs(scheduler):
             else:
                 print(f"[scheduler] screener snapshot build: "
                       f"built={stats.get('built')} skipped={stats.get('skipped')} "
+                      f"no_daily_bars={','.join(stats.get('skipped_tickers') or []) or 'none'} "
                       f"errors={stats.get('errors')} targets={stats.get('targets')} "
                       f"stale_side_files={(stats.get('side_files') or {}).get('stale')}")
                 # L9: a rebuilt snapshot is a new vintage, so the screener panel's
@@ -7749,6 +7758,16 @@ async def lifespan(app: FastAPI):
             _split_read_scale.start_in_jobs()
     except Exception as e:  # noqa: BLE001
         print(f"[startup] split read scale start failed (non-fatal): {e}")
+    # The options log's files and rankings, kept on the volume for the Screener's Options lists (options_log_kept): the
+    # jobs process keeps them; the leader only without one, or after a hand-back.
+    try:
+        from api.services import jobs_split as _js_olk
+        from api.services.research import options_log_kept as _options_log_kept
+        _js_olk.on_handback(_options_log_kept.JOB, _options_log_kept.start)
+        if _js_olk.leader_runs(_options_log_kept.JOB):
+            _options_log_kept.start()
+    except Exception as e:  # noqa: BLE001
+        print(f"[startup] options log keeper start failed (non-fatal): {e}")
 
     # Brain Pack: nightly uct-intelligence code+KB from R2 (flag-off by default)
     if os.environ.get("BRAIN_PACK_ENABLED", "0") == "1":
@@ -13541,6 +13560,7 @@ app.include_router(market_calendar_router.router)  # public: NYSE full closures,
 app.include_router(watchlists_router.router)
 app.include_router(ticker_tags_router.router)
 app.include_router(watchlist_alerts_router.router)
+app.include_router(alert_sounds_router.router)          # Alerts v2: a member's own alert sounds
 app.include_router(stream_router.router, dependencies=_OPEN_READS)
 # Pushed real-time list prices (/api/stream/quotes), dark behind QUOTE_STREAM_ENABLED. Also served by stream-edge.
 from api.routers import quote_stream as quote_stream_router  # noqa: E402

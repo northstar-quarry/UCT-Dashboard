@@ -43,6 +43,15 @@ def test_a_run_is_sized_to_finish_before_the_window_closes():
     assert main._snapshot_resume_plan(_et(3, 10), 9230, False, 120) == (9230, None)
 
 
+def test_a_run_has_a_place_for_every_symbol_the_builder_takes_first():
+    import api.main as main
+    # The builder takes a symbol that has no row before any row: each needs a place beside the rows behind.
+    assert main._snapshot_resume_plan(_et(3, 10), 8019, False, 120, never_built=1) == (8020, None)
+    assert main._snapshot_resume_plan(_et(9, 0), 9230, False, 120, never_built=1) == (2400, None)   # the window still rules
+    # ... and they start no run of their own: the nightly tries them every night.
+    assert main._snapshot_resume_plan(_et(5, 0), 0, False, 120, never_built=400) == (None, "every row is current")
+
+
 def test_the_rate_is_read_per_call_and_a_bad_value_falls_back(monkeypatch):
     import api.main as main
     monkeypatch.delenv("SCREENER_SNAPSHOT_RESUME_ROWS_PER_MIN", raising=False)
@@ -66,7 +75,7 @@ def _freeze(monkeypatch, when):
     monkeypatch.setattr(main, "datetime", _Clock)
 
 
-def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None, table=None):
+def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None, table=None, never=0):
     import api.main as main
     from api.services.screener import snapshot_builder, snapshot_db
     calls = []
@@ -78,6 +87,7 @@ def _job(monkeypatch, when, behind_seq, settled=date(2026, 11, 10), result=None,
     monkeypatch.setattr(snapshot_db, "count_rows_built_before",
                         lambda cutoff: behind.pop(0) if len(behind) > 1 else behind[0])
     monkeypatch.setattr(snapshot_builder, "build_in_flight", lambda: False)
+    monkeypatch.setattr(snapshot_builder, "never_built_count", lambda: never)
     monkeypatch.setattr(snapshot_builder, "settled_session", lambda now=None: settled)
     monkeypatch.setattr(snapshot_builder, "run_build",
                         lambda max_tickers=None, through_ymd=None:
@@ -325,6 +335,38 @@ def test_rows_behind_are_counted_from_the_rows(tmp_path, monkeypatch):
         conn.commit()
     assert db.count_rows_built_before(1000) == 2
     assert db.count_rows_built_before(50) == 0
+
+
+def test_no_stock_is_left_behind_when_a_symbol_that_never_builds_goes_first(tmp_path, monkeypatch):
+    """12-28: 8,019 rows were behind and the job asked for 8,019 names. VIX, an index with no daily bars, has never had
+    a row, so it went first and the last stock in line (DIVO) kept the night before; with one row behind, the job then
+    called the table current. It happened after every interrupted build."""
+    import api.main as main
+    bars = [{"t": 20260100 + i, "o": 10.0, "h": 10.5, "l": 9.5, "c": 10.0, "v": 1000} for i in range(60)]
+    names = ["AAA", "BBB", "CCC", "ZZZ"]
+    b, db = _builder(tmp_path, monkeypatch, [*names, "VIX"], bars)
+    monkeypatch.setattr(b, "_read_daily_bars", lambda t: [] if t == "VIX" else list(bars))
+    monkeypatch.setattr(b, "settled_session", lambda now=None: date(2026, 11, 10))
+    first = b.run_build()
+    assert first["skipped"] == 1 and first["skipped_tickers"] == ["VIX"]      # said by name, not only counted
+    assert b.never_built_count() == 1
+    with db.connect() as conn:                                               # the night before: every row is behind
+        conn.executemany("UPDATE screener_rows SET built_at = ? WHERE ticker = ?", [(100 + i, t) for i, t in enumerate(names)])
+        conn.commit()
+    _freeze(monkeypatch, _et(5, 0))
+    monkeypatch.setattr(main, "SNAPSHOT_RESUME_MIN_ROWS", 1)
+    monkeypatch.setattr(main, "_record_screen_membership", lambda source: None)
+    monkeypatch.setattr(main, "_archive_screener_history", lambda source: None)
+    from api.services.screener import volume_curve
+    monkeypatch.setattr(volume_curve, "nightly_job", lambda: {})
+    main._run_snapshot_resume()
+    assert db.count_rows_built_before(main._snapshot_cutoff(_et(5, 0))) == 0
+
+
+def test_a_universe_that_cannot_be_read_asks_for_the_rows_behind_alone(tmp_path, monkeypatch):
+    b, _ = _builder(tmp_path, monkeypatch, ["AAA"], [])
+    monkeypatch.setattr(b, "_load_universe", lambda: 1 / 0)
+    assert b.never_built_count() == 0
 
 
 # -- the watchdog reads the rows -------------------------------------------------------

@@ -7,6 +7,7 @@ import './chart/engine/jsLane/install.js'
 import { volumeProfile, profileRange } from './chart/volumeProfileCompute'
 import useDelisted from '../hooks/useDelisted'
 import { anchorHistoryDone, anchorGapProved } from './chart/anchorHistory'
+import DateLoadingNote from './chart/DateLoadingNote'
 import { resolveHighlightTimes } from './chart/highlightBars'
 import { withoutGuardIds } from './chart/engine/ast/guardIdText'
 import { createLegendInk } from './chart/engine/legendInk.js'
@@ -5765,6 +5766,14 @@ function StockChartBody({
     if (cur !== want && !(cur === '' && want === '0px')) {
       host.style.setProperty('--price-pane-top', want)
     }
+    // The price scale's real width, so the drawing toolbar (and its show/hide arrow) ends right at
+    // the axis instead of a fixed 84px that left a wide gap on narrow-price charts. Written only on change.
+    let axisW = 0
+    try { axisW = Math.round(candleSeriesRef.current?.priceScale?.()?.width?.() || 0) } catch { axisW = 0 }
+    if (axisW > 0) {
+      const wantW = `${axisW}px`
+      if (host.style.getPropertyValue('--price-axis-w') !== wantW) host.style.setProperty('--price-axis-w', wantW)
+    }
   }, [])
   const wmCtrlRef = useRef(null)        // watermark primitive controller
   const wmAttachedRef = useRef(false)   // guard: primitive attached once
@@ -9626,7 +9635,7 @@ function StockChartBody({
     const geom = anchorsForDrawing(drawing, {
       bars: drawBarsRef.current || [], tf: resolvedTf, etOffset: fromChartTime, level,
     })
-    if (!geom) return
+    if (!geom) return { ok: false, error: 'This line cannot carry an alert yet. Try again once the chart has loaded.' }
     // FT-032: a position ENTRY alert points toward the entry from wherever
     // price is now, so the last close decides its side. Stop and target are
     // fixed by the position's side and come back unchanged.
@@ -9638,11 +9647,30 @@ function StockChartBody({
     }
     const body = { sym, direction: dir, ...geom }
     if (opts?.bound !== false && drawing.id) body.drawing_id = boundIdFor(drawing.id, level ?? null)
+    // Alerts v2: the answer comes back to a caller that asked (the Create alert window's Trendline tab); the chart's
+    // own menu ignores it and still shows a refusal as a toast.
     try {
       const refused = alertRefusal(await createPriceAlert(body))
       if (refused) chartToastRef.current?.(refused, REFUSAL_MS)
-    } catch { /* non-fatal */ }
+      return refused ? { ok: false, error: refused } : { ok: true }
+    } catch { return { ok: false, error: 'Alert not set: something went wrong. Try again.' } }
   }, [sym, resolvedTf])
+
+  // Alerts v2 (2026-12-28): the Create alert window's Trendline tab lists the lines drawn on a symbol and asks
+  // the chart showing it to set the alert (`uct:drawing-alert`), because only a chart has the bars a line's anchors
+  // are read against. The first chart on that symbol that has the line claims it; the window says so when none does.
+  useEffect(() => {
+    const on = (e) => {
+      const d = e.detail
+      if (!d || d.claimed || !sym || String(d.sym || '').toUpperCase() !== String(sym).toUpperCase()) return
+      const drawing = drawings.find((x) => x.id === d.drawingId)
+      if (!drawing) return
+      d.claimed = true
+      d.result = handleSetDrawingAlert(drawing, d.direction === 'below' ? 'below' : 'above', { bound: true })
+    }
+    window.addEventListener('uct:drawing-alert', on)
+    return () => window.removeEventListener('uct:drawing-alert', on)
+  }, [sym, drawings, handleSetDrawingAlert])
 
   // ── Annotation CRUD (Model Book) — operate on the `annotations` prop and
   // bubble the new array to the parent via onAnnotationsChange (no localStorage).
@@ -22783,6 +22811,12 @@ function StockChartBody({
             ? `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}. ${sym}'s current listing began ${_mdy(_firstTradeDate)}; shown: earlier rows under the symbol, to ${_mdy(_gapBar.t)}`
             : `No ${tfWatermarkLabel(resolvedTf)} bars at ${_mdy(anchorDate)}: showing the last before it, ${_mdy(_gapBar.t)}`}
         </div>
+      )}
+      {/* (2026-12-28) a date whose bars are not in hand after 200 ms says so, over the chart it leaves; then the loading cover */}
+      {_tfSwitchHold && _anchorBox && !showSkeleton && (
+        <DateLoadingNote key={`${sym}|${resolvedTf}|${anchorDate}`} className={styles.replayBadge}>
+          {`Loading ${tfWatermarkLabel(resolvedTf)} history to ${_mdy(anchorDate)}…`}
+        </DateLoadingNote>
       )}
       {anchorEarliest && filteredBars?.length > 0 && (_anchorHistoryDone ? (
         // (owner, 2026-11-27) the date box went to a date this symbol has no bar at: say so, and which bars are shown

@@ -65,6 +65,11 @@
 .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px; }
 .galleryCard { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); padding: 8px; cursor: pointer; }
 .galleryCard:hover { border-color: var(--ut-gold); }
+/* (2026-12-28) The whole card opens the ticker's chart, so the card's content sits inside TickerPopup's trigger, and that is an
+   inline word's box (`inline-block`: as wide as its text). A chart has no width of its own: it took the head's, "YSS -4.2%",
+   76 px, less than its price scale needs, and no candle had room. A card's trigger fills the card, and keeps none of the
+   padding the trigger grows for a finger around a word. Two classes, so it wins whichever sheet loads last. */
+.galleryCard .galleryOpen { display: block; margin: 0; padding: 0; }
 .galleryCardInner { cursor: pointer; }
 .galleryHead { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 12px; }
 .galleryChart { height: 120px; }

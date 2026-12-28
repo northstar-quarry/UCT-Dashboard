@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import CoverageLine from '../../../components/provenance/CoverageLine'
 import { sessionCloseLabel, isStaleSnapshot } from './dates'
-import { plainColumnLabel } from './plainWords'
-import { COLUMN_DEFS } from '../columnDefs'
+import { bareName } from './bareDef'
 import useFloatMenu from './floatMenus'
 import Facts, { Dot } from './Facts'
 import styles from './FocusScreener.module.css'
@@ -23,7 +22,7 @@ export function liveClock(live) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return null
   return new Date(v * 1000).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })
 }
-const columnName = c => plainColumnLabel(c) || COLUMN_DEFS[c]?.label || c
+const columnName = bareName
 
 // Extended hours (spec 2026-10-16 §2, widened 2026-10-17). `premarket` is the scan's
 // `snapshot.premarket` ({state, session, as_of}), present only while the server serves the

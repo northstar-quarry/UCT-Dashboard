@@ -1,0 +1,45 @@
+/* app/src/alerts2/QuickAlert.module.css — the quick alert popup (Signature: neutral surfaces, no gold). */
+.pop {
+  position: fixed; z-index: 2147482000; box-sizing: border-box;
+  background: var(--signature-card, #1a1b1f); border: 1px solid var(--signature-outline, #383b41); border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .55); font-family: Inter, system-ui, sans-serif; color: var(--signature-text, #ededed);
+  padding-bottom: 2px;
+}
+.head { display: flex; align-items: center; gap: 2px; padding: 8px 6px 0 12px; }
+.title { flex: 1; font-size: 13px; font-weight: 700; color: var(--signature-bright, #f8f7f3); }
+.icon { width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--signature-dim, #a9a59b); display: grid; place-items: center; cursor: pointer; flex: none; }
+.icon:hover { background: rgba(248, 247, 243, .07); color: var(--signature-text, #ededed); }
+.row { display: flex; gap: 6px; padding: 8px 12px 0; }
+.select, .input {
+  height: 28px; box-sizing: border-box; border: 0; border-radius: 7px; background: var(--signature-well, #0f1012);
+  color: var(--signature-text, #ededed); font: inherit; font-size: 12.5px; outline: 0;
+}
+.select { padding: 0 6px; flex: none; }
+.input { flex: 1; min-width: 0; padding: 0 9px; font-variant-numeric: tabular-nums; }
+.select:focus-visible, .input:focus-visible { box-shadow: inset 0 0 0 1px var(--signature-rest, #c9c6be); }
+.tplWrap { position: relative; padding: 6px 12px 0; }
+.tpl {
+  width: 100%; height: 28px; border: 0; border-radius: 7px; background: rgba(248, 247, 243, .06); color: var(--signature-text, #ededed);
+  display: flex; align-items: center; gap: 8px; padding: 0 9px; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.tpl:hover { background: rgba(248, 247, 243, .1); }
+.tpl svg { margin-left: auto; color: var(--signature-faint, #93939a); }
+.tplCap { color: var(--signature-faint, #93939a); }
+.tplName { font-weight: 600; }
+.menu {
+  position: absolute; left: 12px; right: 12px; top: 38px; z-index: 2; padding: 4px;
+  background: var(--signature-panel, #111214); border: 1px solid var(--signature-outline, #383b41); border-radius: 9px; box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
+}
+.opt { width: 100%; min-height: 28px; border: 0; border-radius: 6px; background: none; color: var(--signature-text, #ededed); display: flex; align-items: center; justify-content: space-between; padding: 0 9px; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.opt:hover { background: var(--signature-card, #1a1b1f); }
+.check { color: var(--signature-bright, #f8f7f3); flex: none; }
+.dim { color: var(--signature-faint, #93939a); }
+.sep { height: 1px; background: var(--signature-line, #2a2c31); margin: 3px 2px; }
+.sum { padding: 5px 12px 0; font-size: 11px; line-height: 1.4; color: var(--signature-faint, #93939a); }
+.err { padding: 5px 12px 0; font-size: 11.5px; color: var(--signature-down, #e8665a); }
+.foot { display: flex; align-items: center; gap: 4px; padding: 9px 8px 8px 12px; }
+.primary { height: 26px; padding: 0 11px; border: 0; border-radius: 6px; background: rgba(248, 247, 243, .1); color: var(--signature-bright, #f8f7f3); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.primary:hover { background: rgba(248, 247, 243, .15); }
+.primary:disabled, .link:disabled { opacity: .6; cursor: default; }
+.link { margin-left: auto; border: 0; background: none; color: var(--signature-rest, #c9c6be); font: inherit; font-size: 12px; cursor: pointer; padding: 0 4px; }
+.link:hover { color: var(--signature-bright, #f8f7f3); text-decoration: underline; }

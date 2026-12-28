@@ -26,10 +26,13 @@ THE BATCHED STEP (never on web, never per request)
   catch up on the next run (`catch_up`).
 
 THE REQUEST PATH (web)
-  * The screener runs SQL against the LATEST session's prebuilt, indexed SQLite file,
-    mirrored once per session; results are cached per (session, query).
-  * The rankings read the small per-session files (volume + summary) and are cached
-    per set-of-sessions: one computation per new session, not per request.
+  * The screener runs SQL against the LATEST session's prebuilt, indexed SQLite file;
+    results are cached per (session, query).
+  * The rankings read the small per-session files (volume + summary): one computation
+    per new session, not per request.
+  * Both read what the log's keeper left on the volume (`options_log_kept.py`, 2026-12-28),
+    in every web process, so a restart costs nobody a download or a ranking. With nothing
+    kept the leader mirrors the log itself (`own_store`), as it did before there was one.
 
 ⛔ EVERY ROW NAMES ITS SESSION AND SAYS IT IS END-OF-DAY. The screen is the close-of-
   session snapshot, not a live chain; the payload says so on every row.
@@ -507,6 +510,14 @@ class LocalStore(iv_history.LocalStore):
                 tuple(self.screen_sessions()), tuple(self.tape_sessions()))
 
 
+SCREEN_FILE = ".screen.sqlite.gz"
+
+
+def screen_files(listed: dict) -> dict:
+    """{session: (key, etag)} of the screen files in a `R2Store.listing`."""
+    return {_VOL_KEY_RE.search(k).group(1): (k, e) for k, e in listed.items() if k.endswith(SCREEN_FILE)}
+
+
 class R2Store(LocalStore):
     """Mirrors the small per-session files (manifest, summary, volume) from R2 and
     fetches ONE session's screen file on demand. Listing cached `LIST_TTL_S`."""
@@ -537,33 +548,46 @@ class R2Store(LocalStore):
         os.replace(local + ".part", local)
         self._etags[key] = etag
 
+    def listing(self) -> dict:
+        """The log as the bucket has it now: {key: etag} of every file read here. Nothing is fetched."""
+        client, bucket = self._client()
+        found = {o["Key"]: o.get("ETag", "")
+                 for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="options_log/")
+                 for o in page.get("Contents") or []
+                 if _TAPE_KEY_RE.search(o["Key"]) or _VOL_KEY_RE.search(o["Key"])}
+        return iv_history.without_replaced(found)
+
+    def mirror(self, listed: dict) -> None:
+        """Bring the small files up to a `listing`. A screen file is only noted: it is fetched when asked for."""
+        with self._lock:
+            self._mirror(listed)
+
+    def _mirror(self, listed: dict) -> None:
+        client, bucket = self._client()
+        screens = screen_files(listed)
+        for key, etag in listed.items():
+            if not key.endswith(SCREEN_FILE):
+                self._fetch(client, bucket, key, etag)
+        self._screen_keys = screens
+        self._listed_at = time.monotonic()
+
     def _sync(self) -> None:
         with self._lock:
             if self._listed_at and time.monotonic() - self._listed_at < self.LIST_TTL_S:
                 return
-            client, bucket = self._client()
-            screens, small = {}, {}
-            for page in client.get_paginator("list_objects_v2").paginate(
-                    Bucket=bucket, Prefix="options_log/"):
-                for o in page.get("Contents") or []:
-                    if _TAPE_KEY_RE.search(o["Key"]):
-                        self._fetch(client, bucket, o["Key"], o.get("ETag", ""))
-                        continue
-                    m = _VOL_KEY_RE.search(o["Key"])
-                    if not m:
-                        continue
-                    if m.group(2) == "screen.sqlite.gz":
-                        screens[m.group(1)] = (o["Key"], o.get("ETag", ""))
-                    else:
-                        small[o["Key"]] = o.get("ETag", "")
-            for key, etag in iv_history.without_replaced(small).items():
-                self._fetch(client, bucket, key, etag)
-            self._screen_keys = screens
-            self._listed_at = time.monotonic()
+            self._mirror(self.listing())
 
     def sessions(self) -> dict:
         self._sync()
         return super().sessions()
+
+    def volume_sessions(self) -> list:
+        self._sync()
+        return super().volume_sessions()
+
+    def tape_sessions(self) -> list:
+        self._sync()
+        return super().tape_sessions()
 
     def screen_sessions(self) -> list:
         self._sync()
@@ -600,11 +624,27 @@ _store_override: Optional[LocalStore] = None
 _default_store: Optional[R2Store] = None
 
 
-def get_store() -> LocalStore:
-    """Tests set `_store_override` to a seeded LocalStore; production reads R2."""
+class NotHere(RuntimeError):
+    """A web follower was asked for something the log's keeper has not left on the volume: the leader answers."""
+
+
+def get_store():
+    """What a request reads: the lists kept on the volume (`options_log_kept`), else the log itself (`own_store`)."""
+    if _store_override is not None:
+        return _store_override
+    from api.services.research import options_log_kept
+    return options_log_kept.store() or own_store()
+
+
+def own_store() -> LocalStore:
+    """The log's day files, which a ranking is made from, as this process mirrors them. Tests set `_store_override` to a
+    seeded LocalStore. ⛔ Never on a follower, which lists, fetches and ranks nothing."""
     global _default_store
     if _store_override is not None:
         return _store_override
+    from api.services import web_roles
+    if web_roles.is_follower():
+        raise NotHere("the options log's lists are not kept on this server yet")
     if _default_store is None:
         _default_store = R2Store()
     return _default_store
@@ -735,6 +775,36 @@ def normalize_query(raw: dict) -> dict:
 STANDARD_SQL = "substr({c}contract, 3, length({c}contract) - 17) NOT GLOB '*[0-9]*'"
 
 
+def lacking(con, scope: str = STANDARD_SQL.format(c=""), args=()) -> dict:
+    """How many of the contracts lack which numbers, in one pass: {"": 1157476, "otm_d,delta_m": 9, ...}. Every
+    question about the same contracts is counted from it (`_counted`)."""
+    cols = list(_CAUSE)
+    bits = " + ".join(f"({c} IS NULL) * {1 << i}" for i, c in enumerate(cols))
+    return {",".join(c for i, c in enumerate(cols) if k >> i & 1): n
+            for k, n in con.execute(f"SELECT {bits} AS k, COUNT(*) FROM contracts WHERE {scope} GROUP BY k", args)}
+
+
+def _counted(kinds: dict, read_cols: list) -> tuple:
+    """(the contracts asked about, how many of them lack a number the filters read)."""
+    return sum(kinds.values()), sum(n for k, n in kinds.items() if set(read_cols) & set(k.split(",")))
+
+
+_LACKING: dict = {}                     # (a screen file, its time) -> `lacking` of all of it: the newest file only
+
+
+def _of_the_whole_file(con, store, session: str, path: str) -> dict:
+    kept = store.lacking(session) if hasattr(store, "lacking") else None
+    if kept is not None:
+        return kept
+    key = (path, os.path.getmtime(path))
+    kinds = _LACKING.get(key)
+    if kinds is None:
+        kinds = lacking(con)
+        _LACKING.clear()
+        _LACKING[key] = kinds
+    return kinds
+
+
 def _where(q: dict) -> tuple:
     scope, scope_args = [STANDARD_SQL.format(c="")], []
     if q.get("underlyings"):
@@ -795,38 +865,40 @@ def screen(raw: dict, *, store: Optional[LocalStore] = None) -> dict:
                 "note": ("No session's screen file has been built yet. The options log is "
                          "screened after the close, once the options-screen job runs.")}
     session = sessions[-1]
-    ck = (session, repr(sorted(q.items())))
-    with _cache_lock:
-        if ck in _SCREEN_CACHE:
-            return _SCREEN_CACHE[ck]
     path = store.screen_db(session)
     if path is None:
         raise RuntimeError(f"the screen file for {session} could not be read")
+    ck = (path, session, repr(sorted(q.items())))
+    with _cache_lock:
+        if ck in _SCREEN_CACHE:
+            return _SCREEN_CACHE[ck]
     scope, sargs, preds, pargs, read_cols = _where(q)
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
-        sw = " AND ".join(scope) or "1=1"
-        evaluated = con.execute(f"SELECT COUNT(*) FROM contracts WHERE {sw}", sargs).fetchone()[0]
-        missing_any = " OR ".join(f"{c} IS NULL" for c in read_cols)
-        not_comp = 0
+        # ⭐ A question about the whole market reads every row of the file (1.9 million on 2026-12-24). What its contracts
+        # lack is counted once a file, and a row's numbers are checked before its name, which costs the most: 2.3 s of
+        # scans became 0.2 s. The order of the conditions changes no answer.
+        sw = " AND ".join(scope)
+        kinds = (lacking(con, sw, sargs) if q.get("underlyings")
+                 else _of_the_whole_file(con, store, session, path))
+        evaluated, not_comp = _counted(kinds, read_cols)
         listed: list = []
-        if missing_any:
-            not_comp = con.execute(f"SELECT COUNT(*) FROM contracts WHERE {sw} AND ({missing_any})",
-                                   sargs).fetchone()[0]
+        if not_comp:
+            missing_any = " OR ".join(f"{c} IS NULL" for c in read_cols)
             cols = ", ".join(read_cols)
-            for rec in con.execute(f"SELECT contract, {cols} FROM contracts WHERE {sw} AND "
-                                   f"({missing_any}) LIMIT {NOT_COMPUTABLE_LISTED}", sargs):
+            for rec in con.execute(f"SELECT contract, {cols} FROM contracts WHERE ({missing_any}) AND {sw} "
+                                   f"LIMIT {NOT_COMPUTABLE_LISTED}", sargs):
                 first = next(c for c, v in zip(read_cols, rec[1:]) if v is None)
                 listed.append({"ticker": rec[0], "reason": "not-computable", "detail": _CAUSE[first]})
-        pw = " AND ".join(scope + preds) or "1=1"
-        matched = con.execute(f"SELECT COUNT(*) FROM contracts WHERE {pw}", sargs + pargs).fetchone()[0]
+        pw = " AND ".join(preds + scope)
+        matched = con.execute(f"SELECT COUNT(*) FROM contracts WHERE {pw}", pargs + sargs).fetchone()[0]
         sort = _SORTS[q.get("sort", "open_interest")]
         order = q.get("order", "desc").upper()
         limit = q.get("limit", MAX_ROWS)
         recs = con.execute(
             f"SELECT {', '.join(_ROW_COLS)} FROM contracts WHERE {pw} "
             f"ORDER BY {sort} IS NULL, {sort} {order}, contract LIMIT {int(limit)}",
-            sargs + pargs).fetchall()
+            pargs + sargs).fetchall()
         unds = sorted({r[1] for r in recs})
         prices = dict(con.execute(
             f"SELECT underlying, price FROM underlyings WHERE underlying IN ({','.join('?' * len(unds))})",
@@ -855,14 +927,9 @@ def screen(raw: dict, *, store: Optional[LocalStore] = None) -> dict:
 
 # ── COV-03: the rankings ────────────────────────────────────────────────────────
 
-_FILE_CACHE: dict = {}
-
-
 def _read_csv(path: str) -> list:
-    stamp = os.path.getmtime(path)
-    hit = _FILE_CACHE.get(path)
-    if hit and hit[0] == stamp:
-        return hit[1]
+    """A day's file, row by row. ⛔ Not held: a ranking reads each once a session, and the parsed rows of every logged
+    day (142 files, 455,000 rows on 2026-12-24) kept 260 MB in the process that answers members."""
     with gzip.open(path, "rt", newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         # a day's file read under an older rule never ranks (`iv_history.summary_rule`, the one place the rule lives)
@@ -871,7 +938,6 @@ def _read_csv(path: str) -> list:
         rows = list(reader)
     for r in rows:
         r["_legacy"] = legacy
-    _FILE_CACHE[path] = (stamp, rows)
     return rows
 
 
@@ -900,7 +966,7 @@ def unusual_volume(*, store: Optional[LocalStore] = None, now=None, limit: int =
     """Today's option volume / the underlying's own trailing average. The volume comes
     from the options log when the log carries it, otherwise from the flow tape -- and
     the answer names which (`volume_source`, `volume_rule`)."""
-    store = store or get_store()
+    store = store or own_store()
     log_sessions = store.volume_sessions()
     if log_sessions and _log_has_volume(store, log_sessions[-1]):
         kind, sessions, path_of, rule, fallback = (
@@ -981,7 +1047,7 @@ def bucket(pct: float) -> str:
 
 
 def iv_percentile(*, store: Optional[LocalStore] = None, now=None, limit: int = MAX_ROWS) -> dict:
-    store = store or get_store()
+    store = store or own_store()
     manifests = store.sessions()
     base = {"source": SOURCE, "data_basis": DATA_BASIS, "method": IV_METHOD,
             "min_sessions": IV_MIN_SESSIONS}
@@ -1049,9 +1115,15 @@ _rank_lock = threading.Lock()
 
 
 def cached(name: str, fn: Callable[..., dict], *, store: Optional[LocalStore] = None) -> dict:
-    """One computation per (ranking, set of sessions on disk) -- a new session (or a
-    newly derived file) changes the signature; requests in between read the cache."""
+    """The ranking the keeper left on the volume; else one computation per (ranking, set of
+    sessions on disk) -- a new session (or a newly derived file) changes the signature;
+    requests in between read the cache."""
     store = store or get_store()
+    if hasattr(store, "ranking"):
+        kept = store.ranking(name)
+        if kept is not None:
+            return kept
+        store = own_store()                              # not ranked by this build yet
     sig = (name, id(store), store.signature())
     with _rank_lock:
         hit = _RANK_CACHE.get(name)
@@ -1067,6 +1139,17 @@ def cached(name: str, fn: Callable[..., dict], *, store: Optional[LocalStore] = 
 # what it always has: the first MAX_ROWS.
 _WHOLE = 1_000_000
 VOLUME_SORTS = ("ratio", "volume", "call_volume", "put_volume", "call_share", "average", "underlying")
+
+
+#: The rankings that read every logged day, by the name a request asks for them: the keeper works them out ahead.
+RANKINGS: dict = {
+    "unusual_volume:whole": lambda store=None: unusual_volume(limit=_WHOLE, store=store),
+    "iv_percentile:whole": lambda store=None: iv_percentile(limit=_WHOLE, store=store),
+}
+
+
+def _ranking(name: str, store) -> dict:
+    return cached(name, RANKINGS[name], store=store)
 
 
 def _call_share(r: dict) -> Optional[float]:
@@ -1097,7 +1180,7 @@ def volume_list(raw: dict, *, store: Optional[LocalStore] = None) -> dict:
     """`unusual_volume`, narrowed: `min_volume` (contracts this session), `symbols` (a comma list), `sort` and `order`.
     The ratio of a fund that usually trades three contracts leads every day; a floor is how a member gets past it."""
     asked = _known(raw, ("min_volume", "symbols", "sort", "order"))
-    whole = cached("unusual_volume:whole", lambda **kw: unusual_volume(limit=_WHOLE, **kw), store=store)
+    whole = _ranking("unusual_volume:whole", store)
     whole = {**whole, "not_ranked": whole["not_ranked"][:MAX_ROWS]}
     if not asked:
         return {**whole, "ranked": whole["ranked"][:MAX_ROWS]}
@@ -1121,7 +1204,7 @@ def volume_list(raw: dict, *, store: Optional[LocalStore] = None) -> dict:
 def iv_list(raw: dict, *, store: Optional[LocalStore] = None) -> dict:
     """`iv_percentile`, or only the stocks in `symbols` (a comma list) of it."""
     asked = _known(raw, ("symbols",))
-    whole = cached("iv_percentile:whole", lambda **kw: iv_percentile(limit=_WHOLE, **kw), store=store)
+    whole = _ranking("iv_percentile:whole", store)
     if not asked:
         return {**whole, "ranked": whole["ranked"][:MAX_ROWS]}
     syms = set(_symbols(asked["symbols"]))

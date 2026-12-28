@@ -715,6 +715,25 @@ def rebuild_due(asof: date, main: dict, held: dict, *, whole: Optional[Callable[
     return None
 
 
+def owed(asof: date) -> Optional[str]:
+    """What `run_due` may still build of `asof` in its quiet gap, or None: the packs themselves, the ones built again
+    (`rebuild_due`), the ext packs a held build lacks. READ ONLY (pack_reconcile_repairs: a series written before that
+    build is left out of it, its proof void)."""
+    if not enabled():
+        return None
+    held, iso = _held(), asof.isoformat()
+    have = str((held or {}).get("asof") or "")
+    if have < iso:
+        return "the extended packs" if _tries.get(iso, 0) < MAX_TRIES else None
+    if have > iso:
+        return None
+    if rebuild_due(asof, ffseed._read_published_manifest() or {}, held) is not None:
+        return "the extended packs"
+    if ext_enabled() and not held.get("ext") and _ext_tries.get(f"{iso}/{held.get('build')}", 0) < MAX_TRIES:
+        return "the extended packs of the ext universe"
+    return None
+
+
 def run_due(now: Optional[datetime] = None) -> Optional[dict]:
     """After a builder tick: build and publish the extended-hours packs of the session whose MAIN packs are published and
     whose own are not, or are to be built again (`rebuild_due`). Only in that session's quiet gap (after it, the proofs

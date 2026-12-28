@@ -53,6 +53,9 @@ const IGNORED = Object.freeze({
   verifiedAt: 'when the answer that set verifiedThrough landed. The store reads it into its status (compared) and into prefetch.edgeSettled, which the chart hook calls while rendering: for a provisional or local-only copy (both need restSeen false, where the stamps are never released) or inside a timeframe / session press hold, never for a chart that drew an answered key (useBarSnapshot.answerStamps.test.js A7 counts the call sites)',
   wholeFrom: 'the switch proof of the store (prefetch holdsWholeSeries): it changes no drawn bar',
   seriesStart: 'where a reused ticker\'s series starts (reducer `reduce`): it changes a drawn bar only by changing the bars',
+  extAnswered: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',
+  extWhole: 'the extended-hours band rule of the store (extBand.js): it changes a drawn bar only by changing the bars',
+  extCut: 'a diagnostics count of the extended-hours band cut (the switch record\'s hold reason)',
 })
 
 const K = keyOf({ sym: 'AAA', tf: 'D' })

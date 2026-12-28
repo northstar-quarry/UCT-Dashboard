@@ -2,6 +2,9 @@
 // No external audio files — all generated in-browser
 
 let audioCtx = null
+// Alerts v2: one volume for every built-in tone (0..1, the member's Alert settings). 1 = the tones as designed.
+let masterVolume = 1
+export function setAlertVolume(v) { const n = Number(v); masterVolume = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1 }
 
 function getCtx() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)()
@@ -10,6 +13,7 @@ function getCtx() {
 }
 
 function tone(ctx, freq, type, start, dur, vol = 0.15) {
+  vol = Math.max(0.0001, vol * masterVolume)
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
   osc.type = type

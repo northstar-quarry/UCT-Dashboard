@@ -1,8 +1,9 @@
 """L9 (terminal live audit, 2026-10-05): `/api/screener/meta` measured 8.3 s on first
-open. Its cost is `distribution.distributions()`, cached per snapshot vintage, so it
+open. Its cost is `distribution.compute`, kept per snapshot vintage, so it
 is computed by the boot warm and again right after the nightly build -- never by the
 first member to open the screener. A refused build changes no vintage and must not
 pay for a recompute."""
+import threading
 import time
 
 import pytest
@@ -41,7 +42,8 @@ def test_the_boot_warm_computes_the_screener_bands(monkeypatch):
     from api.services.screener import distribution
 
     calls = []
-    monkeypatch.setattr(distribution, "distributions", lambda: calls.append(1) or {})
+    monkeypatch.setattr(distribution, "refresh", lambda: calls.append(1))
+    monkeypatch.setattr(distribution, "distributions", lambda: {})
     for target in ("api.services.massive.get_movers", "api.services.engine.get_news",
                    "api.routers.theme_performance.get_theme_performance",
                    "api.services.earnings_preview_warm.warm_week_previews",
@@ -60,4 +62,7 @@ def test_the_boot_warm_computes_the_screener_bands(monkeypatch):
         if calls:
             break
         time.sleep(0.05)
+    # The chain goes on after that step: left running, its later calls were counted by the next test in this process.
+    for t in [t for t in threading.enumerate() if t.name == "dashboard-warmer"]:
+        t.join(30)
     assert calls, "the boot warm never computed the screener bands"

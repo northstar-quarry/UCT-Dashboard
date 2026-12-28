@@ -74,6 +74,28 @@ export function dayOf(word, now = Date.now()) {
   }
   return null
 }
+/** A whole week: "this week", "next week", "last week", "week of 2027-01-04" (any day in it) → its Monday, or null. */
+export function weekOf(word, now = Date.now()) {
+  const w = String(word || '').trim().toLowerCase()
+  const step = { 'last week': -7, 'this week': 0, 'next week': 7 }[w]
+  if (step !== undefined) return fmtDay(isoDayMs(mondayOf(etToday(now))) + step * DAY)
+  const named = /^(?:the )?week of (\d{4}-\d{2}-\d{2})$/.exec(w)
+  return named && isoDayMs(named[1]) != null ? mondayOf(named[1]) : null
+}
+/** The week as a table, one row a day: asked for a week, the card showed only its first line, one quiet Monday (live 2026-12-28). */
+function weekTable(days) {
+  const cell = (d, k) => {
+    const list = d[k] || []
+    return list.length ? `${list.slice(0, MAX_PER_SESSION).join(', ')}${list.length > MAX_PER_SESSION ? ` (+${list.length - MAX_PER_SESSION} more)` : ''}` : 'none'
+  }
+  const iso = Object.keys(days).sort()
+  const tbd = iso.some(ds => (days[ds].tbd || []).length)
+  return {
+    columns: [{ key: 'day', label: 'Day' }, { key: 'bmo', label: 'Before the open' }, { key: 'amc', label: 'After the close' },
+      ...(tbd ? [{ key: 'tbd', label: 'Time not confirmed' }] : [])],
+    rows: iso.map(ds => ({ day: days[ds].label || ds, bmo: cell(days[ds], 'bmo'), amc: cell(days[ds], 'amc'), ...(tbd ? { tbd: cell(days[ds], 'tbd') } : {}) })),
+  }
+}
 function dayLines(ds, d) {
   const parts = []
   for (const k of ['bmo', 'amc', 'tbd']) {
@@ -147,8 +169,8 @@ export function registerCalendarCapabilities() {
     name: 'calendar.day',
     surfaces: ['calendar', 'charts'],
     target: 'calendar', query: true,
-    summary: 'List the earnings reports on ONE day (tickers by session: before the open / after the close), or the whole week when no day is given — from the week the Calendar page has loaded. Use it for "what reports on Thursday?", "who reports today?", "what\'s on this week?".',
-    hints: 'target = the ref of the calendar entry; date = YYYY-MM-DD, or null for every day of the week on the page. Tickers only — no estimates.',
+    summary: 'List the earnings reports on ONE day (tickers by session: before the open / after the close), or a whole week. Use it for "what reports on Thursday?", "who reports today?", "what\'s on this week?", "who reports next week?".',
+    hints: 'target = the ref of the calendar entry; date = YYYY-MM-DD for one day; "next week", "this week" or "week of YYYY-MM-DD" for a whole week; null = the week on the page. Tickers only — no estimates.',
     args: { type: 'object', properties: { date: { type: ['string', 'null'] } }, required: ['date'], additionalProperties: false },
     fastWhole: true,
     fast: ({ lower, host }) => {
@@ -160,9 +182,10 @@ export function registerCalendarCapabilities() {
     },
     async answer(s, { date }) {
       const page = s?.page || null
-      const want = date ? dayOf(date) : null
-      if (date && !want) return `I couldn't read “${date}” as a day — say it as YYYY-MM-DD, or “Thursday”.`
-      const anchor = want || page?.weekStart || isoOf(Date.now())
+      const week = date ? weekOf(date) : null
+      const want = date && !week ? dayOf(date) : null
+      if (date && !week && !want) return `I couldn't read “${date}” as a day — say it as YYYY-MM-DD, or “Thursday”.`
+      const anchor = want || week || page?.weekStart || isoOf(Date.now())
       const w = await weekFor(page, anchor)
       if (!w) return 'I couldn\'t read the calendar right now.'
       if (want) {
@@ -171,7 +194,13 @@ export function registerCalendarCapabilities() {
         return dayLines(want, d)
       }
       const lines = Object.keys(w.days).sort().map(ds => dayLines(ds, w.days[ds]))
-      return lines.length ? lines.join('\n') : 'No reports are on that week.'
+      if (!lines.length) return 'No reports are on that week.'
+      const first = Object.keys(w.days).sort()[0]
+      return {
+        text: [`Earnings reports, week of ${reportDay(first)}.`, ...lines].join('\n'),
+        table: weekTable(w.days),
+        link: { href: `/calendar?week=${encodeURIComponent(mondayOf(anchor))}`, label: 'Open that week' },
+      }
     },
   })
 }

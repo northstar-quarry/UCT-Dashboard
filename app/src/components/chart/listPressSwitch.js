@@ -1,0 +1,31 @@
+// app/src/components/chart/listPressSwitch.js
+//
+// ⭐ (2026-12-28, the chart-speed sprint, lane 5 "Every chart screen") WHICH LISTS, BESIDES THE WATCHLIST, NAME THEIR ROWS TO THE
+// CHARTS. The watchlist's own naming has no switch here (it has been on for every member since 2026-12-03). Each list that took
+// it over has one, so it can be measured, and turned off, alone:
+//   'screener'   uct.listPress.screener   the screener board's Results list: the row the mouse rests on or presses, and the rows
+//                                         ahead of an arrow key (pages/screener/workspace/ResultsWidget.jsx)
+//   'themes'     uct.listPress.themes     the Themes widget's row clicks (pages/charts/widgets/ThemesWidget.jsx)
+// ON by default. Per browser: localStorage key = '0' turns one off. The server's chart speed kill (lib/chartSpeed) turns both
+// off in every browser. Read once per page load. Off, that list names what it named before: the screener nothing, Themes the rows
+// ahead only.
+// (Each key is read by NAME: the settings census resolves a storage key from the call that names it.)
+import { chartSpeedKilled } from '../../lib/chartSpeed'
+
+export const LIST_PRESS_SCREENER_KEY = 'uct.listPress.screener'
+export const LIST_PRESS_THEMES_KEY = 'uct.listPress.themes'
+
+const READ = {
+  screener: () => globalThis.localStorage?.getItem(LIST_PRESS_SCREENER_KEY),
+  themes: () => globalThis.localStorage?.getItem(LIST_PRESS_THEMES_KEY),
+}
+let _on = {}
+/** Does this list name its rows to the charts beside it? */
+export function listPressOn(name) {
+  if (name in _on) return _on[name]
+  let on = name in READ && !chartSpeedKilled()
+  if (on) { try { on = READ[name]() !== '0' } catch { /* storage refused: on */ } }
+  return (_on[name] = on)
+}
+/** Tests: force one switch (null: read it again). */
+export function __setListPressForTests(name, v) { if (v === null || v === undefined) delete _on[name]; else _on[name] = !!v }

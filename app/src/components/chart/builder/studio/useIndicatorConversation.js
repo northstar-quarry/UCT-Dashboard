@@ -39,7 +39,8 @@ import { logStudioAction, logReadingFlip } from '../authoring/studioTelemetry'
 import { keepAssistantName, keepAssistantLabel } from '../authoring/readableName'
 import { withWhatChanged, priorProgram } from './whatChanged'
 import { HAND_EDIT_MEMBER_LINE, applyHandEdit, carrierOf, quickCheckJs } from '../authoring/handEdit'
-import { lookInside } from '../inspect/jsInspection'
+import { START_CODE_MEMBER_LINE, START_CODE_SAID, START_CODE_TAKEN } from './starterScript'
+import { lookInside, readNotesOf } from '../inspect/jsInspection'
 import { noteGivenUp, withStillFinishing } from './stoppedTurn'
 import { drawsEarly, earlyDefinition } from './earlyDraw'
 import { stageWords } from './turnStages'
@@ -380,6 +381,9 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
    *  (`inspect/jsInspection.js`; the Code tab's "Look inside a bar"). No model call, nothing applied. */
   const lookScript = useCallback((source) => lookInside(source, typeof chartOf === 'function' ? chartOf() : null,
     { defId: open && open.defId ? open.defId : null }), [chartOf, open])
+  /** (2026-12-28) ...and what the chart could not hand the program it draws (a read with no data, and why): `readNotesOf`. */
+  const scriptReadNotes = useCallback((source) => readNotesOf(source, typeof chartOf === 'function' ? chartOf() : null,
+    { defId: open && open.defId ? open.defId : null }), [chartOf, open])
   const applyingScript = useRef(false)
   const applyScript = useCallback(async (source) => {
     if (busy || saving || applyingScript.current) return { ok: false, notRun: true, error: 'Wait for the current step to finish, then apply again.' }
@@ -398,6 +402,25 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       applyingScript.current = false
     }
   }, [busy, saving, chartOf, open, say])
+
+  /** ⭐⭐ (2026-12-28) "Write the code myself": a JavaScript indicator STARTED by hand, where there is none yet. The
+   *  same step as an applied hand edit with nothing before it (the sandbox's check, the same stored definition, the
+   *  same kind of transcript entry), so it is drawn, saved, undone and changed by asking as any answer is. No model
+   *  call. Refused, by name, where the conversation already holds an indicator. */
+  const startScript = useCallback(async (source) => {
+    if (busy || saving || applyingScript.current) return { ok: false, notRun: true, error: 'Wait for the current step to finish, then start again.' }
+    const list = transcriptRef.current
+    if (stateRef.current.working || currentScriptOf(list)) return { ok: false, notRun: true, error: START_CODE_TAKEN }
+    applyingScript.current = true
+    try {
+      const out = await applyHandEdit(source, { chart: typeof chartOf === 'function' ? chartOf() : null })
+      if (out.ok && transcriptRef.current !== list) return { ok: false, notRun: true, error: 'The conversation changed while this ran. Start again.' }
+      if (out.ok && out.changed) { say({ role: 'member', text: START_CODE_MEMBER_LINE, handEdit: true }); say({ ...out.entry, said: START_CODE_SAID }) }
+      return out
+    } finally {
+      applyingScript.current = false
+    }
+  }, [busy, saving, chartOf, say])
 
   /** ⭐⭐ H12 — KEEP THE WINNER of a side-by-side comparison (`proof/variants.js`): the compared variant's one
    *  number set through the ordinary slot edit, as ONE step (Undo takes it back). Refused unless the draft is still
@@ -565,7 +588,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     // (2026-12-25) the stage the door says it is in, and the program drawn ahead of its words (`earlyDraw.js`), or null
     turnStage, provisional,
     previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, makeSeparate, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
-    setStyle, setLooks, checkCode, applyCode, checkScript, applyScript, lookScript,
+    setStyle, setLooks, checkCode, applyCode, checkScript, applyScript, lookScript, scriptReadNotes, startScript,
     settleOffer, startNew,
     workingScript: state.working ? null : currentScriptOf(transcript),
     // (2026-12-27) where that script stands: the definition it was drawn from, and whether it ran (`handEdit.carrierOf`)

@@ -181,6 +181,15 @@ describe('choosing columns', () => {
     find('Chg%'); expect(within(chooser()).getByRole('checkbox', { name: 'Change today' })).toBeInTheDocument()
     find('no such column'); expect(within(chooser()).queryAllByRole('checkbox')).toHaveLength(0)
   })
+  test('when the other columns cannot be loaded it says so, and the shown ones can still be changed', async () => {
+    const plain = globalThis.fetch
+    globalThis.fetch = vi.fn(async (u, o) => (String(u).startsWith('/api/screener/meta') ? { ok: false, status: 503, json: async () => ({}) } : plain(u, o)))
+    await open({ ...kept(ONE), cols: ['price', 'chg_pct_1d'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    await waitFor(() => expect(chooser()).toHaveTextContent("The other columns couldn't be loaded."))
+    fireEvent.click(within(chooser()).getByRole('checkbox', { name: 'Change today' }))
+    await waitFor(() => expect(heads()).toEqual(['Symbol', 'Price']))
+  })
   test('the last column cannot be taken away, and Escape closes the panel', async () => {
     await open({ ...kept(ONE), cols: ['price'] })
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
@@ -202,6 +211,10 @@ describe('choosing columns', () => {
   })
 })
 
+test('every heading that can be changed has its menu beside its name, and the room for it', async () => {
+  await open({ ...kept(ONE), cols: ['price', 'rs_rank'] })
+  for (const name of ['Price', 'RS']) expect(head(name).querySelector('[class*="more"] [aria-haspopup="menu"]')).toBeTruthy()
+})
 test('a name an older build kept is never sent: the server would refuse the whole list', async () => {
   await open({ ...kept(ONE), cols: ['price', 'column_of_the_past'] })
   expect(asked.flatMap(b => b.columns)).not.toContain('column_of_the_past')

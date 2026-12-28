@@ -1,7 +1,7 @@
 // The shared table of chart/historyLookback answers (2026-12-26): settings in, rows (or null) out. Not a test file: each
 // caller's rail (the switch floor's, the date-window trim's) imports it and drives its own rule with the same cases, so
 // the two cannot drift on what a chart reads. Exact numbers: a change to the settle cutoff or a lookback must change here.
-import { mergeChartSettings } from './chartDefaults'
+import { mergeChartSettings } from '../chartDefaults'
 
 const noHvc = (cs) => ({ ...cs, volume: { ...cs.volume, hvcEnabled: false } })
 /** A plain moving-average instance (the shape maAdoption writes). */

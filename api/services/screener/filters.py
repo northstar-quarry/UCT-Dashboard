@@ -1215,7 +1215,7 @@ FILTERS = dict([
     _agent_omit(_open_range("weekly_tight_pct", "Last 3 Weekly Closes, Spread", "weekly_chart",
                             "weekly_tight_pct", unit="%")),
     _agent_omit(_open_range("weekly_vol_ratio", "Weekly Volume vs 10 Weeks", "weekly_chart",
-                            "weekly_vol_ratio", unit="x")),
+                            "weekly_vol_ratio", unit="×")),
     _agent_omit(_open_range("weekly_close_pos", "Weekly Close in Its Range", "weekly_chart",
                             "weekly_close_pos", unit="%")),
     _agent_omit(_open_range("insider_buys_30d", "Insider Buy Filings, Last 30 Days",
@@ -1681,6 +1681,21 @@ def field_catalog() -> list[dict]:
     ]
 
 
+def wording(spec) -> list[dict]:
+    """What the registry calls the rules and the order of one screen: key, label, type, unit and the words it offers for a
+    value, each filter once. For the public page of a shared screen, which cannot read `meta()` (that is for paid plans).
+
+    ⛔ This code only: no table is read, nothing is measured, and nothing of whose screen it is comes along. A filter the
+    site does not show yet (`rs_dark_keys`) is left out, and so is anything in `spec` that is not a filter."""
+    spec = spec if isinstance(spec, dict) else {}
+    rules = spec.get("filters") if isinstance(spec.get("filters"), list) else []
+    named = [f.get(k) for f in rules if isinstance(f, dict) for k in ("key", "other")]
+    named.append(spec["sort"].get("key") if isinstance(spec.get("sort"), dict) else None)
+    keys = [k for k in dict.fromkeys(k for k in named if isinstance(k, str)) if k in FILTERS]
+    dark = rs_dark_keys() if keys else frozenset()
+    return [{"key": k, **{part: FILTERS[k][part] for part in ("label", "type", "unit", "presets")}} for k in keys if k not in dark]
+
+
 #: Enum filters whose column is a DELIMITER-WRAPPED token list (`,hammer,bullish-engulfing,`), so `in` / `not_in` cannot be a
 #: plain `col IN (...)`: that compares the whole cell, and misses every bar holding more than one pattern.
 def is_token_list(key) -> bool:
@@ -1781,8 +1796,34 @@ def is_valid_op(key, op):
     return op in _VALID_OPS.get(f["type"], set())
 
 
+def choice_columns() -> tuple:
+    """``(whole, listed)``: the columns whose values filters offer as their choices, and those that
+    hold several names in a cell. Off the registry, the only thing that may name a column;
+    `distribution` measures what they hold together with its bands."""
+    def named(marker):
+        return tuple(dict.fromkeys(f[marker] for f in FILTERS.values() if f.get(marker)))
+    return named("options_column"), named("options_list_column")
+
+
+def _value_presets(values) -> list:
+    """``[{Any}, {label/op/value} …]`` for the values of a column."""
+    return [{"label": "Any"}] + [{"label": v, "op": "eq", "value": v} for v in values]
+
+
+def _token_presets(tokens) -> list:
+    """The same for a delimiter-wrapped list column.
+
+    ⛔ Values are emitted WRAPPED (`,key,`). `contains` compiles to `LIKE %v%`,
+    and these ids collide as substrings — `head_shoulders` sits inside
+    `inverse_head_shoulders` — so a bare token would screen for a pattern and
+    silently return its opposite too.
+    """
+    return [{"label": "Any"}] + [{"label": _token_label(t), "op": "contains", "value": f",{t},"} for t in tokens]
+
+
 def _distinct_options(column):
-    """``[{Any}, {label/op/value} …]`` from the DISTINCT values a column holds.
+    """``[{Any}, {label/op/value} …]`` from the DISTINCT values a column holds, read here and now.
+    `meta()` reads the measured copy (`distribution`, its `choices`) and asks this only for a column it lacks.
 
     ⛔ THE COLUMN NAME COMES FROM THE FILTER DEFINITION, and it is validated
     against the schema before it reaches the SQL — the registry is the only
@@ -1805,8 +1846,7 @@ def _distinct_options(column):
                 f'SELECT DISTINCT "{column}" AS v FROM screener_rows '
                 f'WHERE "{column}" IS NOT NULL AND "{column}" != \'\' '
                 f'ORDER BY "{column}"').fetchall()
-        return [{"label": "Any"}] + \
-            [{"label": r["v"], "op": "eq", "value": r["v"]} for r in rows]
+        return _value_presets(r["v"] for r in rows)
     except Exception:
         return [{"label": "Any"}]
 
@@ -1934,11 +1974,6 @@ def _distinct_list_options(column):
     contains. Reading the column also has the better property: it offers only
     detections that actually OCCUR, so a member is never shown a filter that
     matches nothing.
-
-    ⛔ Values are emitted WRAPPED (`,key,`). `contains` compiles to `LIKE %v%`,
-    and these ids collide as substrings — `head_shoulders` sits inside
-    `inverse_head_shoulders` — so a bare token would screen for a pattern and
-    silently return its opposite too.
     """
     from api.services.screener import snapshot_db
     if column not in snapshot_db.COLUMNS:
@@ -1962,11 +1997,7 @@ def _distinct_list_options(column):
                         seen.add(tok)
     except Exception:
         return [{"label": "Any"}]
-    out = [{"label": "Any"}]
-    for tok in sorted(seen):
-        out.append({"label": _token_label(tok),
-                    "op": "contains", "value": f",{tok},"})
-    return out
+    return _token_presets(sorted(seen))
 
 
 def _structure_evidence() -> dict:
@@ -2047,14 +2078,18 @@ def _live_only_columns() -> frozenset:
 
 def _build_shared_filters(dist):
     """The member-independent part of `meta()`: every filter with its presets, bands and
-    evidence. It depends only on the snapshot and the ledgers, never on who asks."""
-    bands = dist.get("columns") or {}
+    evidence. It depends only on the snapshot and the ledgers, never on who asks.
+
+    ⛔ It reads no table: the bands and the choices are the measured copy's (`dist`), and every
+    word is this code's. A column the copy does not hold yet (a filter newer than it) is read here."""
+    bands, held = dist.get("columns") or {}, dist.get("choices") or {}
     out_filters = []
     for key, f in FILTERS.items():
-        if f.get("options_column"):
-            presets = _distinct_options(f["options_column"])
-        elif f.get("options_list_column"):
-            presets = _distinct_list_options(f["options_list_column"])
+        whole, listed = f.get("options_column"), f.get("options_list_column")
+        if whole:
+            presets = _value_presets(held[whole]) if whole in held else _distinct_options(whole)
+        elif listed:
+            presets = _token_presets(held[listed]) if listed in held else _distinct_list_options(listed)
         else:
             presets = f["presets"]
         entry = {"key": key, "label": f["label"],
@@ -2107,7 +2142,8 @@ def _build_shared_filters(dist):
 #: on EVERY request (distinct-value scans, list-token scans, the lift ledger) although
 #: it only changes when the nightly snapshot or a ledger does. The key carries the
 #: distribution basis (the snapshot vintage) and the identity of the builders, so a
-#: test that substitutes one is never handed another test's answer.
+#: test that substitutes one is never handed another test's answer. It is also dropped when
+#: the measured copy itself changes under the same basis (the 04:15 ET rating pass).
 #: Incident record: docs/terminal-research/11-risks-and-open-questions/
 #: 2026-10-09-web-restarts-and-heavy-reads.md
 _SHARED_TTL_S = 600
@@ -2129,16 +2165,21 @@ def _shared_filters(dist):
     # (a registry edit, or a test's setitem) is a different key, never a stale hit.
     key = (basis, tuple((k, id(v)) for k, v in FILTERS.items()), id(_distinct_options),
            id(_distinct_list_options), id(_structure_evidence), id(_evidence_basis))
-    hit = _SHARED_CACHE.get(key)
-    if hit and _time.monotonic() - hit[0] < _SHARED_TTL_S:
-        return list(hit[1])
-    with _SHARED_LOCK:
+    def _kept():
         hit = _SHARED_CACHE.get(key)
-        if hit and _time.monotonic() - hit[0] < _SHARED_TTL_S:
+        if hit and _time.monotonic() - hit[0] < _SHARED_TTL_S and (hit[2] is dist or hit[2] == dist):
             return list(hit[1])
+        return None
+    kept = _kept()
+    if kept is not None:
+        return kept
+    with _SHARED_LOCK:
+        kept = _kept()
+        if kept is not None:
+            return kept
         built = _build_shared_filters(dist)
         _SHARED_CACHE.clear()
-        _SHARED_CACHE[key] = (_time.monotonic(), built)
+        _SHARED_CACHE[key] = (_time.monotonic(), built, dist)
         return list(built)
 
 
