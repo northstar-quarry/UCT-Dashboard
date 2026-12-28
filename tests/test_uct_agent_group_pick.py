@@ -308,3 +308,25 @@ def test_what_the_model_said_itself_is_no_source_for_a_figure():
     m.queue = [env("answer", reply="NVDA reports Jan 27 after the close.")]
     out = turn.run_turn(message="is NVDA safe to hold into earnings", context=CTX, history=[_ask("NVDA?"), _words(old)], capabilities=CAPS, caller=m)
     assert out["usage"]["unread_figures"].startswith("report")
+
+
+@pytest.mark.parametrize("reply", ["", "GME's short interest from FINRA's latest report."])
+def test_a_look_up_planned_under_answer_runs_whichever_list_it_is_on(pick, reply):
+    """(live) "how shorted is GME": stock.shortInterest under `answer` lost its op, so the member was told the reply was
+    unreadable, or was given a title with no figures."""
+    pick.answer = ["shortInterest"]
+    read = {**next(c for c in CAPS if c["name"] == "stock.profile"), "name": "stock.shortInterest"}
+    m = ScriptedModel()
+    m.queue = [env("answer", [{**PROFILE_OP, "action": "stock.shortInterest"}], reply=reply)]
+    routing = {**ROUTING, "selected": ["data", "agent", "shortInterest"]}
+    out = turn.run_turn(message="how shorted is GME", context=CTX, history=[], capabilities=CAPS + [read], caller=m, routing=routing)
+    e = out["envelope"]
+    assert e["disposition"] == "apply" and [o["action"] for o in e["ops"]] == ["stock.shortInterest"] and e["reply"] == ""
+    assert out["usage"]["model_calls"] == 1
+
+
+def test_a_write_under_answer_still_never_runs():
+    for name in ("chart.symbol", "watchlist.addTickers"):
+        ops = [{**PROFILE_OP, "action": "stock.shortInterest"}, {**PROFILE_OP, "action": name}]
+        assert turn.promote_talk_reads(env("answer", ops))["disposition"] == "answer"
+        assert turn._writes_in_talk(ops, {"stock.shortInterest", name}) == [name]
