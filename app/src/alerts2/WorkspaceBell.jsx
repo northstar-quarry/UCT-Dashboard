@@ -47,8 +47,11 @@ export default function WorkspaceBell({ className = '' }) {
   // Unchecked = unread and newer than the last time the bell was opened, plus sample alerts popped since (not saved).
   const [seenAt, setSeenAt] = useState(() => readSeen(userId))
   useEffect(() => { setSeenAt(readSeen(userId)) }, [userId])
-  const [samplePops, setSamplePops] = useState(0)
-  const unchecked = items.filter((a) => !a.read && stampOf(a) > seenAt).length + samplePops
+  // Sample alerts (Test) are never saved, so the bell keeps them here until the page reloads: listed in the Inbox
+  // with a Sample tag, newest first, and counted like real ones.
+  const [samples, setSamples] = useState([])
+  const inbox = [...samples, ...items].sort((a, b) => stampOf(b) - stampOf(a))
+  const unchecked = inbox.filter((a) => !a.read && stampOf(a) > seenAt).length
   // The wiggle: on every alert that goes off, and whenever the unchecked count grows.
   const [wiggle, setWiggle] = useState(0)
   const lastCount = useRef(unchecked)
@@ -58,16 +61,20 @@ export default function WorkspaceBell({ className = '' }) {
   }, [unchecked])
   useEffect(() => {
     const onPop = (e) => {
-      if (e.detail?.sample) setSamplePops((n) => n + 1)
+      const d = e.detail || {}
+      if (d.sample) {
+        setSamples((s) => [{ id: d.id || `sample-${Date.now()}`, sample: true, read: false, timestamp: new Date().toISOString(),
+          title: [d.sym, d.what].filter(Boolean).join(' '), message: d.kind || 'Alert', href: d.href || null }, ...s].slice(0, 20))
+      }
       else mutate()
       setWiggle((w) => w + 1)
     }
     window.addEventListener(POP_EVENT, onPop)
     return () => window.removeEventListener(POP_EVENT, onPop)
   }, [mutate])
-  const markChecked = () => {
-    const at = Math.max(Date.now(), ...items.map(stampOf))
-    writeSeen(userId, at); setSeenAt(at); setSamplePops(0)
+  const markChecked = (now) => {
+    const at = Math.max(now, ...inbox.map(stampOf))
+    writeSeen(userId, at); setSeenAt(at)
   }
   const armed = (Array.isArray(all) ? all : []).filter((a) => alertState(a) === 'armed')
 
@@ -82,10 +89,13 @@ export default function WorkspaceBell({ className = '' }) {
   }, [open])
 
   const markRead = async (id) => { await fetch(`/api/alerts/${id}/read`, { method: 'POST', credentials: 'same-origin' }).catch(() => {}); mutate() }
-  const markAll = async () => { await fetch('/api/alerts/read-all', { method: 'POST', credentials: 'same-origin' }).catch(() => {}); mutate() }
+  const markAll = async () => {
+    setSamples((s) => s.map((x) => ({ ...x, read: true })))
+    await fetch('/api/alerts/read-all', { method: 'POST', credentials: 'same-origin' }).catch(() => {}); mutate() }
   const openRow = (a) => {
-    if (!a.read) markRead(a.id)
-    const url = a.data?.research_url
+    if (a.sample) setSamples((s) => s.map((x) => (x.id === a.id ? { ...x, read: true } : x)))
+    else if (!a.read) markRead(a.id)
+    const url = a.sample ? a.href : a.data?.research_url
     if (url) { setOpen(false); navigate(url) }
   }
   const openArmed = (a) => {
@@ -110,7 +120,7 @@ export default function WorkspaceBell({ className = '' }) {
         onClick={() => {
           const r = btnRef.current?.getBoundingClientRect()
           if (r) setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right - 4) })
-          if (!open) markChecked()
+          if (!open) markChecked(Date.now())
           setOpen((o) => !o)
         }}
       >
@@ -142,14 +152,14 @@ export default function WorkspaceBell({ className = '' }) {
             </button>
           </div>
           <div className={styles.list} role="tabpanel">
-            {tab === 'inbox' && (items.length === 0
+            {tab === 'inbox' && (inbox.length === 0
               ? <div className={styles.empty}>Nothing has gone off yet. Press Test alert below to see what one looks like.</div>
-              : items.map((a) => (
+              : inbox.map((a) => (
                 <button key={a.id} type="button" className={styles.row} onClick={() => openRow(a)}>
                   <span className={styles.rowIcon}><BellIcon size={13} /></span>
                   <span className={styles.rowBody}>
                     <span className={a.read ? styles.rowTitle : styles.rowTitleUnread}>{stripMarkdown(a.title)}</span>
-                    <span className={styles.rowSub}>{stripMarkdown(a.message)}</span>
+                    <span className={styles.rowSub}>{a.sample ? `Sample · ${a.message}` : stripMarkdown(a.message)}</span>
                   </span>
                   <span className={styles.rowSide}>
                     <span className={styles.time}>{relativeTime(a.timestamp)}</span>

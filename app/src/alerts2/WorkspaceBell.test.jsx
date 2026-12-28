@@ -29,3 +29,17 @@ describe('WorkspaceBell badge', () => {
     expect(screen.queryByTestId('bell-count')).toBeNull()
   })
 })
+
+describe('WorkspaceBell inbox', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => [] })))
+  })
+  it('lists the sample alerts it counted', () => {
+    renderBell()
+    act(() => { popSampleAlert() })
+    fireEvent.click(screen.getByTestId('workspace-bell'))
+    expect(screen.getByTestId('workspace-bell-menu').textContent).toMatch(/NVDA|AAPL|TSLA|SPY/)
+    expect(screen.getByTestId('workspace-bell-menu').textContent).toMatch(/Sample ·/)
+  })
+})
