@@ -3,8 +3,8 @@
 // value already written. Both: a write that changes nothing never renders the host, even when the host has another
 // update pending (where React itself cannot drop it without rendering).
 import { afterEach, beforeEach, describe, it, expect } from 'vitest'
-import { useEffect, useState } from 'react'
-import { renderHook, act } from '@testing-library/react'
+import { startTransition, Suspense, use, useEffect, useLayoutEffect, useState } from 'react'
+import { render, renderHook, act } from '@testing-library/react'
 import { useClearUnkeyed, useKeyedState, useQuietState } from './useKeyedState'
 import { __setPressSwitchForTests } from './pressSwitches'
 import STOCKCHART_SRC from '../StockChart.jsx?raw'
@@ -85,6 +85,71 @@ describe('useKeyedState', () => {
     const { view } = mount()
     act(() => { view.result.current.set('a'); view.result.current.set((cur) => cur + 'b') })
     expect(view.result.current.v).toBe('ab')
+  })
+})
+
+// (review of #6669, finding 3) A RENDER REACT THROWS AWAY LEAVES NOTHING BEHIND. A switch rendered in a transition can suspend or be
+// overtaken: that render read another key and never committed, and the chart on screen is still the first one.
+describe('a render of another key that never commits', () => {
+  function scene() {
+    let release
+    const gate = new Promise((ok) => { release = ok })
+    const seen = []
+    const h = {}
+    function Hold({ on }) { if (on) use(gate); return null }
+    function Host() {
+      const [key, setKey] = useState('AAA')
+      const [, setOther] = useState(0)
+      const [v, set] = useKeyedState(key, null)
+      seen.push([key, v])
+      useLayoutEffect(() => { h.shown = [key, v] })
+      Object.assign(h, { setKey, setOther, set })
+      return <Hold on={key === 'BBB'} />
+    }
+    const view = render(<Suspense fallback={<i />}><Host /></Suspense>)
+    return { h, seen, view, release: () => act(async () => { release(); await gate }) }
+  }
+
+  it('(red first) the value of the key still shown is kept, and writes land on it; once the other key commits it reads its own', async () => {
+    const { h, seen, view, release } = scene()
+    await act(async () => { h.set('ray') })
+    expect(h.shown).toEqual(['AAA', 'ray'])
+    seen.length = 0
+    await act(async () => { startTransition(() => h.setKey('BBB')) })
+    expect(seen, 'SCENE: BBB was rendered').toContainEqual(['BBB', null])
+    expect(h.shown, 'SCENE: and never committed').toEqual(['AAA', 'ray'])
+    // anything else renders the chart still shown
+    await act(async () => { h.setOther((n) => n + 1) })
+    expect(h.shown, "a render that was thrown away cleared the shown chart's state").toEqual(['AAA', 'ray'])
+    await act(async () => { h.set((cur) => cur + '2') })
+    expect(h.shown, 'a write while the other key waits').toEqual(['AAA', 'ray2'])
+    await release()
+    expect(h.shown, 'the switch lands: a key of its own, nothing of the old one').toEqual(['BBB', null])
+    await act(async () => { h.set('box') })
+    expect(h.shown).toEqual(['BBB', 'box'])
+    await act(async () => { h.setKey('AAA') })
+    expect(h.shown, 'nor does it come back with its key').toEqual(['AAA', null])
+    view.unmount()
+  })
+
+  it('the clear a child makes in the very commit of a new key writes nothing (the drawing overlay lets go of the selection there)', () => {
+    let renders = 0
+    const log = []
+    function Child({ k, clear }) { useLayoutEffect(() => { clear(null) }, [k, clear]); return null }
+    function Host({ k }) {
+      renders += 1
+      const [v, set] = useKeyedState(k, null)
+      log.push([k, v])
+      return <><button onClick={() => set('ray')} /><Child k={k} clear={set} /></>
+    }
+    const view = render(<Host k="AAA" />)
+    act(() => { view.container.querySelector('button').click() })
+    expect(log.at(-1)).toEqual(['AAA', 'ray'])
+    renders = 0
+    view.rerender(<Host k="BBB" />)
+    expect(log.at(-1)).toEqual(['BBB', null])
+    expect(renders, 'one render for the switch').toBe(1)
+    view.unmount()
   })
 })
 

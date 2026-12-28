@@ -23,7 +23,7 @@
 // where that effect always stood (`useClearUnkeyed`), so "off" is the chart without this file. One answer per page load, so a
 // component's hooks never change between its renders.
 /* eslint-disable react-hooks/rules-of-hooks -- one answer per page load (above) */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
 import { pressOn } from './pressSwitches'
 
 /**
@@ -71,10 +71,14 @@ function useKeyed(key, initial) {
   // THE KEY'S EPOCH: one more each time the key changes. A value belongs to the epoch it was written in, not to the
   // key's text, so it does not come back when a later render returns to an earlier key (AAA, armed -> BBB -> AAA reads
   // `initial`, as the clearing effect left it).
-  const epochRef = useRef(0)
-  const keyRef = useRef(key)
-  if (keyRef.current !== key) { keyRef.current = key; epochRef.current += 1 }
-  const epoch = epochRef.current
+  // ⛔ (review of #6669, finding 3) COUNTED FROM THE LAST COMMITTED KEY, AND KEPT ONLY BY A COMMIT. A render only READS it: React
+  // may throw a render of another key away (an interrupted or suspended transition), and the epoch that render had moved
+  // cleared the state of the key still on screen: a selected drawing let go, a popover closed. Written in an insertion effect,
+  // which runs before every layout effect of the commit, children's included, so a setter called from one finds its own key.
+  const shownRef = useRef(null)   // { key, epoch } of the last commit
+  if (shownRef.current === null) shownRef.current = { key, epoch: 0 }
+  const epoch = shownRef.current.key === key ? shownRef.current.epoch : shownRef.current.epoch + 1
+  useInsertionEffect(() => { shownRef.current = { key, epoch } }, [key, epoch])
   const [box, setBox] = useState(() => ({ epoch, value: initial }))
   const initialRef = useRef(initial)
   initialRef.current = initial
@@ -83,7 +87,7 @@ function useKeyed(key, initial) {
   const value = box.epoch === epoch ? box.value : initial
   const set = useCallback((next) => {
     const prev = writtenRef.current
-    const e = epochRef.current
+    const e = shownRef.current.epoch
     const cur = prev.epoch === e ? prev.value : initialRef.current
     const v = typeof next === 'function' ? next(cur) : next
     // nothing to change (a box written in an older epoch already reads `initial`): React is not called
