@@ -532,8 +532,8 @@ def test_a_rule_answers_the_vendors_four_prices_exactly_or_leaves_the_row_whole(
         if new is not None:
             wrote["vc"] += 1
             assert (new[0], new[3], new[4]) == (o, c, 5_000), "the vendor's open, close and volume"
-            assert new[1] in (h, max(held[1], o, c)) and new[1] <= h, "its high, or our shorter wick: never past either"
-            assert new[2] in (l, min(held[2], o, c)) and new[2] >= l
+            assert new[1] == (h if h <= held[1] else max(held[1], o, c)), "its high, unless its wick is longer than ours"
+            assert new[2] == (l if l >= held[2] else min(held[2], o, c)), "and its low"
     assert min(wrote.values()) > 500, wrote
 
 

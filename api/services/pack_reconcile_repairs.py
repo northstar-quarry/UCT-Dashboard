@@ -176,10 +176,12 @@ def _num(name: str, default: int) -> int:
 
 
 def caps() -> dict:
-    return {"tickers": _num(ENV + "_TICKERS", TICKERS_DEFAULT), "calls": _num(ENV + "_CALLS", CALLS_DEFAULT),
-            "rows": _num(ENV + "_ROWS", ROWS_DEFAULT), "deadline_s": _num(ENV + "_DEADLINE_S", DEADLINE_S_DEFAULT),
-            "d_tickers": _num(ENV + "_D_TICKERS", D_TICKERS_DEFAULT),
-            "apply_rows": _num(ENV + "_APPLY_ROWS", APPLY_ROWS_DEFAULT)}
+    return {"tickers": _num("PACK_RECONCILE_REPAIRS_TICKERS", TICKERS_DEFAULT),
+            "calls": _num("PACK_RECONCILE_REPAIRS_CALLS", CALLS_DEFAULT),
+            "rows": _num("PACK_RECONCILE_REPAIRS_ROWS", ROWS_DEFAULT),
+            "deadline_s": _num("PACK_RECONCILE_REPAIRS_DEADLINE_S", DEADLINE_S_DEFAULT),
+            "d_tickers": _num("PACK_RECONCILE_REPAIRS_D_TICKERS", D_TICKERS_DEFAULT),
+            "apply_rows": _num("PACK_RECONCILE_REPAIRS_APPLY_ROWS", APPLY_ROWS_DEFAULT)}
 
 
 # ── the rules (PURE): what a repair's correction is, judged against any store's row ────────────────────────────────────
